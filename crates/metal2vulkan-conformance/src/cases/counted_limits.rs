@@ -8,8 +8,8 @@
 //! - `short-threadgroups-beside-full-memory`: threadgroups that are no whole number of SIMD groups,
 //!   of a kernel that holds all the threadgroup memory Metal gives one.
 //! - `samplers-bound-with-as-many-clamps`: a sampler bound with 4,096 pairs of clamps in one pass.
-//! - `textures-written-at-a-computed-level`: 4,100 textures of two levels, each written at the
-//!   level its kernel computes, in one command buffer.
+//! - `textures-written-at-a-computed-level`: 4,100 textures of two levels, and as many of nine,
+//!   each written at the level its kernel computes, in one command buffer.
 //! - `loops-left-by-as-many-ways`: a kernel that leaves 24 nested loops from the innermost to one of
 //!   200 ends, or runs them out.
 //! - `matrices-multiplied-by-an-object-function`: two 8 by 8 matrices of one SIMD group, outside a
@@ -213,15 +213,21 @@ fn clamps(b: &mut Bench<'_>) {
 }
 
 fn levels(b: &mut Bench<'_>) {
+    level_chains(b, "one-command-buffer", [2, 2], 2);
+    level_chains(b, "nine-levels-each", [256, 1], 9);
+}
+
+/// 4,100 textures of `size` and `chain` levels, each written over its first texels at one of its
+/// first two levels.
+fn level_chains(b: &mut Bench<'_>, name: &str, size: [u32; 2], chain: u32) {
     const TEXTURES: u32 = 4100;
-    const SIZE: [u32; 2] = [2, 2];
-    b.row("one-command-buffer", |b| {
+    b.row(name, |b| {
         let format = PixelFormat::R32Uint;
         let pipeline = b.kernel(FIXTURE, "cf_level")?;
-        let spec = TargetSpec::read(format, SIZE)
+        let spec = TargetSpec::read(format, size)
             .unrendered()
             .written()
-            .shaped(TargetShape::chain(2));
+            .shaped(TargetShape::chain(chain));
         // A texture's word at each 32 bytes, which every device binds a constant buffer at.
         let words: Vec<u32> = (0..TEXTURES)
             .flat_map(|at| [2 * at + at % 2, 0, 0, 0, 0, 0, 0, 0])
@@ -243,7 +249,8 @@ fn levels(b: &mut Bench<'_>) {
         b.render(&work)?;
         for at in [0, 1, TEXTURES / 2, TEXTURES - 2, TEXTURES - 1] {
             let level = at % 2;
-            let size = TargetShape::level_size(SIZE, level);
+            // What the kernel's threads wrote, at most two texels a side.
+            let size = TargetShape::level_size(size, level).map(|side| side.min(2));
             let place = (ReadAt::new(level, 0), Plane::Whole);
             let texels = b.texels_at(made[at as usize], place, size, Element::U32, 1)?;
             b.shows(&format!("texture-{at}"), texels, Element::U32, size[0]);

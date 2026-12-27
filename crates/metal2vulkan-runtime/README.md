@@ -2753,31 +2753,34 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   shadow (Render encoders), written at the first draw that reads through it where the texture
   still owns index `i`. It is a null descriptor otherwise, and no grant reaches it.
 - Three elements hold no object and stay null, and no shader reads them: element 65,536 of binding
-  0, element 131,071 of binding 1 (a texture takes at most 15 of its run's 16 level elements,
-  below) and element 0 of set 2. A write that names a view in one of those arrays ends with a null
-  at its array's (Known gaps of textures).
-- Binding 1's elements 65,536 to 131,071 are level elements, in 4,096 runs of 16. A function that
-  writes or reads a storage texture at a level other than the constant 0 (MSL
+  0, element 131,071 of binding 1 (the last of the one run that holds it, of which a texture takes
+  at most 15 of 16 elements, below) and element 0 of set 2. A write that names a view in one of
+  those arrays ends with a null at its array's (Known gaps of textures).
+- Binding 1's elements 65,536 to 131,071 are level elements, in runs of 1, 2, 4, 8 and 16. A
+  function that writes or reads a storage texture at a level other than the constant 0 (MSL
   `write(color, coord, lod)` or `read(coord, lod)` at a level it computes or reads) indexes a
   run: the first dispatch or draw that binds a texture of more than one level to such a slot
-  gives the texture a run and writes the run's elements, each a single-level storage view of one
-  of the texture's levels, in order from its first (a cube's level as the 2D array of its faces, a
-  texture view's from its own first level). A texture written through its storage alias (Known
-  gaps of textures) takes a run whatever its level count, at the first dispatch or draw that binds
-  it to a slot a function writes or reads through `access::read_write`, each element a view of
-  the alias, as its variant reaches such a slot through the run alone. The dispatch or draw pushes
-  the texture's level count and the run's first element, and an access at level `l` reads or
-  writes element `first + min(l, count - 1)` only where `l < count`: a write past the count is
-  dropped and a read there answers zeros, and no level reaches another texture's elements. Any
-  other texture of one level pushes its own index, and nil pushes count 0, so its writes are
-  dropped. A later bind of the texture makes nothing: it takes the texture's lock and
-  pushes the same two words. The run goes back once the texture is released and its work has
-  retired: its views are destroyed and its elements are null again
-  (`Gauges::level_elements`). A texture bound so when every run is held, or one of more than 15
-  levels, past the 16,384 texels a side every device answers, is `Limit::LevelElements`, and the
-  dispatch or draw does not run. No grant and no resource ID reaches the level elements.
-  `Metrics::level_field_commands` counts the dispatches and draws that push a texture's level
-  count, these and those of a function that asks `get_num_mip_levels` of a storage texture.
+  gives the texture the shortest run that holds its levels and writes the run's elements, each a
+  single-level storage view of one of the texture's levels, in order from its first (a cube's level
+  as the 2D array of its faces, a texture view's from its own first level). A texture written
+  through its storage alias (Known gaps of textures) takes a run whatever its level count, at the
+  first dispatch or draw that binds it to a slot a function writes or reads through
+  `access::read_write`, each element a view of the alias, as its variant reaches such a slot through
+  the run alone. The dispatch or draw pushes the texture's level count and the run's first element,
+  and an access at level `l` reads or writes element `first + min(l, count - 1)` only where `l <
+  count`: a write past the count is dropped and a read there answers zeros, and no level reaches
+  another texture's elements. Any other texture of one level pushes its own index, and nil pushes
+  count 0, so its writes are dropped. A later bind of the texture makes nothing: it takes the
+  texture's lock and pushes the same two words. The run goes back once the texture is released and
+  its work has retired: its views are destroyed and its elements are null again
+  (`Gauges::level_elements`), and it joins the free run beside it that it was cut from. So 32,760
+  textures of two levels hold runs at once, 16,380 of three or four, 8,190 of five to eight and
+  4,096 of nine to fifteen, or a mix. A texture bound so where no free run holds its levels, or one
+  of more than 15 levels, past the 16,384 texels a side every device answers, is
+  `Limit::LevelElements`, and the dispatch or draw does not run. No grant and no resource ID reaches
+  the level elements. `Metrics::level_field_commands` counts the dispatches and draws that push a
+  texture's level count, these and those of a function that asks `get_num_mip_levels` of a storage
+  texture.
 - A `get_num_mip_levels` of a `read_write` texture a function loads from an argument buffer is the
   level count of the sampled view the sampled array holds at the same element, a texture view's
   own over the view's levels. Every texture such a member may hold is made with `ShaderRead`
@@ -4386,8 +4389,8 @@ same colour with the larger mantissas.
   +0.8% at the median, inside the runs' spread; not measured on other cards. A `BGRA8Unorm`
   texture's on a device that aliases it (one whose
   `B8G8R8A8_UNORM` lacks the storage write without a format) is unmeasured, no such card in
-  the lab. A texture written through its alias holds one of the 4,096 runs of level elements while
-  it lives, so a dispatch or draw that binds one more when every run is held is
+  the lab. A texture written through its alias holds a run of level elements while
+  it lives, so a dispatch or draw that binds one more where no free run holds its levels is
   `Limit::LevelElements`.
 - Intel's Windows driver 101.2145 on the UHD Graphics 630 makes no such extended image for an
   8-bit sRGB texture made for shader writes. Its image format query for `R8G8B8A8_SRGB`, optimal

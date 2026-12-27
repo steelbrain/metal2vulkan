@@ -4198,8 +4198,8 @@ counted! {
     lod_clamp_variants: u64 = LodClampVariants,
     /// Runs of set 1's level elements textures hold, each a texture's single-level storage views
     /// from its first bind to a slot written or read at a level other than the constant 0 until it
-    /// is released and its work retired: at most 4,096
-    /// ([`Limit::LevelElements`](crate::Limit::LevelElements)).
+    /// is released and its work retired: at most 4,096 of textures of 9 to 15 levels, and 32,760 of
+    /// textures of two ([`Limit::LevelElements`](crate::Limit::LevelElements)).
     level_elements: u64 = LevelElements,
     /// `VkPipeline`s.
     pipelines: u64 = Pipelines,

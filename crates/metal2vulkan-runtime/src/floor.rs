@@ -482,8 +482,9 @@ pub(crate) const TEXTURES: u32 = 65_536;
 /// against the storage-image limits beside the arrays a resource ID reaches.
 pub(crate) const LEVEL_ELEMENTS: u32 = 65_536;
 
-/// The elements of one run of [`LEVEL_ELEMENTS`]: a texture's levels, at most the 15 of the
-/// largest texture a device answers (16,384 texels a side), then a null; so 4,096 runs.
+/// The elements of the longest run of [`LEVEL_ELEMENTS`]: a texture's levels, at most the 15 of the
+/// largest texture a device answers (16,384 texels a side), then a null. A texture of fewer levels
+/// takes a shorter run (`crate::arrays`' `LevelRuns`).
 pub(crate) const LEVEL_RUN: u32 = 16;
 
 /// Optional tail elements past `2 * TEXTURES` in set 1 for unswizzled `[[color(n)]]` fetches.

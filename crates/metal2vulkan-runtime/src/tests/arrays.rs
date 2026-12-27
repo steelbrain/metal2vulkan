@@ -4,6 +4,8 @@
 //!   0, an empty range and one past the class's are
 //!   `Limit::IndexRange`. An index granted already is `Refusal::IndicesGranted`, of any range that
 //!   holds it.
+//! - A texture's run of level elements is the shortest that holds its levels, and runs of mixed
+//!   lengths, given back in any order, leave the elements whole.
 //! - Under a device cfg, on every device of the cfg's kind, the device writes every element of
 //!   set 1 its default at creation, and holds two `VkSampler`s for it; grants work through the
 //!   device; `Device::new`, and making and destroying a second set 1, are timed and reported,
@@ -21,7 +23,7 @@
 //!   where asked, again asked hands back the same set (the gauge reads 1), and none is left once
 //!   the device drops; set 2's pool and set are measured, device and host bytes, and reported.
 
-use crate::arrays::Grants;
+use crate::arrays::{Grants, LevelRuns, STORAGE_NULL};
 use crate::error::{Error, Limit, Refusal};
 use crate::IndexClass;
 
@@ -97,6 +99,67 @@ fn an_index_has_one_grant_at_a_time() {
         .grant(IndexClass::Texture, 10, 5)
         .expect("another class's grant");
     grants.grant(class, 15, 1).expect("the next index");
+}
+
+/// How many textures of a level count hold runs at once, no run meets another or holds the null
+/// element of a texture of fewer than 16 levels, and the elements are whole again after gives in
+/// orders of their own: runs of mixed lengths, given back out of order twice over, leave as many
+/// runs of the longest as a new set has.
+#[test]
+fn runs_of_level_elements_split_and_join() {
+    let filled = |runs: &mut LevelRuns, levels: &mut dyn FnMut(usize) -> u32| {
+        let mut held: Vec<(u32, u32)> = Vec::new();
+        loop {
+            let levels = levels(held.len());
+            match runs.take(levels) {
+                Some(first) => held.push((first, levels)),
+                None => return held,
+            }
+        }
+    };
+    let whole = |runs: &mut LevelRuns| {
+        let held = filled(runs, &mut |_| 15);
+        assert_eq!(held.len(), 4096);
+        held.into_iter().for_each(|(first, n)| runs.give(first, n));
+    };
+    let mut runs = LevelRuns::new();
+    for (levels, count) in [(1, 65_520), (2, 32_760), (3, 16_380), (8, 8190), (9, 4096)] {
+        let held = filled(&mut runs, &mut |_| levels);
+        assert_eq!(held.len(), count, "{levels} levels");
+        for (first, levels) in held {
+            runs.give(first, levels);
+        }
+        whole(&mut runs);
+    }
+    // A step of 7 through the counts 1 to 15, so neighbours differ.
+    let mixed = &mut |at: usize| 1 + (at as u32 * 7) % 15;
+    let mut held = filled(&mut runs, mixed);
+    let mut taken = vec![false; 65_536];
+    for &(first, levels) in &held {
+        let last = first + levels - 1;
+        assert!(first >= 65_536 && last < STORAGE_NULL, "{first} {levels}");
+        for element in first..=last {
+            let taken = &mut taken[element as usize - 65_536];
+            assert!(!std::mem::replace(taken, true), "{element} twice");
+        }
+    }
+    // Every third goes, the rest is filled up again, and all go from the middle outward.
+    let mut at = 0;
+    held.retain(|&(first, levels)| {
+        at += 1;
+        let keep = at % 3 != 0;
+        if !keep {
+            runs.give(first, levels);
+        }
+        keep
+    });
+    held.extend(filled(&mut runs, mixed));
+    let middle = held.len() / 2;
+    let (low, high) = held.split_at(middle);
+    for &(first, levels) in low.iter().rev().chain(high) {
+        runs.give(first, levels);
+    }
+    whole(&mut runs);
 }
 
 /// Every `vkUpdateDescriptorSets` call of the product's sources is one of these: set 1's fill,

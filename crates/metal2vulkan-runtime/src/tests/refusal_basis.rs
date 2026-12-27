@@ -17,7 +17,7 @@ fn each_refusal_enum_answers_its_declared_basis() {
     assert_eq!(Gap::ImageblockLength.basis(), Ours);
     assert_eq!(Refusal::MemorylessView.basis(), MetalMeasured);
     assert_eq!(Limit::LodClampVariants { max: 4000 }.basis(), Ours);
-    assert_eq!(Limit::LevelElements { max: 4096 }.basis(), Ours);
+    assert_eq!(Limit::LevelElements { max: 65_536 }.basis(), Ours);
     let overlapping = Limit::OverlappingCopy {
         size: 1 << 20,
         shift: 1,
@@ -32,7 +32,10 @@ fn each_refusal_enum_answers_its_declared_basis() {
 fn an_error_answers_the_basis_of_what_it_carries() {
     let cases = [
         (Error::Refused(Refusal::Committed), Some(MetalDocumented)),
-        (Error::Limit(Limit::LevelElements { max: 4096 }), Some(Ours)),
+        (
+            Error::Limit(Limit::LevelElements { max: 65_536 }),
+            Some(Ours),
+        ),
         (Error::Unsupported(Gap::ImageblockLength), Some(Ours)),
         (Error::NoDirectDriverLoading, Some(Device)),
         (Error::translation(Translator::Cancelled), None),

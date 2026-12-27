@@ -2177,7 +2177,7 @@ impl Pool {
                 Free::TextureIndex(..)
                     | Free::TexelIndex(..)
                     | Free::SamplerIndex(..)
-                    | Free::LevelElements(_)
+                    | Free::LevelElements(..)
             )
         {
             return crate::reaper::free(core, object);
@@ -3845,7 +3845,7 @@ pub(crate) fn run(core: Arc<Core>) {
                 Free::TextureIndex(..)
                 | Free::TexelIndex(..)
                 | Free::SamplerIndex(..)
-                | Free::LevelElements(_) => crate::reaper::free(&core, object),
+                | Free::LevelElements(..) => crate::reaper::free(&core, object),
                 _ => core.reaper.give(Job::Free(object)),
             }
             core.counters.fall(Gauge::ReleasesWaiting);

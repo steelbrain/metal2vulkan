@@ -41,7 +41,7 @@ Its limits, measured rather than asserted:
 | of those exercised, a case reaching it loosens some site | 416 |
 | case modules | 454 |
 | committed recordings | 3628 |
-| of those, our side answers nothing of the case on any venue | 154 |
+| of those, our side answers nothing of the case on any venue | 153 |
 | distinct SDK items the Metal leg reaches, of any status | 1062 |
 | of those, reached only where this cannot name the family | 0 |
 
@@ -477,7 +477,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `copies_between_draws` | 1 | 1 | 0 | every field | 211 |
 | `copy_offsets` | 1 | 1 | 0 | every field | 109 |
 | `copy_out_strides` | 1 | 1 | 0 | every field | 109 |
-| `counted_limits` | 7 | 7 | 2 | every field | 250 |
+| `counted_limits` | 7 | 7 | 1 | every field | 250 |
 | `cube_reads` | 2 | 2 | 0 | every field | 115 |
 | `debug_info_library` | 2 | 2 | 0 | every field | 107 |
 | `decoder_outputs` | 4 | 4 | 0 | every field | 124 |

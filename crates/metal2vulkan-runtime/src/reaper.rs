@@ -103,9 +103,9 @@ pub(crate) enum Free {
     /// A dropped texture's view beside its own: of its image's shadow, of the stencil beside its
     /// depth, or of its alpha plane over a surface (`crate::texture`'s `Planes`).
     SideView(vk::ImageView),
-    /// A released texture's run of set 1's level elements, by its first element
-    /// (`Arrays::vacate_levels`).
-    LevelElements(u32),
+    /// A released texture's run of set 1's level elements, by its first element, and the levels it
+    /// was taken for (`Arrays::vacate_levels`).
+    LevelElements(u32, u32),
     /// A dropped texture's single-level storage views, which its run of level elements held.
     LevelViews(Vec<vk::ImageView>),
     /// A dropped swizzled target's fetch-tail element and unswizzled attachment-fetch view.
@@ -348,8 +348,8 @@ pub(crate) fn free(core: &Core, object: Free) {
         Free::SideView(view) => unsafe { device.destroy_image_view(view, None) },
         // SAFETY: no pending work reads the run: every command buffer that bound the texture held
         // it until it retired, and no resource ID reaches the run.
-        Free::LevelElements(first) => unsafe {
-            (core.arrays).vacate_levels(device, &core.counters, first)
+        Free::LevelElements(first, levels) => unsafe {
+            (core.arrays).vacate_levels(device, &core.counters, (first, levels))
         },
         Free::LevelViews(views) => {
             // SAFETY: as above; the run's elements are null.

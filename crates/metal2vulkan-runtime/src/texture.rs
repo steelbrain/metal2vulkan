@@ -612,6 +612,8 @@ struct Answered {
 /// ([`Texture::ycbcr_store_run`]), which go with their images.
 pub(crate) struct LevelRun {
     first: u32,
+    /// The levels it was taken for (`Arrays::place_levels`).
+    levels: u32,
     views: Vec<vk::ImageView>,
     /// Of a texture written through its storage alias, whether its storage element names the
     /// first of the views ([`TextureObject::stores_by_handle`]).
@@ -2720,8 +2722,14 @@ impl Drop for TextureInner {
         // A converted texture's store run likewise, whose elements hold its planes' own storage
         // views: those go with the images, the chroma plane's, which the planes keep, after them.
         let store = (self.planes.as_mut()).and_then(|planes| planes.store_run.take());
-        for LevelRun { first, views, .. } in levels.into_iter().chain(store) {
-            core.pool.release(core, Free::LevelElements(first));
+        for run in levels.into_iter().chain(store) {
+            let LevelRun {
+                first,
+                levels,
+                views,
+                ..
+            } = run;
+            core.pool.release(core, Free::LevelElements(first, levels));
             if !views.is_empty() {
                 core.pool.release(core, Free::LevelViews(views));
             }
@@ -9718,7 +9726,7 @@ impl Texture {
     /// kept for its life: its drop gives the run back before its images' views go.
     ///
     /// Err: [`Gap::YCbCrPlanes`] of [`YCbCrPlanesGap::RenderTarget`] for a texture without a
-    /// converted store; [`Limit::LevelElements`] where every run is held.
+    /// converted store; [`Limit::LevelElements`] where no run of two elements is free.
     pub(crate) fn ycbcr_store_run(&self) -> Result<u32, Error> {
         let inner = &self.inner;
         let gap = || {
@@ -9736,13 +9744,15 @@ impl Texture {
             let [Some(luma), Some(chroma)] = views else {
                 return Err(gap());
             };
-            let (core, planes) = (&inner.core, [luma, chroma]);
+            let (core, planes, levels) = (&inner.core, [luma, chroma], 2);
             // SAFETY: each view is live, of the device and of a plane's image, at home in the
             // general layout, until the texture's drop gives back the run before its images go.
-            let first =
-                unsafe { (core.arrays).place_levels(&core.device, &core.counters, &planes)? };
+            let first = unsafe {
+                (core.arrays).place_levels(&core.device, &core.counters, levels, &planes)?
+            };
             Ok(LevelRun {
                 first,
+                levels,
                 views: Vec::new(),
                 stored: Made::default(),
             })
@@ -12932,8 +12942,8 @@ pub(crate) trait TextureObject {
     /// that binds it to a slot written or read at a level other than the constant 0, or through
     /// its alias, and given back as it goes; a later bind makes nothing.
     ///
-    /// Err: [`Limit::LevelElements`] where every run is held, or it has as many levels as a run,
-    /// whose last element stays null (`crate::arrays::STORAGE_NULL`);
+    /// Err: [`Limit::LevelElements`] where no free run holds its levels, or it has 16, as many as
+    /// the longest run, whose last element stays null (`crate::arrays::STORAGE_NULL`);
     /// [`Error::Vulkan`] where a view cannot be made.
     fn hold_levels(&self) -> Result<(), Error> {
         self.level_run().map(drop)
@@ -12979,7 +12989,7 @@ pub(crate) trait TextureObject {
         let run = inner.levels.ensure(|| {
             if levels >= crate::floor::LEVEL_RUN {
                 return Err(Error::Limit(Limit::LevelElements {
-                    max: crate::floor::LEVEL_ELEMENTS / crate::floor::LEVEL_RUN,
+                    max: crate::floor::LEVEL_ELEMENTS,
                 }));
             }
             let views = match inner.stores() || aliased {
@@ -12990,9 +13000,13 @@ pub(crate) trait TextureObject {
             // SAFETY: each view is live, of the device and of the texture's image, which is in the
             // general layout whenever work uses its storage views, until the texture's drop gives
             // back the run before its views.
-            match unsafe { (core.arrays).place_levels(&core.device, &core.counters, &views) } {
+            let placed = unsafe {
+                (core.arrays).place_levels(&core.device, &core.counters, levels, &views)
+            };
+            match placed {
                 Ok(first) => Ok(LevelRun {
                     first,
+                    levels,
                     views,
                     stored: Made::default(),
                 }),

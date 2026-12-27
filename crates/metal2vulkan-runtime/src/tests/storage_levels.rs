@@ -15,10 +15,11 @@
 //!   takes one run, and twenty binds after them make none.
 //! - Draws at levels 1 and 2, then 5, through the fragment function write texel `(0, 0)` of levels
 //!   1 and 2 and nothing else.
-//! - 4,097 textures of two levels, each bound to the kernel in one command buffer: the 4,097th's
-//!   dispatch is `Limit::LevelElements { max: 4096 }`, holding no run; once the first texture is
-//!   released and its command buffer has retired, the 4,097th's dispatch runs. Every run is back
-//!   once the device is gone ([`each_device`]'s gauges).
+//! - Textures of 2, 9, 3 and 5 levels in turn, each bound to the kernel, until a dispatch is
+//!   `Limit::LevelElements`, holding no run; a third of them released, and their runs filled by
+//!   textures of other counts; and every one released, after which 4,096 textures of nine levels
+//!   have runs and the next is refused, so no run stays cut. Every run is back once the device is
+//!   gone ([`each_device`]'s gauges).
 //! - `Metrics::level_field_commands` counts each dispatch and draw that pushes a texture's level
 //!   fields: one dispatch of the writing kernel, then one of a kernel that stores
 //!   `get_num_mip_levels` of a `texture2d<float, write>` (which answers 4), each one more; and the
@@ -438,54 +439,69 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
             let counters = device.counters();
             let runs = || counters.gauges().level_elements;
             let state = state(name, &device, &library);
-            let _grant = (device.grant_indices(IndexClass::Texture, 1, 4097))
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 20_000))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 2, 2);
-            d.mipmap_level_count = 2;
-            d.usage = TextureUsage::SHADER_WRITE;
-            d.storage_mode = StorageMode::Private;
-            let mut textures: Vec<Texture> = (1..=4097)
-                .map(|index| {
-                    (device.new_texture(&d, Some(index)))
-                        .unwrap_or_else(|error| panic!("{name}: texture {index}: {error}"))
-                })
-                .collect();
             let queue = device.new_command_queue(2).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Concurrent))
+            let mut next = 1;
+            // Dispatches over new textures, of the level counts of `chains` in turn, until one is
+            // refused: those whose dispatches ran, which have all retired.
+            let mut filled = |chains: &[u32]| {
+                let before = runs();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer
+                    .compute_command_encoder(DispatchType::Concurrent))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            (encoder.set_compute_pipeline_state(&state))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            for (at, texture) in textures[..4096].iter().enumerate() {
-                (dispatch(&mut encoder, Some(texture), 1, 1))
-                    .unwrap_or_else(|error| panic!("{name}: texture {}: {error}", at + 1));
-            }
-            assert_eq!(runs(), 4096, "{name}");
-            match dispatch(&mut encoder, Some(&textures[4096]), 1, 1) {
-                Err(Error::Limit(limit)) => {
-                    assert_eq!(limit, Limit::LevelElements { max: 4096 }, "{name}")
+                (encoder.set_compute_pipeline_state(&state))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let mut textures: Vec<Texture> = Vec::new();
+                for &levels in chains.iter().cycle() {
+                    let (pixel, kind) = (PixelFormat::RGBA8Unorm, TextureType::Type2D);
+                    let mut d = TextureDescriptor::new(kind, pixel, 256, 1);
+                    d.mipmap_level_count = levels;
+                    d.usage = TextureUsage::SHADER_WRITE;
+                    d.storage_mode = StorageMode::Private;
+                    let texture = (device.new_texture(&d, Some(next)))
+                        .unwrap_or_else(|error| panic!("{name}: texture {next}: {error}"));
+                    next += 1;
+                    match dispatch(&mut encoder, Some(&texture), 1, 1) {
+                        Ok(()) => textures.push(texture),
+                        Err(Error::Limit(limit)) => {
+                            let max = 65_536;
+                            assert_eq!(limit, Limit::LevelElements { max }, "{name}");
+                            break;
+                        }
+                        Err(error) => panic!("{name}: texture {next}: {error}"),
+                    }
                 }
-                other => panic!("{name}: the 4,097th texture's dispatch: {other:?}"),
-            }
-            assert_eq!(runs(), 4096, "{name}: the refused dispatch holds no run");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
-            drop(command_buffer);
-            drop(textures.remove(0));
-            within("the first texture's run", || runs() == 4095);
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Concurrent))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            (encoder.set_compute_pipeline_state(&state))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            (dispatch(&mut encoder, Some(&textures[4095]), 1, 1))
-                .unwrap_or_else(|error| panic!("{name}: the 4,097th texture, again: {error}"));
-            assert_eq!(runs(), 4096, "{name}");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
-            drop(command_buffer);
-            drop(textures);
+                let held = runs() - before;
+                assert_eq!(
+                    held,
+                    textures.len() as u64,
+                    "{name}: a refused one has none"
+                );
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                textures
+            };
+            // Four textures of these counts take 2, 16, 4 and 8 elements.
+            let mut textures = filled(&[2, 9, 3, 5]);
+            let mixed = textures.len();
+            assert!((8700..8800).contains(&mixed), "{name}: {mixed}");
+            let mut at = 0;
+            textures.retain(|_| {
+                at += 1;
+                at % 3 != 0
+            });
+            within("a third's return", || runs() == textures.len() as u64);
+            let again = filled(&[3, 2, 9]);
+            assert!(again.len() > 1000, "{name}: {}", again.len());
+            drop((again, textures));
             within("every run's return", || runs() == 0);
+            // Whole again: as many runs of the longest as a new device has.
+            let longest = filled(&[9]);
+            assert_eq!(longest.len(), 4096, "{name}");
+            drop(longest);
+            within("every run's return, again", || runs() == 0);
         });
     }
 }
