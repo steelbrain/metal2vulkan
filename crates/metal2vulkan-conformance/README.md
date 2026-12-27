@@ -127,6 +127,10 @@ the replay's to find, and it leaves out the sites whose known-gaps row lists sev
 the venue, the values a case leaves unchecked, and the cases whose answers vary by design
 (`Case::answers_vary`).
 
+Where a `loses` row of the known gaps names the case and the device (below), up to two answers of a case
+that differ in one or two words of a look, at words no other answer differed at, are printed as `lost
+colour write`, counted, and do not fail the command. A third, or a word that differs twice, does.
+
 ## Does it answer the same with its work cut?
 
 The runtime may be asked for the same work in other pieces than a case makes: a consumer goes on with

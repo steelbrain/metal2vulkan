@@ -2,7 +2,7 @@
 
 use super::{Answered, Held, Repeats};
 use crate::allowance::{Allowance, Justification, Loosening};
-use crate::transcript::{Node, Observed, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Node, Observed, Sites, Value};
 use std::time::Duration;
 
 /// An answer whose one site read `counted`.
@@ -72,6 +72,72 @@ fn an_unchecked_value_may_move_and_a_loosened_one_may_not() {
     };
     assert!(steady(Loosening::Unchecked));
     assert!(!steady(Loosening::Absolute(5.0)));
+}
+
+/// The report of a case that answered each of `answers`, four words, a second apart, on a venue whose
+/// driver may lose a colour write of it where `loses` holds.
+fn pictures(loses: bool, answers: &[[u32; 4]]) -> Repeats {
+    let picture = |words: &[u32; 4]| {
+        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let layout = ByteLayout::buffer(0, bytes.len() as u64, Element::U32);
+        let mut sites = Sites::new();
+        sites.push(Node::leaf("picture", Observed::bytes(bytes, layout)));
+        Answered {
+            ours: sites.finish(),
+            abort: None,
+        }
+    };
+    let mut held =
+        Held::new("one-case", picture(&answers[0]), Vec::new(), Vec::new()).losing(loses);
+    for (at, words) in (1..).zip(&answers[1..]) {
+        held.observe(Duration::from_secs(at), &picture(words));
+    }
+    Repeats {
+        venue: "stub".to_owned(),
+        devices: 1,
+        held: vec![held],
+    }
+}
+
+/// On a venue whose driver loses colour writes now and then, an answer that differs as a lost write
+/// does is counted and is no move, the first answer's own loss too. A word that differs twice, a third
+/// such answer, three words of one and any other venue are moves.
+#[test]
+fn a_colour_write_the_driver_lost_is_counted_and_nothing_else_passes_for_one() {
+    const RIGHT: [u32; 4] = [1, 2, 3, 4];
+    const LOST: [u32; 4] = [1, 9, 3, 4];
+    const ELSEWHERE: [u32; 4] = [1, 2, 9, 4];
+    const LAST: [u32; 4] = [1, 2, 3, 9];
+    for (answers, lost) in [
+        (&[RIGHT, RIGHT, LOST, RIGHT][..], "\n1 lost colour write\n"),
+        (
+            &[RIGHT, RIGHT, LOST, RIGHT, ELSEWHERE],
+            "\n2 lost colour writes\n",
+        ),
+        (&[LOST, RIGHT, RIGHT, RIGHT], "\n1 lost colour write\n"),
+        (&[RIGHT, LOST, RIGHT, RIGHT], "\n2 lost colour writes\n"),
+    ] {
+        let repeats = pictures(true, answers);
+        let told = repeats.render();
+        assert!(repeats.is_steady(), "{answers:?}: {told}");
+        assert!(told.contains(lost), "{answers:?}: {told}");
+        assert!(
+            told.starts_with("lost colour write: one-case: the device "),
+            "{told}"
+        );
+        assert!(!pictures(false, answers).is_steady(), "{answers:?}");
+    }
+    for answers in [
+        &[RIGHT, RIGHT, LOST, LOST][..],
+        &[RIGHT, RIGHT, LOST, RIGHT, LOST],
+        &[RIGHT, LOST, RIGHT, LOST, RIGHT],
+        &[RIGHT, RIGHT, LOST, ELSEWHERE, LAST],
+        &[RIGHT, RIGHT, [9, 9, 9, 4]],
+    ] {
+        assert!(!pictures(true, answers).is_steady(), "{answers:?}");
+    }
+    let steady = pictures(true, &[RIGHT, RIGHT]).render();
+    assert!(steady.starts_with("0 lost colour writes\n"), "{steady}");
 }
 
 /// A case whose answers vary by design records more runs than a settled one: its recording is the
