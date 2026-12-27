@@ -338,21 +338,21 @@ jobs:
       # The runtime's device tests again, the build step's archive, with llvmpipe at 128-bit vectors
       # (LP_NATIVE_VECTOR_WIDTH=128): the width arm64 lavapipe runs at, where a fragment or compute
       # subgroup is 4 lanes. GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 takes AVX away from llvmpipe, so 128
-      # bits is its default width too. It takes F16C away as well, so lavapipe offers no
-      # shaderFloat16 here and these tests run the forms a device without it takes; and Mesa 26.2.4
-      # then answers a NaN test of an unpacked half wrongly, or crashes on it, which is Mesa's fault
-      # and not theirs. Without the override, each shader compile stores the default (256) and
-      # then the asked width in one global variable with no lock (Mesa 26.2.4,
+      # bits is its default width too. It takes F16C away as well, so lavapipe offers no shaderFloat16
+      # here and these tests run the forms a device without it takes; and Mesa 26.2.4 then answers a NaN
+      # test of a value widened from half, which `pow` makes, wrongly, or crashes on it, which is
+      # Mesa's fault and not theirs. Without the override, each shader compile stores the default
+      # (256) and then the asked width in one global variable with no lock (Mesa 26.2.4,
       # lp_build_init_native_width), and a shader another thread builds at that moment can mix both:
-      # it reads wrong texels, or LLVM crashes on it. One test runs on its own without the override,
-      # with AVX: without AVX, LLVM crashes each time llvmpipe compiles for it, while it folds a
-      # constant address. The leg's Mesa shader caches are in a directory of its own in the
-      # workspace, which the step empties before it runs, one cache for each form: llvmpipe keys its
-      # disk cache without the vector width (Mesa 26.2.4), so a cache it shared with a 256-bit run
-      # would hand a 128-bit shader a 256-bit texture function, and the step does not lean on the
-      # Rust cache action's cleanup of target/ to start it empty. vulkaninfo's device name and
-      # subgroup sizes are printed first, and the step fails unless they show 128 bits and subgroups
-      # of 4.
+      # it reads wrong texels, or LLVM crashes on it. Two tests run on their own without the override,
+      # with AVX. Without it, LLVM crashes each time llvmpipe compiles for the first, while it folds a
+      # constant address; the second's kernel also holds a half `pow`, and so Mesa's fault above.
+      # The leg's Mesa shader caches are in a directory of its own in the workspace, which the step
+      # empties before it runs, one cache for each form: llvmpipe keys its disk cache without the
+      # vector width (Mesa 26.2.4), so a cache it shared with a 256-bit run would hand a 128-bit
+      # shader a 256-bit texture function, and the step does not lean on the Rust cache action's
+      # cleanup of target/ to start it empty. vulkaninfo's device name and subgroup sizes are printed
+      # first, and the step fails unless they show 128 bits and subgroups of 4.
       - name: Test the runtime on the CPU Vulkan ICD at 128-bit vectors (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -366,9 +366,11 @@ jobs:
           grep -q 'deviceName *= llvmpipe .*128 bits' "$out/vulkaninfo-128.txt"
           grep -Eq 'maxSubgroupSize *= 4$' "$out/vulkaninfo-128.txt"
           echo "$(wc -l < "$out/device-tests-runtime") runtime device tests at 128-bit vectors"
-          avx='test(=tests::extended_range::on_device::every_device_renders_extended_range_targets_as_metal_stores_them)'
+          avx='test(=tests::extended_range::on_device::every_device_renders_extended_range_targets_as_metal_stores_them)
+          test(=tests::powr_of_zero_and_below::on_device::every_device_answers_a_half_powr_of_zero_and_below_as_metal_does)'
           grep -vF "$avx" "$out/device-tests-runtime" > "$out/device-tests-128"
           grep -F "$avx" "$out/device-tests-runtime" > "$out/device-tests-128-avx"
+          test "$(wc -l < "$out/device-tests-128-avx")" = 2
           scripts/lavapipe-image/lavapipe-image nextest --write "$cache" --env LP_NATIVE_VECTOR_WIDTH=128 \
             --env GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 --env MESA_SHADER_CACHE_DIR="$cache" "$out/cpu-icd.tar.zst" "$out/device-tests-128" --no-fail-fast
           scripts/lavapipe-image/lavapipe-image nextest --write "$cache" --env LP_NATIVE_VECTOR_WIDTH=128 \
