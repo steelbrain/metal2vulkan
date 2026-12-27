@@ -121,7 +121,7 @@ impl Instance {
     ) -> Result<Instance, Error> {
         let loading = lock(&LOADING);
         // SAFETY: the loader is loaded.
-        let loader = names(unsafe { entry.enumerate_instance_extension_properties(None) })?;
+        let loader = unsafe { listed(&entry, EXTENSIONS) }?;
         let mut offered = Vec::new();
         for &driver in drivers {
             // SAFETY: by the caller, a driver's `vkGetInstanceProcAddr`, which answers the global
@@ -132,9 +132,7 @@ impl Instance {
                 })
             };
             // SAFETY: the driver is loaded, by the caller.
-            offered.extend(names(unsafe {
-                own.enumerate_instance_extension_properties(None)
-            })?);
+            offered.extend(unsafe { listed(&own, EXTENSIONS) }?);
         }
         let names = enabled(&loader, &offered, extensions, !drivers.is_empty())?;
         let pointers: Vec<*const c_char> = names.iter().map(|name| name.as_ptr()).collect();
@@ -186,9 +184,14 @@ impl Instance {
     /// `MTLCopyAllDevices`: the physical devices in the loader's order. The floor is checked when
     /// one is opened ([`Device::new`](crate::Device::new)), not here.
     pub fn physical_devices(&self) -> Result<Vec<PhysicalDevice>, Error> {
-        // SAFETY: the instance is live.
-        let handles = unsafe { self.shared.instance.enumerate_physical_devices() }
-            .map_err(Error::vulkan("vkEnumeratePhysicalDevices"))?;
+        let instance = &self.shared.instance;
+        let handles = whole(PHYSICAL_DEVICES, |count, handles| {
+            // SAFETY: the instance is live, and the buffer holds the count's handles.
+            unsafe {
+                (instance.fp_v1_0().enumerate_physical_devices)(instance.handle(), count, handles)
+            }
+        })
+        .map_err(Error::vulkan("vkEnumeratePhysicalDevices"))?;
         Ok(handles
             .into_iter()
             .map(|raw| PhysicalDevice {
@@ -265,13 +268,59 @@ unsafe fn load(path: Option<&Path>) -> Result<ash::Entry, ash::LoadingError> {
     }
 }
 
-/// The names of the instance extensions `listed` holds.
-fn names(listed: Result<Vec<vk::ExtensionProperties>, vk::Result>) -> Result<Vec<CString>, Error> {
-    let listed = listed.map_err(Error::vulkan("vkEnumerateInstanceExtensionProperties"))?;
+/// The entries of the first buffer the instance extensions are listed into: more than a loader and
+/// its drivers list, so the listing is one call.
+const EXTENSIONS: usize = 256;
+/// The handles of the first buffer the physical devices are listed into.
+const PHYSICAL_DEVICES: usize = 16;
+
+/// The names of the instance extensions `entry` lists, through a first buffer of `room` entries
+/// ([`whole`]).
+///
+/// # Safety
+///
+/// `entry` is a loader's, or a driver's, which stays loaded through the call.
+pub(crate) unsafe fn listed(entry: &ash::Entry, room: usize) -> Result<Vec<CString>, Error> {
+    let listed: Vec<vk::ExtensionProperties> = whole(room, |count, properties| {
+        // SAFETY: the loader is loaded, by the caller, no layer is named, and the buffer holds the
+        // count's entries.
+        unsafe {
+            (entry.fp_v1_0().enumerate_instance_extension_properties)(
+                std::ptr::null(),
+                count,
+                properties,
+            )
+        }
+    })
+    .map_err(Error::vulkan("vkEnumerateInstanceExtensionProperties"))?;
     Ok((listed.iter())
         .filter_map(|properties| properties.extension_name_as_c_str().ok())
         .map(CStr::to_owned)
         .collect())
+}
+
+/// The whole list `list` writes, a Vulkan enumeration given a buffer's count and its entries: one
+/// call where a buffer of `room` entries holds it, and another with twice the room after each that
+/// answers `VK_INCOMPLETE`. The count is not asked first, as that is a call of its own, and the
+/// loader goes through every installed driver at each: it opens and closes them all to list the
+/// instance extensions, half a second for two calls where NVIDIA's driver is installed without its
+/// card.
+fn whole<T: Clone + Default>(
+    room: usize,
+    mut list: impl FnMut(&mut u32, *mut T) -> vk::Result,
+) -> Result<Vec<T>, vk::Result> {
+    let mut entries = vec![T::default(); room];
+    loop {
+        let mut count = entries.len() as u32;
+        match list(&mut count, entries.as_mut_ptr()) {
+            vk::Result::SUCCESS => {
+                entries.truncate(count as usize);
+                return Ok(entries);
+            }
+            vk::Result::INCOMPLETE => entries.resize(2 * entries.len(), T::default()),
+            error => return Err(error),
+        }
+    }
 }
 
 /// The instance extensions instance creation enables: the floor's, then each of the optional
