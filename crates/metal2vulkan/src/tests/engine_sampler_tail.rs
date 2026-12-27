@@ -124,6 +124,41 @@ const READ_THEN_STORE: &str = "%r = call { <4 x float>, i8 } @air.read_texture_2
   %v = extractvalue { <4 x float>, i8 } %r, 0
   store <4 x float> %v, ptr addrspace(1) %out, align 16";
 
+/// A read after two arms whose sampler is chosen between the arms' own read samplers, as Metal's
+/// optimizer leaves two arms that read alike, by a PHI and by a `select`, and through a loop's PHI
+/// that starts undefined, is a read through the read sampler, and names no sampler.
+#[test]
+fn a_choice_among_read_samplers_is_the_read_sampler() {
+    let read = |at: &str| {
+        format!(
+            "%r = call {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) {at}, <2 x i32> zeroinitializer, <2 x i32> zeroinitializer, i32 0, i32 0)
+  %v = extractvalue {{ <4 x float>, i8 }} %r, 0
+  store <4 x float> %v, ptr addrspace(1) %out, align 16"
+        )
+    };
+    let own = "%own = call ptr addrspace(2) @air.get_read_sampler()";
+    let phi = format!(
+        "%m = phi ptr addrspace(2) [ %rs, %entry ], [ %own, %then ]
+  {}",
+        read("%m")
+    );
+    let select = format!(
+        "%m = phi ptr addrspace(2) [ undef, %entry ], [ %own, %then ]
+  %u = select i1 %c, ptr addrspace(2) %m, ptr addrspace(2) %rs
+  {}",
+        read("%u")
+    );
+    for (name, merge) in [("phi", phi), ("select", select)] {
+        let bc = assemble(&other_block_kernel(own, &merge));
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{name} {stem}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{name} {stem}: L3: {e}"));
+            let reads = uses(&a, "texture.read") + uses(&a, "texture.read_clamped");
+            assert_eq!(reads, 1, "{name} {stem}");
+        }
+    }
+}
+
 /// A read in another block compiles; a sample through the read sampler, a select of it, and a phi
 /// of it, each in another block, are refused `Lowering(Sampler)` where they are selected (the read
 /// sampler samples nothing and has no handle index).

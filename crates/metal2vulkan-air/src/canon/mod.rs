@@ -114,7 +114,9 @@
 //!    (`addresses`). **Interpolants chosen at run time**: in a fragment function, an interpolation
 //!    function whose interpolant is a `select` or a PHI of the entry's, or loaded from thread
 //!    memory that holds them, reads each it may be, and a `select` over which it is takes the
-//!    answer (`interpolant_choice`). **Program-scope bindings**: each load of the pointer or handle
+//!    answer (`interpolant_choice`). **Read samplers**: a PHI or `select` whose every side is
+//!    `air.get_read_sampler`'s answer is that answer (`read_sampler`). **Program-scope
+//!    bindings**: each load of the pointer or handle
 //!    the global of a bound buffer, texture, sampler or threadgroup memory holds becomes a read of
 //!    the entry's parameter of that argument, its own or one appended (`global_binding`). **Global
 //!    built-in variables**: each `air.get_*` read of a program-scope built-in becomes a read of a
@@ -189,6 +191,7 @@ mod prune;
 mod rate_map;
 pub mod rate_map_data;
 mod reach;
+mod read_sampler;
 mod reads;
 mod recursion;
 mod renumber;
@@ -889,6 +892,8 @@ pub fn specialize_dynamic(
     } else {
         body
     };
+    // A choice among read samplers is the read sampler.
+    let body = read_sampler::expand(body, &parts, m)?;
     // A simdgroup reduction before a discard that Metal's compiler moves past it is placed after
     // the discard, where the fragment lowering gives Metal's lanes.
     let body = if matches!(ep.stage, Stage::Fragment { .. }) {

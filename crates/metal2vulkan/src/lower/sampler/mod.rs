@@ -36,9 +36,10 @@
 //! **The read sampler** (`air.get_read_sampler`) is what Metal's front end passes as the sampler
 //! operand of a texture `read`, which ignores it: it denotes no sampler state and carries no
 //! runtime value, so its strategy yields none ([`SamplerStrategy::ReadSampler`]) and it is never
-//! carried between blocks. A `read` in any block may use it; every other use (a sample, gather, or
-//! LOD query through it, a merge, a store) is refused where it is selected, so no emitted
-//! instruction reads it.
+//! carried between blocks. A `read` in any block may use it, and canonicalization made a choice
+//! among read samplers alone the read sampler; every other use (a sample, gather, or LOD query
+//! through it, a merge with another sampler, a store) is refused where it is selected, so no
+//! emitted instruction reads it.
 //!
 //! **Several candidates**. A texture chosen among many slots, and alike in the invocations beside
 //! it (`memory::handles::chosen_by_element`), is one element of the set-1 arrays, by the resource

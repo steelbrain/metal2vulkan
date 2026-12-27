@@ -85,9 +85,10 @@
 //! with the structure it met as its cause (`memory::handles::domain`, `member_access`); one an
 //! atomic load reads from an argument buffer is its `MemoryLoadForm`.
 //!
-//! The read sampler (`get_read_sampler`) is no handle value: it has no handle index, so a merge or
-//! copy of it is refused here (`Lowering(Sampler)`). Its strategy yields no value, so it is never
-//! carried between blocks, and the texture `read` that uses it, in any block, ignores it.
+//! The read sampler (`get_read_sampler`) is no handle value: it has no handle index, so a merge
+//! of it with another sampler or a copy of it is refused here (`Lowering(Sampler)`). Its strategy
+//! yields no value, so it is never carried between blocks, and the texture `read` that uses it, in
+//! any block, ignores it.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};

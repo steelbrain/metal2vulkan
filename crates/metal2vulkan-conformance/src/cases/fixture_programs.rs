@@ -147,6 +147,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "fixture-msf-compare-filter",
             "fixture-msl-texture-sizes",
             "fixture-psc-sample-coverage",
+            "fixture-read-sampler-loop",
             "fixture-rows",
             "fixture-sampling",
             "fixture-texture-ops",
