@@ -2634,8 +2634,9 @@ pub enum DrawKind {
     /// a negative width or past the bounds a draw records a viewport within, or one of a depth
     /// range past `[0, 1]` where the draw's pass has a depth attachment or its fragment function
     /// may read `[[position]]`'s z or w. No twin draws it for a vertex function that writes
-    /// `[[viewport_array_index]]` while the viewports set need different maps or have different
-    /// ranges, for a vertex function the consumer compiled, for a mesh draw, or, under the `Clamp`
+    /// `[[viewport_array_index]]` where one of the viewports set has a depth range past `[0, 1]` and
+    /// another a different range, or where they need different maps (they differ in direction, or
+    /// one lies past the bounds), for a vertex function the consumer compiled, for a mesh draw, or, under the `Clamp`
     /// depth clip mode, for a depth range all of which lies past `[0, 1]` where the fragment
     /// function may read `[[position]]`'s z or w.
     Viewport,

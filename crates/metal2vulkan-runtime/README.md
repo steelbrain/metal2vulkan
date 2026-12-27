@@ -4737,7 +4737,10 @@ same colour with the larger mantissas.
   a driver bug. What keeps the copy:
   - a use that samples, gathers or compares, a draw's use of any kind, and a texture a dispatch
     reaches both at a slot that takes the rows and through its image (Textures): the rows are
-    built for kernels' slots alone, and a render pipeline's functions are not lowered for them;
+    built for kernels' slots alone, and a render pipeline's functions are not lowered for them. In
+    the programs we saw, a draw samples such a texture, and its sampler needs an image;
+  - over a Shared buffer the copy in is made at each submission that uses the texture, also where
+    no byte changed since the last one: no call of Metal's tells a CPU write to Shared memory;
   - a read over a Shared buffer in host memory on a device without unified memory, where the
     texel-buffer read of host memory measured slower than the copy and the image read;
   - on a device that gives a Managed buffer a device copy (one without unified memory), a slot
@@ -10140,8 +10143,11 @@ cache is answered compile-required on both.
   encoder's restart unchanged; a draw through
   a viewport of a negative width or past the bounds of 16384 a side, or of a depth range past `[0,
   1]` where the draw's pass has a depth attachment or its fragment function may read
-  `[[position]]`'s z or w, that no twin draws (for a vertex function that writes
-  `[[viewport_array_index]]` under viewports of different maps or ranges, for a vertex function the
+  `[[position]]`'s z or w, that no twin draws (for a vertex function that picks its viewport
+  itself, by `[[viewport_array_index]]`, where one of the viewports set has a depth range past
+  `[0, 1]` and another a different range, or where they differ in direction, as one mirrored beside
+  one that is not, or one of them lies past the bounds: ranges within `[0, 1]` draw however they
+  differ, and a report that names a program that draws so opens the rest; for a vertex function the
   consumer compiled, for a mesh draw, or, under the `Clamp` mode, for a depth range all past
   `[0, 1]` whose `[[position]]`'s z or w is read: above, and the depth range twin's known gap)
   (`Viewport`); a pipeline state whose formats are not the pass's
