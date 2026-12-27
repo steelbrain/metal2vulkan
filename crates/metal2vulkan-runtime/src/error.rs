@@ -251,7 +251,10 @@ pub enum Refusal {
         /// The block's length.
         block_len: u64,
     },
-    /// A zero fill of a Shared block ([`Device::zero_block_range`](crate::Device::zero_block_range)).
+    /// A zero fill of a Shared block
+    /// ([`Device::zero_block_range`](crate::Device::zero_block_range)), or a zeroed buffer over an
+    /// imported dma-buf ([`Device::new_buffer`](crate::Device::new_buffer)), whose pages the
+    /// consumer alone maps.
     ///
     /// Basis: ours (the host maps a Shared block, and its bytes are zeroed through the mapping, as
     /// a zeroed Shared buffer's are; the fill is for the memory the host does not map).

@@ -678,14 +678,15 @@ in its memory.
   zeroes the buffer's bytes from that offset in it to its end: `Some(0)` all of them, as
   `newBufferWithLength:options:` does, and `None` none, for a buffer placed in a heap (Metal does
   not zero heap memory) or one whose bytes the consumer writes itself; an offset at or past the
-  length zeroes nothing. A Shared range is zeroed through the mapping, before the call returns; a
-  Private one by a GPU fill of exactly the range, recorded into the upload of the next commit,
-  which goes ahead of every command buffer committed after the call; the last upload of its
-  submission ends with a barrier that orders the fill before every
-  later command (a copy into the buffer among them), and the upload holds the block until it
-  completes. `Metrics::bytes_zeroed` counts the bytes. A length of 0, a length
-  past `MAX_BUFFER_LENGTH` (2 GiB) and a range past the block are refused, as Metal answers nil for
-  each.
+  length zeroes nothing. A Shared range is zeroed through the mapping, before the call returns, and
+  one in an imported dma-buf, which the consumer alone maps, is refused
+  (`Refusal::ZeroRangeShared`), as a fill of the next commit's would run over what the consumer's
+  CPU wrote after the call; a Private one by a GPU fill of exactly the range, recorded into the
+  upload of the next commit, which goes ahead of every command buffer committed after the call; the
+  last upload of its submission ends with a barrier that orders the fill before every later command
+  (a copy into the buffer among them), and the upload holds the block until it completes.
+  `Metrics::bytes_zeroed` counts the bytes. A length of 0, a length past `MAX_BUFFER_LENGTH` (2 GiB)
+  and a range past the block are refused, as Metal answers nil for each.
 - `Device::heap_buffer_size_and_align(length, options)` is `heapBufferSizeAndAlignWithLength:options:`:
   the length itself at a multiple of 256, whatever the options, as an Apple M3 Max answers under
   macOS 27.0.1, and the same on every device. The alignment is the runtime's placement rule: the

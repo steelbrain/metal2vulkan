@@ -314,14 +314,16 @@ impl Device {
     /// bytes from that offset in it to its end: `Some(0)` all of them, as
     /// `newBufferWithLength:options:` zeroes a new buffer in Metal, and `None` none, for a buffer
     /// placed in a heap, whose memory Metal does not zero, or one whose bytes the consumer writes
-    /// itself. An offset at or past the length zeroes nothing. In a block the host maps (Shared,
-    /// or host memory imported by its address) the bytes are zeroed through the mapping, before
-    /// the call returns; in one it does not map (Private, or an imported dma-buf) by a GPU fill in
-    /// the upload of the next commit, which is submitted ahead of every command buffer committed
-    /// after this call, the last upload of its submission ending with a barrier that orders the
-    /// fill before every later command (a copy into the buffer among them), and which holds the
-    /// block until it completes. The bytes zeroed are counted in
-    /// [`Metrics::bytes_zeroed`](crate::Metrics::bytes_zeroed).
+    /// itself. An offset at or past the length zeroes nothing. In a block the runtime maps (Shared,
+    /// or host memory imported by its address) the bytes are zeroed through the mapping, before the
+    /// call returns; in a Private one by a GPU fill in the upload of the next commit, which is
+    /// submitted ahead of every command buffer committed after this call, the last upload of its
+    /// submission ending with a barrier that orders the fill before every later command (a copy
+    /// into the buffer among them), and which holds the block until it completes. In an imported
+    /// dma-buf, whose pages the consumer maps and the runtime does not, no bytes are zeroed and the
+    /// call is refused ([`Refusal::ZeroRangeShared`]): the consumer writes the zeros, as a fill of
+    /// the next commit's would run over what its CPU wrote after the call. The bytes zeroed are
+    /// counted in [`Metrics::bytes_zeroed`](crate::Metrics::bytes_zeroed).
     ///
     /// Err: [`Refusal::EmptyBuffer`] for a length of 0, [`Refusal::BufferTooLong`] for a length
     /// past [`MAX_BUFFER_LENGTH`] and [`Refusal::BufferPastBlock`] for a range that leaves the
@@ -383,6 +385,13 @@ impl Device {
         let end = offset + length;
         let contents = contents_at(&block, offset);
         if let Some(from) = zero_from.filter(|&from| from < length) {
+            // Shared and not mapped here: a dma-buf's import, whose pages the consumer's CPU
+            // writes from the call on.
+            if contents.is_none() && block.memory.class == MemoryClass::Shared {
+                return Err(Error::Refused(Refusal::ZeroRangeShared {
+                    block: block.memory.id,
+                }));
+            }
             match contents {
                 Some(contents) => {
                     let started = crate::host_time();

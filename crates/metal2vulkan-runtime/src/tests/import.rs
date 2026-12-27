@@ -11,7 +11,8 @@
 //! at the query, with nothing imported, everywhere else; and, on every device the floor opens
 //! through the refused device's memory view, that a dma-buf is refused for the Shared type's
 //! coherence, alone and several behind one buffer, with nothing imported, while host memory of
-//! the same length takes the host-memory rule's answer.
+//! the same length takes the host-memory rule's answer; and, where the device imports a dma-buf,
+//! that a zeroed buffer over it is refused and none of its pages written.
 
 use crate::import::host_type;
 #[cfg(unix)]
@@ -1215,6 +1216,68 @@ pub(crate) mod on_device {
             }
             Err(error) => panic!("{name}: the import: {error}"),
         }
+    }
+
+    /// A zeroed buffer over an imported dma-buf is refused, as its pages are the consumer's to
+    /// write from the call on: what the consumer's CPU wrote, before the call and after it, is
+    /// there byte for byte once later work completed, whether or not the block went first. A buffer
+    /// that zeroes nothing is made there.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_zeroed_buffer_over_a_dma_buf_is_refused_and_writes_none_of_its_pages() {
+        use crate::Refusal;
+        use std::os::unix::fs::FileExt;
+        const LEN: u64 = 64 << 10;
+        each_device(|name, _, device| {
+            let written: Vec<u8> = (0..LEN).map(|i| (i % 251) as u8 | 1).collect();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let own = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
+            let target = (device.new_buffer(own.id, 0, 4096, None)).expect("a buffer");
+            for dropped in [false, true] {
+                let Some((block, file, released)) = import_memfd(name, &device, &written, LEN)
+                else {
+                    return;
+                };
+                let made = device.new_buffer(block.id, 0, LEN, Some(4096));
+                let refused = matches!(
+                    &made,
+                    Err(Error::Refused(Refusal::ZeroRangeShared { block: named }))
+                        if *named == block.id
+                );
+                drop(made);
+                // What the consumer's CPU writes once the call returned.
+                let late = vec![0xa5; 4096];
+                file.write_all_at(&late, 32 << 10)
+                    .expect("the CPU's write after the call");
+                let kept = (!dropped).then(|| {
+                    let whole = device.new_buffer(block.id, 0, LEN, Some(LEN));
+                    whole.unwrap_or_else(|error| panic!("{name}: nothing to zero: {error}"))
+                });
+                drop(block);
+                let work = queue.command_buffer().expect("a command buffer");
+                let mut encoder = work.blit_command_encoder().expect("an encoder");
+                (encoder.fill_buffer(&target, 0..4096, 0x5a)).expect("a fill");
+                encoder.end_encoding();
+                ran(name, &work);
+                drop(work);
+                drop(kept);
+                wait_until(&device, "the import's release", || {
+                    released.load(Ordering::SeqCst)
+                });
+                let mut expected = written.clone();
+                expected[32 << 10..][..4096].copy_from_slice(&late);
+                let mut seen = vec![0; LEN as usize];
+                file.read_exact_at(&mut seen, 0).expect("the pages");
+                let changed = seen.iter().zip(&expected).filter(|(a, b)| a != b).count();
+                assert_eq!(
+                    changed, 0,
+                    "{name}: bytes of the consumer's pages the runtime changed, its block \
+                     dropped first: {dropped}"
+                );
+                assert!(refused, "{name}: a zeroed buffer over a dma-buf made");
+            }
+            println!("import: {name}: a zeroed buffer over a dma-buf refused, {LEN} bytes kept");
+        });
     }
 
     /// A memfd of `len` bytes, sealed against shrinking, as `/dev/udmabuf` takes one.
