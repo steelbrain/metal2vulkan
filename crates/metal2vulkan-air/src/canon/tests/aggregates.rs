@@ -28,7 +28,7 @@ enum Move {
     Volatile,
     /// `load { ptr addrspace(1), i32 }` from the constant buffer, its `i32` stored to `out`.
     PointerStruct,
-    /// `load [300 x float]` from the constant buffer, element 7 stored to `out`.
+    /// `load [2100 x float]` from the constant buffer, element 7 stored to `out`.
     Wide,
     /// `store [2 x i32] [7, 7]` into a threadgroup array, loaded back whole, element 1 stored to
     /// `out`.
@@ -40,7 +40,7 @@ enum Move {
     StackVolatile,
     /// A `{ ptr addrspace(1), i32 }` stack allocation, zero-stored and loaded whole.
     StackPointer,
-    /// A `[300 x float]` stack allocation, zero-stored and loaded whole.
+    /// A `[2100 x float]` stack allocation, zero-stored and loaded whole.
     StackWide,
 }
 
@@ -62,7 +62,7 @@ fn moved(how: Move) -> Entry {
     let cst = m.ptr(AddrSpace::Constant);
     let dev = m.ptr(AddrSpace::Device);
     let with_ptr = m.struct_ty(&[dev, i32t]);
-    let wide = m.array(f32t, 300);
+    let wide = m.array(f32t, 2100);
     let sixteen = m.const_int(i64t, 16);
     let seven = m.const_int(i32t, 7);
     let two = m.const_int(i16t, 2);

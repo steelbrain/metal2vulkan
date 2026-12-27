@@ -16,9 +16,9 @@
 //! (`k_phi_null`, `k_phi_device_null`), a vector of pointers (`k_phi_ptr_vector`), a nest 10 levels deep
 //! (`k_phi_deep`), 300 members (`k_phi_count`) and more than 256 scalar leaves (`k_phi_leaves`).
 //!
-//! An aggregate that holds no pointer is held as one composite value, within the arith family's
-//! bounds: `k_plain_wide` and `k_plain_deep`, a phi of an array of 300 `i32`s and of an `i32` nested in
-//! 10 one-member structs, are refused as `Lowering(Arith)`, `AggregateSize`.
+//! An aggregate that holds no pointer is held as one composite value within the arith family's
+//! bounds, and past them is one of each member read too: `k_plain_wide` and `k_plain_deep`, a phi of an
+//! array of 300 `i32`s and of an `i32` nested in 10 one-member structs, compile.
 //!
 //! Each outcome is printed before any is judged, so one run names every structure.
 //!
@@ -95,15 +95,12 @@ fn module() -> String {
         &format!("  %b = insertvalue {vector} poison, i32 1, 1\n"),
         "1",
     );
-    let chain = format!("{{ ptr addrspace(1), [{LINKS} x i32], i32 }}");
+    let chain = "{ ptr addrspace(1), i32, i32 }";
     text += &format!(
         "define void @k_chain({PARAMS}) {{\n  %c0 = insertvalue {chain} poison, ptr addrspace(1) %t0, 0\n"
     );
     for k in 0..LINKS {
-        text += &format!(
-            "  %c{} = insertvalue {chain} %c{k}, i32 %gid, 1, {k}\n",
-            k + 1
-        );
+        text += &format!("  %c{} = insertvalue {chain} %c{k}, i32 %gid, 1\n", k + 1);
     }
     text += &format!("  %n = extractvalue {chain} %c{LINKS}, 2\n{STORE}}}\n\n");
     let deep = nested(9);
@@ -279,17 +276,15 @@ fn a_phi_of_an_aggregate_that_holds_a_pointer_is_one_of_the_member_read() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
-/// A phi of an aggregate holding no pointer past the bounds is refused as `AggregateSize`.
+/// A phi of an aggregate holding no pointer past the bounds is one of each member read.
 #[test]
-fn a_plain_aggregate_past_the_bounds_names_its_size() {
+fn a_plain_aggregate_past_the_bounds_is_read_by_its_members() {
     let bitcode = assembled();
-    let size = refusal(LowerFamily::Arith, "Arith(AggregateSize)");
     let failed = judge(
         &bitcode,
-        vec![
-            ("k_plain_wide", "moltenvk-m3", size.clone()),
-            ("k_plain_deep", "moltenvk-m3", size),
-        ],
+        ["k_plain_wide", "k_plain_deep"]
+            .map(|entry| (entry, "moltenvk-m3", "compiled".to_owned()))
+            .to_vec(),
     );
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }

@@ -856,7 +856,8 @@ pub fn specialize_dynamic(
     // Aggregate loads and stores of buffer, threadgroup and stack memory as their members'
     // accesses.
     let body = aggregates::expand(body, &mut parts, func, m)?;
-    // The choices between structs that thread memory read as a value leaves, as above.
+    // The choices between structs that thread memory read as a value leaves, as above, and the structs
+    // too large for lowering to hold as one value.
     let body = members::chosen(body, &mut parts, &params, m)?;
     // Threadgroup pointers kept in memory threads share, held there as integers.
     let body = shared_pointers::expand(body, &mut parts, &params, m)?;

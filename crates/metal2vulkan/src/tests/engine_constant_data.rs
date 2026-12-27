@@ -119,7 +119,7 @@ define <4 x float> @flook(<4 x float> %pos) {{
 
 /// What a kernel of `threads` threads leaves in its output `b0`, one word a thread, with `input`
 /// bound at `b1`.
-fn output(plan: &Plan, m: &TypedModule, threads: u32, input: &[u32]) -> Vec<u32> {
+pub(super) fn output(plan: &Plan, m: &TypedModule, threads: u32, input: &[u32]) -> Vec<u32> {
     output_beside(plan, m, (threads, input), None)
 }
 

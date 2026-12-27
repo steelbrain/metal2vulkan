@@ -27,6 +27,9 @@
 //! The struct values nothing reads after that are removed, so the pointers they held have no use
 //! but their own. A body whose structs hold no pointer devirtualization may carry ([`concerned`]) is
 //! left as it is, as is one with a member read of a struct that has no such form.
+//!
+//! A struct that lowering cannot hold as one value ([`oversized`]) is read as one that holds a pointer
+//! is: a function that returns three hundred numbers in a struct returns them as one value.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -136,19 +139,33 @@ pub(super) fn read_all(
 
 /// [`read_all`], where `body` chooses between struct values that hold a pointer: a function that
 /// returns one of two structs of textures leaves a `select` or `phi` of them, and lowering follows a
-/// pointer through a choice of pointers.
+/// pointer through a choice of pointers. And where it reads a member of a struct too large for lowering
+/// to hold ([`oversized`]).
 pub(super) fn chosen(
     body: Body,
     parts: &mut ModuleParts,
     params: &[TypeId],
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    let choice = |i: &Inst| {
-        matches!(i.kind, InstKind::Select { .. } | InstKind::Phi { .. })
-            && parts.types.get(i.ty).is_some_and(Type::is_aggregate)
-            && parts.types.holds_pointer(i.ty)
-    };
-    match body.insts.values().any(choice) {
+    // The struct read last, which is no large one: the members of one are read one after another.
+    let mut held = None;
+    let mut any = false;
+    for i in body.insts.values() {
+        m.tick(1)?;
+        any = match &i.kind {
+            InstKind::Select { .. } | InstKind::Phi { .. } => holds_pointer(&parts.types, i.ty),
+            InstKind::ExtractValue { agg, .. } => {
+                let ty = body.value_ty(&parts.consts, params, *agg);
+                ty != std::mem::replace(&mut held, ty)
+                    && ty.is_some_and(|ty| oversized(&parts.types, ty))
+            }
+            _ => false,
+        };
+        if any {
+            break;
+        }
+    }
+    match any {
         true => read_all(body, parts, params, m),
         false => Ok(body),
     }
@@ -362,6 +379,44 @@ fn holds_pointer(types: &TypeTable, ty: TypeId) -> bool {
     types.holds_pointer(ty) && is_struct(types, ty)
 }
 
+/// The most scalars, a vector's lanes counted singly, and the deepest nesting of a struct or array
+/// that lowering holds as one value (`lower::arith::legal`'s bounds).
+const HELD_SCALARS: u64 = 256;
+const HELD_DEPTH: u32 = 8;
+
+/// Whether `ty` is a struct or array that lowering holds as no one value, for its size.
+fn oversized(types: &TypeTable, ty: TypeId) -> bool {
+    is_struct(types, ty) && scalars(types, ty, 0, HELD_SCALARS).is_none()
+}
+
+/// The scalars of `ty`, or `None` where they are more than `budget` or nested past [`HELD_DEPTH`].
+/// An array's element is walked once, with its share of the budget.
+fn scalars(types: &TypeTable, ty: TypeId, depth: u32, budget: u64) -> Option<u64> {
+    if depth > HELD_DEPTH {
+        return None;
+    }
+    let n = match types.get(ty) {
+        Some(Type::Array { len: 0, .. }) => 0,
+        Some(Type::Array { elem, len }) => {
+            len.checked_mul(scalars(types, *elem, depth + 1, budget / len)?)?
+        }
+        Some(Type::Struct { fields, .. }) => {
+            let mut used = 0;
+            for f in fields {
+                used += scalars(types, *f, depth + 1, budget - used)?;
+            }
+            used
+        }
+        _ => u64::from(types.lanes(ty).unwrap_or(1)),
+    };
+    (n <= budget).then_some(n)
+}
+
+/// Whether a struct value of type `ty` is read by its members.
+fn is_split(types: &TypeTable, ty: TypeId) -> bool {
+    holds_pointer(types, ty) || oversized(types, ty)
+}
+
 fn is_struct(types: &TypeTable, ty: TypeId) -> bool {
     matches!(
         types.get(ty),
@@ -403,13 +458,13 @@ fn plan(
             }
             _ => continue,
         };
-        // A struct that holds a pointer is read by its members' reads.
-        if holds_pointer(&parts.types, inst.ty) {
+        // A struct that is split is read by its members' reads.
+        if is_split(&parts.types, inst.ty) {
             continue;
         }
         let ty = (body.value_ty(&parts.consts, params, *agg))
             .ok_or_else(|| invariant("a struct value out of range"))?;
-        if holds_pointer(&parts.types, ty) {
+        if is_split(&parts.types, ty) {
             charge::<(InstId, Value, Box<[u32]>, TypeId)>(1, m, held)?;
             reads.push((i, *agg, indices.clone(), inst.ty));
         }
@@ -634,7 +689,7 @@ impl Plan {
     }
 }
 
-/// Whether `kind`, of a struct type that holds a pointer, only carries struct values: nothing is
+/// Whether `kind`, of a struct type that is split, only carries struct values: nothing is
 /// lost when no value reads it.
 fn carries(kind: &InstKind) -> bool {
     matches!(
@@ -659,7 +714,7 @@ fn unread(
     let mut dead = filled(m, held, body.insts.len(), false)?;
     for (slot, inst) in dead.iter_mut().zip(body.insts.values()) {
         m.tick(1)?;
-        *slot = carries(&inst.kind) && holds_pointer(types, inst.ty);
+        *slot = carries(&inst.kind) && is_split(types, inst.ty);
     }
     // What an instruction made for a struct value reads is a value the old body holds, but for the
     // struct itself, which an `extractvalue` made beside it reads; that struct is no carrier.

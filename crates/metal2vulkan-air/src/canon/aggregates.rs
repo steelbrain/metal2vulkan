@@ -15,10 +15,11 @@
 //! What is split: a non-volatile, non-atomic access in `device`, `constant`, `threadgroup` or
 //! `thread` memory of an array or struct that holds no pointer, with at least one and at most
 //! [`MAX_MEMBERS`] members, nested at most [`MAX_DEPTH`] deep. The rest stays whole: a pointer
-//! member (a handle or a resource) is lowering's to follow, and lowering holds no larger
-//! aggregate, so it refuses the access (`Lowering(Access)` `AccessType`). A stack allocation's
-//! whole-aggregate access is split like the rest because lowering holds only scalars and vectors
-//! there too.
+//! member (a handle or a resource) is lowering's to follow, and lowering refuses an access of more
+//! members (`Lowering(Access)` `AccessType`). A stack allocation's whole-aggregate access is split
+//! like the rest because lowering holds only scalars and vectors there too. The members of a struct
+//! too large for lowering to hold as one value are then values of their own
+//! ([`super::members::chosen`]).
 //!
 //! A struct that holds a pointer is split where it is in a stack allocation ([`of_objects`], which
 //! [`super::forward`] calls): a compiler that does not optimize keeps a struct of textures in a stack
@@ -36,7 +37,7 @@ use super::pieces::Bytes;
 use super::rewrite::{self, entry_params, invariant, Becomes};
 
 /// The most members an access is split into.
-pub(super) const MAX_MEMBERS: usize = 256;
+pub(super) const MAX_MEMBERS: usize = 2048;
 /// The deepest member an access is split to, counted in `insertvalue` indices.
 pub(super) const MAX_DEPTH: usize = 8;
 
