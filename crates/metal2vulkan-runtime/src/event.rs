@@ -15,7 +15,7 @@ use crate::command::DeviceLoss;
 use crate::complete;
 use crate::counters::Gauge;
 use crate::device::{lock, wait_until, Core, Device};
-use crate::error::Error;
+use crate::error::{Error, Refusal};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -37,11 +37,23 @@ pub struct Event {
 /// `MTLSharedEvent`: an [`Event`] the host also reads, sets and waits on.
 ///
 /// A host set raises a floor of its own beside the GPU's signals, so it never conflicts with one
-/// already submitted. `newSharedEventHandle` has no counterpart: one device serves every guest
-/// process.
+/// already submitted. [`new_shared_event_handle`](Self::new_shared_event_handle) gives the handle
+/// the event is opened from again.
 #[derive(Clone)]
 pub struct SharedEvent {
     event: Event,
+}
+
+/// `MTLSharedEventHandle`: names a [`SharedEvent`] for
+/// [`Device::new_shared_event_with_handle`].
+///
+/// What differs: it is good in this process and on the event's own device alone, where Metal's
+/// goes to another process over XPC too: a consumer that serves several programs with one
+/// [`Device`] hands it from one to the other itself. It holds the event, so the event lives as
+/// long as a handle of it does. It has no `label`: the consumer keeps every label.
+#[derive(Clone)]
+pub struct SharedEventHandle {
+    event: SharedEvent,
 }
 
 /// What a listener of a shared event runs: the event's value when it fires.
@@ -144,6 +156,21 @@ impl Device {
         Ok(SharedEvent {
             event: self.new_event()?,
         })
+    }
+
+    /// `newSharedEventWithHandle:`: the very event `handle` names, not a copy of its value. A
+    /// value set or signalled on either is the other's, and a wait or a listener of either answers
+    /// to both.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for the handle of another device's event.
+    pub fn new_shared_event_with_handle(
+        &self,
+        handle: &SharedEventHandle,
+    ) -> Result<SharedEvent, Error> {
+        if !handle.event.event.inner.is_of(self.core()) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        Ok(handle.event.clone())
     }
 }
 
@@ -336,6 +363,14 @@ impl SharedEvent {
             core.done.fire(Arc::clone(inner));
         }
         Ok(())
+    }
+
+    /// `newSharedEventHandle`: a handle [`Device::new_shared_event_with_handle`] opens this event
+    /// from.
+    pub fn new_shared_event_handle(&self) -> SharedEventHandle {
+        SharedEventHandle {
+            event: self.clone(),
+        }
     }
 
     /// `MTLSharedEvent` as an `MTLEvent`, for the encode calls.

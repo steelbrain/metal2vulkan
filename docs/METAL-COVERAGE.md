@@ -10,12 +10,12 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 762 | 30 |
-| missing | 943 | 33 |
+| implemented | 765 | 30 |
+| missing | 940 | 33 |
 | out of scope | 430 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 391; by the translator's values: 371. Missing by size: S 172, M 182, L 213, XL 376.
+Implemented by the runtime: 394; by the translator's values: 371. Missing by size: S 172, M 179, L 213, XL 376.
 
 ## Missing, in build order
 
@@ -47,7 +47,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | a texture's minimum LOD (macOS 27) | M | 2 | `MTLTextureViewDescriptor.minLOD`, `MTLTexture.minLOD` |
 | pipeline specialization (macOS 26) | M | 1 | `MTLRenderPipelineState.newRenderPipelineDescriptorForSpecialization` |
 | placement sparse buffers | M | 1 | `MTLDevice.newBufferWithLength:options:placementSparsePageSize:` |
-| texture and event handles shared across processes | M | 8 | `MTLDevice.newSharedTextureWithDescriptor:`, `MTLDevice.newSharedTextureWithHandle:`, `MTLDevice.newSharedEventWithHandle:`, ... |
+| texture handles shared across processes | M | 5 | `MTLDevice.newSharedTextureWithDescriptor:`, `MTLDevice.newSharedTextureWithHandle:`, `MTLSharedTextureHandle`, ... |
 | a function's options (`MTLFunctionOptions`) | S | 2 | `MTLFunctionDescriptor.options`, `MTLFunction.options` |
 | argument encoders | M | 24 | `MTLArgumentEncoder`, `MTLArgumentEncoder.device`, `MTLArgumentEncoder.encodedLength`, ... |
 | the resource state encoder | M | 8 | `MTLCommandBuffer.resourceStateCommandEncoder`, `MTLResourceStateCommandEncoder`, `MTLResourceStateCommandEncoder.updateTextureMappings:mode:regions:mipLevels:slices:numRegions:`, ... |
@@ -1417,8 +1417,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.newDepthStencilStateWithDescriptor:` | method | implemented | `Device::new_depth_stencil_state` (runtime) |
 | `MTLDevice.newTextureWithDescriptor:` | method | implemented | `Device::new_texture` (runtime) |
 | `MTLDevice.newTextureWithDescriptor:iosurface:plane:` | method | out of scope | IOSurface is the consumer's; the runtime offers the plane over a no-copy buffer |
-| `MTLDevice.newSharedTextureWithDescriptor:` | method | missing | M: texture and event handles shared across processes |
-| `MTLDevice.newSharedTextureWithHandle:` | method | missing | M: texture and event handles shared across processes |
+| `MTLDevice.newSharedTextureWithDescriptor:` | method | missing | M: texture handles shared across processes |
+| `MTLDevice.newSharedTextureWithHandle:` | method | missing | M: texture handles shared across processes |
 | `MTLDevice.newSamplerStateWithDescriptor:` | method | implemented | `Device::new_sampler_state` (runtime) |
 | `MTLDevice.newDefaultLibrary` | method | out of scope | an app bundle's `default.metallib`: bundles are macOS's; read the metallib and call `Library::from_metallib` |
 | `MTLDevice.newDefaultLibraryWithBundle:error:` | method | out of scope | an `NSBundle`'s `default.metallib`: bundles are macOS's |
@@ -1459,7 +1459,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` | method | implemented | `Device::new_indirect_command_buffer` (runtime): plain or indexed triangle or patch draws (one kind a buffer) with an inherited pipeline state |
 | `MTLDevice.newEvent` | method | implemented | `Device::new_event` (runtime) |
 | `MTLDevice.newSharedEvent` | method | implemented | `Device::new_shared_event` (runtime) |
-| `MTLDevice.newSharedEventWithHandle:` | method | missing | M: texture and event handles shared across processes |
+| `MTLDevice.newSharedEventWithHandle:` | method | implemented | `Device::new_shared_event_with_handle` (runtime) |
 | `MTLDevice.peerGroupID` (deprecated) | property | missing | S: deprecated multi-GPU query; Apple silicon answers 0 |
 | `MTLDevice.peerIndex` (deprecated) | property | missing | S: deprecated multi-GPU query; Apple silicon answers 0 |
 | `MTLDevice.peerCount` (deprecated) | property | missing | S: deprecated multi-GPU query; Apple silicon answers 1 |
@@ -1568,10 +1568,10 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLSharedEventListener.sharedListener` | class method | missing | S: a process-wide listener |
 | `MTLSharedEvent` | protocol | implemented | `SharedEvent` (runtime) |
 | `MTLSharedEvent.notifyListener:atValue:block:` | method | implemented | `SharedEvent::notify_listener` (runtime) |
-| `MTLSharedEvent.newSharedEventHandle` | method | missing | M: texture and event handles shared across processes |
+| `MTLSharedEvent.newSharedEventHandle` | method | implemented | `SharedEvent::new_shared_event_handle` (runtime) |
 | `MTLSharedEvent.waitUntilSignaledValue:timeoutMS:` | method | implemented | `SharedEvent::wait_until_signaled_value` (runtime) |
 | `MTLSharedEvent.signaledValue` | property | implemented | `SharedEvent::signaled_value` (runtime) |
-| `MTLSharedEventHandle` | class | missing | M: texture and event handles shared across processes |
+| `MTLSharedEventHandle` | class | implemented | `SharedEventHandle` (runtime) |
 | `MTLSharedEventHandle.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
 
 ### MTLFence.h
@@ -2532,8 +2532,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
-| `MTLSharedTextureHandle` | class | missing | M: texture and event handles shared across processes |
-| `MTLSharedTextureHandle.device` | property | missing | M: texture and event handles shared across processes |
+| `MTLSharedTextureHandle` | class | missing | M: texture handles shared across processes |
+| `MTLSharedTextureHandle.device` | property | missing | M: texture handles shared across processes |
 | `MTLSharedTextureHandle.label` | property | missing | S: labels of samplers, depth/stencil states, functions, libraries and texture handles |
 | `MTLTextureDescriptor` | class | implemented | `TextureDescriptor` (runtime) |
 | `MTLTextureDescriptor.texture2DDescriptorWithPixelFormat:width:height:mipmapped:` | class method | missing | S: a query or call metal2vulkan-runtime does not answer |
@@ -2596,7 +2596,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLTexture.replaceRegion:mipmapLevel:withBytes:bytesPerRow:` | method | implemented | `Texture::replace_region` (runtime) |
 | `MTLTexture.newTextureViewWithPixelFormat:` | method | implemented | `Texture::new_texture_view` (runtime) |
 | `MTLTexture.newTextureViewWithPixelFormat:textureType:levels:slices:` | method | implemented | `Texture::new_texture_view` (runtime) |
-| `MTLTexture.newSharedTextureHandle` | method | missing | M: texture and event handles shared across processes |
+| `MTLTexture.newSharedTextureHandle` | method | missing | M: texture handles shared across processes |
 | `MTLTexture.newTextureViewWithDescriptor:` | method | implemented | `Texture::new_texture_view_with_swizzle` (runtime): the descriptor's fields are its arguments |
 | `MTLTexture.remoteStorageTexture` (deprecated) | property | out of scope | peer-group views of another GPU's texture: multi-GPU Macs only |
 | `MTLTexture.newRemoteTextureViewForDevice:` (deprecated) | method | out of scope | peer-group views of another GPU's texture: multi-GPU Macs only |

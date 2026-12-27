@@ -125,9 +125,8 @@ impl Case for RisingValue {
 /// asymmetry is Metal's behaviour rather than its documentation, and only a case that asks both
 /// events the same question finds it.
 ///
-/// The runtime answered the device for both until this case said so; it now answers `None`
-/// (`SharedEvent::device`), which is what Metal answers, and these two
-/// sites compare exactly like the rest of the pair.
+/// The runtime's shared event has no `device` getter, and it keeps no label: those sites are the
+/// consumer's own, and every value and wait of the pair compares.
 ///
 /// # Why it is safe
 ///

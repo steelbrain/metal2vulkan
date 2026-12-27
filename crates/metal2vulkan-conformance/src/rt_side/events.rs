@@ -23,7 +23,10 @@ use crate::scheduled_handlers::{
     HandlersWithAnEncoderOpen, OpenEncoder, Returned, ScheduledHandlerOrder, ARRIVAL, ENDED,
     HOLD_LIMIT, WINDOW,
 };
-use crate::shared_events::{EventRise, WAIT_MS};
+use crate::shared_events::{
+    EventHandleRoundTrip, EventRise, HANDLE_FIRST_VALUE, HANDLE_SECOND_VALUE,
+    HANDLE_UNREACHED_VALUE, WAIT_MS,
+};
 use metal2vulkan_runtime as rt;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -210,6 +213,36 @@ impl RtSide<'_> {
             waits,
             after_max_signal,
             waited_for_max,
+        })
+    }
+
+    /// [`crate::case::Side::shared_event_handle_round_trip`]: the runtime's handle of a shared
+    /// event, and the event its device opens from it. The runtime keeps no label, and its shared
+    /// event has no `device` getter, so those fields are refused (the consumer's own).
+    pub(super) fn event_handle_round_trip(&mut self) -> Answer<EventHandleRoundTrip> {
+        let bound = Duration::from_millis(WAIT_MS);
+        let device = &self.on.device;
+        let event = device.new_shared_event().map_err(of_rt)?;
+        let value_at_first = event.signaled_value();
+        event.set_signaled_value(HANDLE_FIRST_VALUE);
+        let value_after_the_host_set_it = event.signaled_value();
+        let handle = event.new_shared_event_handle();
+        let reopened = (device.new_shared_event_with_handle(&handle)).map_err(of_rt)?;
+        let reopened_value = reopened.signaled_value();
+        reopened.set_signaled_value(HANDLE_SECOND_VALUE);
+        let value_on_the_first_after_the_second_was_set = event.signaled_value();
+        let wait = |value: u64| (reopened.wait_until_signaled_value(value, bound)).map_err(of_rt);
+        Ok(EventHandleRoundTrip {
+            label: Err(Failure::unavailable("label")),
+            device_is_the_cases: Err(Failure::unavailable("device")),
+            value_at_first,
+            value_after_the_host_set_it,
+            handle_label: Err(Failure::unavailable("label")),
+            reopened_label: Err(Failure::unavailable("label")),
+            reopened_device_is_the_cases: Err(Failure::unavailable("device")),
+            reopened_value,
+            value_on_the_first_after_the_second_was_set,
+            reopened_waits: [wait(HANDLE_SECOND_VALUE)?, wait(HANDLE_UNREACHED_VALUE)?],
         })
     }
 

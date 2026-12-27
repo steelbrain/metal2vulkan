@@ -142,7 +142,7 @@ pub use error::{
     TextureViewKind, TiledSourceCause, TwoPlaneGap, Unreplayable, WorkGroupLimit, YCbCrPlanesGap,
     ZerosRefused,
 };
-pub use event::{Event, SharedEvent};
+pub use event::{Event, SharedEvent, SharedEventHandle};
 pub use export::{Export, ExportHandle};
 pub use extension::{ConsumerFeature, DeviceExtension};
 pub use fault::{

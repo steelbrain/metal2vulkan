@@ -7476,13 +7476,13 @@ impl Side for MetalSide {
             reopened.waitUntilSignaledValue_timeoutMS(HANDLE_UNREACHED_VALUE, WAIT_MS),
         ];
         Ok(EventHandleRoundTrip {
-            label: read_label,
-            device_is_the_cases,
+            label: Ok(read_label),
+            device_is_the_cases: Ok(device_is_the_cases),
             value_at_first,
             value_after_the_host_set_it,
-            handle_label,
-            reopened_label,
-            reopened_device_is_the_cases,
+            handle_label: Ok(handle_label),
+            reopened_label: Ok(reopened_label),
+            reopened_device_is_the_cases: Ok(reopened_device_is_the_cases),
             reopened_value,
             value_on_the_first_after_the_second_was_set,
             reopened_waits,

@@ -86,7 +86,7 @@ GROUP_NAMES = {
     "pipelines": "pipeline creation forms (from a function, with a completion handler)",
     "render-pass": "render pass descriptor fields",
     "encoder-calls": "encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses)",
-    "sharing": "texture and event handles shared across processes",
+    "sharing": "texture handles shared across processes",
     "library-objects": "a function's options (`MTLFunctionOptions`)",
     "argument-encoders": "argument encoders",
     "resource-state": "the resource state encoder",

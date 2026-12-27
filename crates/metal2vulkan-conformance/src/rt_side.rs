@@ -2307,6 +2307,15 @@ impl Side for RtSide<'_> {
         self.highest_signal(values)
     }
 
+    fn shared_event_handle_round_trip(
+        &mut self,
+        label: &str,
+    ) -> Answer<crate::shared_events::EventHandleRoundTrip> {
+        // As for the rising values: no label is kept, so none is set.
+        let _ = label;
+        self.event_handle_round_trip()
+    }
+
     fn shared_event_rises(&mut self, label: &str) -> Answer<crate::shared_events::EventRise> {
         // The runtime keeps no label to set: the side states none, and refuses its read-back.
         let _ = label;

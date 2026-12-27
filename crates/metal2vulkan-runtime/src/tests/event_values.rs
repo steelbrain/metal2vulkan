@@ -13,10 +13,13 @@
 
 use crate::device::lock;
 use crate::tests::command::on_device::{
-    each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
+    each_device, fill, finished, physical_of, shared_event, within, Arena, Busy, PATIENCE,
 };
 use crate::tests::completion_threads::submitted;
-use crate::{Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event, SharedEvent};
+use crate::{
+    Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, DeviceOptions, Error, Event,
+    Refusal, SharedEvent,
+};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
@@ -649,5 +652,61 @@ fn the_first_notification_starts_the_thread() {
             assert!(!beside, "{name}: listener {n} beside another");
         }
         drop((event, device));
+    });
+}
+
+/// The event a device opens from a shared event's handle is that event: a host's value on one and
+/// a GPU signal of the other reach both, a listener of the first hears a value set on the second,
+/// and the handle keeps the event once every other handle of it is gone. Another device's handle
+/// is refused.
+#[test]
+fn an_event_opened_from_its_handle_is_that_event() {
+    each_device(|name, instance, device| {
+        let event = shared_event(&device);
+        event.set_signaled_value(7);
+        let handle = event.new_shared_event_handle();
+        let opened = device
+            .new_shared_event_with_handle(&handle)
+            .expect("the event of the handle");
+        assert_eq!(opened.signaled_value(), 7, "{name}: the value it had");
+
+        let (heard, hears) = mpsc::channel();
+        event
+            .notify_listener(11, move |value| {
+                let _ = heard.send(value);
+            })
+            .expect("a listener");
+        opened.set_signaled_value(11);
+        assert_eq!(event.signaled_value(), 11, "{name}: set on the opened one");
+        assert_eq!(
+            hears.recv_timeout(PATIENCE),
+            Ok(11),
+            "{name}: heard on the first"
+        );
+
+        let queue = queue(&device);
+        let command_buffer = signal(name, &device, &queue, event.as_event(), 20);
+        finished(name, &command_buffer);
+        assert!(
+            (opened.wait_until_signaled_value(20, PATIENCE)).expect("a wait"),
+            "{name}: signalled on the first"
+        );
+
+        let other = Device::new(&physical_of(instance, &device), DeviceOptions::default())
+            .expect("a second device");
+        assert!(
+            matches!(
+                other.new_shared_event_with_handle(&handle),
+                Err(Error::Refused(Refusal::OtherDevice))
+            ),
+            "{name}: another device's handle"
+        );
+
+        drop((event, opened));
+        let kept = device
+            .new_shared_event_with_handle(&handle)
+            .expect("the event its handle kept");
+        assert_eq!(kept.signaled_value(), 20, "{name}: kept by the handle");
+        drop((kept, handle, command_buffer, queue, other, device));
     });
 }

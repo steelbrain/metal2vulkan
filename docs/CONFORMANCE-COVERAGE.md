@@ -19,7 +19,7 @@ Its limits, measured rather than asserted:
 - **87 call sites send a selector by hand that `objc2-metal` binds no name for**, which is why they are sent with `msg_send!` rather than called. The crate names no container for such a selector, so no receiver typing can reach one and no item here is credited: `IOSurfaceSharedEvent`, `bitCodeHash`, `commitAndHold`, `commitAndWaitUntilSubmitted`, `cpuType`, `detachBacking`, `doesAliasAllResources:count:`, `doesAliasAnyResources:count:`, `doesAliasResource:`, `enableBarrier`, `encodeSignalEventScheduled:value:`, `encodeWaitForEvent:value:timeout:`, `eventPort`, `executionEnabled`, `fillTexture:level:slice:region:bytes:length:`, `finish`, `getBackgroundGPUPriority`, `getGPUPriority`, `isCompressed`, `isDrawable`, `isPurgeable`, `layer`, `minFactor`, `newFunctionWithPluginData:bitcodeType:`, `newLibraryWithFunctionArray:error:`, `newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:`, `newSharedEventWithMachPort:`, `newTextureViewWithPixelFormat:resourceIndex:`, `newTextureViewWithPixelFormat:textureType:levels:slices:resourceIndex:`, `newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:resourceIndex:`, `nextDrawable`, `numFaces`, `reflectionWithOptions:`, `renderTargetArrayIndexType`, `resetUsingDescriptor:`, `returnType`, `setAdditionalCompilerArguments:`, `setAllowsNextDrawableTimeout:`, `setAlphaTestEnabled:`, `setAlphaTestFunction:`, `setAlphaTestReferenceValue:`, `setBackgroundGPUPriority:`, `setClipDistanceEnableMask:`, `setCompletionQueue:`, `setDepthClipModeSPI:`, `setDepthStencilWriteDisabled:`, `setDevice:`, `setDrawableSize:`, `setEnableBarrier:`, `setExecutionEnabled:`, `setFragmentDepthCompareClampMask:`, `setFragmentTexture:atTextureIndex:samplerState:atSamplerIndex:`, `setFramebufferOnly:`, `setGPUPriority:`, `setIsDrawable:`, `setLineWidth:`, `setLogicOperation:`, `setLogicOperationEnabled:`, `setMaximumDrawableCount:`, `setMinFactor:`, `setOpenCLModeEnabled:`, `setOpenGLModeEnabled:`, `setPointCoordLowerLeft:`, `setPointSizeOutputVS:`, `setPrimitiveRestartEnabled:`, `setPrimitiveRestartEnabled:index:`, `setProvokingVertexMode:`, `setRotation:`, `setSampleCoverage:`, `setSampleCoverageInvert:`, `setSampleMask:`, `setSkipRender:`, `setSourceLanguage:`, `setTextureWriteRoundingMode:`, `setTwoSideEnabled:`, `skipRender`, `subType`, `supportsTextureWriteRoundingMode:`, `targetDeviceArchitecture`. None of them is an implemented row of the coverage map — the generator fails rather than writing this document if one is, because that would be an item the suite exercises and nothing counts.
 - **192 call sites resolve to no item although some Metal type binds the selector**: an instance send whose receiver this could not type, a message to a class that does not bind the name sent to it, or a selector sent by hand to a receiver whose Rust type is a **supertype** of the one that binds it — which is often why it is sent by hand, since `objc2` casts between two protocol objects nowhere. Each sent its selector to exactly one receiver, so each exercised one item; which one is what the typing could not say. **Every one of their selectors is bound by at least one item some other call site credits**, so none of these sites proves an item is missing from the count. That is not a proof that the count is complete: such a site may have sent its selector to a type other than the credited one, and this cannot tell. To rule it out, spell the receiver's type at the call site — a `let` with a type, rather than a `let` with none — and this re-derives with the item credited to the case that calls it. A pattern binding is not one of the shapes that costs a site: a tuple, a `for`, a `match` arm and a closure parameter are each typed from what made them.
 - **0 call sites typed to a receiver that does not bind the selector sent to it.** The generator fails rather than writing this document if any does, which is what keeps the typing from quietly counting the wrong item.
-- **89 of the map's implemented rows are a container's own**: the `class`, `protocol` and `category` rows, whose name is the container's and not a selector's. No call site can resolve to one, because `objc2-metal` binds no selector by that name, so these are credited by the suite **messaging** the type instead — a call whose receiver is the container or a subtype of it — under the same gate and the same family attribution as the selector it sends.
+- **90 of the map's implemented rows are a container's own**: the `class`, `protocol` and `category` rows, whose name is the container's and not a selector's. No call site can resolve to one, because `objc2-metal` binds no selector by that name, so these are credited by the suite **messaging** the type instead — a call whose receiver is the container or a subtype of it — under the same gate and the same family attribution as the selector it sends.
 - **5 are the header's free functions**, which no container declares. `objc2-metal` binds these as Rust functions, so the receiver typing never sees one; the leg calls such a function by its own C name and the walk reads it as an edge of the call graph. An inline maker of a plain struct (`MTLClearColorMake`) it does not bind: the leg writes the struct's literal, which is all the maker does, and that is read as the call.
 - **0 implemented items `objc2-metal` binds no name for at all**, so no case can call them whatever it is authored to do. They are counted apart from the gap below rather than folded into it, because a gap is work and these are not:
 - The unit a call is attributed to is the **case module**, not the case: a module's cases share one `run`, so which of them encodes which step is not a property of the text. Where a module holds one case the two are the same.
@@ -29,20 +29,20 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 761 |
+| implemented Metal items | 764 |
 | of those, unreachable: `objc2-metal` binds no name for them | 0 |
-| so reachable by some case | 761 |
-| of the reachable, exercised by the suite's Metal leg | 761 |
+| so reachable by some case | 764 |
+| of the reachable, exercised by the suite's Metal leg | 764 |
 | of the reachable, not exercised | 0 |
 | share of the reachable exercised | 100% |
-| of those exercised, compared: our side answers some case of a family that reaches it | 759 |
+| of those exercised, compared: our side answers some case of a family that reaches it | 762 |
 | of those exercised, recorded and refused by our side in every such case | 2 |
-| of those exercised, no case reaching it loosens anything | 345 |
+| of those exercised, no case reaching it loosens anything | 348 |
 | of those exercised, a case reaching it loosens some site | 416 |
 | case modules | 454 |
 | committed recordings | 3628 |
-| of those, our side answers nothing of the case on any venue | 152 |
-| distinct SDK items the Metal leg reaches, of any status | 1062 |
+| of those, our side answers nothing of the case on any venue | 151 |
+| distinct SDK items the Metal leg reaches, of any status | 1063 |
 | of those, reached only where this cannot name the family | 0 |
 
 A tolerance names a **site of a transcript**, not an item, so the two rows of cases that loosen nothing and something are read as written: a case that loosens one site of its own transcript may compare every other field of it exactly, and this derivation cannot tell which of a case's fields came from which Metal call. Where the distinction matters, read the case.
@@ -253,7 +253,7 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLComputePipelineState` | 10 | 0 | 10 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoders`… |
 | `MTLDepthStencilDescriptor` | 5 | 0 | 5 | 0 | `attached_depth_reads`, `authored_draws`, `chain_probes`, `consumers_calls`… |
 | `MTLDepthStencilState` | 1 | 0 | 1 | 0 | `attached_depth_reads`, `authored_draws`, `chain_probes`, `consumers_calls`… |
-| `MTLDevice` | 35 | 0 | 35 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
+| `MTLDevice` | 36 | 0 | 36 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
 | `MTLDynamicLibrary` | 2 | 0 | 2 | 0 | `compute_pipeline_descriptors`, `consumers_calls`, `dynamic_libraries`, `pipeline_descriptors`… |
 | `MTLEvent` | 2 | 0 | 2 | 0 | `api_probes`, `argument_encoders`, `argument_slices`, `argument_turns`… |
 | `MTLFence` | 1 | 0 | 1 | 0 | `api_probes`, `blit_encoder_commands`, `consumers_calls`, `fence_orders`… |
@@ -296,7 +296,8 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLResource` | 2 | 0 | 2 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
 | `MTLSamplerDescriptor` | 16 | 0 | 16 | 0 | `argument_encoder_crossings`, `argument_encoders`, `bindings_by_lot`, `border_swizzles`… |
 | `MTLSamplerState` | 2 | 0 | 2 | 0 | `argument_encoder_crossings`, `argument_encoders`, `bindings_by_lot`, `border_swizzles`… |
-| `MTLSharedEvent` | 4 | 0 | 4 | 0 | `api_probes`, `argument_encoders`, `argument_slices`, `argument_turns`… |
+| `MTLSharedEvent` | 5 | 0 | 5 | 0 | `api_probes`, `argument_encoders`, `argument_slices`, `argument_turns`… |
+| `MTLSharedEventHandle` | 1 | 0 | 1 | 0 | `shared_events` |
 | `MTLStageInputOutputDescriptor` | 7 | 0 | 7 | 0 | `asked_again`, `attribute_classes`, `attribute_formats`, `attribute_strides`… |
 | `MTLStencilDescriptor` | 7 | 0 | 7 | 0 | `attached_depth_reads`, `authored_draws`, `depth_hand_overs`, `depth_past_range`… |
 | `MTLStructMember` | 9 | 0 | 9 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_slices`… |
@@ -337,9 +338,9 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | `MTLComputePass.h` | 3 | 3 | 0 |
 | `MTLComputePipeline.h` | 27 | 27 | 0 |
 | `MTLDepthStencil.h` | 13 | 13 | 0 |
-| `MTLDevice.h` | 45 | 45 | 0 |
+| `MTLDevice.h` | 46 | 46 | 0 |
 | `MTLDynamicLibrary.h` | 2 | 2 | 0 |
-| `MTLEvent.h` | 6 | 6 | 0 |
+| `MTLEvent.h` | 8 | 8 | 0 |
 | `MTLFence.h` | 1 | 1 | 0 |
 | `MTLFunctionConstantValues.h` | 5 | 5 | 0 |
 | `MTLFunctionDescriptor.h` | 4 | 4 | 0 |
@@ -747,7 +748,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `shader_stencil` | 3 | 3 | 0 | 1 tolerance(s): `AcceptedDifference` | 227 |
 | `shader_words` | 14 | 14 | 0 | every field | 128 |
 | `shared_creator_formats` | 2 | 2 | 0 | every field | 25 |
-| `shared_events` | 2 | 2 | 1 | every field | 15 |
+| `shared_events` | 2 | 2 | 0 | every field | 18 |
 | `shared_exponent_draws` | 5 | 5 | 0 | every field | 209 |
 | `shared_exponent_storage` | 5 | 5 | 0 | every field | 49 |
 | `signed_remainders` | 1 | 1 | 0 | every field | 35 |
@@ -1230,6 +1231,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` | yes | 27: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… | 236 |
 | `newEvent` | yes | `chain_probes`, `consumers_calls`, `event_orders`, `program_probes`, `resource_probes` | 74 |
 | `newSharedEvent` | yes | 43: `api_probes`, `argument_turns`, `asked_again`, `chain_probes`… | 302 |
+| `newSharedEventWithHandle:` | yes | `shared_events` | 2 |
 | `newDynamicLibrary:error:` | yes | `consumers_calls`, `dynamic_libraries` | 39 |
 | `supportsFunctionPointers` | yes | `api_probes`, `consumers_calls` | 52 |
 | `supportsFunctionPointersFromRender` | yes | `api_probes` | 16 |
@@ -1840,8 +1842,15 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 |---|---|---|---|
 | `MTLSharedEvent` | yes | 166: `api_probes`, `argument_encoders`, `argument_slices`, `argument_turns`… | 1783 |
 | `notifyListener:atValue:block:` | yes | `api_probes`, `handler_probes`, `order_probes` | 34 |
+| `newSharedEventHandle` | yes | `shared_events` | 2 |
 | `waitUntilSignaledValue:timeoutMS:` | yes | 133: `argument_encoders`, `argument_slices`, `argument_turns`, `astc_textures`… | 1580 |
 | `signaledValue` | yes | 68: `api_probes`, `argument_slices`, `argument_turns`, `attribute_strides`… | 1129 |
+
+### `MTLSharedEventHandle`
+
+| item | exercised | families | cases Metal ran |
+|---|---|---|---|
+| `MTLSharedEventHandle` | yes | `shared_events` | 2 |
 
 ### `MTLStageInputOutputDescriptor`
 
@@ -2216,9 +2225,8 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLDevice` `newRenderPipelineStateWithTileDescriptor:options:completionHandler:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `pipeline_handlers` |
 | `MTLDevice` `newRenderPipelineStateWithTileDescriptor:options:reflection:error:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `fixture_draws`, `fixture_programs`, `pipeline_handlers`, `programs`, `reflection_answers`, `tile_pipeline_reflection`, `tile_threadgroups` |
 | `MTLDevice` `newResidencySetWithDescriptor:error:` | missing | residency sets | `consumers_calls` |
-| `MTLDevice` `newSharedEventWithHandle:` | missing | texture and event handles shared across processes | `shared_events` |
-| `MTLDevice` `newSharedTextureWithDescriptor:` | missing | texture and event handles shared across processes | `shared_creator_formats`, `texture_views` |
-| `MTLDevice` `newSharedTextureWithHandle:` | missing | texture and event handles shared across processes | `shared_creator_formats`, `texture_views` |
+| `MTLDevice` `newSharedTextureWithDescriptor:` | missing | texture handles shared across processes | `shared_creator_formats`, `texture_views` |
+| `MTLDevice` `newSharedTextureWithHandle:` | missing | texture handles shared across processes | `shared_creator_formats`, `texture_views` |
 | `MTLDevice` `newTextureWithDescriptor:iosurface:plane:` | out of scope | IOSurface is the consumer's; the runtime offers the plane over a no-copy buffer | 295: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_slices`… |
 | `MTLDevice` `rasterOrderGroupsSupported` | missing | a query or call metal2vulkan-runtime does not answer | `consumers_calls` |
 | `MTLDevice` `recommendedMaxWorkingSetSize` | missing | the device-local heap's budget would answer it | `consumers_calls` |
@@ -2361,9 +2369,8 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLResourceStateCommandEncoder` `updateTextureMappings:mode:regions:mipLevels:slices:numRegions:` | missing | the resource state encoder (sparse textures' mappings) | `sparse_mappings` |
 | `MTLResourceStateCommandEncoder` `waitForFence:` | missing | the resource state encoder (sparse textures' mappings) | `sparse_mappings` |
 | `MTLSamplerDescriptor` `supportArgumentBuffers` | missing | a query or call metal2vulkan-runtime does not answer | 73: `argument_encoder_crossings`, `argument_encoders`, `bindings_by_lot`, `border_swizzles`… |
-| `MTLSharedEvent` `newSharedEventHandle` | missing | texture and event handles shared across processes | `shared_events` |
 | `MTLSharedEventHandle` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_events` |
-| `MTLSharedTextureHandle` `device` | missing | texture and event handles shared across processes | `shared_creator_formats`, `texture_views` |
+| `MTLSharedTextureHandle` `device` | missing | texture handles shared across processes | `shared_creator_formats`, `texture_views` |
 | `MTLStitchedLibraryDescriptor` `binaryArchives` | missing | function stitching | `consumers_calls` |
 | `MTLStitchedLibraryDescriptor` `functionGraphs` | missing | function stitching | `consumers_calls`, `stitched_functions` |
 | `MTLStitchedLibraryDescriptor` `functions` | missing | function stitching | `consumers_calls`, `stitched_functions` |
@@ -2376,7 +2383,7 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLTexture` `framebufferOnly` | missing | NO for every texture but a drawable's, which the runtime has none of | `consumers_calls` |
 | `MTLTexture` `iosurfacePlane` | out of scope | IOSurface is the consumer's | `consumers_calls` |
 | `MTLTexture` `isSparse` | missing | sparse tiles | `sparse_heaps`, `sparse_mappings` |
-| `MTLTexture` `newSharedTextureHandle` | missing | texture and event handles shared across processes | `shared_creator_formats`, `texture_views` |
+| `MTLTexture` `newSharedTextureHandle` | missing | texture handles shared across processes | `shared_creator_formats`, `texture_views` |
 | `MTLTexture` `parentRelativeLevel` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_creator_formats`, `texture_view_casts`, `texture_views` |
 | `MTLTexture` `parentRelativeSlice` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_creator_formats`, `texture_view_casts`, `texture_views` |
 | `MTLTexture` `parentTexture` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `consumers_calls`, `shared_creator_formats`, `texture_view_casts`, `texture_views` |
@@ -2458,6 +2465,7 @@ A facts call answers many getters at once, and a side answers or refuses each of
 | `OptionOutcome` | 2 | 1 | `reflected`: `reflected`, 0 (0), 0 |
 | `RenderDescriptorFacts` | 30 | 2 | `label`: `label`, 1 (1), 3; `binary_archives`: `binary_archives`, 3 (3), 3 |
 | `EventRise` | 7 | 1 | `label`: `label`, 1 (1), 2 |
+| `EventHandleRoundTrip` | 10 | 5 | `label`: `label`, 1 (1), 2; `device_is_the_cases`: `device`, 1 (1), 2; `handle_label`: `handle/label`, 0 (0), 0; `reopened_label`: `reopened/label`, 0 (0), 0; `reopened_device_is_the_cases`: `reopened/device`, 0 (0), 0 |
 | `TileDescriptorFacts` | 12 | 2 | `label`: `label`, 1 (1), 4; `binary_archives`: `binary_archives`, 4 (4), 4 |
 | `HandleFacts` | 2 | 2 | `name`: `name`, 0 (0), 0; `device_is_the_cases`: `device_is_the_cases`, 1 (1), 0 |
 | `TableFacts` | 3 | 1 | `device_is_the_cases`: `device_is_the_cases`, 1 (1), 0 |

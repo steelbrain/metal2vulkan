@@ -2487,13 +2487,6 @@ side! { pub trait Side {
         after: std::time::Duration,
     ) -> Answer<crate::host_detach::DetachedInHandler> = "detachBacking";
 
-    /// What a shared event's value did, by the rising-value probe ([`crate::shared_events`]):
-    /// `newSharedEvent`, its label, the host's sets, two GPU signals, three host waits, and a
-    /// signal of `u64::MAX`.
-    ///
-    /// One call rather than a dozen, because the facts are a **sequence** — a value that did not
-    /// fall when a lower one was set — and a case cannot state that as independent calls whose
-    /// order nothing fixes.
     /// `newSharedEventHandle` of a shared event, then `newSharedEventWithHandle:` of what it
     /// answered, and what the two events then say about themselves
     /// ([`EventHandleRoundTrip`](crate::shared_events::EventHandleRoundTrip)).
@@ -2510,6 +2503,13 @@ side! { pub trait Side {
         label: &str,
     ) -> Answer<crate::shared_events::EventHandleRoundTrip>;
 
+    /// What a shared event's value did, by the rising-value probe ([`crate::shared_events`]):
+    /// `newSharedEvent`, its label, the host's sets, two GPU signals, three host waits, and a
+    /// signal of `u64::MAX`.
+    ///
+    /// One call rather than a dozen, because the facts are a **sequence** — a value that did not
+    /// fall when a lower one was set — and a case cannot state that as independent calls whose
+    /// order nothing fixes.
     fn shared_event_rises(&mut self, label: &str) -> Answer<crate::shared_events::EventRise>;
 
     /// What the cross-queue wait probe observed ([`crate::event_orders::CrossQueueWait`]): one

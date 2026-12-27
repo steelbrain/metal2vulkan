@@ -1084,8 +1084,8 @@ MTLDevice.h	MTLDevice	method	newBufferWithBytesNoCopy:length:options:deallocator
 MTLDevice.h	MTLDevice	method	newDepthStencilStateWithDescriptor:		I	runtime	Device::new_depth_stencil_state			
 MTLDevice.h	MTLDevice	method	newTextureWithDescriptor:		I	runtime	Device::new_texture			
 MTLDevice.h	MTLDevice	method	newTextureWithDescriptor:iosurface:plane:		O			IOSurface is the consumer's; the runtime offers the plane over a no-copy buffer		
-MTLDevice.h	MTLDevice	method	newSharedTextureWithDescriptor:		M			texture and event handles shared across processes	M	sharing
-MTLDevice.h	MTLDevice	method	newSharedTextureWithHandle:		M			texture and event handles shared across processes	M	sharing
+MTLDevice.h	MTLDevice	method	newSharedTextureWithDescriptor:		M			texture handles shared across processes	M	sharing
+MTLDevice.h	MTLDevice	method	newSharedTextureWithHandle:		M			texture handles shared across processes	M	sharing
 MTLDevice.h	MTLDevice	method	newSamplerStateWithDescriptor:		I	runtime	Device::new_sampler_state			
 MTLDevice.h	MTLDevice	method	newDefaultLibrary		O			an app bundle's `default.metallib`: bundles are macOS's; read the metallib and call `Library::from_metallib`		
 MTLDevice.h	MTLDevice	method	newDefaultLibraryWithBundle:error:		O			an `NSBundle`'s `default.metallib`: bundles are macOS's		
@@ -1126,7 +1126,7 @@ MTLDevice.h	MTLDevice	method	newRasterizationRateMapWithDescriptor:		I	translato
 MTLDevice.h	MTLDevice	method	newIndirectCommandBufferWithDescriptor:maxCommandCount:options:		I	runtime	Device::new_indirect_command_buffer	plain or indexed triangle or patch draws (one kind a buffer) with an inherited pipeline state		
 MTLDevice.h	MTLDevice	method	newEvent		I	runtime	Device::new_event			
 MTLDevice.h	MTLDevice	method	newSharedEvent		I	runtime	Device::new_shared_event			
-MTLDevice.h	MTLDevice	method	newSharedEventWithHandle:		M			texture and event handles shared across processes	M	sharing
+MTLDevice.h	MTLDevice	method	newSharedEventWithHandle:		I	runtime	Device::new_shared_event_with_handle			
 MTLDevice.h	MTLDevice	property	peerGroupID	yes	M			deprecated multi-GPU query; Apple silicon answers 0	S	queries
 MTLDevice.h	MTLDevice	property	peerIndex	yes	M			deprecated multi-GPU query; Apple silicon answers 0	S	queries
 MTLDevice.h	MTLDevice	property	peerCount	yes	M			deprecated multi-GPU query; Apple silicon answers 1	S	queries
@@ -1215,10 +1215,10 @@ MTLEvent.h	MTLSharedEventListener	property	dispatchQueue		O			a GCD dispatch que
 MTLEvent.h	MTLSharedEventListener	class method	sharedListener		M			a process-wide listener	S	events
 MTLEvent.h	MTLSharedEvent	protocol	MTLSharedEvent		I	runtime	SharedEvent			
 MTLEvent.h	MTLSharedEvent	method	notifyListener:atValue:block:		I	runtime	SharedEvent::notify_listener			
-MTLEvent.h	MTLSharedEvent	method	newSharedEventHandle		M			texture and event handles shared across processes	M	sharing
+MTLEvent.h	MTLSharedEvent	method	newSharedEventHandle		I	runtime	SharedEvent::new_shared_event_handle			
 MTLEvent.h	MTLSharedEvent	method	waitUntilSignaledValue:timeoutMS:		I	runtime	SharedEvent::wait_until_signaled_value			
 MTLEvent.h	MTLSharedEvent	property	signaledValue		I	runtime	SharedEvent::signaled_value			
-MTLEvent.h	MTLSharedEventHandle	class	MTLSharedEventHandle		M			texture and event handles shared across processes	M	sharing
+MTLEvent.h	MTLSharedEventHandle	class	MTLSharedEventHandle		I	runtime	SharedEventHandle			
 MTLEvent.h	MTLSharedEventHandle	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
 MTLFence.h	MTLFence	protocol	MTLFence		I	runtime	Fence			
 MTLFence.h	MTLFence	property	device		M			a query or call metal2vulkan-runtime does not answer	S	queries
@@ -2024,8 +2024,8 @@ MTLTensor.h	MTLTensor	method	replaceSliceOrigin:sliceDimensions:withBytes:stride
 MTLTensor.h	MTLTensor	method	getBytes:strides:fromSliceOrigin:sliceDimensions:		M			tensors (`MTLTensor`)	L	tensor
 MTLTensor.h	MTLTensor	method	getBytes:strides:fromSliceOrigin:sliceDimensions:plane:		M			tensors (`MTLTensor`)	L	tensor
 MTLTensor.h	MTLTensor	method	replaceSliceOrigin:sliceDimensions:plane:withBytes:strides:		M			tensors (`MTLTensor`)	L	tensor
-MTLTexture.h	MTLSharedTextureHandle	class	MTLSharedTextureHandle		M			texture and event handles shared across processes	M	sharing
-MTLTexture.h	MTLSharedTextureHandle	property	device		M			texture and event handles shared across processes	M	sharing
+MTLTexture.h	MTLSharedTextureHandle	class	MTLSharedTextureHandle		M			texture handles shared across processes	M	sharing
+MTLTexture.h	MTLSharedTextureHandle	property	device		M			texture handles shared across processes	M	sharing
 MTLTexture.h	MTLSharedTextureHandle	property	label		M			labels of samplers, depth/stencil states, functions, libraries and texture handles	S	labels
 MTLTexture.h	MTLTextureDescriptor	class	MTLTextureDescriptor		I	runtime	TextureDescriptor			
 MTLTexture.h	MTLTextureDescriptor	class method	texture2DDescriptorWithPixelFormat:width:height:mipmapped:		M			a query or call metal2vulkan-runtime does not answer	S	queries
@@ -2088,7 +2088,7 @@ MTLTexture.h	MTLTexture	method	getBytes:bytesPerRow:fromRegion:mipmapLevel:		I	r
 MTLTexture.h	MTLTexture	method	replaceRegion:mipmapLevel:withBytes:bytesPerRow:		I	runtime	Texture::replace_region			
 MTLTexture.h	MTLTexture	method	newTextureViewWithPixelFormat:		I	runtime	Texture::new_texture_view			
 MTLTexture.h	MTLTexture	method	newTextureViewWithPixelFormat:textureType:levels:slices:		I	runtime	Texture::new_texture_view			
-MTLTexture.h	MTLTexture	method	newSharedTextureHandle		M			texture and event handles shared across processes	M	sharing
+MTLTexture.h	MTLTexture	method	newSharedTextureHandle		M			texture handles shared across processes	M	sharing
 MTLTexture.h	MTLTexture	method	newTextureViewWithDescriptor:		I	runtime	Texture::new_texture_view_with_swizzle	the descriptor's fields are its arguments		
 MTLTexture.h	MTLTexture	property	remoteStorageTexture	yes	O			peer-group views of another GPU's texture: multi-GPU Macs only		
 MTLTexture.h	MTLTexture	method	newRemoteTextureViewForDevice:	yes	O			peer-group views of another GPU's texture: multi-GPU Macs only		

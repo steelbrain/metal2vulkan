@@ -91,21 +91,23 @@ impl EventRise {
 /// nothing will ever signal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EventHandleRoundTrip {
-    /// `label` of the event, after `setLabel:`.
-    pub label: Option<String>,
+    /// `label` of the event, after `setLabel:`; a side whose runtime keeps no label refuses it, and
+    /// the two labels below.
+    pub label: crate::case::Field<Option<String>>,
     /// Whether the event's `device` is the one the case's other objects were made on. The device
-    /// object is not comparable, so this is the one portable question the getter answers.
-    pub device_is_the_cases: bool,
+    /// object is not comparable, so this is the one portable question the getter answers. A side
+    /// whose shared event has no such getter refuses it.
+    pub device_is_the_cases: crate::case::Field<bool>,
     /// `signaledValue` of the new event, before anything set it.
     pub value_at_first: u64,
     /// `signaledValue` after the host set [`HANDLE_FIRST_VALUE`].
     pub value_after_the_host_set_it: u64,
     /// `label` of the handle `newSharedEventHandle` answered.
-    pub handle_label: Option<String>,
+    pub handle_label: crate::case::Field<Option<String>>,
     /// `label` of the event `newSharedEventWithHandle:` answered.
-    pub reopened_label: Option<String>,
+    pub reopened_label: crate::case::Field<Option<String>>,
     /// Whether that event's `device` is the case's.
-    pub reopened_device_is_the_cases: bool,
+    pub reopened_device_is_the_cases: crate::case::Field<bool>,
     /// `signaledValue` of that event: the first event's value, if the handle names the same event.
     pub reopened_value: u64,
     /// `signaledValue` of the **first** event after the host set [`HANDLE_SECOND_VALUE`] on the
@@ -138,10 +140,10 @@ impl EventHandleRoundTrip {
             None => Value::unit_variant("None"),
         };
         Node::branch(name, Vec::new())
-            .with(Node::leaf("label", Observed::value(label(&self.label))))
+            .with(Node::leaf("label", field(&self.label, label)))
             .with(Node::leaf(
                 "device",
-                Observed::value(Value::Bool(self.device_is_the_cases)),
+                field(&self.device_is_the_cases, |held| Value::Bool(*held)),
             ))
             .with(Node::leaf(
                 "signaled-value/new",
@@ -151,17 +153,16 @@ impl EventHandleRoundTrip {
                 "signaled-value/after-the-host-set-it",
                 Observed::value(Value::Uint(self.value_after_the_host_set_it)),
             ))
-            .with(Node::leaf(
-                "handle/label",
-                Observed::value(label(&self.handle_label)),
-            ))
+            .with(Node::leaf("handle/label", field(&self.handle_label, label)))
             .with(Node::leaf(
                 "reopened/label",
-                Observed::value(label(&self.reopened_label)),
+                field(&self.reopened_label, label),
             ))
             .with(Node::leaf(
                 "reopened/device",
-                Observed::value(Value::Bool(self.reopened_device_is_the_cases)),
+                field(&self.reopened_device_is_the_cases, |held| {
+                    Value::Bool(*held)
+                }),
             ))
             .with(Node::leaf(
                 "reopened/signaled-value",

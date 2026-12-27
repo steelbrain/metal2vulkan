@@ -5420,6 +5420,8 @@ same colour with the larger mantissas.
   signaller's. A GPU signal not above the highest value submitted or set is left out (Metal keeps
   the higher of two signals in either order: the conformance case `event-highest-signal`), so it
   never races a host set. No event is exported: another process or API has none to wait on.
+  `SharedEvent::new_shared_event_handle` names a shared event within this process, and
+  `Device::new_shared_event_with_handle` opens that very event from it.
   `signaled_value` is the higher of the value of the last signal whose submission completed and the
   floor. `notify_listener` runs its
   listener on the completion thread when the value is reached, at a signal in the middle of a

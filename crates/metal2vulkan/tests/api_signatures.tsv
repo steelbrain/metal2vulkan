@@ -6429,6 +6429,7 @@ method	metal2vulkan-runtime::Device::new_mesh_render_pipeline_state	pub fn new_m
 method	metal2vulkan-runtime::Device::new_render_pipeline_state	pub fn new_render_pipeline_state(&self, descriptor: &RenderPipelineDescriptor, sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>) -> Result<RenderPipelineState, Error>
 method	metal2vulkan-runtime::Device::new_sampler_state	pub fn new_sampler_state(&self, descriptor: &SamplerDescriptor, index: u32) -> Result<SamplerState, Error>
 method	metal2vulkan-runtime::Device::new_shared_event	pub fn new_shared_event(&self) -> Result<SharedEvent, Error>
+method	metal2vulkan-runtime::Device::new_shared_event_with_handle	pub fn new_shared_event_with_handle(&self, handle: &SharedEventHandle) -> Result<SharedEvent, Error>
 method	metal2vulkan-runtime::Device::new_texture	pub fn new_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Device::new_texture_for_views	pub fn new_texture_for_views(&self, descriptor: &TextureDescriptor) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Device::new_tiled_texture	pub fn new_tiled_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>) -> Result<Texture, Error>
@@ -6671,6 +6672,7 @@ method	metal2vulkan-runtime::SamplerState::descriptor	pub fn descriptor(&self) -
 method	metal2vulkan-runtime::SamplerState::gpu_resource_id	pub fn gpu_resource_id(&self) -> ResourceId
 method	metal2vulkan-runtime::SamplerState::precision_note	pub fn precision_note(&self) -> Option<PrecisionNote>
 method	metal2vulkan-runtime::SharedEvent::as_event	pub fn as_event(&self) -> &Event
+method	metal2vulkan-runtime::SharedEvent::new_shared_event_handle	pub fn new_shared_event_handle(&self) -> SharedEventHandle
 method	metal2vulkan-runtime::SharedEvent::notify_listener	pub fn notify_listener(&self, value: u64, listener: impl FnOnce(u64) + Send + 'static) -> Result<(), Error>
 method	metal2vulkan-runtime::SharedEvent::set_signaled_value	pub fn set_signaled_value(&self, value: u64)
 method	metal2vulkan-runtime::SharedEvent::signaled_value	pub fn signaled_value(&self) -> u64
@@ -7416,6 +7418,7 @@ struct	metal2vulkan-runtime::SamplerDescriptor	#[cfg_attr(feature = "serde", der
 struct	metal2vulkan-runtime::SamplerState	#[derive(Clone)] pub struct SamplerState
 struct	metal2vulkan-runtime::ScissorRect	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct ScissorRect
 struct	metal2vulkan-runtime::SharedEvent	#[derive(Clone)] pub struct SharedEvent
+struct	metal2vulkan-runtime::SharedEventHandle	#[derive(Clone)] pub struct SharedEventHandle
 struct	metal2vulkan-runtime::SiteAllocations	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct SiteAllocations
 struct	metal2vulkan-runtime::SizeAndAlign	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct SizeAndAlign
 struct	metal2vulkan-runtime::SlowPipeline	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct SlowPipeline
