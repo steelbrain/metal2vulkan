@@ -340,17 +340,19 @@ fn as_many_handlers_stay_as_there_are_threads_but_one() {
         within("the slots of those left", || {
             listed().iter().filter(|&&id| id != 0).count() == 6
         });
-        let ids = std::fs::read_dir("/proc/self/task").map_or(Vec::new(), |tasks| {
-            let id = |task: std::io::Result<std::fs::DirEntry>| {
-                task.ok()?.file_name().to_str()?.parse().ok()
-            };
-            tasks.filter_map(id).collect::<Vec<u64>>()
-        });
-        assert!(
-            ids.is_empty() || listed().iter().all(|id| *id == 0 || ids.contains(id)),
-            "{name}: {:?} lists a thread that ended",
-            listed()
-        );
+        // A slot is cleared before its thread can be gone, so an id listed whose thread the system
+        // no longer has is listed no more. Each is asked for by itself: a reading of the whole
+        // directory leaves out threads that live where others end meanwhile.
+        let gone = |id: u64| !std::path::Path::new(&format!("/proc/self/task/{id}")).exists();
+        if cfg!(target_os = "linux") {
+            for id in (listed().into_iter()).filter(|&id| id != 0 && gone(id)) {
+                let after = listed();
+                assert!(
+                    !after.contains(&id),
+                    "{name}: {after:?} lists {id}, a thread that ended"
+                );
+            }
+        }
     });
 }
 
