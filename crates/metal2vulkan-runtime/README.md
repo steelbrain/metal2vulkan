@@ -8538,6 +8538,12 @@ cache is answered compile-required on both.
   title is "kosmickrisp: alphaToCoverageEnable and alphaToOneEnable are lowered into the fragment
   shader but are not in its cache key"; the entry goes once the oldest KosmicKrisp in use has the
   fix. Every other state is made without it.
+- A blend that stores the alpha it read, alpha factors `Zero` and `One` under `Add` with the alpha
+  channel written, is made as the same blend with that channel left out of the write mask, in a
+  format whose alpha is unsigned normalized (the 8-bit and 16-bit RGBA ones, their sRGB forms and
+  the 10:10:10:2 ones) and without a logic operation. Both store the same bits. NVIDIA's driver
+  compiles a fragment shader again for each write mask it is made with, so a program that sets both
+  for one function has it compiled once. RADV and ANV keep blend state out of their shader's key.
 - How each `VkPipeline` is made is one query's choice (Floor, Pipeline libraries). On a device
   with graphics pipeline libraries, each of a content's `VkPipeline`s, the triangle class's
   included, is a link of two libraries with no link-time optimization

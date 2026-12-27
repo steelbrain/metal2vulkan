@@ -148,6 +148,7 @@ mod interleave;
 mod interpolation;
 mod interpolation_exact;
 mod kept;
+mod kept_alpha;
 mod kept_libraries;
 mod kernel_map;
 mod kernel_variants;

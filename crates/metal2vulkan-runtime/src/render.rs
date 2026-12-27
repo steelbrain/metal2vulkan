@@ -1512,6 +1512,8 @@ pub(crate) struct PipelineCall {
     pub(crate) line_width: bool,
     /// Its provoking vertex is a primitive's last ([`Raster::last`]); false for a link, as above.
     pub(crate) last_vertex: bool,
+    /// Its colour write masks, four bits an attachment from the lowest; 0 for a link, as above.
+    pub(crate) masks: u32,
 }
 
 /// For the device tests: the meeting of the two forms' makes of one make of both
@@ -2934,11 +2936,16 @@ impl Fixed {
         let factor =
             |factor: metal2vulkan::vk::BlendFactor| vk::BlendFactor::from_raw(factor.as_raw());
         let op = |op: metal2vulkan::vk::BlendOp| vk::BlendOp::from_raw(op.as_raw());
+        let logic_op = (g.logic_op).map(|op| vk::LogicOp::from_raw(op.as_raw()));
+        // An absent attachment's element is the first present one's, its format with it, so equal
+        // elements stay equal.
+        let present = g.color_attachments.iter().flatten().next();
         let blends = (g.color_blend_attachments().into_iter())
-            .map(|(mask, blend)| {
+            .zip(&g.color_attachments)
+            .map(|((mask, blend), attachment)| {
                 let state = vk::PipelineColorBlendAttachmentState::default()
                     .color_write_mask(vk::ColorComponentFlags::from_raw(mask.as_raw()));
-                match blend {
+                let state = match blend {
                     Some(blend) => state
                         .blend_enable(true)
                         .src_color_blend_factor(factor(blend.src_color))
@@ -2948,6 +2955,13 @@ impl Fixed {
                         .dst_alpha_blend_factor(factor(blend.dst_alpha))
                         .alpha_blend_op(op(blend.alpha_op)),
                     None => state,
+                };
+                match (attachment.as_ref().or(present), logic_op) {
+                    (Some(attachment), None) => kept_alpha_unwritten(
+                        state,
+                        vk::Format::from_raw(attachment.format.as_raw()),
+                    ),
+                    _ => state,
                 }
             })
             .collect();
@@ -2976,7 +2990,7 @@ impl Fixed {
             alpha_to_one: g.alpha_to_one,
             sample_mask: g.sample_mask,
             blends,
-            logic_op: (g.logic_op).map(|op| vk::LogicOp::from_raw(op.as_raw())),
+            logic_op,
             colors,
             planes: 0,
             imageless: 0,
@@ -2987,6 +3001,47 @@ impl Fixed {
                 .flat_map(|stage| &stage.fields)
                 .any(|field| field.field == PushField::DepthRangeFold),
         }
+    }
+}
+
+/// `state` of an attachment of `format` in a pipeline without a logic operation, its alpha left
+/// out of the write mask where the blend stores the alpha it read: alpha factors `ZERO` and `ONE`
+/// under `ADD`, into a format of unsigned normalized alpha.
+///
+/// The two states store the same bits. Vulkan's result is `As0 * 0 + Ad * 1` with each value
+/// clamped to `[0, 1]` before the blend, computed at no less than the format's precision, so it is
+/// `Ad`; and without the bit "the value in memory is unmodified". What the clamp makes of a NaN is
+/// the device's, and `Ad` one of its answers. An sRGB format's alpha is linear.
+/// Alpha to coverage and alpha to one read the shader's alpha before the blend, and a second
+/// output is no factor of this alpha. Every other state is `state`: a float format clamps
+/// nothing, and an infinite alpha times 0 is no 0; a signed normalized one has two codes of -1, of
+/// which a write may change one into the other; and a logic operation takes the blend's place.
+///
+/// A program that sets both states for one fragment function has it compiled once with it, where the
+/// driver compiles the shader again for each write mask, as NVIDIA's does
+/// (`tests::kept_alpha`).
+pub(crate) fn kept_alpha_unwritten(
+    state: vk::PipelineColorBlendAttachmentState,
+    format: vk::Format,
+) -> vk::PipelineColorBlendAttachmentState {
+    use vk::Format as F;
+    let normalized = matches!(
+        format,
+        F::R8G8B8A8_UNORM
+            | F::R8G8B8A8_SRGB
+            | F::B8G8R8A8_UNORM
+            | F::B8G8R8A8_SRGB
+            | F::A2R10G10B10_UNORM_PACK32
+            | F::A2B10G10R10_UNORM_PACK32
+            | F::R16G16B16A16_UNORM
+    );
+    let kept = state.blend_enable == vk::TRUE
+        && state.alpha_blend_op == vk::BlendOp::ADD
+        && state.src_alpha_blend_factor == vk::BlendFactor::ZERO
+        && state.dst_alpha_blend_factor == vk::BlendFactor::ONE;
+    match normalized && kept {
+        true => state.color_write_mask(state.color_write_mask & !vk::ColorComponentFlags::A),
+        false => state,
     }
 }
 
@@ -4162,6 +4217,7 @@ impl RenderCompiled {
             ordered_blend: false,
             line_width: false,
             last_vertex: false,
+            masks: 0,
         });
         let began = host_time();
         // The libraries hold what the driver compiled: a link has nothing of its own to list.
@@ -4467,6 +4523,8 @@ impl RenderCompiled {
             ),
             line_width: states.contains(&vk::DynamicState::LINE_WIDTH),
             last_vertex: raster.last,
+            masks: (fixed.blends.iter().rev())
+                .fold(0, |all, blend| all << 4 | blend.color_write_mask.as_raw()),
         });
         if subset.is_empty() {
             return made_through_cache(core, &self.origin, key, CREATE, |cache, feedback| {

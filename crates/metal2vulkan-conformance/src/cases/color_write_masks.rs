@@ -54,16 +54,25 @@
 //! answered a `PlaceholderEnumValue` descriptor error), which is a refusal where Metal draws, so
 //! the two cases are what hold the fix.
 //!
+//! # A kept alpha, written or masked off
+//!
+//! The last three cases draw through a blend, `SourceAlpha` and `One` in color and `Zero` and `One`
+//! in alpha, which stores the alpha it read: into `RGBA8Unorm` under a mask of every channel, the
+//! same under a mask without alpha, and into `RGBA8Unorm_sRGB`, whose alpha is linear, under a mask
+//! of every channel. Metal stores the same texels for the first two, and the runtime makes the first
+//! as the second, so that a driver compiles one fragment shader for both. Each texel of the target
+//! starts with an alpha of its own, sixteen codes from 0 to 255, so a blend that changes one is seen.
+//!
 //! Nothing here can fault a GPU: one 4 by 4 target a case, one triangle, no loop.
 
 use crate::case::{Abort, Case, Failure, Input, MetalSource, Side};
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
-    ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, TargetSpec,
+    Blend, ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, TargetSpec,
 };
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
-use metal2vulkan::metal::{ColorWriteMask, PixelFormat};
+use metal2vulkan::metal::{BlendFactor, BlendOperation, ColorWriteMask, PixelFormat};
 
 /// The owned fixture whose vertex function is Metal's fullscreen triangle at the depth a vertex
 /// buffer holds, and whose fragment function returns white. The tile-store family's fixture.
@@ -74,8 +83,8 @@ const FRAGMENT: &str = "rt6_resolve_white";
 /// The target's side.
 const SIDE: u32 = 4;
 
-/// The format every case renders, whose codes Metal's tile store leaves alone, so every field of
-/// every case is exact.
+/// The format every case but the sRGB one renders, whose codes Metal's tile store leaves alone, so
+/// every field of every case is exact. The sRGB one's too: white stores `0xff` and alpha is linear.
 const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
 
 /// The depth the draw takes, which its vertex buffer holds as one `float`.
@@ -85,35 +94,91 @@ const DEPTH: f32 = 0.5;
 /// channel, so a channel is told from another by value.
 const PREFILL: [u8; 4] = [0x11, 0x22, 0x33, 0x44];
 
+/// The blend that adds the source's color and stores the alpha it read.
+const KEPT_ALPHA: Blend = Blend::separate(
+    (
+        BlendFactor::SourceAlpha,
+        BlendFactor::One,
+        BlendOperation::Add,
+    ),
+    (BlendFactor::Zero, BlendFactor::One, BlendOperation::Add),
+);
+
+/// Every channel but alpha.
+const COLOR: ColorWriteMask = ColorWriteMask::RED
+    .union(ColorWriteMask::GREEN)
+    .union(ColorWriteMask::BLUE);
+
 /// What one case asks about: a write mask, and the name its recording takes.
 #[derive(Clone, Copy)]
 struct Subject {
     name: &'static str,
     mask: ColorWriteMask,
+    format: PixelFormat,
+    /// Its blend keeps the alpha it read ([`KEPT_ALPHA`]); off where false.
+    kept_alpha: bool,
 }
 
-/// The three shapes of a mask that tell one that is read from one that is ignored.
+impl Subject {
+    /// A draw into [`FORMAT`] with blending off.
+    const fn masked(name: &'static str, mask: ColorWriteMask) -> Self {
+        Self {
+            name,
+            mask,
+            format: FORMAT,
+            kept_alpha: false,
+        }
+    }
+
+    /// A draw through [`KEPT_ALPHA`].
+    const fn kept_alpha(name: &'static str, mask: ColorWriteMask, format: PixelFormat) -> Self {
+        Self {
+            name,
+            mask,
+            format,
+            kept_alpha: true,
+        }
+    }
+
+    /// The bytes of the `SIDE` by `SIDE` target before the draw: [`PREFILL`] in every texel, and
+    /// for a kept alpha a code of its own in each texel's alpha, 17 apart.
+    fn filled(&self) -> Vec<u8> {
+        let mut bytes = PREFILL.repeat((SIDE * SIDE) as usize);
+        if self.kept_alpha {
+            for (texel, code) in bytes
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip((0..=u8::MAX).step_by(17))
+            {
+                texel[3] = code;
+            }
+        }
+        bytes
+    }
+}
+
+/// The three shapes of a mask that tell one that is read from one that is ignored, the placeholder
+/// bit, and a blend that keeps the alpha it read.
 const SUBJECTS: &[Subject] = &[
-    Subject {
-        name: "write-mask-none",
-        mask: ColorWriteMask::NONE,
-    },
-    Subject {
-        name: "write-mask-red-alpha",
-        mask: ColorWriteMask::RED.union(ColorWriteMask::ALPHA),
-    },
-    Subject {
-        name: "write-mask-all",
-        mask: ColorWriteMask::ALL,
-    },
-    Subject {
-        name: "write-mask-unspecialized",
-        mask: ColorWriteMask::UNSPECIALIZED,
-    },
-    Subject {
-        name: "write-mask-unspecialized-and-red",
-        mask: ColorWriteMask::UNSPECIALIZED.union(ColorWriteMask::RED),
-    },
+    Subject::masked("write-mask-none", ColorWriteMask::NONE),
+    Subject::masked(
+        "write-mask-red-alpha",
+        ColorWriteMask::RED.union(ColorWriteMask::ALPHA),
+    ),
+    Subject::masked("write-mask-all", ColorWriteMask::ALL),
+    Subject::masked("write-mask-unspecialized", ColorWriteMask::UNSPECIALIZED),
+    Subject::masked(
+        "write-mask-unspecialized-and-red",
+        ColorWriteMask::UNSPECIALIZED.union(ColorWriteMask::RED),
+    ),
+    Subject::kept_alpha("write-mask-kept-alpha", ColorWriteMask::ALL, FORMAT),
+    Subject::kept_alpha("write-mask-kept-alpha-masked-off", COLOR, FORMAT),
+    Subject::kept_alpha(
+        "write-mask-kept-alpha-srgb",
+        ColorWriteMask::ALL,
+        PixelFormat::RGBA8UnormSRGB,
+    ),
 ];
 
 /// One case of the family.
@@ -127,11 +192,6 @@ pub fn all() -> Vec<ColorWriteMaskCase> {
         .iter()
         .map(|subject| ColorWriteMaskCase { subject: *subject })
         .collect()
-}
-
-/// The bytes of a `SIDE` by `SIDE` `RGBA8Unorm` target whose every texel holds [`PREFILL`].
-fn filled() -> Vec<u8> {
-    PREFILL.repeat((SIDE * SIDE) as usize)
 }
 
 /// The layout the target's whole level 0 is read under: one element a channel, so a diff names the
@@ -154,15 +214,19 @@ impl ColorWriteMaskCase {
         Fixture::new(FIXTURE)
     }
 
-    /// The pipeline the case makes: the fullscreen triangle and white into `RGBA8Unorm` under the
-    /// case's own write mask.
+    /// The pipeline the case makes: the fullscreen triangle and white into the case's format under
+    /// its own write mask and blend.
     fn pipeline_spec<'a>(&self, colors: &'a [Option<ColorState>]) -> RenderPipelineSpec<'a> {
         RenderPipelineSpec::new(VERTEX, FRAGMENT, colors)
     }
 
     /// The one color state the pipeline holds.
     fn color_state(&self) -> [Option<ColorState>; 1] {
-        [Some(ColorState::new(FORMAT).masked(self.subject.mask))]
+        let state = ColorState::new(self.subject.format).masked(self.subject.mask);
+        [Some(match self.subject.kept_alpha {
+            true => state.blended(KEPT_ALPHA),
+            false => state,
+        })]
     }
 }
 
@@ -183,12 +247,12 @@ impl Case for ColorWriteMaskCase {
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
         let colors = self.color_state();
-        let target = TargetSpec::plain(FORMAT, [SIDE, SIDE]).shared();
+        let target = TargetSpec::plain(self.subject.format, [SIDE, SIDE]).shared();
         let mut inputs = fixture.inputs()?;
         inputs.extend([
             Input::bytes("render-pipeline", &self.pipeline_spec(&colors).words()),
             Input::bytes("target", &target.words()),
-            Input::bytes("texels", &filled()),
+            Input::bytes("texels", &self.subject.filled()),
             Input::bytes("buffer:0", &DEPTH.to_le_bytes()),
         ]);
         Ok(inputs)
@@ -206,13 +270,13 @@ impl Case for ColorWriteMaskCase {
         let target = crate::case::made(
             sites,
             "target",
-            side.target(&TargetSpec::plain(FORMAT, [SIDE, SIDE]).shared()),
+            side.target(&TargetSpec::plain(self.subject.format, [SIDE, SIDE]).shared()),
         )?;
         let depth = crate::case::made(sites, "buffer:0", side.buffer(&DEPTH.to_le_bytes()))?;
         crate::case::call(
             sites,
             "wrote-texels",
-            side.replace_region(target, [SIDE, SIDE], 4 * SIDE, &filled()),
+            side.replace_region(target, [SIDE, SIDE], 4 * SIDE, &self.subject.filled()),
             |_| Value::Absent,
         )?;
         let steps = vec![
@@ -323,11 +387,30 @@ mod tests {
     /// Metal wrote exactly the channels each mask names and kept the others, in every texel.
     #[test]
     fn metal_wrote_exactly_the_channels_each_mask_names() {
-        for subject in SUBJECTS {
+        for subject in SUBJECTS.iter().filter(|subject| !subject.kept_alpha) {
             let recorded = only_outcome(subject.name);
             assert_eq!(
                 bytes(&recorded, "case/drawn/texels"),
                 expected(subject.mask).repeat((SIDE * SIDE) as usize),
+                "{}",
+                subject.name
+            );
+        }
+    }
+
+    /// Metal wrote white in the color of a draw whose blend keeps the alpha it read and left each
+    /// texel's alpha as it was, with the alpha channel written as without it.
+    #[test]
+    fn metal_keeps_each_alpha_its_blend_stores_again() {
+        for subject in SUBJECTS.iter().filter(|subject| subject.kept_alpha) {
+            let recorded = only_outcome(subject.name);
+            let mut want = subject.filled();
+            for texel in want.as_chunks_mut::<4>().0 {
+                texel[..3].fill(0xff);
+            }
+            assert_eq!(
+                bytes(&recorded, "case/drawn/texels"),
+                want,
                 "{}",
                 subject.name
             );
@@ -345,7 +428,7 @@ mod tests {
     fn the_three_channel_masks_ask_three_different_questions() {
         let channel: Vec<[u8; 4]> = SUBJECTS
             .iter()
-            .filter(|s| !s.mask.contains(ColorWriteMask::UNSPECIALIZED))
+            .filter(|s| !s.kept_alpha && !s.mask.contains(ColorWriteMask::UNSPECIALIZED))
             .map(|s| expected(s.mask))
             .collect();
         assert_eq!(channel.len(), 3);
