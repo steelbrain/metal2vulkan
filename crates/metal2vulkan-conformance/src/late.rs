@@ -117,19 +117,23 @@ pub fn few(late: &[Late]) -> bool {
 /// This thread's CPU time so far, where the host tells it.
 pub(crate) fn thread_cpu() -> Option<Duration> {
     #[cfg(unix)]
-    {
-        let mut now = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // SAFETY: `clock_gettime` writes the one `timespec` it is given and reads nothing else.
-        let answered = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
-        let seconds = u64::try_from(now.tv_sec).ok()?;
-        let nanos = u32::try_from(now.tv_nsec).ok()?;
-        (answered == 0).then(|| Duration::new(seconds, nanos))
-    }
+    return clock(libc::CLOCK_THREAD_CPUTIME_ID);
     #[cfg(not(unix))]
     None
+}
+
+/// What the host's clock `of` says.
+#[cfg(unix)]
+pub(crate) fn clock(of: libc::clockid_t) -> Option<Duration> {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `clock_gettime` writes the one `timespec` it is given and reads nothing else.
+    let answered = unsafe { libc::clock_gettime(of, &mut now) };
+    let seconds = u64::try_from(now.tv_sec).ok()?;
+    let nanos = u32::try_from(now.tv_nsec).ok()?;
+    (answered == 0).then(|| Duration::new(seconds, nanos))
 }
 
 #[cfg(test)]

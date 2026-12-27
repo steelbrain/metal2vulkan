@@ -363,9 +363,43 @@ enum Told {
 }
 
 /// The longest a case may take from its begin, or from the end of one of its command buffers, to the
-/// next: one that takes longer hangs, and the rest go on without it. A bound of a whole case would
-/// be the host's: a busy one holds up a case of many command buffers for minutes.
+/// next, on a host that has the processors for it ([`still_works`]): one that takes longer hangs, and
+/// the rest go on without it. A bound of a whole case would be the host's: a busy one holds up a case
+/// of many command buffers for minutes.
 const HANGS: Duration = Duration::from_secs(150);
+
+/// This process's CPU time so far, where the host tells it.
+fn process_cpu() -> Option<Duration> {
+    #[cfg(unix)]
+    return crate::late::clock(libc::CLOCK_PROCESS_CPUTIME_ID);
+    #[cfg(not(unix))]
+    None
+}
+
+/// Whether a case that told nothing for [`HANGS`] once more may be held up by its host alone, by its
+/// process's CPU time as it last told something (`told`), `HANGS` ago (`before`) and `now`. It gets
+/// some, which a case that waits for ever does not, and had less than `HANGS` in all, which one that
+/// runs for ever has.
+fn still_works(told: Option<Duration>, before: Option<Duration>, now: Option<Duration>) -> bool {
+    let since = |then: Option<Duration>| Some(now?.saturating_sub(then?));
+    since(before).is_some_and(|got| got > HANGS / 20)
+        && since(told).is_some_and(|spent| spent < HANGS)
+}
+
+/// What the thread that replays a part tells next, unless it hangs ([`still_works`]).
+fn told_next(told: &mpsc::Receiver<Told>) -> Result<Told, mpsc::RecvTimeoutError> {
+    let last = process_cpu();
+    let mut before = last;
+    loop {
+        let next = told.recv_timeout(HANGS);
+        let now = process_cpu();
+        let silent = matches!(next, Err(mpsc::RecvTimeoutError::Timeout));
+        if !(silent && still_works(last, before, now)) {
+            return next;
+        }
+        before = now;
+    }
+}
 
 thread_local! {
     /// Where this thread, which replays a part, tells of it.
@@ -437,7 +471,7 @@ fn replayed_cut(ahead: Ahead, part: usize) {
         let replaying = std::thread::spawn(move || replays(ahead, part, first, &tell));
         let mut now = None;
         loop {
-            match told.recv_timeout(HANGS) {
+            match told_next(&told) {
                 Ok(Told::Begins(at, name)) => now = Some((at, name)),
                 Ok(Told::GoesOn) => {}
                 Ok(Told::Ended(one)) => {
@@ -560,6 +594,30 @@ parts!(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bug class: a case that a loaded host gave little of a processor counted as hanging, and
+    /// turned the replay red.
+    #[test]
+    fn a_case_hangs_by_what_it_was_given_not_by_the_time_that_passed() {
+        let at = |seconds| Some(Duration::from_secs(seconds));
+        // Held up: 40 seconds of a processor in each of the first three periods.
+        assert!(still_works(at(5), at(5), at(45)));
+        assert!(still_works(at(5), at(45), at(85)));
+        assert!(still_works(at(5), at(85), at(125)));
+        // It waits for what never comes, from the start or behind some work.
+        assert!(!still_works(at(5), at(5), at(5)));
+        assert!(!still_works(at(5), at(45), at(46)));
+        // It ran for all of a period, or for as long in parts.
+        assert!(!still_works(at(5), at(5), at(155)));
+        assert!(!still_works(at(5), at(125), at(165)));
+        // A host that tells no such time.
+        assert!(!still_works(None, None, None));
+        // This process's own clock goes on with its work.
+        if cfg!(unix) {
+            let before = process_cpu().unwrap();
+            while process_cpu().unwrap() <= before {}
+        }
+    }
     use crate::case::{Abort, PassOutcome, Side as _};
     use crate::indirect_commands::{ComputeCommandStep, EncodedCommand, IcbDescriptor};
     use crate::render::{CommitsAt, PassColor, Queued, RenderPass, RenderWork, TargetSpec};
