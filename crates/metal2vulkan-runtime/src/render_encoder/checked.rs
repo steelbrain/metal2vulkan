@@ -150,7 +150,7 @@ impl RenderCommandEncoder {
 struct Standing {
     content: *const RenderCompiled,
     vertex: Vec<(u32, vk::Buffer, u64, u64)>,
-    facts: (bool, (u64, u64, u64)),
+    facts: (bool, super::Owns),
     state: ((vk::PrimitiveTopology, Option<bool>), bool, u32),
     early: Option<Early>,
     /// What wrote and drew, and what a barrier owes.
