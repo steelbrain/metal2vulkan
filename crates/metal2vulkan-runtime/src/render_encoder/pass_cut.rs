@@ -181,6 +181,7 @@ impl RenderCommandEncoder {
             away_deferred: _,
             leaves: _,
             keeps_unordered: _,
+            notes_writes: _,
             listed: _,
             // What the state set and what is bound ask of a draw: found by `set_base` below, and by
             // the next draw, whose facts are not held.
@@ -229,8 +230,7 @@ impl RenderCommandEncoder {
             planes_late: _,
             contents_ordered: _,
             pixel_owed: _,
-            color_aliases: _,
-            feedback_dirty: _,
+            drawn_since: _,
             cleared: _,
             unordered: _,
             read_alone: _,

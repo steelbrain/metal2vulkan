@@ -3167,7 +3167,8 @@ counted! {
     /// attachment: each with the image in the feedback layout, after the barrier that moved it
     /// there or the barrier an earlier draw owed it, counted in [`barriers`](Self::barriers), by
     /// region inside the rendering where the draw reads at its fragments' own pixels alone
-    /// ([`in_pass_barriers`](Self::in_pass_barriers)). A
+    /// ([`in_pass_barriers`](Self::in_pass_barriers)), and none where no draw since the last such
+    /// barrier rendered near them. A
     /// count, no bytes. Metal records no barrier for such a draw. On a device without the loop
     /// such a draw reads the image's shadow instead, its copies in
     /// [`attachment_read_copies`](Self::attachment_read_copies).
@@ -3205,7 +3206,9 @@ counted! {
     /// attachment feedback loop ([`attachment_loop_reads`](Self::attachment_loop_reads)), in a
     /// pass of one layer and one sample, or for a colour read (`[[color(n)]]`) in a layered pass
     /// of one sample, to the fragment shader's sampled reads, a global memory barrier, which
-    /// `dynamicRenderingLocalRead` allows in a dynamic rendering. The rendering goes on: no such
+    /// `dynamicRenderingLocalRead` allows in a dynamic rendering, and none where no pixel the draw
+    /// may read lies in a rectangle the draws since the last such barrier rendered. The rendering
+    /// goes on: no such
     /// read, and no such write in a pass of one layer and one sample, ends it.
     in_pass_barriers: u64 = InPassBarriers,
     /// Draws whose functions may read a texture beyond their slots (an argument buffer's

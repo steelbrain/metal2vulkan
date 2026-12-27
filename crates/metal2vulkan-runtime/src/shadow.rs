@@ -54,7 +54,8 @@
 /// The most areas each list of a shadow's [`Held`] keeps: past them it forgets the oldest it
 /// holds, which a later read copies again, and the oldest brought up to date since the barrier,
 /// which a later read may copy again, and the one area bounding the areas rendered, or out of
-/// date, stands for them.
+/// date, stands for them. So many areas the encoder keeps of what a pass with the feedback loop
+/// rendered since its last barrier (`crate::render_encoder`), through [`add`] too.
 const HELD: usize = 8;
 
 /// A box of an image's texels: one level, a range of its layers, and a rectangle of the level,
@@ -543,7 +544,7 @@ fn join(copies: &mut Vec<Planned>, mut copy: Planned) {
 
 /// `area` into `areas`, areas of one level and layer: nothing where one of them holds it, else
 /// those it holds go; past [`HELD`], the one area bounding them all stands for them.
-fn add(areas: &mut Vec<Area>, area: Area) {
+pub(crate) fn add(areas: &mut Vec<Area>, area: Area) {
     if areas.iter().any(|held| held.contains(&area)) {
         return;
     }

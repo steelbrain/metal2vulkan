@@ -9616,7 +9616,7 @@ cache is answered compile-required on both.
   multisampled pass, the
   rendering ends, one global barrier is recorded and it begins again; and through a copy it copies
   what it reads into the shadow again: a pass of N draws that each fetch and write one colour
-  records N - 1 such barriers, or
+  over the pixels of the one before records N - 1 such barriers, or
   N - 1 copies, and in place one barrier more where the pass clears it, before the first. In place,
   a draw that fetches a colour no draw of the pass wrote records none after draws of the others,
   whose writes the next read of their own colours still waits on. Metal
@@ -9817,7 +9817,13 @@ cache is answered compile-required on both.
   `dynamicRenderingLocalRead` allows (Floor, Attachment reads); the rendering does not end. So does
   a draw whose every such read is a colour read in a layered pass of one sample. Its regions are
   each one pixel of one layer, so it orders the pixels the draw reads and no other, and the memory
-  barrier stays owed to a later draw that reads beyond its own pixels. A draw that reads beyond
+  barrier stays owed to a later draw that reads beyond its own pixels. Neither draw records it, and
+  it stays owed, where the rectangle the draw covers, a pixel wider each way for its helper
+  invocations, meets none that a draw since the last such barrier rendered: Vulkan's feedback loop
+  holds reads and writes of an attachment apart pixel by pixel. From the pass's first read through
+  the loop the encoder keeps the bounds of the scissors each draw that writes a colour records,
+  whichever attachment it writes: at most eight, then the one rectangle bounding them (Known gaps of
+  render encoders). A draw that reads beyond
   them, reads a slot in a layered pass or reads in a multisampled one pays it by ending the
   rendering: one global barrier is recorded and the rendering begins again, which orders every pixel
   the draw reads. Elsewhere it records nothing: everything before the pass is ordered before it, and
@@ -10001,6 +10007,13 @@ cache is answered compile-required on both.
   `VK_KHR_dynamic_rendering_local_read` takes its multisampled attachments' local reads whole.
   Such a colour read still ends the rendering, as no test here orders a multisampled read through
   the loop after a barrier inside the rendering.
+- A draw whose reads through the loop are at its own pixels records the by-region barrier where the
+  rectangle it draws meets one that bounds what earlier draws rendered (`memory_barrier`, above),
+  whether or not a pixel of the two does. The rectangles are the scissors', not the primitives', and
+  name no attachment, so a draw that wrote another colour of the pass counts too. The encoder keeps
+  at most eight, then the one bounding them, the same on every device: a fixed bound. On two desktop
+  recordings, played on a Radeon 780M and on lavapipe, eight record within 3% of the barriers that
+  keeping every rectangle and the attachments each draw wrote would.
 - A pass whose first draw reads, through the loop, a target its load clears begins its rendering for
   the clear, ends it, moves the target and begins it again
   (`Metrics::renderings_before_first_draw`). Beginning in the feedback layout, with one by-region

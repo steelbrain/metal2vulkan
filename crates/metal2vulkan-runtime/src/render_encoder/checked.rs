@@ -10,6 +10,7 @@ use super::{recording, Call, LastDraw, RenderCommandEncoder, ALL, TABLES};
 use crate::command;
 use crate::recorded_calls::during_unrecorded;
 use crate::render::RenderCompiled;
+use crate::shadow::Area;
 use crate::unordered::Early;
 use ash::vk;
 use std::cell::Cell;
@@ -141,6 +142,7 @@ impl RenderCommandEncoder {
                 self.read_beyond,
                 u8::from(self.beyond_owed),
             ],
+            drawn_since: self.drawn_since.clone(),
             building: building.standing(),
         }
     }
@@ -156,6 +158,7 @@ struct Standing {
     /// What wrote and drew, and what a barrier owes.
     ordered: [bool; 7],
     colors: [u8; 6],
+    drawn_since: Vec<Area>,
     building: command::Standing,
 }
 
@@ -171,6 +174,7 @@ impl Standing {
             ("the stages that wait", self.early == other.early),
             ("what the pass owes", self.ordered == other.ordered),
             ("the colours", self.colors == other.colors),
+            ("where it drew", self.drawn_since == other.drawn_since),
             ("the memory reached", a.reached == b.reached),
             ("the memory written", a.written == b.written),
             ("the pipeline bound", a.bound == b.bound),
