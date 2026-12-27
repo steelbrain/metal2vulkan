@@ -1730,7 +1730,7 @@ impl Device {
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)) are no heap's, and are made as over
     /// any buffer. The block is the class's memory as any other, but on a device whose driver may
     /// keep a buffer's memory and a linear image over it compressed under one and not under the
-    /// other ([`DriverBug::AliasCompression`](crate::floor::DriverBug::AliasCompression)): there, where
+    /// other ([`DriverBug::AliasCompression`]): there, where
     /// the device has such a type on the same memory heap, a Private block taken so is of a memory
     /// type the driver never compresses, which no optimal image can be placed in, so the textures
     /// over its buffers and the buffers read each other's bytes.
