@@ -1288,13 +1288,16 @@ and of their bytes, held at once. The submission completes behind the work alrea
 a `release` can wait for work committed after its block was given back; a consumer signals no event
 that such work waits for only from the `release`. Where that submission fails for want of memory,
 the thread makes it again at its next look; the teardown makes it a hundred times at most, a
-millisecond apart. Where the device is lost, the memory is freed and `release` runs at once.
-`Device::quiesce` frees what was given back before it, and the device's teardown the rest, so no
-`release` is left once the last handle's drop returned. The rule is the same on every device, as no
-Vulkan query names the drivers that need it: Intel's driver for Windows (101.2140, on a UHD Graphics
-630) loses the device where the pages of an import that no completed submission followed are
-unmapped within some tens of microseconds of its making, with other work in flight or before the
-queue's first submission, though `vkFreeMemory` has returned.
+millisecond apart. Where the device is lost, the memory is freed and `release` runs at once, as
+Vulkan has every wait on a lost device return. That does not say that the GPU stopped writing: work
+submitted before the loss may still run, and the content of imported memory is undefined from then
+on (Vulkan 1.4, "Lost Device"). So a consumer hands pages whose `release` ran on a lost device to
+nobody else while the process lives. `Device::quiesce` frees what was given back before it, and the
+device's teardown the rest, so no `release` is left once the last handle's drop returned. The rule
+is the same on every device, as no Vulkan query names the drivers that need it: Intel's driver for
+Windows (101.2140, on a UHD Graphics 630) loses the device where the pages of an import that no
+completed submission followed are unmapped within some tens of microseconds of its making, with
+other work in flight or before the queue's first submission, though `vkFreeMemory` has returned.
 
 Each live import costs every submission host time in the driver, whether that submission uses it
 or not. On Mesa's AMD driver (RADV), every imported or exportable allocation is on a device-wide
@@ -2262,6 +2265,15 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   on the RTX 3090 (NVIDIA 620.85.02): the GPU time of the runtime's own command buffers, which
   carry the copies, over 64 uses of one texture, each a command buffer of one dispatch that samples
   every texel, divided by 64, at the median of 5 rounds.
+
+  A CPU write beside the texture's own can be lost. The copy back writes the texture's whole
+  level, so what the CPU, or another device, wrote to the texture's bytes in the buffer after the
+  copy in and before the copy back is overwritten with what the copy in read, also where no command
+  wrote those texels. Metal copies nothing, so there it stays. So it is with every texture over
+  host memory's import on a discrete or virtual device, and on every device with any other copied
+  texture over a Shared buffer (`Metrics::over_by_cause`). The bytes between two rows, and those
+  of the buffer outside the texture's rows, are not written. Other command buffers' writes are
+  kept: the copies are ordered with them.
 
   No size and no usage puts such a texture in place on a discrete device. Four cards were measured
   with textures over imports of their own: `RGBA8Unorm` at each power of two of bytes from 1 KiB to
