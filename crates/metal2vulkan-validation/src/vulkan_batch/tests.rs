@@ -719,12 +719,15 @@ fn a_timed_out_run_takes_its_whole_session_with_it() {
     };
     let worker = [2, 4, 8, 16].into_iter().find_map(killed_after);
     let worker = worker.expect("the worker wrote its pid ahead of a deadline");
+    // A killed worker answers the probe until the system's first process reaps it, which a host at
+    // work for others does late: one that was not killed sleeps on for ten minutes.
     // SAFETY: a signal-0 probe of a pid this test's worker wrote.
-    let alive = unsafe { libc::kill(worker, 0) } == 0;
-    assert!(
-        !alive || session_member_is_zombie(worker),
-        "worker {worker} survived its run's timeout"
-    );
+    let alive = || unsafe { libc::kill(worker, 0) } == 0 && !session_member_is_zombie(worker);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while alive() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!alive(), "worker {worker} survived its run's timeout");
 }
 
 #[cfg(target_os = "linux")]
