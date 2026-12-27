@@ -3,10 +3,9 @@
 //! - `fields-of-an-element-behind-a-pointer`: every field of a 112-byte struct, of the elements a
 //!   buffer names, read in one block through a `constant` pointer that an argument buffer holds.
 //! - `biases-beside-a-samplers-own`: the level an implicit sample reads under a bias of -1, 0, 1 and
-//!   2, through a `constexpr sampler` of eight anisotropic samples, one with a bias of its own and
-//!   one with none, of a footprint four texels wide and high and of one four wide and one high.
-//!   An M3 Max adds no bias of a sampler's own; the runtime adds it, as Metal's language states it.
-//!   A bias of its own of a sixteenth of a level moves none of these, and those rows compare.
+//!   2, through a `constexpr sampler` of eight anisotropic samples and through a plain one, of a
+//!   footprint four texels wide and high and of one four wide and one high. No sampler here has a
+//!   bias of its own: Metal's feature table starts that at Apple10, past the device recorded.
 //! - `a-store-an-arm-repeats`: a store, then a branch whose arm stores a quad's first word at the
 //!   same place.
 //!
@@ -100,14 +99,7 @@ fn biases(b: &mut Bench<'_>) {
     const SIZE: [u32; 2] = [8, 8];
     const LEVELS: u32 = 7;
     for (footprint, scale) in [("square", [0.0625, 0.0625]), ("wide", [0.0625, 0.015_625])] {
-        for entry in [
-            "sl_wide",
-            "sl_both",
-            "sl_fixed",
-            "sl_leaning",
-            "sl_set",
-            "sl_far",
-        ] {
+        for entry in ["sl_wide", "sl_fixed"] {
             b.row(&format!("{footprint}/{}", &entry[3..]), |b| {
                 let shape = TargetShape::chain(LEVELS);
                 let leveled = b.target(&TargetSpec::read(FORMAT, [64, 64]).shaped(shape))?;

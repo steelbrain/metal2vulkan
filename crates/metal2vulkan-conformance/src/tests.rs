@@ -6658,7 +6658,7 @@ fn the_default_sampler_words_are_the_words_they_always_were() {
     assert_eq!(SamplerSpec::new().for_argument_buffer().words(), seven);
 }
 
-/// Each of the eight fields added to [`crate::case::SamplerSpec`] fingerprints apart from every
+/// Each of the seven fields added to [`crate::case::SamplerSpec`] fingerprints apart from every
 /// other and from `supportArgumentBuffers`.
 ///
 /// `supportArgumentBuffers` writes a bare `1`, so an added field writing its raw ordinal would
@@ -6668,9 +6668,7 @@ fn the_default_sampler_words_are_the_words_they_always_were() {
 #[test]
 fn the_tagged_sampler_words_tell_every_field_apart() {
     use crate::case::SamplerSpec;
-    use metal2vulkan::metal::{
-        CompareFunction, SamplerAddressMode, SamplerMipFilter, SamplerReductionMode,
-    };
+    use metal2vulkan::metal::{CompareFunction, SamplerAddressMode, SamplerMipFilter};
     use std::collections::BTreeSet;
 
     let mut specs = vec![SamplerSpec::new(), SamplerSpec::new().for_argument_buffer()];
@@ -6695,18 +6693,12 @@ fn the_tagged_sampler_words_tell_every_field_apart() {
     let mut one = SamplerSpec::new();
     one.compare_function = CompareFunction::Less;
     specs.push(one);
-    let mut one = SamplerSpec::new();
-    one.reduction_mode = SamplerReductionMode::Minimum;
-    specs.push(one);
-    let mut one = SamplerSpec::new();
-    one.lod_bias = 1.0;
-    specs.push(one);
 
     let words: BTreeSet<Vec<u8>> = specs.iter().map(SamplerSpec::words).collect();
     assert_eq!(
         words.len(),
         specs.len(),
-        "two of the eleven states fingerprint alike"
+        "two of the nine states fingerprint alike"
     );
     // A clamp fingerprints as its bits, so a signed zero and a NaN are each their own input
     // rather than values a float comparison would fold into the default or into each other.

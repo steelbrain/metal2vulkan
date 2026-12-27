@@ -30,66 +30,6 @@
                   },
                   "children": [
                     {
-                      "name": "descriptor:inherit-depth-stencil-state",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "3c31d3ef63a6e1005a0267771863a9f3c8aba47671c37af48ecd9ba0007c4199"
-                        }
-                      }
-                    },
-                    {
-                      "name": "descriptor:inherit-depth-bias",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "c6cae609159861657c35cb62e249c43562b33ee353f646e3c4238bb44c48acd5"
-                        }
-                      }
-                    },
-                    {
-                      "name": "descriptor:inherit-depth-clip-mode",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "6e0e7e1a66583702ada15eca1a30e7510d93145e1e6f1b99ff4dc810340369ff"
-                        }
-                      }
-                    },
-                    {
-                      "name": "descriptor:inherit-cull-mode",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "8bb8cd142c0d80f1f4e95263c17483d5bd944c0eb4e81b9349415b21895fd2bd"
-                        }
-                      }
-                    },
-                    {
-                      "name": "descriptor:inherit-front-facing-winding",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "d6c1b910bb8b375533551c13e427eacc173addfe60d1bf92a125fc31fd539538"
-                        }
-                      }
-                    },
-                    {
-                      "name": "descriptor:inherit-triangle-fill-mode",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "8abfe7be6212b5d88585ba8f09d93de809e8211f4e1b483a475c84bfb47c97ab"
-                        }
-                      }
-                    },
-                    {
                       "name": "descriptor:support-color-attachment-mapping",
                       "observed": {
                         "value": "absent",
@@ -140,214 +80,12 @@
                       }
                     },
                     {
-                      "name": "descriptor:draws-and-dispatches",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "942121ae089aa21d1688d59e05dfcb0a54e50e48341de4af4462b62b879e88a7"
-                        }
-                      }
-                    },
-                    {
                       "name": "commands",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
                           "hex": "0f8bb73e2ebc2314f2d70802c6d306fdc28d5e360c5a34434b3fe00f86deebfd"
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "inherit-depth-stencil-state",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "made",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "size",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": {
-                              "uint": 2
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "inherit-depth-bias",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "made",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "size",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": {
-                              "uint": 2
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "inherit-depth-clip-mode",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "made",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "size",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": {
-                              "uint": 2
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "inherit-cull-mode",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "made",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "size",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": {
-                              "uint": 2
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "inherit-front-facing-winding",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "made",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "size",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": {
-                              "uint": 2
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "inherit-triangle-fill-mode",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "made",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "size",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": {
-                              "uint": 2
-                            }
-                          }
                         }
                       }
                     }
@@ -514,38 +252,6 @@
                   ]
                 },
                 {
-                  "name": "draws-and-dispatches",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "made",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "size",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": {
-                              "uint": 2
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
                   "name": "notices",
                   "observed": {
                     "value": "absent"
@@ -574,12 +280,7 @@
           }
         }
       ],
-      "validated": {
-        "stopped": {
-          "call": "indirect_command_buffer",
-          "message": "Indirect Command Buffer Validation\ninheritDepthStencilState is set to NO, but depth stencil state must be inherited on this device"
-        }
-      }
+      "validated": "ran"
     }
   ]
 }

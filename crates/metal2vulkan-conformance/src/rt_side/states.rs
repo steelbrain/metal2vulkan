@@ -503,9 +503,7 @@ impl RtSide<'_> {
         spec: &IcbDescriptor,
         commands: &[EncodedCommand],
     ) -> Answer<CommandsMade> {
-        // The runtime's descriptor has no field for the last six, nor for the colour mapping it
-        // refuses: a command it makes draws with the executing encoder's states, whatever
-        // `inherit*` says.
+        // The runtime's descriptor has no field for the colour mapping it refuses.
         let IcbDescriptor {
             command_types,
             inherit_pipeline_state,
@@ -519,12 +517,6 @@ impl RtSide<'_> {
             max_object_buffer_bind_count,
             max_mesh_buffer_bind_count,
             max_object_threadgroup_memory_bind_count,
-            inherit_depth_stencil_state: _,
-            inherit_depth_bias: _,
-            inherit_depth_clip_mode: _,
-            inherit_cull_mode: _,
-            inherit_front_facing_winding: _,
-            inherit_triangle_fill_mode: _,
         } = *spec;
         if support_color_attachment_mapping {
             return Err(crate::case::Failure::unavailable(

@@ -61,11 +61,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     ),
     (
         Degradation::BicubicFilterArithmetic,
-        &[
-            "fixture-gsm2-cubic-samplers",
-            "fixture-wrg-sampler-positions",
-            "fixture-xr-bicubic",
-        ],
+        &["fixture-wrg-sampler-positions", "fixture-xr-bicubic"],
     ),
     (
         Degradation::CubeGradientFootprint,
@@ -93,7 +89,6 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "fixture-function-constant-interface",
             "fixture-gated-arguments-macos12",
             "fixture-gated-arguments-macos26",
-            "fixture-gsm2-cubic-samplers",
             "fixture-handles",
             "fixture-heap-samples",
             "fixture-kernel-texture-unit-bit-test",
@@ -156,12 +151,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     ),
     (
         Degradation::SwizzledOpaqueBlackBorder,
-        &[
-            "fixture-gsm2-cubic-samplers",
-            "fixture-handles",
-            "fixture-px-edges",
-            "fixture-xr-bicubic",
-        ],
+        &["fixture-handles", "fixture-px-edges", "fixture-xr-bicubic"],
     ),
     (
         Degradation::ThreadPointerBits,

@@ -8132,6 +8132,7 @@ variant	metal2vulkan-air::error::Feature::Constant	Constant { record: ConstantRe
 variant	metal2vulkan-air::error::Feature::ConstantAlphaBlendFactor	ConstantAlphaBlendFactor
 variant	metal2vulkan-air::error::Feature::ConstantGlobalEscaping	ConstantGlobalEscaping
 variant	metal2vulkan-air::error::Feature::CubeArray	CubeArray
+variant	metal2vulkan-air::error::Feature::CubeAtomics	CubeAtomics
 variant	metal2vulkan-air::error::Feature::DepthClipClamp	DepthClipClamp
 variant	metal2vulkan-air::error::Feature::DereferenceLoadedPointer	DereferenceLoadedPointer
 variant	metal2vulkan-air::error::Feature::DescriptorCount	DescriptorCount
@@ -10316,6 +10317,7 @@ variant	metal2vulkan::error::Feature::Constant	Constant { record: ConstantRecord
 variant	metal2vulkan::error::Feature::ConstantAlphaBlendFactor	ConstantAlphaBlendFactor
 variant	metal2vulkan::error::Feature::ConstantGlobalEscaping	ConstantGlobalEscaping
 variant	metal2vulkan::error::Feature::CubeArray	CubeArray
+variant	metal2vulkan::error::Feature::CubeAtomics	CubeAtomics
 variant	metal2vulkan::error::Feature::DepthClipClamp	DepthClipClamp
 variant	metal2vulkan::error::Feature::DereferenceLoadedPointer	DereferenceLoadedPointer
 variant	metal2vulkan::error::Feature::DescriptorCount	DescriptorCount

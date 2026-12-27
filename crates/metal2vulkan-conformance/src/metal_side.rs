@@ -175,9 +175,9 @@ use objc2_metal::{
     MTLRenderPipelineFunctionsDescriptor, MTLRenderPipelineReflection, MTLRenderPipelineState,
     MTLRenderStages, MTLResource, MTLResourceOptions, MTLResourceStateCommandEncoder,
     MTLResourceUsage, MTLSamplePosition, MTLSamplerAddressMode, MTLSamplerBorderColor,
-    MTLSamplerDescriptor, MTLSamplerMinMagFilter, MTLSamplerMipFilter, MTLSamplerReductionMode,
-    MTLSamplerState, MTLScissorRect, MTLSharedEvent, MTLSharedEventHandle, MTLSize,
-    MTLSparsePageSize, MTLSparseTextureMappingMode, MTLSparseTextureRegionAlignmentMode,
+    MTLSamplerDescriptor, MTLSamplerMinMagFilter, MTLSamplerMipFilter, MTLSamplerState,
+    MTLScissorRect, MTLSharedEvent, MTLSharedEventHandle, MTLSize, MTLSparsePageSize,
+    MTLSparseTextureMappingMode, MTLSparseTextureRegionAlignmentMode,
     MTLStageInputOutputDescriptor, MTLStencilDescriptor, MTLStencilOperation, MTLStepFunction,
     MTLStorageMode, MTLStoreAction, MTLStoreActionOptions, MTLStructMember, MTLStructType,
     MTLTessellationControlPointIndexType, MTLTessellationFactorFormat,
@@ -4329,10 +4329,6 @@ impl Side for MetalSide {
         descriptor.setLodAverage(spec.lod_average);
         descriptor.setMaxAnisotropy(spec.max_anisotropy as usize);
         descriptor.setCompareFunction(compare_function(spec.compare_function));
-        descriptor.setReductionMode(MTLSamplerReductionMode(
-            spec.reduction_mode.as_raw() as usize
-        ));
-        descriptor.setLodBias(spec.lod_bias);
         descriptor.setSupportArgumentBuffers(spec.support_argument_buffers);
         let sampler = self
             .device
@@ -5796,12 +5792,6 @@ impl Side for MetalSide {
             max_object_threadgroup_memory_bind_count,
             support_dynamic_attribute_stride,
             support_color_attachment_mapping,
-            inherit_depth_stencil_state,
-            inherit_depth_bias,
-            inherit_depth_clip_mode,
-            inherit_cull_mode,
-            inherit_front_facing_winding,
-            inherit_triangle_fill_mode,
         } = *spec;
         let descriptor = MTLIndirectCommandBufferDescriptor::new();
         descriptor.setCommandTypes(MTLIndirectCommandType::from_bits_retain(
@@ -5814,12 +5804,6 @@ impl Side for MetalSide {
         descriptor.setMaxKernelBufferBindCount(max_kernel_buffer_bind_count as usize);
         descriptor.setSupportDynamicAttributeStride(support_dynamic_attribute_stride);
         descriptor.setSupportColorAttachmentMapping(support_color_attachment_mapping);
-        descriptor.setInheritDepthStencilState(inherit_depth_stencil_state);
-        descriptor.setInheritDepthBias(inherit_depth_bias);
-        descriptor.setInheritDepthClipMode(inherit_depth_clip_mode);
-        descriptor.setInheritCullMode(inherit_cull_mode);
-        descriptor.setInheritFrontFacingWinding(inherit_front_facing_winding);
-        descriptor.setInheritTriangleFillMode(inherit_triangle_fill_mode);
         // SAFETY: each count is the bindings the case's own commands set, at or below Metal's 31,
         // and a count of 0 is Metal's own default for the three object and mesh properties.
         unsafe {
@@ -13101,10 +13085,6 @@ impl MetalSide {
                 MTLRenderStages(before.as_raw() as usize),
             ),
             // Deprecated, so sent by name, as the calls below.
-            RenderStep::TextureBarrier => {
-                // SAFETY: the selector takes nothing and answers nothing.
-                let () = unsafe { objc2::msg_send![encoder, textureBarrier] };
-            }
             RenderStep::FragmentTextureSampled {
                 texture,
                 texture_index,

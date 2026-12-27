@@ -7,7 +7,7 @@
 //! |---|---|
 //! | `texture-uses-swizzled` | textures made with a swizzle, their texels copied in from a buffer: a blit copies them out as they lie; a kernel's read and a fragment function's sample of the texture see them swizzled; and so of four views of it: one that states no swizzle, one that states the identity, one that states another, and a view of that one. The three pairs of swizzles tell a view's swizzle composed over its texture's from one in its place: the recording holds the second, the runtime answers the first, as Apple documents it, and docs/API.md's accepted differences say so. The case takes either; that the runtime composes is held by its own test of Apple's example |
 //! | `texture-uses-memoryless-views` | whether Metal makes a view of a memoryless texture, in its own format and in another, by each of its calls: nil of each |
-//! | `texture-uses-memoryless-draw`, `texture-uses-memoryless-dispatch` | the status and the error of a command buffer whose draw or dispatch reads a memoryless texture at a texture slot, and that the next command buffer of the queue runs |
+//! | `texture-uses-memoryless-draw` | the status and the error of a command buffer whose draw reads a memoryless texture at a texture slot, and that the next command buffer of the queue runs |
 //! | `texture-uses-copy-between-draws` | a pass draws, a blit copies a buffer into every sample of a stencil texture, and a second pass draws with the first's pipeline state: both draws land |
 //! | `texture-uses-host-pages` | a texture over a no-copy buffer's pages, made after the pages were written: the making leaves the bytes, a kernel reads them, and a draw into the texture changes its texels alone, the bytes between its rows kept |
 //! | `texture-uses-managed-handle` | a texture over a managed buffer that a fragment function samples through an argument buffer, declared with `useResource:usage:`, after each of two copies into the buffer, each a command buffer of its own, waited for |
@@ -24,7 +24,7 @@
 //! # Why it cannot fault a GPU
 //!
 //! One draw or one small dispatch at a time over 8 by 8 textures, no loop. The GPU never reaches a
-//! memoryless texture on either side: Metal ends the command buffer for the draw or the dispatch
+//! memoryless texture on either side: Metal ends the command buffer for the draw
 //! (`MTLCommandBufferErrorInvalidResource`), and the runtime records nothing for it.
 
 use crate::allowance::{Allowance, Justification, Loosening};
@@ -134,7 +134,6 @@ enum Row {
     Swizzled,
     MemorylessViews,
     MemorylessDraw,
-    MemorylessDispatch,
     CopyBetweenDraws,
     HostPages,
     ManagedHandle,
@@ -152,7 +151,6 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Row::Swizzled,
         Row::MemorylessViews,
         Row::MemorylessDraw,
-        Row::MemorylessDispatch,
         Row::CopyBetweenDraws,
         Row::HostPages,
         Row::ManagedHandle,
@@ -546,7 +544,6 @@ impl TextureUses {
             Row::Swizzled => vec![(TARGETS, vec![RECT, SAMPLE]), kernels],
             Row::MemorylessViews | Row::WideSamples => Vec::new(),
             Row::MemorylessDraw => vec![(TARGETS, vec![RECT, READ])],
-            Row::MemorylessDispatch => vec![kernels],
             Row::CopyBetweenDraws => vec![targets(&[])],
             Row::HostPages => vec![targets(&[]), kernels],
             Row::ManagedHandle => vec![(HANDLES, vec![HANDLE_VERTEX, HANDLE_FRAGMENT])],
@@ -639,25 +636,15 @@ impl TextureUses {
 
     /// The command buffer that reads the memoryless texture, then one that fills nothing but copies
     /// a buffer, which the queue still runs.
-    fn memoryless_use(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+    fn memoryless_draw(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let source = made(sites, "memoryless", side.target(&memoryless()))?;
-        let work = match self.0 {
-            Row::MemorylessDraw => {
-                let targets = library(side, sites, TARGETS)?;
-                let out = colors(COLOR.0);
-                let spec = RenderPipelineSpec::new(RECT, READ, &out);
-                let pipeline = side.render_pipeline(targets, &spec);
-                let pipeline = made(sites, "pipeline", pipeline)?;
-                let target = made(sites, "target", side.texture(&texture(COLOR.0, RENDERED)))?;
-                vec![drawn_from((pipeline, false), source, target)]
-            }
-            _ => {
-                let (kernel, positions) = kernel(side, sites)?;
-                let length = (SIDE * SIDE * 16) as usize;
-                let out = made(sites, "out", side.zeroed_buffer(length))?;
-                vec![kernel_read(kernel, positions, source, out)]
-            }
-        };
+        let targets = library(side, sites, TARGETS)?;
+        let out = colors(COLOR.0);
+        let spec = RenderPipelineSpec::new(RECT, READ, &out);
+        let pipeline = side.render_pipeline(targets, &spec);
+        let pipeline = made(sites, "pipeline", pipeline)?;
+        let target = made(sites, "target", side.texture(&texture(COLOR.0, RENDERED)))?;
+        let work = [drawn_from((pipeline, false), source, target)];
         let outcome = made(sites, "render", side.render(&work))?;
         program(sites, "used", &outcome, &work);
         let from = made(sites, "from", side.buffer(&counting(64)))?;
@@ -967,7 +954,6 @@ impl Case for TextureUses {
             Row::Swizzled => "texture-uses-swizzled",
             Row::MemorylessViews => "texture-uses-memoryless-views",
             Row::MemorylessDraw => "texture-uses-memoryless-draw",
-            Row::MemorylessDispatch => "texture-uses-memoryless-dispatch",
             Row::CopyBetweenDraws => "texture-uses-copy-between-draws",
             Row::HostPages => "texture-uses-host-pages",
             Row::ManagedHandle => "texture-uses-managed-handle",
@@ -1030,7 +1016,7 @@ impl Case for TextureUses {
                 }
                 inputs.push(Input::bytes("positions", &positions()));
             }
-            Row::MemorylessViews | Row::MemorylessDraw | Row::MemorylessDispatch => {
+            Row::MemorylessViews | Row::MemorylessDraw => {
                 inputs.push(Input::bytes("memoryless", &memoryless().words()));
                 if self.0 == Row::MemorylessViews {
                     let calls = VIEW_CALLS.map(ViewCall::selector).join("\n");
@@ -1110,7 +1096,7 @@ impl Case for TextureUses {
         match self.0 {
             Row::Swizzled => self.swizzled(side, sites),
             Row::MemorylessViews => self.memoryless_views(side, sites),
-            Row::MemorylessDraw | Row::MemorylessDispatch => self.memoryless_use(side, sites),
+            Row::MemorylessDraw => self.memoryless_draw(side, sites),
             Row::CopyBetweenDraws => self.copy_between_draws(side, sites),
             Row::HostPages => self.host_pages(side, sites),
             Row::ManagedHandle => self.managed_handle(side, sites),

@@ -11,6 +11,7 @@ feature	QuadOperations	host	Every test device's subgroups hold 4 lanes or more a
 feature	SimdgroupMatrix	case matrices-multiplied-by-an-object-function
 feature	SimdgroupMatrix16x16x16	host
 feature	PerVertexValues	host	Metal gives per-vertex values from the Apple10 family on, and the Mac the cases are recorded on is of the Apple9 family
+feature	CubeAtomics	host	Metal gives atomics on cube maps from the Apple10 family on, and the Mac the cases are recorded on is of the Apple9 family
 feature	ArgumentBufferTextures	case fixture-argument-buffer-or-bound
 feature	DereferenceLoadedPointer	no-oracle	All that is refused is a threadgroup address made of an integer literal which lies outside the static objects, or which an index moves: the language says nothing of what is there
 feature	HandleAsPointer	no-oracle
@@ -29,7 +30,7 @@ feature	StorageImageMultisample	none
 feature	StorageTextureInVertexStage	host	The runtime's floor requires `vertexPipelineStoresAndAtomics`
 feature	CubeArray	host	The runtime's floor requires `imageCubeArray`
 feature	SamplerAnisotropy	host	The runtime's floor requires `samplerAnisotropy`
-feature	SamplerLodBias	lacks sampler-bias-past-fifteen
+feature	SamplerLodBias	host	Metal gives a sampler's own bias from the Apple10 family on, and the Mac the cases are recorded on is of the Apple9 family
 feature	SamplerCompare	host	Only a portability-subset device without `mutableComparisonSamplers` lacks it, which no test device is
 feature	RasterOrderGroups	lacks draw-facts-raster-order
 feature	FramebufferFetch	host	Every test device has the attachment feedback loop or orders its colour input reads
@@ -172,7 +173,7 @@ rt:Limit	TextureContentsSamples	consumer
 rt:Limit	NoCaptureReplay	consumer
 rt:Limit	ReplayAddress	consumer
 rt:Gap	IndirectCommandBuffers:Extension	host	Every test device has `VK_EXT_device_generated_commands`, or `multiDrawIndirect` and `drawIndirectCount`
-rt:Gap	IndirectCommandBuffers:CommandTypes	case indirect-command-buffer-descriptor-properties
+rt:Gap	IndirectCommandBuffers:CommandTypes	no-oracle	`MTLIndirectCommandBuffer.h` says that dispatches cannot be mixed with any other command type
 rt:Gap	IndirectCommandBuffers:DrawsAndMeshDraws	case indirect-command-buffer-descriptor-properties
 rt:Gap	IndirectCommandBuffers:MeshStages	case indirect-command-buffer-descriptor-properties
 rt:Gap	IndirectCommandBuffers:TessellationStages	case indirect-commands-copied-by-a-blit-indexed-patch-draws

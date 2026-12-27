@@ -9,8 +9,6 @@
 //! - `private-memory-of-object-and-mesh-functions`: 20 KiB a thread, and 30 KiB of threadgroup
 //!   memory of a mesh function.
 //! - `commands-of-fourteen-buffers`: an indirect draw whose vertex function reads each.
-//! - `sampler-bias-past-fifteen`: a `constexpr sampler`'s level bias of -15.5, read where the level
-//!   is 0 without it and where it is 2. The level read is the device's own: 2 there on an M3 Max.
 //! - `instances-stepped-past-two-to-the-28th`: a vertex attribute fetched once for 300,000,000
 //!   instances, of which four are drawn.
 //!
@@ -50,13 +48,12 @@ pub fn all() -> Vec<Scene> {
         Scene::new("private-memory-of-object-and-mesh-functions", memory)
             .announcing(&[Degradation::FunctionStorageAssumed]),
         Scene::new("commands-of-fourteen-buffers", many_buffers),
-        Scene::new("sampler-bias-past-fifteen", wide_bias),
         Scene::new("instances-stepped-past-two-to-the-28th", long_steps),
     ]
 }
 
 const FIXTURE: &str = "shader_programs/device_counts";
-/// The vertex function that draws one box, and the functions of the two last cases.
+/// The vertex function that draws one box, and the functions of the last case.
 const BOXES: &str = "shader_programs/attachment_texels";
 const ENDS: &str = "shader_programs/device_ends";
 const LAYERS: PixelFormat = PixelFormat::RGBA16Uint;
@@ -376,50 +373,6 @@ fn many_buffers(b: &mut Bench<'_>) {
         )])?;
         shows_slices(b, target, SIZE, &(0..TARGETS).collect::<Vec<u32>>())
     });
-}
-
-fn wide_bias(b: &mut Bench<'_>) {
-    const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
-    const SIZE: [u32; 2] = [8, 8];
-    const LEVELS: u32 = 4;
-    // A texel of the first level a pixel, and four.
-    for (name, scale) in [("level-0-without-it", 0.125), ("level-2-without-it", 0.5)] {
-        b.row(name, |b| {
-            let leveled =
-                b.target(&TargetSpec::read(FORMAT, SIZE).shaped(TargetShape::chain(LEVELS)))?;
-            let mut work = Vec::new();
-            for level in 0..LEVELS {
-                let color = PassColor::cleared(leveled, [f64::from(level) / 5.0, 1.0, 0.0, 1.0]);
-                let color = color.placed(AttachmentPlace::level(level));
-                work.push(whole(RenderPass::clearing(vec![color])));
-            }
-            let sampled = b.library(ENDS)?;
-            let colors = [Some(ColorState::new(FORMAT))];
-            let spec = RenderPipelineSpec::of(
-                StageFunction::named("at_box"),
-                Some(StageFunction::of(sampled, "de_biased")),
-                &colors,
-            );
-            let steps = vec![
-                RenderStep::Pipeline(b.pipeline(BOXES, &spec)?),
-                RenderStep::vertex_buffer(
-                    b.floats(&[-1.0, -1.0, 1.0, 1.0, 0.5, 0.5, 0.0, 0.0])?,
-                    0,
-                ),
-                RenderStep::fragment_buffer(b.floats(&[scale])?, 0),
-                RenderStep::FragmentTexture {
-                    texture: leveled,
-                    index: 0,
-                },
-                draw(PrimitiveType::TriangleStrip, 4),
-            ];
-            let target = b.target(&TargetSpec::read(FORMAT, SIZE))?;
-            let color = PassColor::cleared(target, [0.0; 4]);
-            work.push(whole(RenderPass::clearing(vec![color]).drawing(steps)));
-            b.render(&work)?;
-            b.shows_texels("levels", target, SIZE, Element::U8, 4)
-        });
-    }
 }
 
 fn long_steps(b: &mut Bench<'_>) {

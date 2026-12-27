@@ -22,18 +22,16 @@
 //! | [`COMPUTE_STAGE_IN`] | one compute command that fetches a `[[stage_in]]` attribute at an attribute stride of its own, over a stage-in region it sets |
 //! | [`RENDER_EXECUTED`] | three render commands into a buffer: a draw, a draw of a base instance from a vertex start, and an indexed draw of a base vertex |
 //! | [`RENDER_DRAWN`] | two render commands that **rasterize**, each with a vertex and a fragment buffer of its own, into one 8 by 8 target, one of them behind a barrier |
-//! | [`LEFT_RENDER_STATES`] | nine descriptors, one property each, whose buffers are made and never executed |
+//! | [`DESCRIPTOR_PROPERTIES`] | five descriptors, one property or two each, whose buffers are made and never executed |
 //!
 //! # What Metal's own API validation says
 //!
-//! Metal's own API validation disagrees with plain Metal twice here, which is the whole reason
+//! Metal's own API validation disagrees with plain Metal once here, which is the whole reason
 //! the recording keeps it:
 //!
 //! - [`RENDER_DRAWN`]: `setBarrier` and `clearBarrier` on a buffer without mesh draws are
 //!   reported ("requires DrawMeshThreadgroups or DrawMeshThreads") while plain Metal takes them
 //!   and orders the draws.
-//! - [`LEFT_RENDER_STATES`]: a descriptor that leaves a render state to its commands is reported
-//!   while plain Metal makes the buffer.
 //!
 //! # Why none of this can hang or fault
 //!
@@ -45,9 +43,8 @@
 //! - **A render command's own render-state setters** (`setCullMode:`, `setDepthStencilState:` and
 //!   the four beside them) raise `APINotSupported` and **end Metal's process** on a device that
 //!   does not claim the `Apple10` family, which this oracle does not. The vocabulary has no step
-//!   for them at all ([`crate::indirect_commands`]), so no row can reach one. What [`LEFT_RENDER_STATES`]
-//!   asks is the *descriptor* half, which plain Metal answers: it makes a buffer that leaves those
-//!   states to its commands, and the row observes that it did without ever setting one.
+//!   for them at all ([`crate::indirect_commands`]), so no row can reach one, nor for the
+//!   descriptor's `inherit*` properties that go with them.
 //! - **An inherited pipeline state made without `supportIndirectCommandBuffers`** faults Metal's
 //!   GPU at the executing encoder. Every state a command here holds is made by
 //!   [`Side::compute_pipeline_for_commands`] or by a [`RenderPipelineSpec::for_indirect_commands`]
@@ -1838,7 +1835,12 @@ impl Case for DrawnCommands {
 // The descriptor row
 
 /// The name of the row that makes a buffer for each descriptor property no other row sets.
-pub const LEFT_RENDER_STATES: &str = "indirect-command-buffer-descriptor-properties";
+///
+/// Row: Color attachment mapping, from Apple7
+/// Row: Indirect command buffers containing mesh draws, from Apple9
+/// Row: Indirect command buffers (compute), from Apple3
+/// Row: Indirect command buffers (rendering), from Apple3
+pub const DESCRIPTOR_PROPERTIES: &str = "indirect-command-buffer-descriptor-properties";
 
 /// How many commands each descriptor of the row is made for.
 const DESCRIPTOR_COMMANDS: usize = 2;
@@ -1851,37 +1853,9 @@ struct Property {
 
 /// Every property the row asks about, each on a descriptor of its own.
 ///
-/// The six `inherit*` ones are the feature whose **setters** end Metal's process on this oracle.
-/// What plain Metal does with the descriptor is another matter and is what this row measures: it
-/// makes the buffer. Metal's own API validation stops that creation, which the recording's second
-/// oracle keeps beside the behaviour. The runtime's descriptor has none of the six: its commands
-/// draw with the executing encoder's states, so its side makes one buffer six times here and those
-/// sites compare that a buffer is made, not which states its commands take.
+/// Dispatches beside another command type are not asked for: `MTLIndirectCommandBuffer.h` says that
+/// they "cannot be mixed with any other command type".
 const PROPERTIES: &[Property] = &[
-    Property {
-        name: "inherit-depth-stencil-state",
-        change: |d| d.inherit_depth_stencil_state = false,
-    },
-    Property {
-        name: "inherit-depth-bias",
-        change: |d| d.inherit_depth_bias = false,
-    },
-    Property {
-        name: "inherit-depth-clip-mode",
-        change: |d| d.inherit_depth_clip_mode = false,
-    },
-    Property {
-        name: "inherit-cull-mode",
-        change: |d| d.inherit_cull_mode = false,
-    },
-    Property {
-        name: "inherit-front-facing-winding",
-        change: |d| d.inherit_front_facing_winding = false,
-    },
-    Property {
-        name: "inherit-triangle-fill-mode",
-        change: |d| d.inherit_triangle_fill_mode = false,
-    },
     Property {
         name: "support-color-attachment-mapping",
         change: |d| d.support_color_attachment_mapping = true,
@@ -1918,13 +1892,6 @@ const PROPERTIES: &[Property] = &[
                 IndirectCommandType::DRAW.union(IndirectCommandType::DRAW_MESH_THREADGROUPS);
         },
     },
-    Property {
-        name: "draws-and-dispatches",
-        change: |d| {
-            d.command_types =
-                IndirectCommandType::DRAW.union(IndirectCommandType::CONCURRENT_DISPATCH);
-        },
-    },
 ];
 
 /// The descriptor the row starts each property from: draws of primitives and one vertex buffer, so
@@ -1951,7 +1918,7 @@ pub struct DescriptorProperties;
 
 impl Case for DescriptorProperties {
     fn name(&self) -> &'static str {
-        LEFT_RENDER_STATES
+        DESCRIPTOR_PROPERTIES
     }
 
     fn metal_source(&self) -> MetalSource {

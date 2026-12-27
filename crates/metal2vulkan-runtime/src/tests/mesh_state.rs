@@ -1430,6 +1430,84 @@ mod on_device {
         });
     }
 
+    /// A mesh grid of 1,048,576 threadgroups, one past the most Metal's feature set tables give the
+    /// families the runtime answers as ("Maximum threadgroups per mesh shader grid", 1,048,575 up
+    /// to Apple9): given by a draw, by an indirect draw's arguments and by an object threadgroup,
+    /// it launches nothing, and a grid of two after it in the pass draws its two pixels.
+    #[test]
+    fn a_mesh_grid_past_metal_s_total_launches_nothing() {
+        let draws = library(&engine_dir().join("mesh_draws.ll"));
+        const PAST: [u32; 3] = [1024, 1024, 1];
+        const TWO: [u32; 3] = [2, 1, 1];
+        each_device(|name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let of = |object: Option<&str>, mesh: &str| {
+                let mut d = MeshPipelineDescriptor::new(stage(&draws, mesh));
+                d.object = object.map(|object| stage(&draws, object));
+                d.fragment = Some(stage(&draws, "mesh_draws_fragment"));
+                for color in d.color_attachments.iter_mut().take(2) {
+                    *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+                }
+                made(name, &device, &d, listed)
+            };
+            let (Some(grid), Some(launched)) = (
+                of(None, "mesh_draws_grid"),
+                of(Some("mesh_draws_object"), "mesh_draws_mesh"),
+            ) else {
+                skipped(name, "no mesh set");
+                return;
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut buffers = Buffers::new(&device);
+            let words =
+                |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
+            let past = buffers.of(&device, &words(&PAST));
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"));
+            };
+            for what in ["a draw", "an indirect draw", "an object threadgroup"] {
+                let colors = [0, 1].map(|_| {
+                    target(
+                        &device,
+                        PixelFormat::RGBA32Uint,
+                        TextureUsage::RENDER_TARGET,
+                    )
+                });
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&two_colors(&colors)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                match what {
+                    "a draw" => {
+                        ok(encoder.set_render_pipeline_state(&grid));
+                        ok(encoder.draw_mesh_threadgroups(PAST, [1; 3], [1; 3]));
+                    }
+                    "an indirect draw" => {
+                        ok(encoder.set_render_pipeline_state(&grid));
+                        ok(encoder.draw_mesh_threadgroups_indirect(&past, 0, [1; 3], [1; 3]));
+                    }
+                    _ => {
+                        ok(encoder.set_render_pipeline_state(&launched));
+                        ok(encoder.set_object_bytes(&words(&[PAST[0], PAST[1], 0, 0]), 0));
+                        ok(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [1; 3]));
+                        ok(encoder.set_render_pipeline_state(&grid));
+                    }
+                }
+                ok(encoder.draw_mesh_threadgroups(TWO, [1; 3], [1; 3]));
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                let mut want = vec![[0; 4]; (SIDE * SIDE) as usize];
+                want[0] = [0, 0, TWO[0], TWO[1]];
+                want[1] = [1, 0, TWO[0], TWO[1]];
+                assert_eq!(
+                    read(&colors[0], 16),
+                    words(want.as_flattened()),
+                    "{name}: the grid of {what}"
+                );
+            }
+        });
+    }
+
     /// The GPU time of a command buffer of one pass of `pass` whose commands `encode` gives,
     /// the median of nine after two unmeasured, in nanoseconds.
     #[cfg(m2v_gpu)]

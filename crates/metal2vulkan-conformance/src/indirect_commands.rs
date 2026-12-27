@@ -24,10 +24,8 @@
 //! recorder, so the calls are
 //! named here and left out.
 //!
-//! The **descriptor** side of the same feature is a different matter and is here: plain Metal
-//! *makes* a buffer that leaves those states to its commands, and a case may observe that it did
-//! ([`IcbDescriptor::inherit_depth_stencil_state`] and the five beside it). Metal's own API
-//! validation stops that creation, which is a fact the recording's second oracle keeps.
+//! The six `inherit*` properties of the descriptor that go with them are no field here either: every
+//! buffer keeps Metal's default, by which its commands take those states from the encoder.
 //!
 //! Nothing else is left out on purpose. A patch draw is **here**
 //! ([`RenderCommandStep::DrawPatches`], [`RenderCommandStep::DrawIndexedPatches`]): it needs a
@@ -70,26 +68,12 @@ pub struct IcbDescriptor {
     pub support_dynamic_attribute_stride: bool,
     /// `supportColorAttachmentMapping`.
     pub support_color_attachment_mapping: bool,
-    /// `inheritDepthStencilState`. `false` leaves the state to the command, which **no step of
-    /// this vocabulary can then set** — the setter ends Metal's process on this oracle (the module
-    /// documentation). What a case observes of `false` is that the buffer was made at all.
-    pub inherit_depth_stencil_state: bool,
-    /// `inheritDepthBias`, as [`IcbDescriptor::inherit_depth_stencil_state`].
-    pub inherit_depth_bias: bool,
-    /// `inheritDepthClipMode`, as [`IcbDescriptor::inherit_depth_stencil_state`].
-    pub inherit_depth_clip_mode: bool,
-    /// `inheritCullMode`, as [`IcbDescriptor::inherit_depth_stencil_state`].
-    pub inherit_cull_mode: bool,
-    /// `inheritFrontFacingWinding`, as [`IcbDescriptor::inherit_depth_stencil_state`].
-    pub inherit_front_facing_winding: bool,
-    /// `inheritTriangleFillMode`, as [`IcbDescriptor::inherit_depth_stencil_state`].
-    pub inherit_triangle_fill_mode: bool,
 }
 
 impl IcbDescriptor {
     /// A descriptor of Metal's own defaults: no command type, nothing inherited of the pipeline
     /// state or the buffers, no buffer of any stage, 31 kernel threadgroup lengths, no dynamic
-    /// attribute stride, no color attachment mapping, and every render state inherited.
+    /// attribute stride and no color attachment mapping.
     pub const fn new() -> Self {
         Self {
             command_types: IndirectCommandType::empty(),
@@ -104,17 +88,12 @@ impl IcbDescriptor {
             max_object_threadgroup_memory_bind_count: 0,
             support_dynamic_attribute_stride: false,
             support_color_attachment_mapping: false,
-            inherit_depth_stencil_state: true,
-            inherit_depth_bias: true,
-            inherit_depth_clip_mode: true,
-            inherit_cull_mode: true,
-            inherit_front_facing_winding: true,
-            inherit_triangle_fill_mode: true,
         }
     }
 
     /// The descriptor's own words, for a case's input fingerprint: every field in declaration
-    /// order, so a case that changes one feeds a different run.
+    /// order, then the six render states inherited, so a case that changes one feeds a different
+    /// run.
     pub fn words(&self) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend(self.command_types.as_raw().to_le_bytes());
@@ -123,13 +102,11 @@ impl IcbDescriptor {
             self.inherit_buffers,
             self.support_dynamic_attribute_stride,
             self.support_color_attachment_mapping,
-            self.inherit_depth_stencil_state,
-            self.inherit_depth_bias,
-            self.inherit_depth_clip_mode,
-            self.inherit_cull_mode,
-            self.inherit_front_facing_winding,
-            self.inherit_triangle_fill_mode,
-        ] {
+        ]
+        .into_iter()
+        // The six render states every buffer here inherits, as Metal's defaults have it.
+        .chain([true; 6])
+        {
             out.push(u8::from(flag));
         }
         for count in [

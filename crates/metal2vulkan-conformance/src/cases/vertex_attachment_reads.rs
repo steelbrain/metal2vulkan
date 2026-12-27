@@ -1,14 +1,12 @@
 //! A vertex function that reads the texture its own render pass renders at colour 0, at the level
 //! and slice the pass renders, and hands what it read to the fragment stage, which writes it to
-//! colour 1: what the read answers beside the pass's earlier draws, a memory barrier and a clear.
+//! colour 1: what the read answers beside the pass's earlier draws and a clear.
 //!
 //! | case | what it asks |
 //! |---|---|
 //! | `vertex-attachment-reads-load-read` | a loaded target, a draw that writes one probed texel, then a draw whose vertex function reads three texels of the target |
 //! | `vertex-attachment-reads-load-sample` | the same read through a nearest pixel-coordinate sampler at level 0 |
-//! | `vertex-attachment-reads-load-barrier-read` | the write, a barrier over the render targets after the fragment stage and before the vertex stage, then the read |
-//! | `vertex-attachment-reads-load-second-barrier-read` | the write, the read, a write of a second probed texel, the barrier, then a second read |
-//! | `vertex-attachment-reads-load-second-read` | the same with no barrier |
+//! | `vertex-attachment-reads-load-second-read` | the write, the read, a write of a second probed texel, then a second read |
 //! | `vertex-attachment-reads-clear-read` | a target its pass clears, the write, then the read |
 //! | `vertex-attachment-reads-load-both-read` | the write, then one draw whose vertex function and fragment function both read the same texels |
 //! | `vertex-attachment-reads-load-read-mask-none` | the first row with the reading pipeline's colour 0 write mask none |
@@ -25,7 +23,7 @@
 //! to 5; instance `k` draws a 4x4 rectangle of colour 1 and each of its vertices
 //! reads the target at probe `k`'s texel and level (`Probe`), which the fragment function writes
 //! there, flat. Probe 0 lies at a texel no draw writes, probe 1 inside the first write's
-//! rectangle (`W1`) and probe 2 inside the second write's (`W2`, the two-read rows), or at
+//! rectangle (`W1`) and probe 2 inside the second write's (`W2`, the two-read row), or at
 //! level 1 in the other-level row. No reading rectangle covers a probed texel or a written one.
 //! Except in the mask-none row, the reading draw writes `RD` into the target over its own
 //! rectangles, so the draw renders the texture its vertex function reads.
@@ -42,12 +40,12 @@
 //!
 //! - the first write's texel at the pass's first reading draw, and the clear at a probe no draw
 //!   writes in the clearing row, which the runtime orders ahead of that draw (`docs/API.md`'s
-//!   accepted difference [`DRAWN_WITHOUT_BARRIER`], or [`MAC2_BARRIER`] where the barrier stands
-//!   between the write and the read);
-//! - the second write's texel at the second read after the barrier, which the runtime orders as a
-//!   Mac2 GPU's barrier does ([`MAC2_BARRIER`]);
-//! - the second write's texel at the second read with no barrier, which no side orders
-//!   ([`DRAWN_WITHOUT_BARRIER`]).
+//!   accepted difference [`DRAWN_WITHOUT_BARRIER`]);
+//! - the second write's texel at the second read, which no side orders ([`DRAWN_WITHOUT_BARRIER`]).
+//!
+//! The same reads behind a barrier over the render targets are no cases: Metal's feature table gives
+//! that barrier to Mac2 GPUs and to no Apple one, so on the device recorded it is undefined. The
+//! runtime's device tests hold them (`vertex_attachment_reads`).
 //!
 //! The target's own texels after the pass are attachment writes alone, which Metal orders in
 //! primitive order, and compare exactly. Whether each reading rectangle holds one value throughout,
@@ -62,13 +60,9 @@ use crate::render::{
     RenderStep, RenderWork, ScissorBox, TargetShape, TargetSpec,
 };
 use crate::transcript::{Digest, Node, Observed, Sites, Value};
-use metal2vulkan::metal::{
-    BarrierScope, ColorWriteMask, IndexType, PixelFormat, PrimitiveType, RenderStages,
-};
+use metal2vulkan::metal::{ColorWriteMask, IndexType, PixelFormat, PrimitiveType};
 
-use super::pass_start_reads::{
-    color_bytes, corners, texel, texel_rows, DRAWN_WITHOUT_BARRIER, MAC2_BARRIER,
-};
+use super::pass_start_reads::{color_bytes, corners, texel, texel_rows, DRAWN_WITHOUT_BARRIER};
 
 /// The owned fixture of the reads and the writes.
 const FIXTURE: &str = "var_reads";
@@ -228,21 +222,11 @@ fn index_bytes() -> Vec<u8> {
     INDICES.iter().flat_map(|i| i.to_le_bytes()).collect()
 }
 
-/// The barrier between a write and a read: over the render targets, after the fragment stage,
-/// before the vertex stage.
-const BARRIER: RenderStep = RenderStep::BarrierScope {
-    scope: BarrierScope::RENDER_TARGETS,
-    after: RenderStages::FRAGMENT,
-    before: RenderStages::VERTEX,
-};
-
 /// A row of the family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
     LoadRead,
     LoadSample,
-    LoadBarrierRead,
-    LoadSecondBarrierRead,
     LoadSecondRead,
     ClearRead,
     LoadBothRead,
@@ -258,7 +242,7 @@ struct Row {
 }
 
 /// Every row.
-const ROWS: [Row; 10] = [
+const ROWS: [Row; 8] = [
     Row {
         case: "vertex-attachment-reads-load-read",
         shape: Shape::LoadRead,
@@ -266,14 +250,6 @@ const ROWS: [Row; 10] = [
     Row {
         case: "vertex-attachment-reads-load-sample",
         shape: Shape::LoadSample,
-    },
-    Row {
-        case: "vertex-attachment-reads-load-barrier-read",
-        shape: Shape::LoadBarrierRead,
-    },
-    Row {
-        case: "vertex-attachment-reads-load-second-barrier-read",
-        shape: Shape::LoadSecondBarrierRead,
     },
     Row {
         case: "vertex-attachment-reads-load-second-read",
@@ -431,19 +407,14 @@ impl Row {
         self.shape == Shape::ClearRead
     }
 
-    /// Whether the row writes [`WRITE_2`] and reads a second time, and whether the barrier stands
-    /// before that second read.
-    fn second(&self) -> Option<bool> {
-        match self.shape {
-            Shape::LoadSecondBarrierRead => Some(true),
-            Shape::LoadSecondRead => Some(false),
-            _ => None,
-        }
+    /// Whether the row writes [`WRITE_2`] and reads a second time.
+    fn second(&self) -> bool {
+        self.shape == Shape::LoadSecondRead
     }
 
     /// How many reading draws the row encodes.
     fn reads(&self) -> usize {
-        1 + usize::from(self.second().is_some())
+        1 + usize::from(self.second())
     }
 
     /// The probes every reading draw of the row reads.
@@ -545,15 +516,9 @@ impl Row {
             steps
         };
         let mut steps = write(W1, WRITE_1);
-        if self.shape == Shape::LoadBarrierRead {
-            steps.push(BARRIER);
-        }
         steps.extend(read(0));
-        if let Some(barrier) = self.second() {
+        if self.second() {
             steps.extend(write(W2, WRITE_2));
-            if barrier {
-                steps.push(BARRIER);
-            }
             steps.extend(read(1));
         }
         let mut colors = vec![match self.cleared() {
@@ -587,48 +552,35 @@ impl Row {
             .collect()
     }
 
-    /// Each probe site a write of the pass reaches, the answers it may hold besides Metal's, and
-    /// the accepted difference that says so (the module docs). The fragment function's reads of
-    /// the both row are held alike under `own`.
-    fn loosened(&self) -> Vec<(String, Vec<Value>, &'static str)> {
-        let first = match self.shape {
-            Shape::LoadBarrierRead => MAC2_BARRIER,
-            _ => DRAWN_WITHOUT_BARRIER,
-        };
+    /// Each probe site a write of the pass reaches and the answers it may hold besides Metal's (the
+    /// module docs). The fragment function's reads of the both row are held alike under `own`.
+    fn loosened(&self) -> Vec<(String, Vec<Value>)> {
         let mut sites = vec![(
             format!("seen/{}", probe_site(0, 1)),
             vec![texel_value(PRE), texel_value(W1)],
-            first,
         )];
         if self.cleared() {
             for k in [0, 2] {
                 sites.push((
                     format!("seen/{}", probe_site(0, k)),
                     vec![texel_value(PRE), texel_value(CLR)],
-                    DRAWN_WITHOUT_BARRIER,
                 ));
             }
         }
-        if let Some(barrier) = self.second() {
+        if self.second() {
             sites.push((
                 format!("seen/{}", probe_site(1, 1)),
                 vec![texel_value(PRE), texel_value(W1)],
-                DRAWN_WITHOUT_BARRIER,
             ));
             sites.push((
                 format!("seen/{}", probe_site(1, 2)),
                 vec![texel_value(PRE), texel_value(W2)],
-                match barrier {
-                    true => MAC2_BARRIER,
-                    false => DRAWN_WITHOUT_BARRIER,
-                },
             ));
         }
         if self.both() {
             sites.push((
                 format!("own/{}", probe_site(0, 1)),
                 vec![texel_value(PRE), texel_value(W1)],
-                DRAWN_WITHOUT_BARRIER,
             ));
         }
         sites
@@ -707,11 +659,11 @@ impl Case for VertexAttachmentRead {
         self.row
             .loosened()
             .into_iter()
-            .map(|(site, values, slug)| {
+            .map(|(site, values)| {
                 Allowance::new(
                     format!("case/{site}"),
                     Loosening::AnyOf(values),
-                    Justification::accepted(slug),
+                    Justification::accepted(DRAWN_WITHOUT_BARRIER),
                 )
             })
             .collect()
@@ -864,17 +816,11 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn every_row_has_a_name_of_its_own_and_names_accepted_differences() {
+    fn every_row_has_a_name_of_its_own_and_an_accepted_difference() {
         let names: BTreeSet<&str> = ROWS.iter().map(|row| row.case).collect();
         assert_eq!(names.len(), ROWS.len());
-        for named in [MAC2_BARRIER, DRAWN_WITHOUT_BARRIER] {
-            assert!(
-                crate::allowance::accepted_differences()
-                    .iter()
-                    .any(|slug| slug == named),
-                "{named}"
-            );
-        }
+        let accepted = crate::allowance::accepted_differences();
+        assert!(accepted.iter().any(|slug| slug == DRAWN_WITHOUT_BARRIER));
     }
 
     /// Every colour a site can hold is a texel of its own, kept exactly by a store, so an answer
@@ -961,11 +907,11 @@ mod tests {
     fn every_allowance_names_a_site_the_row_records() {
         for row in &ROWS {
             let recorded = value_sites(row);
-            for (site, values, _) in row.loosened() {
+            for (site, values) in row.loosened() {
                 assert!(recorded.contains(&site), "{}: {site}", row.case);
                 assert!(values.contains(&texel_value(PRE)), "{}: {site}", row.case);
             }
-            let loosened: Vec<String> = row.loosened().into_iter().map(|(s, ..)| s).collect();
+            let loosened: Vec<String> = row.loosened().into_iter().map(|(s, _)| s).collect();
             if !row.cleared() {
                 assert!(!loosened.contains(&"seen/r1-p0".to_owned()), "{}", row.case);
             }
@@ -1114,7 +1060,7 @@ mod tests {
                 target_texel(row, RD)
             } else if inside(WRITE_1, x, y) {
                 target_texel(row, W1)
-            } else if row.second().is_some() && inside(WRITE_2, x, y) {
+            } else if row.second() && inside(WRITE_2, x, y) {
                 target_texel(row, W2)
             } else {
                 target_texel(row, base)

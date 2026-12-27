@@ -4241,8 +4241,8 @@ named states the rule in full.
   README, Render encoders). A draw whose vertex, object or mesh function reads the attachment is
   ordered so too: the runtime pays the barrier before it by ending the rendering around one global
   barrier, as no barrier inside a rendering reaches a stage before the fragments'
-  (`VUID-vkCmdPipelineBarrier2-srcStageMask-09556`). The conformance cases `pass-start-barrier-*`
-  keep the M3 Max's texels and take the Mac2 answer as the one other.
+  (`VUID-vkCmdPipelineBarrier2-srcStageMask-09556`). No conformance case holds the order, as no
+  Apple GPU has such a barrier; the runtime's device tests do.
 - **A draw that reads its own pass's color attachment with no barrier reads, at the pass's first
   such draw, what the load and the draws before it rendered**: the runtime orders them ahead of
   that draw (the runtime's README, Render encoders). Metal defines no answer here, and the Macs
@@ -4433,11 +4433,19 @@ named states the rule in full.
 - **A constexpr sampler's own `bias(value)` is added to the level of every sample.** The Metal
   Shading Language specification (version 4.1, the table of sampler states) calls it "the
   level-of-detail (LOD) bias to apply before sampling", and Apple's feature set tables list
-  "Sampler LOD bias" from the Apple10 family on. An Apple M3 Max, of the family before, makes the
-  pipeline and adds nothing: it reads the level the sample has without the bias, which the
-  conformance cases `biases-beside-a-samplers-own` and `sampler-bias-past-fifteen` record. The
-  translator adds the bias on every device. A sampler state's `lodBias` is another path, which the
-  runtime samples without (`metal2vulkan-degrade-capped-lod-bias`).
+  "Sampler LOD bias" from the Apple10 family on. An Apple M3 Max, of the family before, was seen to
+  make the pipeline and add nothing, which is no answer of Metal's. The translator adds the bias on
+  every device, and the runtime's device tests hold the level.
+- **A sampler state's `lodBias` is ignored.** It is the same row of Apple's tables, from the Apple10
+  family on, and the runtime answers as an Apple9 GPU, which has no bias. Without Metal's validation
+  layer an M3 Max (macOS 27.0.1) was seen to do the same: biases of 0.5, 1 and 2, and one of -1
+  under a `lodMinClamp` of 1, moved no sample's level. The translator adds a state's bias where the
+  consumer asks for it (`metal2vulkan-degrade-capped-lod-bias`).
+- **A sampler state's `reductionMode` is read as the weighted average.** Apple's tables give
+  "Sampler minimum and maximum reduction" from the Apple10 family on. Metal's validation layer
+  refuses such a state on an M3 Max ("Use of minimum or maximum reductionMode requires device
+  support"); without the layer that Mac (macOS 27.0.1) was seen to filter it as the weighted average,
+  as the runtime does.
 
 **Linked functions**
 

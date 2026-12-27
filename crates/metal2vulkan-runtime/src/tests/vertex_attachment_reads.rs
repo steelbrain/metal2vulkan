@@ -23,10 +23,10 @@ mod on_device {
     };
     use crate::texture::TextureObject;
     use crate::{
-        ColorAttachmentDescriptor, Error, FunctionDescriptor, IndexBuffer, IndexClass, IndexType,
-        LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor,
-        ScissorRect, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TextureType, TextureUsage,
+        BarrierScope, ColorAttachmentDescriptor, Error, FunctionDescriptor, IndexBuffer,
+        IndexClass, IndexType, LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
@@ -243,6 +243,81 @@ mod on_device {
                         "{name}: the vertex function's reads copy the whole texture"
                     );
                 }
+            }
+        });
+    }
+
+    /// The same pass where the first reading draw of all stands behind the barrier: a solid draw
+    /// writes `SOLID` at the probed texel, then a memory barrier over the render targets, then one
+    /// draw of `var_probe_read`, whose vertex function reads the texel. It sees `SOLID`, as the
+    /// barrier orders, on every device, through the feedback loop and through the copy alike.
+    #[test]
+    fn every_device_reads_from_a_vertex_function_the_draw_behind_a_barrier_over_the_targets() {
+        let library = library(&engine_dir().join("var_reads.ll"));
+        let mut reading = RenderPipelineDescriptor::new(function(&library, "var_probe_read"));
+        reading.fragment = Some(function(&library, "var_seen_own"));
+        colors(&mut reading, true);
+        let mut solid = RenderPipelineDescriptor::new(function(&library, "var_rect"));
+        solid.fragment = Some(function(&library, "var_solid"));
+        colors(&mut solid, false);
+        let point = ([PROBED[0], PROBED[0] + 1], [PROBED[1], PROBED[1] + 1]);
+        let area = ([4, 6], [0, 2]);
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (reading, solid) = (state(name, &device, &reading), state(name, &device, &solid));
+            let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            filled(&color, PRE);
+            let [seen, own] = [0, 1].map(|_| {
+                target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                )
+            });
+            let mut d = RenderPassDescriptor::default();
+            for (at, texture) in [&color, &seen, &own].into_iter().enumerate() {
+                let c = &mut d.color_attachments[at];
+                c.texture = Some(texture.clone());
+                c.load_action = match at {
+                    0 => LoadAction::Load,
+                    _ => LoadAction::Clear,
+                };
+                c.store_action = StoreAction::Store;
+            }
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            ok(encoder.set_render_pipeline_state(&solid));
+            ok(encoder.set_vertex_bytes(&floats(&corners(point.0, point.1)), 0));
+            ok(encoder.set_fragment_bytes(&floats(&SOLID), 0));
+            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0));
+            ok(encoder.memory_barrier_with_scope(BarrierScope::RENDER_TARGETS));
+            ok(encoder.set_render_pipeline_state(&reading));
+            ok(encoder.set_vertex_bytes(&probe(corners(area.0, area.1), PROBED), 0));
+            ok(encoder.set_vertex_texture(Some(&color), 0));
+            ok(encoder.set_fragment_bytes(&floats(&DRAWN), 0));
+            ok(encoder.set_fragment_texture(Some(&color), 0));
+            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0));
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            let (seen, left) = (read(&seen, 4), read(&color, 4));
+            for (y, x) in (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (y, x))) {
+                let at = 4 * (y * SIDE + x) as usize;
+                // Elsewhere colour 1 is as the pass cleared it, opaque black.
+                let (read, stored) = match (inside(x, y, area), inside(x, y, point)) {
+                    (true, _) => (rgba8(SOLID), DRAWN),
+                    (_, true) => ([0, 0, 0, 255], SOLID),
+                    _ => ([0, 0, 0, 255], PRE),
+                };
+                assert_eq!(seen[at..at + 4], read, "{name}: read at ({x}, {y})");
+                assert_eq!(
+                    left[at..at + 4],
+                    rgba8(stored),
+                    "{name}: left at ({x}, {y})"
+                );
             }
         });
     }

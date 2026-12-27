@@ -2087,8 +2087,6 @@ impl Side for RtSide<'_> {
         descriptor.lod_average = spec.lod_average;
         descriptor.max_anisotropy = spec.max_anisotropy;
         descriptor.compare_function = spec.compare_function;
-        descriptor.reduction_mode = spec.reduction_mode;
-        descriptor.lod_bias = spec.lod_bias;
         let index = self.on.next_index(rt::IndexClass::Sampler);
         let sampler = (self.on.device.new_sampler_state(&descriptor, index))
             .map_err(|error| Failure::of_rt(&error))?;

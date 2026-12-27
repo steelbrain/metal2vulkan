@@ -24,7 +24,9 @@
 //! barriers between them. So its claim is that **Metal answers both barrier calls** and that the
 //! two draws stored exactly what their own bindings say, in their own halves of the target. It is
 //! **not** a claim that a barrier orders a read after a write inside one pass; nothing here could
-//! show that, and the measurement above is why.
+//! show that, and the measurement above is why. Nor does any word rest on what the barriers do:
+//! Metal's feature set tables give no Apple GPU a barrier after the fragment stage (note 3 of
+//! "Memory barriers"), and Metal's validation layer stops both calls.
 //!
 //! **What the residency calls claim here is narrow, and the module says so rather than implying
 //! more.** Every texture and buffer these passes reach is bound at a slot, which is the one way of

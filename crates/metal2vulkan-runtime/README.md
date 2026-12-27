@@ -8037,7 +8037,7 @@ cache is answered compile-required on both.
   atomics is exact.
 - An atomic of a `texturecube` or `texturecube_array`, which Metal's feature set tables give from the
   Apple10 family alone, is refused on every device, as `Error::Translation` of
-  `Unsupported{UnknownIntrinsic}`, not implemented.
+  `Unsupported{CubeAtomics}`, not implemented.
 - A fragment function with a `vertex_value<T>` input, which Metal's feature set tables give from the
   Apple10 family ("Access to pre-raster per-vertex values"), is refused on every device, as
   `Error::Translation` of `Unsupported{PerVertexValues}`, not implemented.

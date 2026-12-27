@@ -61,7 +61,7 @@ mod on_device {
         SamplerDescriptor, SamplerMinMagFilter, SamplerMipFilter, SamplerState, StageSource,
         StorageMode, TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan::metal::sampler::SamplerWord;
+    use metal2vulkan::metal::{sampler::SamplerWord, SamplerReductionMode};
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
     use std::sync::Arc;
 
@@ -126,6 +126,14 @@ mod on_device {
             );
             assert_eq!(counters.gauges().device_samplers, held, "{name}");
             drop(f);
+            // Nor does a state's bias or its reduction change what it filters with: Metal gives both
+            // from the Apple10 family on, and the runtime answers as an Apple9 GPU.
+            for reduction in [SamplerReductionMode::Minimum, SamplerReductionMode::Maximum] {
+                let mut unread = linear;
+                (unread.lod_bias, unread.reduction_mode) = (2.0, reduction);
+                drop(state(&unread, 6));
+                assert_eq!(counters.gauges().device_samplers, held, "{name}");
+            }
             // A state at the index `a` holds takes it; `a`'s going leaves it.
             let later = state(&nearest, 1);
             assert_eq!(counters.gauges().samplers, 6, "{name}");

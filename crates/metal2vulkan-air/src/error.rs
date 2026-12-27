@@ -828,6 +828,11 @@ pub enum Feature {
     /// macOS 27.0.1, of the Apple9 family, compiles the function and reads other words. The
     /// translation refuses it on every device (`Needs::NotImplemented`).
     PerVertexValues,
+    /// An atomic of a `texturecube` or a `texturecube_array` (`air.atomic_<op>_texture_cube*`),
+    /// which Metal's feature set tables give from the Apple10 family on ("Atomics on cube map and
+    /// cube map array textures"). The translation refuses it on every device
+    /// (`Needs::NotImplemented`).
+    CubeAtomics,
     /// Stencil export.
     StencilExport,
     /// Per-sample shading.

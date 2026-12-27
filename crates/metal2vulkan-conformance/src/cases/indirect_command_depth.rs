@@ -773,7 +773,7 @@ fn inherit_commands(
 ///   its getters answer them — and the execution binds the *encoder's* buffers instead, so the two
 ///   commands write the parent's segment and their own two segments stay untouched. That is the
 ///   whole crossing: the per-value axis sets `inheritBuffers` on a buffer it never executes
-///   ([`super::indirect_commands::LEFT_RENDER_STATES`]) and reads nothing downstream of it, and a
+///   ([`super::indirect_commands::DESCRIPTOR_PROPERTIES`]) and reads nothing downstream of it, and a
 ///   side that let a command's own binding win would pass every row of that axis.
 /// - **`inherit-pipeline-state`** sets no pipeline on either command and binds its own buffers, so
 ///   its answer is `own-state`'s words in its own two segments — produced by a pipeline that was

@@ -22,7 +22,7 @@ use crate::values::{
     StoreActionOptions, VisibilityResultMode, VisibilityResultType,
 };
 use crate::work::Plane;
-use metal2vulkan::metal::{BarrierScope, DataType, PixelFormat, PrimitiveType, TriangleFillMode};
+use metal2vulkan::metal::{DataType, PixelFormat, PrimitiveType, TriangleFillMode};
 use metal2vulkan::pipeline::LinkedFunctions;
 use metal2vulkan_runtime as rt;
 
@@ -1796,9 +1796,6 @@ impl RtSide<'_> {
             }
             RenderStep::BarrierScope { scope, .. } => {
                 encoder.memory_barrier_with_scope(*scope).map_err(of_rt)
-            }
-            RenderStep::TextureBarrier => {
-                (encoder.memory_barrier_with_scope(BarrierScope::RENDER_TARGETS)).map_err(of_rt)
             }
             // The runtime's calls name no stages: a use declares the access for every one, and a
             // barrier orders every one.

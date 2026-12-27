@@ -151,21 +151,16 @@ const GRID_ROWS: &[Row] = &[
     grid("grid-groups-0", Draw::Groups([0, 2, 1], ONE, [4, 1, 1])),
 ];
 
-/// Grids of `mesh_draws_grid` Metal draws nothing for: an axis past
-/// 65,535, direct and indirect, and 2^20 threadgroups.
+/// Grids of `mesh_draws_grid` Metal draws nothing for: an axis past 65,535, direct and indirect.
+///
+/// The threadgroups of the whole grid have a limit of their own, 1,048,575 on an Apple9 GPU and
+/// 4,194,303 from Apple10 on (Metal's feature tables). No row is past the first: an M3's answer
+/// there is not the answer of Metal.
 const GRID_PAST_ROWS: &[Row] = &[
     grid("grid-groups-65536", Draw::Groups([65_536, 1, 1], ONE, ONE)),
     grid(
         "grid-indirect-1x1x65536",
         Draw::Indirect([1, 1, 65_536], 0, ONE, ONE),
-    ),
-    grid(
-        "grid-indirect-1024x1024",
-        Draw::Indirect([1024, 1024, 1], 0, ONE, ONE),
-    ),
-    grid(
-        "grid-groups-1024x1024",
-        Draw::Groups([1024, 1024, 1], ONE, ONE),
     ),
 ];
 
@@ -246,20 +241,12 @@ const OBJECT_THREAD_ROWS: [&[Row]; 2] = [
 ];
 
 /// Object draws whose object threadgroups each set a mesh grid Metal launches nothing for.
-const OBJECT_PAST_ROWS: &[Row] = &[
-    object(
-        "object-grid-1024x1024",
-        [1024, 1024, 0, 0],
-        Binding::Inline,
-        Draw::Groups([2, 1, 1], ONE, ONE),
-    ),
-    object(
-        "object-grid-65536",
-        [65_536, 1, 0, 0],
-        Binding::Inline,
-        Draw::Groups([2, 1, 1], ONE, ONE),
-    ),
-];
+const OBJECT_PAST_ROWS: &[Row] = &[object(
+    "object-grid-65536",
+    [65_536, 1, 0, 0],
+    Binding::Inline,
+    Draw::Groups([2, 1, 1], ONE, ONE),
+)];
 
 /// One threadgroup, one thread.
 const ONE: [u32; 3] = [1, 1, 1];
