@@ -21,6 +21,9 @@
 //!   buffer holds at the index buffer 0 gives it, past the texture buffer for half the threads, into
 //!   buffer 1.
 //!
+//! `kernel_read_through`'s `rt_buffer` and `rt_buffer_ow` read one through a sampler
+//! ([`TexelSwizzlesReadThrough`]), whose border texel the swizzle takes its channels from too.
+//!
 //! One case per source format, each sweeping that format's swizzles, and one case for the views, so
 //! a venue that holds no texture buffer of a format answers its typed refusal at that row rather
 //! than leaving the rest of the sweep uncompared.
@@ -33,7 +36,8 @@
 //!
 //! Nothing here can fault a GPU: one compute pass a dispatch, eight threads, no loop and no
 //! sampling. The reads past the texture buffer are the texel-buffer containment form, whose results
-//! MSL 4.1 defines (a read out of bounds reads zero, a write out of bounds is ignored), so they are
+//! MSL 4.1 defines (section 6.13: a read out of bounds reads zero, and alpha 1 where the format has
+//! none; a write out of bounds is ignored), so they are
 //! not an out-of-bounds access the device may fault on.
 
 use crate::case::{call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, Side};
@@ -292,7 +296,11 @@ pub struct TexelSwizzles {
 /// A view of a texture buffer reading its own swizzle, over two parents and two views.
 pub struct ViewedTexelSwizzles;
 
-/// Every source format's case, and the views.
+/// Metal 4.1's reads through a sampler of a texture buffer made with a swizzle: the texel in
+/// bounds, and past the width what the sampler's address mode answers, through the swizzle alike.
+pub struct TexelSwizzlesReadThrough;
+
+/// Every source format's case, the views, and the reads through a sampler.
 pub fn all() -> Vec<Box<dyn Case>> {
     let mut cases: Vec<Box<dyn Case>> = Vec::new();
     for at in 0..float_sources().len() {
@@ -308,6 +316,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         }));
     }
     cases.push(Box::new(ViewedTexelSwizzles));
+    cases.push(Box::new(TexelSwizzlesReadThrough));
     cases
 }
 
@@ -682,6 +691,128 @@ impl Case for ViewedTexelSwizzles {
                     format!("{parent_name}/{view_name}/doubled"),
                     Observed::bytes(got, doubled_layout()),
                 ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The two kernels the reads through a sampler run: `rt_buffer` through `mirrored_repeat`, which
+/// reads the first texel past the width, and `rt_buffer_ow` through `clamp_to_border` of opaque
+/// white, which reads the border texel there.
+pub const THROUGH: [Fixture; 2] = [
+    Fixture {
+        name: "kernel_read_through",
+        entry: "rt_buffer",
+    },
+    Fixture {
+        name: "kernel_read_through",
+        entry: "rt_buffer_ow",
+    },
+];
+
+/// The indices the reads through a sampler take, one a thread.
+pub const THROUGH_AT: [i32; GRID as usize] = [0, 1, 2, 3, 4, -1, 7, 1000];
+
+/// Buffer 0 of the reads through a sampler: each thread's index in an `int4`'s first channel.
+fn through_indices() -> Vec<u8> {
+    (THROUGH_AT.iter())
+        .flat_map(|&at| [at, 0, 0, 0])
+        .flat_map(i32::to_le_bytes)
+        .collect()
+}
+
+impl TexelSwizzlesReadThrough {
+    /// The sources read: one of four channels, whose border texel the swizzle permutes, and one of
+    /// red alone, whose missing channels it moves.
+    fn sources() -> impl Iterator<Item = Source> {
+        float_sources().into_iter().take(2)
+    }
+}
+
+impl Case for TexelSwizzlesReadThrough {
+    fn name(&self) -> &'static str {
+        "texel-swizzles-read-through"
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        THROUGH[0].shaders(&THROUGH.map(|fixture| fixture.entry))
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let mut inputs = shader_inputs(THROUGH[0])?;
+        inputs.push(Input::bytes("buffer:indices", &through_indices()));
+        inputs.push(Input::bytes("buffer:out", &[BLANK; DOUBLED_BYTES]));
+        for source in Self::sources() {
+            let of = source.name;
+            inputs.push(Input::bytes(format!("buffer:{of}"), &source.bytes));
+            for (name, swizzle) in swizzles() {
+                let request = source.request(Handle(0), swizzle, TextureUsage::empty());
+                inputs.push(Input::bytes(
+                    format!("texture:{of}/{name}"),
+                    &request.words(),
+                ));
+            }
+        }
+        Ok(inputs)
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let index = made(sites, "buffer/indices", side.buffer(&through_indices()))?;
+        let library = THROUGH[0].library(side, sites, "library")?;
+        for entry in THROUGH.map(|fixture| fixture.entry) {
+            let pipeline = made(
+                sites,
+                &format!("{entry}/pipeline"),
+                side.compute_pipeline(library, entry),
+            )?;
+            for source in Self::sources() {
+                for (name, swizzle) in swizzles() {
+                    let of = source.name;
+                    let at = |site: &str| format!("{entry}/{of}/{name}/{site}");
+                    let bytes = made(sites, &at("buffer/source"), side.buffer(&source.bytes))?;
+                    let read = made(
+                        sites,
+                        &at("texture/source"),
+                        side.texture(&source.request(bytes, swizzle, TextureUsage::empty())),
+                    )?;
+                    let out = made(
+                        sites,
+                        &at("buffer/out"),
+                        side.buffer(&[BLANK; DOUBLED_BYTES]),
+                    )?;
+                    let command_buffer = made(
+                        sites,
+                        &at("dispatch"),
+                        side.dispatch_threads(
+                            pipeline,
+                            &Bindings::new(&[read], &[index, out]),
+                            &[],
+                            [GRID, 1, 1],
+                            [GRID, 1, 1],
+                        ),
+                    )?;
+                    call(
+                        sites,
+                        &at("status"),
+                        side.wait(command_buffer),
+                        Clone::clone,
+                    )?;
+                    let got = call(
+                        sites,
+                        &at("read-back"),
+                        side.read_buffer(out, 0, DOUBLED_BYTES),
+                        |_| Value::Absent,
+                    )?;
+                    sites.push(Node::leaf(
+                        at("read"),
+                        Observed::bytes(got, doubled_layout()),
+                    ));
+                }
             }
         }
         Ok(())

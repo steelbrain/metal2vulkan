@@ -732,20 +732,13 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
                 refused(data.new_texture(&levels, Some(1), 0, 16)),
                 Error::Refused(Refusal::TextureLevelCount { levels: 2, max: 1 })
             ));
-            // A swizzle: refused with writes as Metal refuses it, not built with reads where it
-            // changes the format's read (red from green, which `R32Uint` reads as 0).
+            // A swizzle: refused with writes as Metal refuses it, taken with reads.
             let mut swizzled = d;
             swizzled.swizzle = TextureSwizzleChannels {
                 red: TextureSwizzle::Green,
                 ..TextureSwizzleChannels::DEFAULT
             };
-            assert!(matches!(
-                refused(data.new_texture(&swizzled, Some(1), 0, 16)),
-                Error::Unsupported(Gap::TextureBufferSwizzle {
-                    pixel_format: PixelFormat::R32Uint,
-                    swizzle,
-                }) if swizzle == swizzled.swizzle
-            ));
+            drop((data.new_texture(&swizzled, Some(1), 0, 16)).expect("a swizzled texture buffer"));
             swizzled.usage = TextureUsage::SHADER_WRITE;
             assert!(matches!(
                 refused(data.new_texture(&swizzled, Some(1), 0, 16)),

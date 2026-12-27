@@ -72,7 +72,9 @@ use crate::encoder::{
 use crate::error::{Error, Gap, KernelInputKind, Refusal};
 use crate::fault::{Held, HeldKernel, PipelinePart};
 use crate::hazard::Access;
-use crate::kernel_map::{bound_slots, under_bindings, Chroma, KernelKey, MadeFor, MEMO_ENTRIES};
+use crate::kernel_map::{
+    bound_slots, under_bindings, Chroma, Handles, KernelKey, MadeFor, MEMO_ENTRIES,
+};
 use crate::last_used::{take_idle, LastUsed};
 use crate::made::Made;
 use crate::reaper::{Free, Job};
@@ -1015,6 +1017,10 @@ pub(crate) struct Interface {
     /// (`PipelineInterface::handle_float_writes`): it runs its content lowered under
     /// `LoweringInputs::padded_handles` while a padded 10-bit plane lives, as one that reads one so.
     pub(crate) handle_float_writes: bool,
+    /// Whether the kernel may read a texture buffer through a handle
+    /// (`PipelineInterface::handle_texel_reads`): while one that reads through a swizzle lives on
+    /// the device, a dispatch runs the content lowered under `LoweringInputs::texel_swizzles`.
+    pub(crate) handle_texel_reads: bool,
     /// Whether the kernel reads set 2, the second-plane array ([`reads_second_planes`]): its
     /// pipelines are made with the device's second layout, and a dispatch of it binds set 2 first
     /// where its command buffer has not.
@@ -1092,6 +1098,18 @@ pub(crate) struct Interface {
     pub(crate) required_subgroup_size: Option<u32>,
     /// The stage's create flags (`REQUIRE_FULL_SUBGROUPS`).
     pub(crate) stage_flags: vk::PipelineShaderStageCreateFlags,
+}
+
+impl Interface {
+    /// What the kernel may reach through a handle that only a content lowered for it reads or
+    /// writes as Metal does.
+    pub(crate) fn through_handles(&self) -> Handles {
+        Handles {
+            reads: self.handle_float_images,
+            writes: self.handle_float_writes,
+            texels: self.handle_texel_reads,
+        }
+    }
 }
 
 /// The threadgroup memory of a module beside the lengths set.
@@ -1353,6 +1371,9 @@ pub(crate) enum FieldValue {
     /// A `u64`: the address of the stage's constant data (`crate::constants`,
     /// `PushField::ConstantDataAddress`).
     ConstantData,
+    /// A `u64`: the address of the device's table of the texture buffers' swizzles
+    /// (`crate::texel_swizzles`, `PushField::TexelSwizzles`).
+    TexelSwizzles,
     /// A `u32`: the viewports the render encoder set (`setViewports:count:`, at least 1), at or
     /// past which a vertex function's `[[viewport_array_index]]` stores `ViewportIndex` 0
     /// (`PushField::ViewportCount`).
@@ -2351,6 +2372,7 @@ pub(crate) fn interface(
                 (PushField::ConstantDataAddress, _) if stage.constant_data.is_some() => {
                     FieldValue::ConstantData
                 }
+                (PushField::TexelSwizzles, _) => FieldValue::TexelSwizzles,
                 (
                     PushField::TextureRows(SlotRef {
                         stage: Stage::Kernel,
@@ -2476,6 +2498,7 @@ pub(crate) fn interface(
         draws,
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
+        handle_texel_reads: translated.handle_texel_reads,
         planes: reads_second_planes(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources || writes_records,
         writes_records: writes_records && !translated.writes_unbound_resources,

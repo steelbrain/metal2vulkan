@@ -214,6 +214,7 @@ mod rows;
 mod slice;
 mod slot;
 mod status;
+mod swizzles;
 mod words;
 
 /// The marks of a handle to a padded plane (`docs/RESOURCE-ID.md`, "A heap handle's marks"), in a
@@ -412,6 +413,9 @@ pub struct Read {
     /// The slot's variant binds a texture that reads through a swizzle
     /// (`LoweringInputs::storage_swizzles`), which the read applies (`emit::from_image`).
     pub swizzled: bool,
+    /// The read, of a texture buffer, takes its texel's channels as the texture buffer's entry of
+    /// the swizzle table names them ([`swizzles`]).
+    pub by_entry: bool,
     /// The slot's variant binds a texture of this extended-range format: the read decodes the
     /// raw texel ([`extended_range::decode`](crate::lower::arith::extended_range::decode)), and
     /// selects Metal's out-of-bounds texel (zero, alpha the format's) in the shader.
@@ -456,6 +460,11 @@ fn read_words(r: &Read) -> u32 {
             _ => 0,
         }
         + if r.swizzled { SWIZZLE_WORDS } else { 0 }
+        + if r.by_entry {
+            swizzles::TEXEL_SWIZZLE_WORDS
+        } else {
+            0
+        }
         + if r.srgb_codes {
             SRGB_DECODE_WORDS
         } else if r.extended.is_some() {
@@ -966,6 +975,10 @@ pub struct TexturePlan {
     /// The function writes a `float` texture through a handle, which may be a padded plane, or one
     /// stored through a view of another format (`StageInterface::handle_float_writes`).
     pub handle_float_writes: bool,
+    /// The function reads a texture buffer through a handle and applies no swizzle to it
+    /// (`StageInterface::handle_texel_reads`): it is not lowered under
+    /// `LoweringInputs::texel_swizzles`.
+    pub handle_texel_reads: bool,
     /// Under `LoweringInputs::alias_handles`, the forms such a texture is stored in, each with its
     /// pixel formats ([`alias`]), set by [`finish`].
     pub aliases: Vec<(
@@ -2250,6 +2263,8 @@ fn select_read(
     if image.heap() && !storage && float && !shape.depth && shape.dim != ImageDim::Buffer {
         cx.families.access.reads_float_handles(cx.inputs);
     }
+    let texels = !storage && shape.dim == ImageDim::Buffer;
+    cx.families.texture.handle_texel_reads |= image.heap() && texels && !cx.inputs.texel_swizzles;
     let level = if shape.ms || shape.dim == ImageDim::Buffer {
         level_zero(cx, ops)?;
         None
@@ -2299,10 +2314,14 @@ fn select_read(
         }
         _ => false,
     };
+    let by_entry = cx.inputs.texel_swizzles && texels;
+    if by_entry {
+        cx.push.insert(PushField::TexelSwizzles);
+    }
     let observed = (check == ReadCheck::Shader || level_views)
         && texel.lanes == 4
         && !matches!(texel.conv, TexelConv::U64Words)
-        && (swizzled || alpha_read(cx, at, m)?);
+        && (swizzled || by_entry || alpha_read(cx, at, m)?);
     let alpha = match image {
         ImageRef::Slot(index) if observed => {
             if let Some(s) = cx.families.texture.slots.get_mut(&index) {
@@ -2367,6 +2386,7 @@ fn select_read(
         through,
         srgb_codes,
         swizzled,
+        by_entry,
         extended,
         padded,
         coherent: None,

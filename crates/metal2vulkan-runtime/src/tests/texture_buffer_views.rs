@@ -17,8 +17,12 @@
 //! - the same `R16Sint` views on a device whose texel buffers take no access without a format,
 //!   which holds `R16Sint` as words: each view raises the gauge of texture buffers held as words
 //!   by one, and its dispatch reads through the words;
-//! - a swizzle that changes the read is `Gap::TextureBufferSwizzle` naming it, on a view and on a
-//!   texture buffer's descriptor; a view as another type `Gap::TextureView` of
+//! - each texture buffer through swizzles that change its read, made with one and viewed through one:
+//!   the kernel reads each channel from the source the swizzle names, past the width too, as words
+//!   where the device holds the format so, and as the texture buffer's own where the next dispatch
+//!   binds it; a draw's fragment function reads one alike, at a slot and through an argument buffer,
+//!   and another program's reads of one with no swizzle stay as they were while it lives;
+//! - a view as another type `Gap::TextureView` of
 //!   `TextureViewKind::TextureBuffer`; one in a format Metal does not view it in
 //!   `Refusal::TextureViewFormat`; one past its one level or slice `Refusal::TextureViewRange`;
 //! - a view in another format of the same bytes a texel, `RGBA8Unorm` and `R32Uint` texture buffers
@@ -30,8 +34,9 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::counters::Gauge;
     use crate::tests::command::on_device::{
-        each_device_in_both_forms, each_device_with, ran, within,
+        each_device_in_both_forms, each_device_with, finished, ran, within,
     };
     use crate::tests::draw::on_device::kernel_state;
     use crate::tests::managed::on_device::new_managed;
@@ -321,6 +326,8 @@ pub(crate) mod on_device {
             run(name, &device, &kernel, (&r32(), 1));
             run(name, &device, &kernel, (&r16(), 101));
             refusals(name, &device, 201);
+            swizzles(name, &device, &kernel, (&r32(), 401));
+            swizzles(name, &device, &kernel, (&r16(), 501));
             casts(name, &device, &kernel, 301);
         });
     }
@@ -336,6 +343,212 @@ pub(crate) mod on_device {
                 "{name}: R16Sint is held as words without formatless texel buffers"
             );
             casts(name, &device, &kernel, 101);
+            swizzles(name, &device, &kernel, (&r16(), 201));
+        });
+    }
+
+    /// What a read answers of a one-channel texel's value.
+    type Reads = fn(i32) -> [i32; 4];
+
+    /// The swizzles that change a one-channel format's read, and what each reads of a value `v`
+    /// (0 past the width).
+    fn changed() -> [(TextureSwizzleChannels, Reads); 3] {
+        use TextureSwizzle::{Alpha, Green, One, Red, Zero};
+        [
+            (TextureSwizzleChannels::new(Red, Red, Red, One), |v| {
+                [v, v, v, 1]
+            }),
+            (TextureSwizzleChannels::new(Zero, Alpha, One, Red), |v| {
+                [0, 1, 1, v]
+            }),
+            (TextureSwizzleChannels::new(Green, Red, Zero, Zero), |v| {
+                [0, v, 0, 0]
+            }),
+        ]
+    }
+
+    /// Reads `texels` through each of [`changed`]: a texture buffer made with it, and a view of an
+    /// unswizzled one through it, whose parent reads its own between them.
+    fn swizzles(
+        name: &str,
+        device: &Device,
+        kernel: &ComputePipelineState,
+        (texels, first): (&Texels, u32),
+    ) {
+        let _grant = (device.grant_indices(IndexClass::Texture, first, 8))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let block = (device.take_block(MemoryClass::Shared, 16 << 10)).expect("a block");
+        let data = (device.new_buffer(block.id, 0, LEN, Some(0))).expect("a buffer");
+        let out =
+            (device.new_buffer(block.id, OUT_AT, 16 * THREADS as u64, Some(1))).expect("a buffer");
+        let contents = data.contents().expect("a Shared buffer");
+        // SAFETY: the buffer is alive, Shared, of `LEN` bytes, and no work reaches it.
+        let bytes = unsafe { std::slice::from_raw_parts_mut(contents.as_ptr(), LEN as usize) };
+        bytes[..texels.bytes.len()].copy_from_slice(&texels.bytes);
+        let width = u32::try_from(texels.values.len()).expect("a width");
+        let row = texels.bytes.len() as u64;
+        let ok = |made: Result<Texture, Error>| {
+            made.unwrap_or_else(|error| panic!("{name}: {:?}: {error}", texels.format))
+        };
+        let parent = ok(data.new_texture(
+            &descriptor(texels.format, width, USAGE),
+            Some(first),
+            0,
+            row,
+        ));
+        for (at, (swizzle, reads)) in (0..).zip(changed()) {
+            let what = format!("{name}: {:?} through {swizzle:?}", texels.format);
+            let want: Vec<[i32; 4]> = (0..THREADS)
+                .map(|t| reads(texels.values.get(t).copied().unwrap_or(0)))
+                .collect();
+            let mut d = descriptor(texels.format, width, TextureUsage::SHADER_READ);
+            d.swizzle = swizzle;
+            let made = ok(data.new_texture(&d, Some(first + 1 + 2 * at), 0, row));
+            assert_eq!(
+                read(device, kernel, &made, &out),
+                want,
+                "{what}: made with it"
+            );
+            let kind = TextureType::TextureBuffer;
+            let view = ok(parent.new_texture_view_with_swizzle(
+                texels.format,
+                kind,
+                0..1,
+                0..1,
+                swizzle,
+                Some(first + 2 + 2 * at),
+            ));
+            assert_eq!(view.descriptor().swizzle, swizzle, "{what}");
+            assert_eq!(read(device, kernel, &view, &out), want, "{what}: a view");
+            let own = read(device, kernel, &parent, &out);
+            assert_eq!(own, wanted(texels), "{what}: its parent behind it");
+        }
+    }
+
+    /// Draws of two programs on one device. The first's fragment function `abt_frag_texel_buffer`
+    /// reads an unswizzled texture buffer through its argument buffer; the second makes one with a
+    /// swizzle behind the first's commit, while its work may still run, and reads it through an
+    /// argument buffer and, by `tb_word_fragment`, at a texture slot. Each reads its own, whichever
+    /// lives beside it, the first still once the swizzled one is gone; and only while it lives does
+    /// the first's state draw through a content that looks swizzles up.
+    #[test]
+    fn a_swizzled_texture_buffer_changes_no_other_programs_reads() {
+        use crate::tests::draw::on_device::{
+            descriptor as drawn, examples, floats, library, pass, read, state, target, Buffers,
+        };
+        use crate::{FunctionDescriptor, PrimitiveType, RenderPipelineDescriptor, StageSource};
+        let (examples, words) = (
+            examples(),
+            library(&engine_dir().join("tb_word_formats.ll")),
+        );
+        let sets = library(&engine_dir().join("abt_descriptor_sets.ll"));
+        let of = |library: &crate::Library, name| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        let mut slots = drawn(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+        slots.fragment = Some(of(&words, "tb_word_fragment"));
+        let mut handles = RenderPipelineDescriptor::new(of(&sets, "abt_vert_plain"));
+        handles.fragment = Some(of(&sets, "abt_frag_texel_buffer"));
+        handles.color_attachments[0] = slots.color_attachments[0];
+        crate::tests::command::on_device::each_device(|name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let [slots, handles] = [&slots, &handles].map(|d| state(name, &device, d));
+            let mut buffers = Buffers::new(&device);
+            let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let colors = buffers.of(&device, &floats(&[0.0; 12]));
+            // Five texels alike, so each pixel reads one of them.
+            let data = buffers.of(&device, &[[51u8, 102, 204, 255]; 5].concat());
+            let made = |index, swizzle| {
+                let mut d = descriptor(PixelFormat::RGBA8Unorm, 5, TextureUsage::SHADER_READ);
+                d.swizzle = swizzle;
+                (data.new_texture(&d, Some(index), 0, 20))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            // The argument buffer's fourth member, at byte 24.
+            let mut holding = |texture: &Texture| {
+                let id = texture.gpu_resource_id().to_bits().to_le_bytes();
+                buffers.of(&device, &[&[0; 24][..], &id, &[0; 8]].concat())
+            };
+            let (own, reordered) = ([51, 102, 204, 255], [204, 0, 51, 255]);
+            let plain = made(1, TextureSwizzleChannels::DEFAULT);
+            let of_the_first = holding(&plain);
+            let queue = device.new_command_queue(4).expect("a queue");
+            // One draw, committed: through `args`, or of `texture` at the slot.
+            let draw = |args: Option<&Buffer>, texture: Option<&Texture>| {
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(match args {
+                    Some(_) => &handles,
+                    None => &slots,
+                }));
+                ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                ok(encoder.set_fragment_buffer(args, 0, 0));
+                ok(encoder.set_fragment_texture(texture, 0));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+                ok(command_buffer.commit());
+                (command_buffer, color)
+            };
+            let made_at_encode = || device.counters().metrics().translations_at_encode;
+            let before = made_at_encode();
+            let first = draw(Some(&of_the_first), None);
+            assert_eq!(made_at_encode(), before, "{name}: with no swizzled one");
+            let swizzled = made(
+                2,
+                TextureSwizzleChannels::new(
+                    TextureSwizzle::Blue,
+                    TextureSwizzle::Zero,
+                    TextureSwizzle::Red,
+                    TextureSwizzle::One,
+                ),
+            );
+            let of_the_second = holding(&swizzled);
+            let beside = [
+                ("the first program's", first, own),
+                ("the second's", draw(Some(&of_the_second), None), reordered),
+                (
+                    "the first's beside it",
+                    draw(Some(&of_the_first), None),
+                    own,
+                ),
+                ("at a slot", draw(None, Some(&swizzled)), reordered),
+                ("the first's at a slot", draw(None, Some(&plain)), own),
+            ];
+            let check = |what: &str, color: &Texture, want: [u8; 4]| {
+                let texels = read(color, 4);
+                assert!(
+                    texels.as_chunks::<4>().0.iter().all(|texel| *texel == want),
+                    "{name}: {what}: {:?}, not {want:?}",
+                    texels.first_chunk::<4>()
+                );
+            };
+            for (what, (command_buffer, color), want) in beside {
+                finished(name, &command_buffer);
+                check(what, &color, want);
+            }
+            let translated = made_at_encode();
+            assert_eq!(translated - before, 2, "{name}: a content for each state");
+            drop(swizzled);
+            within("the swizzled texture buffer gone", || {
+                device.core().counters.live(Gauge::SwizzledTextureBuffers) == 0
+            });
+            let (command_buffer, color) = draw(Some(&of_the_first), None);
+            finished(name, &command_buffer);
+            check("the first's once it is gone", &color, own);
+            assert_eq!(made_at_encode(), translated, "{name}: once it is gone");
         });
     }
 
@@ -408,9 +621,8 @@ pub(crate) mod on_device {
         );
     }
 
-    /// What Metal refuses of a texture buffer's view, and the swizzles not built.
+    /// What Metal refuses of a texture buffer's view, and the types not built.
     fn refusals(name: &str, device: &Device, first: u32) {
-        use TextureSwizzle::{One, Red};
         let _grant = (device.grant_indices(IndexClass::Texture, first, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let block = (device.take_block(MemoryClass::Shared, 16 << 10)).expect("a block");
@@ -419,26 +631,12 @@ pub(crate) mod on_device {
         let texels = (data.new_texture(&descriptor(format, 4, USAGE), Some(first), 0, 16))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let kind = TextureType::TextureBuffer;
-        let gray = TextureSwizzleChannels::new(Red, Red, Red, One);
         let next = Some(first + 1);
-        let gray_view = texels.new_texture_view_with_swizzle(format, kind, 0..1, 0..1, gray, next);
         let refused = |result: Result<Texture, Error>| match result {
             Ok(_) => panic!("{name}: made"),
             Err(error) => error,
         };
-        assert!(matches!(
-            refused(gray_view),
-            Error::Unsupported(Gap::TextureBufferSwizzle {
-                pixel_format: PixelFormat::R32Sint,
-                swizzle,
-            }) if swizzle == gray
-        ));
         let mut d = descriptor(format, 4, TextureUsage::SHADER_READ);
-        d.swizzle = gray;
-        assert!(matches!(
-            refused(data.new_texture(&d, next, 0, 16)),
-            Error::Unsupported(Gap::TextureBufferSwizzle { swizzle, .. }) if swizzle == gray
-        ));
         // A swizzle that reads unchanged is still Metal's refusal beside writes.
         d.swizzle = unchanged()[1];
         d.usage = USAGE;

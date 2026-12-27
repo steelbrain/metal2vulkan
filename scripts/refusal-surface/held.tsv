@@ -198,7 +198,7 @@ rt:Gap	KernelInput:UniformConstantBuffer	consumer
 rt:Gap	ImageblockLength	case pipeline-facts-compute-imageblock
 rt:Gap	PartialSimdgroups	case simd-groups-beside-threadgroup-memory-of-two-kinds
 rt:Gap	PartialThreadgroups	host ?	a device whose subgroups cannot take the kernel's SIMD-group width
-rt:Gap	TextureBufferSwizzle	case texel-swizzles-r32float
+rt:Gap	TextureBufferSwizzle	consumer	Only a function the consumer compiled without `LoweringInputs::texel_swizzles` is refused; the runtime lowers every other for it
 rt:Gap	TextureFormat	case astc-10x10-hdr
 rt:Gap	ChromaPairsUse:RenderTarget	metal ?	no render pipeline takes the format
 rt:Gap	ChromaPairsUse:Swizzle	case texture-forms-read

@@ -26,6 +26,9 @@ pub(crate) enum OwnKind {
     Staging,
     /// The bytes fills copy from: the ring's memory type, mapped.
     ZeroSource,
+    /// The texture buffers' swizzle table (`crate::texel_swizzles`), which the host writes and
+    /// shaders read by address: the ring's memory type, mapped.
+    TexelSwizzles,
     /// Preprocess memory of generated commands, by address, in a memory type of `bits`, a
     /// device-local one first; not mapped.
     Preprocess { bits: u32 },
@@ -38,7 +41,7 @@ impl OwnKind {
             OwnKind::RingBlock => Some(Site::RingBlock),
             OwnKind::Staging => Some(Site::StagingRegion),
             OwnKind::ZeroSource => Some(Site::ZeroSource),
-            OwnKind::Preprocess { .. } => None,
+            OwnKind::TexelSwizzles | OwnKind::Preprocess { .. } => None,
         }
     }
 
@@ -46,6 +49,7 @@ impl OwnKind {
     fn range(self) -> Option<RangeKind> {
         match self {
             OwnKind::RingBlock => Some(RangeKind::RingBlock),
+            OwnKind::TexelSwizzles => Some(RangeKind::TexelSwizzles),
             OwnKind::Preprocess { .. } => Some(RangeKind::Preprocess),
             OwnKind::Staging | OwnKind::ZeroSource => None,
         }
@@ -57,7 +61,10 @@ impl OwnKind {
     fn class(self) -> MemoryClass {
         match self {
             OwnKind::Preprocess { .. } => MemoryClass::Private,
-            OwnKind::RingBlock | OwnKind::Staging | OwnKind::ZeroSource => MemoryClass::Shared,
+            OwnKind::RingBlock
+            | OwnKind::Staging
+            | OwnKind::ZeroSource
+            | OwnKind::TexelSwizzles => MemoryClass::Shared,
         }
     }
 
@@ -70,6 +77,7 @@ impl OwnKind {
             OwnKind::Staging => 1,
             OwnKind::ZeroSource => 2,
             OwnKind::Preprocess { .. } => 3,
+            OwnKind::TexelSwizzles => 4,
         }
     }
 }
@@ -118,7 +126,7 @@ impl OwnBuffer {
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
         let copied = vk::BufferUsageFlags::TRANSFER_SRC;
         let info = match kind {
-            OwnKind::RingBlock => info.usage(floor::BUFFER_USAGE),
+            OwnKind::RingBlock | OwnKind::TexelSwizzles => info.usage(floor::BUFFER_USAGE),
             OwnKind::Staging => info.usage(copied | vk::BufferUsageFlags::TRANSFER_DST),
             OwnKind::ZeroSource => info.usage(copied),
             OwnKind::Preprocess { .. } => info.push_next(&mut preprocess),
@@ -132,7 +140,9 @@ impl OwnBuffer {
         unsafe { device.get_device_buffer_memory_requirements(&of, &mut needs) };
         let requirements = needs.memory_requirements;
         let memory_type = match kind {
-            OwnKind::RingBlock | OwnKind::ZeroSource => core.memory_types.ring,
+            OwnKind::RingBlock | OwnKind::ZeroSource | OwnKind::TexelSwizzles => {
+                core.memory_types.ring
+            }
             OwnKind::Staging => core.memory_type(MemoryClass::Shared),
             OwnKind::Preprocess { bits } => match bits & requirements.memory_type_bits {
                 0 => {
@@ -145,8 +155,10 @@ impl OwnBuffer {
             },
         };
         let shared = core.memory_type(MemoryClass::Shared);
-        let spill = (matches!(kind, OwnKind::RingBlock | OwnKind::ZeroSource)
-            && shared != memory_type
+        let spill = (matches!(
+            kind,
+            OwnKind::RingBlock | OwnKind::ZeroSource | OwnKind::TexelSwizzles
+        ) && shared != memory_type
             && core.coherence.is_none()
             && requirements.memory_type_bits & (1 << shared) != 0)
             .then_some(shared);

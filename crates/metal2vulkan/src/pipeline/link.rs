@@ -1162,6 +1162,7 @@ fn pipeline_interface(ifaces: &[&StageInterface]) -> PipelineInterface {
         out.stage_in.extend(i.io.stage_in.iter().map(|s| s.fetch));
         out.handle_float_images |= i.handle_float_images;
         out.handle_float_writes |= i.handle_float_writes;
+        out.handle_texel_reads |= i.handle_texel_reads;
     }
     out
 }

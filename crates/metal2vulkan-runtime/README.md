@@ -4241,16 +4241,19 @@ same colour with the larger mantissas.
   (one Vulkan copy region takes no row stride below its width). The words Metal's own copies move
   outside the region are not emulated (docs/API.md, accepted differences).
 - A texture buffer made with a swizzle, or a view of one made with one, whose swizzle changes its
-  format's read is `Gap::TextureBufferSwizzle`, which names the swizzle: Metal applies a texture
-  buffer's swizzle to every read, past its width included, a view's in place of its parent's, and
-  neither a buffer view nor a `gpuResourceID` carries one. A swizzle that leaves the read
-  unchanged is built on both, as the texture buffer's own read: each channel from itself, or from
-  a source that reads the same constant where the format lacks the channel
-  (`metal::format::swizzle_reads_unchanged`; for `R32Sint`, red from red, green and blue each
-  from zero, green or blue, alpha from one or alpha; for a format of four channels, the identity
-  alone). A swizzle that changes the read would take the shader's texture-buffer read applying
-  it, carried in the resource ID's word, at every such read on every device, or a second shader
-  form; neither is built.
+  format's read is read through it at a texture slot and through a handle (an argument buffer's
+  texture, a resource ID): a buffer view maps no swizzle and a `gpuResourceID` carries none, so the
+  function looks the swizzle up by the ID's index in a table of the device
+  (`LoweringInputs::texel_swizzles`), 256 KiB made with the first such texture buffer. A draw or
+  dispatch runs that content of its function, made at the first such call, where it binds such a
+  texture buffer, and, where the function may read a texture buffer through a handle, while one lives
+  on the device, whichever program made it: each read of a texture buffer there costs a load of four
+  bytes and the choice of its channels, and with no such texture buffer nothing. Such a read of a
+  texture buffer made behind the call that reads it, whose ID the program writes afterwards, applies
+  no swizzle. A function the consumer compiled without the input is not lowered again: it is
+  `Gap::TextureBufferSwizzle` in those calls. A swizzle that leaves the
+  read unchanged asks nothing of a function (`metal::format::swizzle_reads_unchanged`): each channel
+  from itself, or from a source that reads the same constant where the format lacks the channel.
 - A view of a texture buffer (`newTextureViewWithPixelFormat:` and its kin) as a texture buffer is
   a second texture buffer over the same bytes, in the form the view's format takes, with its own
   buffer view and index and nothing copied, whatever the texture buffer's usage: Metal makes one

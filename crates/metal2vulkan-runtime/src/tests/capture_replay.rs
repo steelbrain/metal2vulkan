@@ -838,6 +838,7 @@ pub(crate) mod on_device {
                 RangeKind::Import
                 | RangeKind::Export(_)
                 | RangeKind::Sparse
+                | RangeKind::TexelSwizzles
                 | RangeKind::Preprocess => {
                     panic!("{name}: memory a replay could meet and not give up: {span:?}")
                 }

@@ -9,9 +9,9 @@
 //! `R32Sint`, red from red, green and blue each from zero, green or blue, alpha from one or alpha,
 //! 18 swizzles; for `RGBA8Sint`, the identity alone. The cases record what Metal reads through
 //! each, which the runtime reads through the texture buffer's own buffer view, and last through
-//! one that changes the read (`rrr1` of `R32Sint`, `rgb1` of `RGBA8Sint`), which the runtime
-//! refuses (`Gap::TextureBufferSwizzle`): the recording states what Metal reads there. Both
-//! formats are integers, whose reads are exact on every device.
+//! one that changes the read (`rrr1` of `R32Sint`, `rgb1` of `RGBA8Sint`), which the function the
+//! runtime lowers for it applies (`LoweringInputs::texel_swizzles`). Both formats are integers,
+//! whose reads are exact on every device.
 //!
 //! The parent is made as an OpenGL game client's layer makes one: over a buffer, to be read,
 //! written and viewed in another format (`ShaderRead | ShaderWrite | PixelFormatView`); its views

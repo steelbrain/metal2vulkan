@@ -264,6 +264,24 @@ pub(crate) struct Chroma {
     pub(crate) kinds: Kinds,
 }
 
+/// What a state's functions may reach through a handle (an argument buffer's texture, a resource
+/// ID), as their interface says, and only a content lowered for it reads or writes as Metal does.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Handles {
+    /// Read a `float` colour texture (`PipelineInterface::handle_float_images`).
+    pub(crate) reads: bool,
+    /// Write one (`PipelineInterface::handle_float_writes`).
+    pub(crate) writes: bool,
+    /// Read a texture buffer, applying no swizzle (`PipelineInterface::handle_texel_reads`).
+    pub(crate) texels: bool,
+}
+
+impl Handles {
+    pub(crate) fn any(self) -> bool {
+        self.reads || self.writes || self.texels
+    }
+}
+
 /// The kinds of texture a content's functions may reach through a handle while one lives on the
 /// device: a 4:2:2 one (`LoweringInputs::chroma_handles`), one held in two planes
 /// (`LoweringInputs::two_plane_handles`), and there or at a slot one of an `_sRGB` format
@@ -280,66 +298,76 @@ pub(crate) struct Chroma {
 /// that binds one, or that may reach one through a handle while one lives, runs a content that
 /// does. In one word, which every bind compares and every lookup of a content hashes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct Kinds(u16);
+pub(crate) struct Kinds(u32);
 
 impl Kinds {
-    const PAIRS: u16 = 1;
-    const PLANES: u16 = 1 << 1;
-    const SRGB: u16 = 1 << 2;
-    const PADDED: u16 = 1 << 3;
+    const PAIRS: u32 = 1;
+    const PLANES: u32 = 1 << 1;
+    const SRGB: u32 = 1 << 2;
+    const PADDED: u32 = 1 << 3;
     /// A slot is bound to a texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, whose states the bits above hold.
-    const SAMPLED: u16 = 1 << 4;
+    const SAMPLED: u32 = 1 << 4;
     /// The first function's state: its two facts, then its samplers' in two bits. The second's
     /// takes the four bits above.
-    const STATES: u16 = 5;
+    const STATES: u32 = 5;
     /// The functions map an extended-range texture's codes.
-    const EXTENDED: u16 = 1 << 13;
+    const EXTENDED: u32 = 1 << 13;
     /// A texture held as its planes, at a slot or reached through a handle, may be of an `_sRGB`
     /// format (`LoweringInputs::two_plane_srgb`).
-    const SRGB_PLANES: u16 = 1 << 14;
+    const SRGB_PLANES: u32 = 1 << 14;
     /// A texture written through its storage alias is declared written, which the functions may
     /// write through a handle (`LoweringInputs::alias_handles`).
-    const ALIASED: u16 = 1 << 15;
+    const ALIASED: u32 = 1 << 15;
+    /// The functions look up the swizzle of each texture buffer they read
+    /// (`LoweringInputs::texel_swizzles`), as one that reads through a swizzle is bound at a slot
+    /// they read, or lives where they may read one through a handle.
+    const TEXELS: u32 = 1 << 16;
 
     /// The kinds reached through a handle, of no slot.
     pub(crate) fn of(pairs: bool, planes: bool, srgb: bool, padded: bool) -> Kinds {
         Kinds(
-            (u16::from(pairs) * Kinds::PAIRS)
-                | (u16::from(planes) * Kinds::PLANES)
-                | (u16::from(srgb) * Kinds::SRGB)
-                | (u16::from(padded) * Kinds::PADDED),
+            (u32::from(pairs) * Kinds::PAIRS)
+                | (u32::from(planes) * Kinds::PLANES)
+                | (u32::from(srgb) * Kinds::SRGB)
+                | (u32::from(padded) * Kinds::PADDED),
         )
     }
 
     /// The kinds of texture that live on the device of `counters` now and that functions may reach
-    /// through a handle, where they may read a `float` colour texture so (`reads`) and where they
-    /// may write one so (`writes`), with the map where one whose codes need it lives. `aliased` is
-    /// whether the encoder declared written one stored through its storage alias.
+    /// through a handle, as `through` says, with the map where one whose codes need it lives.
+    /// `aliased` is whether the encoder declared written one stored through its storage alias.
     #[inline]
-    pub(crate) fn reached(counters: &Counters, reads: bool, writes: bool, aliased: bool) -> Kinds {
-        if !(reads || writes) {
+    pub(crate) fn reached(counters: &Counters, through: Handles, aliased: bool) -> Kinds {
+        if !through.any() {
             return Kinds::default();
+        }
+        let swizzled = through.texels && counters.live(Gauge::SwizzledTextureBuffers) > 0;
+        let kinds = Kinds::default().texels(swizzled);
+        let Handles { reads, writes, .. } = through;
+        if !(reads || writes) {
+            return kinds;
         }
         let live = |gauge| reads && counters.live(gauge) > 0;
         let padded = crate::texture::live_padded_plane(counters).is_some();
-        Kinds::of(
+        let of = Kinds::of(
             live(Gauge::ChromaTextures),
             live(Gauge::TwoPlaneTextures),
             live(Gauge::XrSrgbTextures),
             padded,
-        )
-        .extended(live(Gauge::CodedTextures))
-        .srgb_planes(live(Gauge::SrgbPlaneTextures))
-        .stored(writes && aliased)
+        );
+        of.extended(live(Gauge::CodedTextures))
+            .srgb_planes(live(Gauge::SrgbPlaneTextures))
+            .stored(writes && aliased)
+            .texels(swizzled)
     }
 
     /// Whether a content of kinds `held` reads the textures of these kinds, reached now, as Metal
     /// does and is made for no other its functions reach through a handle; the map, the `_sRGB`
-    /// planes' curve and the storage aliases' forms it may hold for none, as it reads and writes
-    /// every texture right.
+    /// planes' curve, the storage aliases' forms and the texture buffers' swizzles it may hold for
+    /// none, as it reads and writes every texture right.
     #[inline]
     pub(crate) fn reads_under(self, held: Kinds) -> bool {
-        const SPARE: u16 = Kinds::EXTENDED | Kinds::SRGB_PLANES | Kinds::ALIASED;
+        const SPARE: u32 = Kinds::EXTENDED | Kinds::SRGB_PLANES | Kinds::ALIASED | Kinds::TEXELS;
         self.handles() == held.handles() && self.0 & !held.0 & SPARE == 0
     }
 
@@ -357,7 +385,7 @@ impl Kinds {
                 XrSrgbSamplers::Common => 1,
                 _ => 0,
             };
-            u16::from(state.channels) | u16::from(state.one_level) << 1 | samplers << 2
+            u32::from(state.channels) | u32::from(state.one_level) << 1 | samplers << 2
         };
         let states = bits(states[0]) | bits(states[1]) << 4;
         Kinds(self.0 & !(0xff << Kinds::STATES) | Kinds::SAMPLED | states << Kinds::STATES)
@@ -386,7 +414,7 @@ impl Kinds {
 
     /// Its kinds, with the map of extended-range textures where `held`.
     pub(crate) fn extended(self, held: bool) -> Kinds {
-        Kinds(self.0 & !Kinds::EXTENDED | u16::from(held) << Kinds::EXTENDED.trailing_zeros())
+        Kinds(self.0 & !Kinds::EXTENDED | u32::from(held) << Kinds::EXTENDED.trailing_zeros())
     }
 
     /// Whether the functions map an extended-range texture's codes, at their other `float` texture
@@ -397,19 +425,29 @@ impl Kinds {
 
     /// Its kinds, with those of the `_sRGB` formats held as their planes too where `held`.
     pub(crate) fn srgb_planes(self, held: bool) -> Kinds {
-        Kinds(self.0 | u16::from(held) << Kinds::SRGB_PLANES.trailing_zeros())
+        Kinds(self.0 | u32::from(held) << Kinds::SRGB_PLANES.trailing_zeros())
     }
 
     /// Its kinds, with a texture written through its storage alias that the functions may write
     /// through a handle where `held`.
     pub(crate) fn stored(self, held: bool) -> Kinds {
-        Kinds(self.0 | u16::from(held) << Kinds::ALIASED.trailing_zeros())
+        Kinds(self.0 | u32::from(held) << Kinds::ALIASED.trailing_zeros())
     }
 
     /// Whether the functions store the texels of a texture written through its storage alias
     /// through a handle.
     pub(crate) fn aliased(self) -> bool {
         self.0 & Kinds::ALIASED != 0
+    }
+
+    /// Its kinds, with the look-up of the texture buffers' swizzles where `held`.
+    pub(crate) fn texels(self, held: bool) -> Kinds {
+        Kinds(self.0 | u32::from(held) << Kinds::TEXELS.trailing_zeros())
+    }
+
+    /// Whether the functions look up the swizzle of each texture buffer they read.
+    pub(crate) fn has_texels(self) -> bool {
+        self.0 & Kinds::TEXELS != 0
     }
 
     /// Whether a texture held as its planes may be of an `_sRGB` format.
@@ -529,6 +567,7 @@ pub(crate) fn under_bindings(inputs: &mut LoweringInputs, stage: Stage, made_for
     inputs.xr_srgb_handles = kinds.srgb();
     inputs.padded_handles = kinds.padded();
     inputs.alias_handles = kinds.aliased();
+    inputs.texel_swizzles = kinds.has_texels();
     inputs.no_extended_slots = !kinds.maps();
     inputs.no_extended_handles = !kinds.maps();
 }

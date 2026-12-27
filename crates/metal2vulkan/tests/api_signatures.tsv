@@ -1876,6 +1876,7 @@ field	metal2vulkan::cache::VariantKey.partial_threadgroups	pub partial_threadgro
 field	metal2vulkan::cache::VariantKey.pulled_attributes	pub pulled_attributes: bool
 field	metal2vulkan::cache::VariantKey.region_viewports	pub region_viewports: bool
 field	metal2vulkan::cache::VariantKey.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
+field	metal2vulkan::cache::VariantKey.texel_swizzles	pub texel_swizzles: bool
 field	metal2vulkan::cache::VariantKey.tile_image_attachments	pub tile_image_attachments: bool
 field	metal2vulkan::cache::VariantKey.viewport_fold	pub viewport_fold: bool
 field	metal2vulkan::device::AllocationLimits.max_buffer_size	pub max_buffer_size: u64
@@ -2354,6 +2355,7 @@ field	metal2vulkan::pipeline::LoweringInputs.stated_alignments	pub stated_alignm
 field	metal2vulkan::pipeline::LoweringInputs.storage_constant_buffers	pub storage_constant_buffers: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
 field	metal2vulkan::pipeline::LoweringInputs.storage_swizzles	pub storage_swizzles: BTreeMap<SlotRef, metal::TextureSwizzleChannels>
+field	metal2vulkan::pipeline::LoweringInputs.texel_swizzles	pub texel_swizzles: bool
 field	metal2vulkan::pipeline::LoweringInputs.texture_rows	pub texture_rows: bool
 field	metal2vulkan::pipeline::LoweringInputs.texture_write_rounding	pub texture_write_rounding: metal::TextureWriteRoundingMode
 field	metal2vulkan::pipeline::LoweringInputs.threadgroup_size_matches_tile_size	pub threadgroup_size_matches_tile_size: bool
@@ -2407,6 +2409,7 @@ field	metal2vulkan::pipeline::OwnDrawModules.fragment	pub fragment: Vec<u32>
 field	metal2vulkan::pipeline::OwnDrawModules.vertex	pub vertex: Vec<u32>
 field	metal2vulkan::pipeline::PipelineInterface.handle_float_images	pub handle_float_images: bool
 field	metal2vulkan::pipeline::PipelineInterface.handle_float_writes	pub handle_float_writes: bool
+field	metal2vulkan::pipeline::PipelineInterface.handle_texel_reads	pub handle_texel_reads: bool
 field	metal2vulkan::pipeline::PipelineInterface.numbered_samplers	pub numbered_samplers: Vec<(Stage, Vec<NumberedSampler>)>
 field	metal2vulkan::pipeline::PipelineInterface.push	pub push: Vec<PushPlacement>
 field	metal2vulkan::pipeline::PipelineInterface.reaches_command_buffers	pub reaches_command_buffers: bool
@@ -6764,6 +6767,7 @@ method	metal2vulkan::device::Device::compile_compute_pipeline	pub fn compile_com
 method	metal2vulkan::device::Device::compile_function	pub fn compile_function(&self, f: &FunctionDescriptor, inp: &LoweringInputs, b: &Budget) -> Result<CompiledFunction, Error>
 method	metal2vulkan::device::Device::compile_function_from_entries	pub fn compile_function_from_entries(&self, f: &FunctionDescriptor, inp: &LoweringInputs, b: &Budget, entries: &StageEntries) -> Result<CompiledFunction, Error>
 method	metal2vulkan::device::Device::compile_mesh_pipeline	pub fn compile_mesh_pipeline(&self, d: &MeshPipelineDescriptor, b: &Budget) -> Result<RenderPipeline, Error>
+method	metal2vulkan::device::Device::compile_mesh_pipeline_variant	pub fn compile_mesh_pipeline_variant(&self, d: &MeshPipelineDescriptor, v: &VariantKey, b: &Budget) -> Result<RenderPipeline, Error>
 method	metal2vulkan::device::Device::compile_render_pipeline	pub fn compile_render_pipeline(&self, d: &RenderPipelineDescriptor, b: &Budget) -> Result<RenderPipeline, Error>
 method	metal2vulkan::device::Device::compile_tile_pipeline	pub fn compile_tile_pipeline(&self, d: &TileRenderPipelineDescriptor, b: &Budget) -> Result<ComputePipeline, Error>
 method	metal2vulkan::device::Device::compute_pipeline_key	pub fn compute_pipeline_key(&self, d: &ComputePipelineDescriptor) -> crate::cache::PipelineKey
@@ -6951,6 +6955,7 @@ method	metal2vulkan::metal::format::WordAttachment::of	pub fn of(pf: PixelFormat
 method	metal2vulkan::metal::format::WordAttachment::output_word	pub fn output_word(self, rgba: [f32; 4]) -> Option<u32>
 method	metal2vulkan::metal::format::WordAttachment::pack	pub fn pack(self, codes: [u32; 4]) -> u32
 method	metal2vulkan::metal::format::WordAttachment::word_format	pub fn word_format(self) -> vk::Format
+method	metal2vulkan::metal::resource_word::TexelSwizzle::of	pub fn of(swizzle: TextureSwizzleChannels) -> TexelSwizzle
 method	metal2vulkan::metal::resource_word::TextureWord::of	pub fn of(pixel_format: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<TextureWord>
 method	metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer	pub fn of_texture_buffer(pixel_format: PixelFormat, width: u32, usage: TextureUsage) -> Option<TextureWord>
 method	metal2vulkan::metal::resource_word::TextureWord::of_ycbcr	pub fn of_ycbcr(pixel_format: PixelFormat, swizzle: TextureSwizzleChannels, range: YCbCrRange, matrix: YCbCrMatrix) -> Option<TextureWord>
@@ -7515,6 +7520,7 @@ struct	metal2vulkan::metal::format::TexelWords	#[derive(Clone, Copy, Debug, Part
 struct	metal2vulkan::metal::format::WordField	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct WordField
 struct	metal2vulkan::metal::format::YCbCrFormat	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct YCbCrFormat
 struct	metal2vulkan::metal::resource_word::ReservedYCbCrMatrix	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct ReservedYCbCrMatrix
+struct	metal2vulkan::metal::resource_word::TexelSwizzle	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct TexelSwizzle(pub u32)
 struct	metal2vulkan::metal::resource_word::TextureWord	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct TextureWord(pub u32)
 struct	metal2vulkan::metal::sampler::SamplerUse	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct SamplerUse
 struct	metal2vulkan::metal::sampler::SamplerWord	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct SamplerWord(pub u32)
@@ -9150,7 +9156,7 @@ variant	metal2vulkan-runtime::Gap::StageSize	StageSize { weight: u64, cause: Sta
 variant	metal2vulkan-runtime::Gap::StorageElement	StorageElement { slot: Option<u32>, pixel_format: PixelFormat, case: StorageElementCase, backing: TextureBacking }
 variant	metal2vulkan-runtime::Gap::SurfaceUsage	SurfaceUsage { pixel_format: PixelFormat, missing: u32 }
 variant	metal2vulkan-runtime::Gap::SwizzledReadWrite	SwizzledReadWrite { slot: u32 }
-variant	metal2vulkan-runtime::Gap::TextureBufferSwizzle	TextureBufferSwizzle { pixel_format: PixelFormat, swizzle: TextureSwizzleChannels }
+variant	metal2vulkan-runtime::Gap::TextureBufferSwizzle	TextureBufferSwizzle { slot: Option<u32> }
 variant	metal2vulkan-runtime::Gap::TextureBytes	TextureBytes { pixel_format: PixelFormat, cause: TextureBytesCause }
 variant	metal2vulkan-runtime::Gap::TextureCopy	TextureCopy { source: PixelFormat, destination: PixelFormat }
 variant	metal2vulkan-runtime::Gap::TextureFormat	TextureFormat { pixel_format: PixelFormat, cause: TextureFormatCause }
@@ -9374,6 +9380,7 @@ variant	metal2vulkan-runtime::RangeKind::Import	Import
 variant	metal2vulkan-runtime::RangeKind::Preprocess	Preprocess
 variant	metal2vulkan-runtime::RangeKind::RingBlock	RingBlock
 variant	metal2vulkan-runtime::RangeKind::Sparse	Sparse
+variant	metal2vulkan-runtime::RangeKind::TexelSwizzles	TexelSwizzles
 variant	metal2vulkan-runtime::RecordedDispatch::Threadgroups	Threadgroups { threadgroups_per_grid: [u32; 3], threads_per_threadgroup: [u32; 3] }
 variant	metal2vulkan-runtime::RecordedDispatch::Threads	Threads { threads_per_grid: [u32; 3], threads_per_threadgroup: [u32; 3] }
 variant	metal2vulkan-runtime::RecordedDraw::IndexedPrimitives	IndexedPrimitives { primitive_type: PrimitiveType, index_count: u32, index_type: IndexType, indices: Option<u64>, instance_count: u32, base_vertex: i32, base_instance: u32 }
@@ -10795,6 +10802,7 @@ variant	metal2vulkan::pipeline::PushField::TailWord	TailWord
 variant	metal2vulkan::pipeline::PushField::TessellationFactorAddress	TessellationFactorAddress
 variant	metal2vulkan::pipeline::PushField::TessellationFactorInstanceStride	TessellationFactorInstanceStride
 variant	metal2vulkan::pipeline::PushField::TessellationFactorScale	TessellationFactorScale
+variant	metal2vulkan::pipeline::PushField::TexelSwizzles	TexelSwizzles
 variant	metal2vulkan::pipeline::PushField::TextureIntegerChannels	TextureIntegerChannels(SlotRef)
 variant	metal2vulkan::pipeline::PushField::TextureLevelBase	TextureLevelBase(SlotRef)
 variant	metal2vulkan::pipeline::PushField::TextureLevels	TextureLevels(SlotRef)

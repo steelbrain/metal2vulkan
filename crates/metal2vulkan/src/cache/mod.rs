@@ -58,7 +58,7 @@ mod tests;
 /// unchanged version, and its bless records the version. Independent of the crate's version and of
 /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
 /// history.
-pub const SEMANTICS_VERSION: u32 = 2653;
+pub const SEMANTICS_VERSION: u32 = 2654;
 
 /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
 /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
@@ -68,7 +68,7 @@ pub const SEMANTICS_VERSION: u32 = 2653;
 /// re-typed in an encoded type, its `codec` body or its `envelope`. A variant removed while its tag
 /// stays unused needs no bump: an entry holding it fails to decode, which is a miss. The commit that
 /// bumps it says what changed; this comment keeps no history.
-pub const ARTIFACT_FORMAT_VERSION: u32 = 662;
+pub const ARTIFACT_FORMAT_VERSION: u32 = 663;
 
 /// The version of what this crate gives a runtime for the runs of a compiled pipeline, beside the
 /// compile: the device a run opens and what it enables, the Vulkan and Metal vocabularies a runtime
@@ -206,6 +206,10 @@ pub struct VariantKey {
     /// no set 3.
     #[cfg_attr(feature = "serde", serde(default))]
     pub tile_image_attachments: bool,
+    /// Each function looks up the swizzle of the texture buffers it reads in the consumer's table
+    /// (`LoweringInputs::texel_swizzles`): the variant that reads a texture buffer made with one.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub texel_swizzles: bool,
 }
 
 impl VariantKey {
@@ -220,7 +224,8 @@ impl VariantKey {
     }
 
     /// The lowering inputs of the function of `stage` under this key. For every function: its
-    /// storage-image choices and its slots of an extended-range format. For a kernel: the
+    /// storage-image choices, its slots of an extended-range format and the look-up of its texture
+    /// buffers' swizzles. For a kernel: the
     /// emulated simdgroups and the partial threadgroups. For the vertex function: the region
     /// viewports, the folds of the depth range and of the viewport, and its commands' records.
     /// The key's other fields are not copied here: the render pipeline's compile reads the pulled
@@ -256,6 +261,7 @@ impl VariantKey {
             .filter(|(s, _)| s.stage == stage)
             .map(|(s, x)| (*s, *x))
             .collect();
+        out.texel_swizzles = self.texel_swizzles;
         out
     }
 }

@@ -49,9 +49,11 @@ use crate::floor::{
     BelowFloor, Missing, LEVEL_ELEMENTS, LEVEL_RUN, PLANE_ELEMENTS, SAMPLERS, SAMPLER_ARRAYS,
     SAMPLER_ELEMENTS, SAMPLER_VARIANTS, TEXTURES,
 };
+use crate::texel_swizzles::{self, Table};
 use crate::Device;
 use ash::vk;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
+use metal2vulkan::metal::resource_word::TexelSwizzle;
 use metal2vulkan::pipeline::{INPUT_ATTACHMENT_SET, IN_PLACE_COLORS, SECOND_PLANE_SET};
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -635,8 +637,8 @@ impl Arrays {
     /// the storage one's with `views[1]`, a null descriptor where a view is null. Where it
     /// displaced, it writes the index's texture elements null too (the sampled, the storage, the
     /// second and set 2's), which a texture there may have held. The
-    /// descriptor-slot gauge rises where no object held the index. Its owner word, which
-    /// [`Arrays::vacate_texels`] takes.
+    /// descriptor-slot gauge rises where no object held the index. The index's entry of the swizzle
+    /// `table` is `swizzle` from here. Its owner word, which [`Arrays::vacate_texels`] takes.
     ///
     /// Err: [`Refusal::IndicesNotGranted`].
     ///
@@ -649,8 +651,8 @@ impl Arrays {
         &self,
         device: &ash::Device,
         counters: &Counters,
-        index: u32,
-        views: [vk::BufferView; 2],
+        (index, views): (u32, [vk::BufferView; 2]),
+        (table, swizzle): (&Table, TexelSwizzle),
     ) -> Result<Owner, Error> {
         let mut grants = lock(&self.grants);
         let Placed { owner, displaced } = grants.place(IndexClass::Texture, index)?;
@@ -664,13 +666,15 @@ impl Arrays {
             elements.plane = self.plane_set().map(|set| (set, NULL_SAMPLED));
         }
         elements.texels = Some(views);
+        texel_swizzles::write(table, index, swizzle);
         // SAFETY: the caller's contract; the texture buffer owns the index, and the lock is held.
         unsafe { self.write(device, index, &elements) };
         Ok(owner)
     }
 
     /// The texture buffer of `owner` goes from `index`: where it still owns the index, the index
-    /// is free and its texel-buffer elements are null again, and the descriptor-slot gauge falls.
+    /// is free, its texel-buffer elements are null again and its entry of the swizzle `table` is each
+    /// channel's own, and the descriptor-slot gauge falls.
     /// A displaced texture buffer's going touches nothing.
     ///
     /// # Safety
@@ -681,9 +685,11 @@ impl Arrays {
         device: &ash::Device,
         counters: &Counters,
         (index, owner): (u32, Owner),
+        table: &Table,
     ) {
         let mut grants = lock(&self.grants);
         if grants.vacate(IndexClass::Texture, index, owner) {
+            texel_swizzles::write(table, index, TexelSwizzle::default());
             let elements = Elements {
                 texels: Some([vk::BufferView::null(); 2]),
                 ..Elements::default()

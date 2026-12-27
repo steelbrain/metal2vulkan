@@ -68,7 +68,7 @@ use crate::error::{
 use crate::fault::{Held, PipelinePart};
 use crate::hazard::Access;
 use crate::kernel_map::{
-    under_bindings, Aliases, Chroma, KernelKey, Kinds, Layered, MadeFor, MEMO_ENTRIES,
+    under_bindings, Aliases, Chroma, Handles, KernelKey, Kinds, Layered, MadeFor, MEMO_ENTRIES,
 };
 use crate::last_used::LastUsed;
 use crate::made::Made;
@@ -159,13 +159,14 @@ pub(crate) struct RenderInner {
     /// whose functions keep their library: the content of a pass that lacks colours past its last
     /// colour attachment, or that fetches a 2D array attachment, is made of a render pipeline
     /// descriptor ([`RenderPipelineState::for_pass`]). `None` for a mesh state
-    /// (`newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`'s), of which the
-    /// state keeps nothing: no pass makes its content again.
+    /// (`newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`'s): no pass makes its
+    /// content again.
     descriptor: Option<RenderPipelineDescriptor>,
-    /// A mesh state's linked functions, its object, mesh and fragment functions', which number
-    /// their handles ([`RenderPipelineState::function_handle`]); none for any other state, whose
-    /// descriptor holds them.
-    mesh_linked: Option<Box<[LinkedFunctions; 3]>>,
+    /// A mesh state's descriptor: its object, mesh and fragment functions, whose linked functions
+    /// number their handles ([`RenderPipelineState::function_handle`]) and which a draw that needs
+    /// a texture buffer's swizzle compiles again ([`RenderPipelineState::content`]); none for any
+    /// other state.
+    mesh: Option<Box<MeshPipelineDescriptor>>,
     /// The state of the content's twin of each [`Fold`] ([`RenderPipelineState::folded`]), taken at
     /// the state's first draw that needs it, or the translator's refusal of it, which every later
     /// such draw of the state answers without lowering again.
@@ -525,6 +526,8 @@ pub(crate) struct Addresses {
     pub(crate) zero: bool,
     /// A field is [`FieldValue::IndirectRange`].
     pub(crate) whole: bool,
+    /// A field is [`FieldValue::TexelSwizzles`].
+    pub(crate) texels: bool,
 }
 
 impl Addresses {
@@ -535,6 +538,7 @@ impl Addresses {
                 FieldValue::BufferAddress { slot, mask } => of.slots.push((table, slot, mask)),
                 FieldValue::ZeroAddress => of.zero = true,
                 FieldValue::IndirectRange => of.whole = true,
+                FieldValue::TexelSwizzles => of.texels = true,
                 _ => {}
             }
         }
@@ -652,6 +656,13 @@ pub(crate) struct Draws {
     /// (`PipelineInterface::handle_float_writes`): it runs its content lowered under
     /// `LoweringInputs::padded_handles` while a padded 10-bit plane lives, as one that reads one so.
     pub(crate) handle_float_writes: bool,
+    /// Whether a function may read a texture buffer through a handle
+    /// (`PipelineInterface::handle_texel_reads`): while one that reads through a swizzle lives on
+    /// the device, a draw runs the content lowered under `LoweringInputs::texel_swizzles`.
+    pub(crate) handle_texel_reads: bool,
+    /// Whether each table's function looks up the swizzle of a texture buffer it reads
+    /// (`PushField::TexelSwizzles`).
+    pub(crate) texel_swizzles: [bool; TABLES],
     /// Whether a function reads set 2, the second-plane array
     /// (`crate::pipeline::reads_second_planes`): the content's pipelines are made with the
     /// device's second layout, and a draw of it binds set 2 first where its command buffer has
@@ -733,6 +744,18 @@ pub(crate) struct Draws {
     /// (`crate::render_encoder`'s `facts_again`, which looks at what it reads past its slots and at
     /// the stages its pass waits with).
     pub(crate) plain: bool,
+}
+
+impl Draws {
+    /// What its functions may reach through a handle that only a content lowered for it reads or
+    /// writes as Metal does.
+    pub(crate) fn through_handles(&self) -> Handles {
+        Handles {
+            reads: self.handle_float_images,
+            writes: self.handle_float_writes,
+            texels: self.handle_texel_reads,
+        }
+    }
 }
 
 /// The state Vulkan 1.3 lets a draw set, which every render `VkPipeline` takes as dynamic.
@@ -2012,17 +2035,12 @@ impl crate::Device {
         }
         let core = self.core();
         let began = host_time();
-        let compiled = RenderCompiled::of_mesh(core, descriptor);
+        let compiled = RenderCompiled::of_mesh(core, descriptor, false);
         (core.counters).render_content_made(host_time().saturating_sub(began));
         let mut compiled = compiled?;
         compiled.origin = Origin::mesh(descriptor, began);
-        let compiled = Arc::new(compiled);
-        let linked = Box::new([
-            linked(descriptor.object.as_ref()),
-            linked(Some(&descriptor.mesh)),
-            linked(descriptor.fragment.as_ref()),
-        ]);
-        state_of(core, compiled, (None, Some(linked)), sampler_ids)
+        let made_of = (None, Some(Box::new(descriptor.clone())));
+        state_of(core, Arc::new(compiled), made_of, sampler_ids)
     }
 }
 
@@ -2159,14 +2177,14 @@ fn render_pipeline_state(
     state_of(core, compiled, made_of, sampler_ids)
 }
 
-/// A state of `compiled` made of a render pipeline's descriptor or of a mesh pipeline's linked
-/// functions, its samplers numbered as `sampler_ids` answers.
+/// A state of `compiled` made of a render pipeline's descriptor or of a mesh pipeline's, its
+/// samplers numbered as `sampler_ids` answers.
 fn state_of(
     core: &Arc<Core>,
     compiled: Arc<RenderCompiled>,
-    (descriptor, mesh_linked): (
+    (descriptor, mesh): (
         Option<RenderPipelineDescriptor>,
-        Option<Box<[LinkedFunctions; 3]>>,
+        Option<Box<MeshPipelineDescriptor>>,
     ),
     sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
 ) -> Result<RenderPipelineState, Error> {
@@ -2184,7 +2202,7 @@ fn state_of(
             tag: AtomicU64::new(0),
             numbered,
             descriptor,
-            mesh_linked,
+            mesh,
             folded: Default::default(),
             taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
             extended: Made::default(),
@@ -2314,6 +2332,7 @@ fn draws(
     let mut storage_reads = Vec::new();
     let mut formatless = Vec::new();
     let mut extended_slots = [0u128; TABLES];
+    let mut texel_swizzles = [false; TABLES];
     for (slot, used) in &translated.slots {
         let at = table(slot.stage)?;
         match (slot.class, used) {
@@ -2442,6 +2461,10 @@ fn draws(
                         .ok_or_else(|| draw_input(DrawInputCause::PushField))?;
                     constant_data.push((at, Constants::new(data)));
                     FieldValue::ConstantData
+                }
+                PushField::TexelSwizzles => {
+                    texel_swizzles[at] = true;
+                    FieldValue::TexelSwizzles
                 }
                 PushField::TessellationFactorAddress => FieldValue::TessellationFactors,
                 PushField::TessellationFactorInstanceStride => FieldValue::TessellationFactorStride,
@@ -2632,6 +2655,8 @@ fn draws(
         reaches_commands: false,
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
+        handle_texel_reads: translated.handle_texel_reads,
+        texel_swizzles,
         planes: reads_second_planes(&pipeline.layout.sets),
         inputs: reads_input_attachments(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources,
@@ -3245,12 +3270,19 @@ impl RenderCompiled {
 
     /// The translation of mesh descriptor `d`, whose stages are lowered here, with its shader
     /// modules, their object and mesh stages specialized to the state's workgroups
-    /// ([`MeshThreads`]), and no `VkPipeline` made.
-    fn of_mesh(core: &Arc<Core>, d: &MeshPipelineDescriptor) -> Result<RenderCompiled, Error> {
+    /// ([`MeshThreads`]), and no `VkPipeline` made; where `swizzled`, its functions look up the
+    /// swizzle of each texture buffer they read (`VariantKey::texel_swizzles`).
+    fn of_mesh(
+        core: &Arc<Core>,
+        d: &MeshPipelineDescriptor,
+        swizzled: bool,
+    ) -> Result<RenderCompiled, Error> {
         let translator = &core.translator;
         let of = TranslatorCall::Render;
+        let mut variant = VariantKey::new();
+        variant.texel_swizzles = swizzled;
         let pipeline = translating(core, of, |budget| {
-            translator.compile_mesh_pipeline(d, budget)
+            translator.compile_mesh_pipeline_variant(d, &variant, budget)
         })
         .map_err(Error::translation)?;
         let limits = &translator.profile().limits().mesh;
@@ -3272,7 +3304,10 @@ impl RenderCompiled {
             class: PrimitiveTopologyClass::Unspecified,
             indirect: d.support_indirect_command_buffers,
             scaled: false,
-            made_for: MadeFor::of(Chroma::EXTENDED),
+            made_for: MadeFor::of(Chroma {
+                kinds: Chroma::EXTENDED.kinds.texels(swizzled),
+                ..Chroma::EXTENDED
+            }),
             open_gl: false,
             // A mesh state lowers no function apart from its compile, so a fragment function of
             // its AIR is taken to read it.
@@ -3408,8 +3443,7 @@ impl RenderCompiled {
                 });
             }
         }
-        let past_slots = draws.handle_float_images
-            || draws.handle_float_writes
+        let past_slots = draws.through_handles().any()
             || handles == Some(true)
             || draws.reaches_unbound
             || draws.early.is_some();
@@ -3688,12 +3722,9 @@ impl RenderCompiled {
     /// `VkPipeline`: what lives on the device now, a texture declared written through its storage
     /// alias (`aliased`) and a heap declared (`heaps`) ask nothing else.
     pub(crate) fn stands(&self, held: Kinds, aliased: bool, heaps: bool) -> bool {
-        let (reads, writes) = (
-            self.draws.handle_float_images,
-            self.draws.handle_float_writes,
-        );
+        let through = self.draws.through_handles();
         let words = self.word_handles && self.own.words.is_some();
-        Kinds::reached(&self.core.counters, reads, writes, aliased).reads_under(held)
+        Kinds::reached(&self.core.counters, through, aliased).reads_under(held)
             && WordsRun::of(&self.core, false, words, heaps) == WordsRun::Plain
     }
 
@@ -4828,6 +4859,34 @@ impl RenderPipelineState {
         self.inner.compiled.interpolates_at_sample && self.lowered_stages()[FRAGMENT]
     }
 
+    /// Whether the state compiles each function from its AIR again for a content that looks up the
+    /// swizzle of a texture buffer ([`for_draws`](Self::for_draws)), by table: those it lowers for
+    /// any content ([`lowered_stages`](Self::lowered_stages)), and a mesh state's, none of which the
+    /// consumer compiled.
+    pub(crate) fn lowers_for_swizzles(&self) -> [bool; TABLES] {
+        let function =
+            |stage: Option<&StageSource>| matches!(stage, Some(StageSource::Function(_)));
+        match self.inner.mesh.as_deref() {
+            None => self.lowered_stages(),
+            Some(d) => [
+                false,
+                function(d.fragment.as_ref()),
+                function(d.object.as_ref()),
+                function(Some(&d.mesh)),
+            ],
+        }
+    }
+
+    /// Whether every function that reads a texture buffer through a handle is one the state
+    /// compiles again for its swizzle: each stage of it that is not looks up none.
+    pub(crate) fn lowers_every_swizzle(&self) -> bool {
+        match self.inner.mesh.as_deref() {
+            None => self.lowers_every_stage(),
+            Some(d) => (d.object.iter().chain([&d.mesh]).chain(&d.fragment))
+                .all(|stage| matches!(stage, StageSource::Function(_))),
+        }
+    }
+
     /// The state of this state's content for draws whose buffer slots of `words` (bit `i` the
     /// vertex function's slot `i`, bit `32 + i` the fragment function's) are bound at a multiple
     /// of 4 below their argument's alignment, 8 or 16, and whose texture slots of `aliases` (its
@@ -4910,25 +4969,38 @@ impl RenderPipelineState {
     /// The state of this state's descriptor for `made_for` ([`for_draws`](Self::for_draws)), its
     /// samplers numbered at this state's indices.
     fn content(&self, made_for: MadeFor, encode: bool) -> Result<RenderPipelineState, Error> {
-        // A mesh state lowers no function again (`lowered_stages`), so its draws hold no slot
-        // for such a content.
-        let Some(descriptor) = &self.inner.descriptor else {
-            return Ok(self.clone());
-        };
         let compiled = &self.inner.compiled;
+        let numbered = |samplers: &[NumberedSampler]| match samplers == compiled.numbered.as_slice()
+        {
+            true => Ok(self.inner.numbered.ids.clone()),
+            false => Err(crate::pipeline::gap(
+                crate::error::KernelInputKind::ConstexprSampler,
+            )),
+        };
+        // A mesh state compiles its functions again for a texture buffer's swizzle alone
+        // (`lowers_for_swizzles`): its draws hold nothing for any other content.
+        let Some(descriptor) = &self.inner.descriptor else {
+            let of = (self.inner.mesh.as_deref()).filter(|_| made_for.chroma.kinds.has_texels());
+            let Some(descriptor) = of else {
+                return Ok(self.clone());
+            };
+            let core = &compiled.core;
+            let began = host_time();
+            let made = RenderCompiled::of_mesh(core, descriptor, true);
+            let nanos = host_time().saturating_sub(began);
+            core.counters.render_content_made(nanos);
+            if encode {
+                core.counters.translation_at_encode(nanos);
+            }
+            let mut made = made?;
+            made.origin = Origin::mesh(descriptor, began);
+            return state_of(core, Arc::new(made), (None, None), numbered);
+        };
         let asked = Asked {
             encode,
             extends: made_for.chroma.kinds.maps() && !self.extended(),
         };
-        let state =
-            render_pipeline_state(&compiled.core, descriptor, made_for, asked, |samplers| {
-                match samplers == compiled.numbered.as_slice() {
-                    true => Ok(self.inner.numbered.ids.clone()),
-                    false => Err(crate::pipeline::gap(
-                        crate::error::KernelInputKind::ConstexprSampler,
-                    )),
-                }
-            })?;
+        let state = render_pipeline_state(&compiled.core, descriptor, made_for, asked, numbered)?;
         debug_assert!(
             draws_write_no_more(&compiled.draws, &state.inner.compiled.draws),
             "a content writes more than its state answers"
@@ -5373,14 +5445,6 @@ impl RenderPipelineState {
     }
 }
 
-/// The functions `stage` links; none for one the consumer compiled, or no stage.
-fn linked(stage: Option<&StageSource>) -> LinkedFunctions {
-    match stage {
-        Some(StageSource::Function(function)) => function.linked.clone(),
-        _ => LinkedFunctions::new(),
-    }
-}
-
 impl RenderInner {
     /// The device core the state was made on.
     pub(crate) fn core(&self) -> &Arc<Core> {
@@ -5394,12 +5458,15 @@ impl RenderInner {
 
     /// The functions the state's function of `stage` links; none for a stage it has none of.
     pub(crate) fn linked(&self, stage: Stage) -> Option<&LinkedFunctions> {
-        if let Some(linked) = &self.mesh_linked {
-            let [object, mesh, fragment] = &**linked;
-            return match stage {
-                Stage::Object => Some(object),
-                Stage::Mesh => Some(mesh),
-                Stage::Fragment => Some(fragment),
+        if let Some(mesh) = &self.mesh {
+            let source = match stage {
+                Stage::Object => mesh.object.as_ref(),
+                Stage::Mesh => Some(&mesh.mesh),
+                Stage::Fragment => mesh.fragment.as_ref(),
+                _ => None,
+            };
+            return match source {
+                Some(StageSource::Function(f)) => Some(&f.linked),
                 _ => None,
             };
         }

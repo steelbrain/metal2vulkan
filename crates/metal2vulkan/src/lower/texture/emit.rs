@@ -1971,6 +1971,14 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
         }
         None => texel,
     };
+    // A texture buffer's texel through its entry of the swizzle table, a `ulong`'s as its words.
+    let texel = match r.by_entry {
+        true => {
+            let entry = super::swizzles::entry(cx, fb, r.image)?;
+            super::swizzles::applied(fb, texel, entry)?
+        }
+        false => texel,
+    };
     let texel = from_image(fb, &decl, r.texel, texel)?;
     // A read through a sampler's border texel, and its zero past its level or layer.
     match &through {

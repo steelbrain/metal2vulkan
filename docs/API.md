@@ -296,6 +296,14 @@ the runtime's, the command line's, the compile worker's and every validation too
   the slot's `LoweringInputs::storage_swizzles` entry: Vulkan gives a storage image no component
   mapping, so the function applies the swizzle to each texel it reads there. Its writes and
   atomics are the same with the entry and without it.
+  For a function that reads a texture buffer made with a swizzle, or may read one through a handle
+  (`StageInterface::handle_texel_reads`), set `LoweringInputs::texel_swizzles`: a buffer view maps
+  no swizzle either, and a texture buffer's resource ID names none. The function then looks up each
+  texture buffer it reads in a table of 65,536 `u32`s at the address the consumer pushes
+  (`PushField::TexelSwizzles`), entry `i` the `metal::resource_word::TexelSwizzle` of the texture
+  buffer whose ID holds index `i`, 0 for each channel's own. A mesh pipeline takes it through
+  `VariantKey::texel_swizzles` (`Device::compile_mesh_pipeline_variant`). A function that reads no
+  texture buffer compiles as without it.
   For a function of any stage that may reach one through a handle, set
   `LoweringInputs::padded_handles` and supply the full texture resource ID, including its word
   (docs/RESOURCE-ID.md says what an ID without it does).

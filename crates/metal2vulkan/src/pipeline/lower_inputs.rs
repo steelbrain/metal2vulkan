@@ -358,6 +358,18 @@ pub struct LoweringInputs {
         serde(default, with = "crate::pipeline::serde_pairs")
     )]
     pub storage_swizzles: BTreeMap<SlotRef, metal::TextureSwizzleChannels>,
+    /// Whether a texture buffer the function reads, at a texture slot or through a handle, may read
+    /// through a swizzle (one made with it, or a view's). A texel-buffer view has no component
+    /// mapping and a texture buffer's resource ID says nothing of its swizzle, so each read of an
+    /// `access::read` texture buffer takes its channels as the texture buffer's entry of a table
+    /// names them, the texel past its width and a border texel among them: one `u32` an index of
+    /// a texture's resource ID, [`TexelSwizzle`](crate::metal::resource_word::TexelSwizzle), at
+    /// the device address the consumer pushes (`PushField::TexelSwizzles`). A consumer sets it for
+    /// a function that reads a texture buffer bound with one, or that may reach one through a
+    /// handle (`StageInterface::handle_texel_reads`) while one lives. A function that reads no
+    /// texture buffer so compiles as without it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub texel_swizzles: bool,
     /// Colors the fragment function's render pipeline has no attachment for, by color index:
     /// plain Metal discards what the function writes there. The function keeps no output variable
     /// at each it writes, its writes stored nowhere, so the pipeline writes no location without a

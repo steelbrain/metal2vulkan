@@ -378,9 +378,10 @@ struct Facts {
     host: bool,
     /// The nil buffer's address where a buffer argument the draw reaches is bound to nothing
     /// (`Ring::nil`), else 0, the zero range's where the draw checks a load (`Ring::zero`), else
-    /// 0, and the whole execution range's where the vertex function reads an execution range
-    /// (`Ring::whole`), else 0.
-    nil: (u64, u64, u64),
+    /// 0, the whole execution range's where the vertex function reads an execution range
+    /// (`Ring::whole`), else 0, and the texture buffers' swizzle table's where the draw looks one up
+    /// (`crate::texel_swizzles`), else 0.
+    nil: Owns,
     /// The number (`Building::number`) of the last command whose heap placements, of what the
     /// encoder binds and declares, were looked at (`crate::alias`), where none of them asks more of
     /// a draw: a placement that begins to take part later asks nothing of a read of what was there
@@ -2840,9 +2841,8 @@ impl RenderCommandEncoder {
                 }
             }
         }
-        let (reads, writes) = (draws.handle_float_images, draws.handle_float_writes);
         let aliased = self.declared.all.alias_write.is_some();
-        let reached = Kinds::reached(&self.core.counters, reads, writes, aliased);
+        let reached = Kinds::reached(&self.core.counters, draws.through_handles(), aliased);
         chroma.kinds = match srgb {
             true => reached.sampled(self.xr_srgb_states(chroma)),
             false => reached,
@@ -2864,6 +2864,9 @@ impl RenderCommandEncoder {
             }
             if let (true, Some(gap)) = (reached.aliased(), self.declared.all.alias_write) {
                 return Err(gap.refused(None));
+            }
+            if reached.has_texels() && !base.lowers_every_swizzle() {
+                return Err(crate::texture::unswizzled(None));
             }
         }
         // The texture slots a function the runtime lowers writes, or reads as storage, that are
@@ -2902,6 +2905,12 @@ impl RenderCommandEncoder {
                         swizzle: None,
                     }),
                     _ => return Err(texture.conversion_gap()),
+                }
+            } else if texture.texel_swizzle().is_some() && !draws.texel_swizzles[table] {
+                // Nor does a buffer view map a swizzle: the content looks it up.
+                match base.lowers_for_swizzles()[table] {
+                    true => chroma.kinds = chroma.kinds.texels(true),
+                    false => return Err(crate::texture::unswizzled(Some(slot))),
                 }
             }
         }
@@ -6155,10 +6164,10 @@ impl RenderCommandEncoder {
         // storage alias. A draw whose content is bound again anyway asks it there.
         if let (true, Some(base)) = (self.facts.held, &self.base) {
             let draws = &base.inner.compiled.draws;
-            let (reads, writes) = (draws.handle_float_images, draws.handle_float_writes);
+            let through = draws.through_handles();
             let aliased = self.declared.all.alias_write.is_some();
-            if (reads || writes)
-                && !Kinds::reached(&self.core.counters, reads, writes, aliased)
+            if through.any()
+                && !Kinds::reached(&self.core.counters, through, aliased)
                     .reads_under(self.chroma.kinds)
             {
                 self.facts.held = false;
@@ -7073,7 +7082,7 @@ impl RenderCommandEncoder {
         // is in memory from here (`crate::constants`). The slots an
         // execution's commands bind themselves are neither read nor checked for it, and the
         // next draw checks them.
-        let (mut nil, mut zero, mut whole) = (0, 0, 0);
+        let (mut nil, mut zero, mut whole, mut texels) = (0, 0, 0, 0);
         let addresses = &draws.addresses;
         for &(table, slot, mask) in &addresses.slots {
             match self.tables[table].buffers.get(slot as usize) {
@@ -7090,10 +7099,13 @@ impl RenderCommandEncoder {
         if addresses.whole {
             whole = self.core.ring.whole(&self.core)?;
         }
+        if addresses.texels {
+            texels = crate::texel_swizzles::address(&self.core)?;
+        }
         for (_, constants) in &draws.constant_data {
             constants.hold(&self.core)?;
         }
-        self.facts.nil = (nil, zero, whole);
+        self.facts.nil = (nil, zero, whole, texels);
         Ok(())
     }
 
@@ -10636,10 +10648,17 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
     (vk::PrimitiveTopology::from_raw(topology.as_raw()), restart)
 }
 
+/// The addresses of the runtime's own memory a draw's parameters hold, each 0 where they hold none:
+/// the nil buffer's (`Ring::nil`), the zero range's (`Ring::zero`), the whole
+/// execution range's (`Ring::whole`) and the texture buffers' swizzle table's
+/// (`crate::texel_swizzles`).
+type Owns = (u64, u64, u64, u64);
+
 /// Fills `push`, the push bytes of a draw of `state`, and `blocks`, each function's parameter block
 /// where its fields spill (`Draws::blocks`; their addresses the caller writes once they are in the
 /// ring), from the `tables`, a buffer argument bound to nothing taking `nil`, the nil buffer's
-/// address, and bounds of 0 and 0, a checked load's zero range at `zero`: a texture whose image the
+/// address, and bounds of 0 and 0, a checked load's zero range at `zero`, the texture buffers'
+/// swizzle table at `texels`: a texture whose image the
 /// pass `moved` to the feedback layout reads through its second element in that layout, one of an
 /// image moved to the general layout through its element there, and one in `shadow_slots`, which
 /// reads a shadow, through its second element, the shadow's; a colour
@@ -10655,9 +10674,9 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 #[inline(never)]
 fn fill_push(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
-    (tables, (nil, zero, whole), [factors, patches, control_points]): (
+    (tables, (nil, zero, whole, texels), [factors, patches, control_points]): (
         &[Tables; TABLES],
-        (u64, u64, u64),
+        Owns,
         [u64; 3],
     ),
     [alpha_test, viewports, stride, scale, points]: [u32; 5],
@@ -10690,6 +10709,9 @@ fn fill_push(
                 bytes[at..at + 8].copy_from_slice(&tables.bounds(slot));
             }
             FieldValue::ZeroAddress => bytes[at..at + 8].copy_from_slice(&zero.to_le_bytes()),
+            FieldValue::TexelSwizzles => {
+                bytes[at..at + 8].copy_from_slice(&texels.to_le_bytes());
+            }
             FieldValue::ConstantData => {
                 let data = (draws.constant_data.iter()).find(|&&(of, _)| of == table);
                 let address = data.map_or(0, |(_, constants)| constants.address());

@@ -3618,6 +3618,7 @@ fn stage_interface(
         private_bytes: plan.private_bytes,
         handle_float_images: plan.families.access.heap_extended,
         handle_float_writes: plan.families.texture.handle_float_writes,
+        handle_texel_reads: plan.families.texture.handle_texel_reads,
     }
 }
 

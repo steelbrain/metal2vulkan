@@ -9,8 +9,8 @@ use crate::memory::{BlockId, MemoryClass};
 use crate::{OverCause, StorageMode};
 use ash::vk;
 use metal2vulkan::metal::{
-    PixelFormat, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureSwizzleChannels,
-    TextureType, TextureUsage,
+    PixelFormat, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureType,
+    TextureUsage,
 };
 use metal2vulkan::pipeline::{Stage, StageSource};
 use std::{fmt, io};
@@ -1800,20 +1800,21 @@ pub enum Gap {
         /// Why the variant does not run it.
         site: PartialThreadgroupsSite,
     },
-    /// A texture buffer (`MTLTextureTypeTextureBuffer`) made with a swizzle
-    /// ([`Buffer::new_texture`](crate::Buffer::new_texture)), or a view of one made with one
-    /// ([`Texture::new_texture_view_with_swizzle`](crate::Texture::new_texture_view_with_swizzle)),
-    /// that changes its format's read, which Metal applies to every read, past the texture
-    /// buffer's width included. A swizzle that leaves the read unchanged is built
-    /// (`metal::format::swizzle_reads_unchanged`).
+    /// A draw or dispatch that would read a texture buffer (`MTLTextureTypeTextureBuffer`) made with
+    /// a swizzle ([`Buffer::new_texture`](crate::Buffer::new_texture)), or a view of one made with
+    /// one ([`Texture::new_texture_view_with_swizzle`](crate::Texture::new_texture_view_with_swizzle)),
+    /// that changes its format's read (`metal::format::swizzle_reads_unchanged`), in a function the
+    /// consumer compiled without `LoweringInputs::texel_swizzles`. Metal applies it to every read,
+    /// past the texture buffer's width included.
     ///
-    /// Basis: ours (a texel buffer view has no component mapping, and a texture buffer's resource
-    /// ID carries no swizzle to the shader).
+    /// Basis: ours (a texel buffer view has no component mapping and its resource ID says nothing of
+    /// its swizzle, so the runtime lowers a function again to look it up, which it cannot do to one
+    /// the consumer compiled).
     TextureBufferSwizzle {
-        /// The texture buffer's pixel format.
-        pixel_format: PixelFormat,
-        /// The swizzle asked for: the descriptor's, or the view's.
-        swizzle: TextureSwizzleChannels,
+        /// The function's texture slot it is bound at; `None` where the function may read a texture
+        /// buffer through a handle (an argument buffer's texture, a resource ID) while one that
+        /// reads through a swizzle lives.
+        slot: Option<u32>,
     },
     /// A texture of a pixel format the runtime makes no image of on this device for the
     /// descriptor's usage, `cause` naming the step that answered no: the device's format query
@@ -4605,16 +4606,14 @@ impl fmt::Display for Gap {
                 f,
                 "a grid of {threads_per_grid:?} threads in threadgroups of {threads_per_threadgroup:?} ends in partial threadgroups, which this kernel's variant does not run"
             ),
-            Gap::TextureBufferSwizzle {
-                pixel_format,
-                swizzle,
-            } => {
-                let [r, g, b, a] = [swizzle.red, swizzle.green, swizzle.blue, swizzle.alpha];
-                write!(
-                    f,
-                    "a texture buffer of {pixel_format:?} read through the swizzle ({r:?}, {g:?}, {b:?}, {a:?}), which changes its read, is not built"
-                )
-            }
+            Gap::TextureBufferSwizzle { slot: Some(slot) } => write!(
+                f,
+                "the function the consumer compiled reads the swizzled texture buffer at texture slot {slot} and applies no swizzle"
+            ),
+            Gap::TextureBufferSwizzle { slot: None } => write!(
+                f,
+                "the function the consumer compiled may read a texture buffer through a handle while a swizzled one lives, and applies no swizzle"
+            ),
             // The cause stays out of the text, which the conformance ledger's rows record.
             Gap::TextureFormat { pixel_format, .. } => write!(
                 f,

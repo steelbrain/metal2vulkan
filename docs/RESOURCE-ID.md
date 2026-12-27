@@ -242,7 +242,9 @@ word's bits, bit 30 clear, and its reads answer the image's raw UNORM fields. It
 ## The texture buffer word
 
 `metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer(pixelFormat, width, usage)`:
-the texture word of its format under each channel's own swizzle. Where the format has a word layout,
+the texture word of its format under each channel's own swizzle, whatever the swizzle it was made
+with, which no word of a texture buffer carries: a function that applies it finds it by the ID's
+index (`PushField::TexelSwizzles`, docs/API.md section 5). Where the format has a word layout,
 bit 13 is set and bits 0-11 hold the layout's fields in place of the border texels; a read
 through a sampler of such a texture buffer takes its format's border texels from its code. Every
 other texture buffer's word is its texture word, border texels included:

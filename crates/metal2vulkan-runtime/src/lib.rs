@@ -104,6 +104,7 @@ mod surface;
 mod tables;
 #[cfg(test)]
 mod tests;
+mod texel_swizzles;
 mod texture;
 mod tiled;
 mod times;

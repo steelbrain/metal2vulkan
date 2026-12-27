@@ -416,6 +416,7 @@ pub mod target_views;
 pub mod tessellation_crossings;
 pub mod tessellation_rendered;
 pub mod tessellation_sweeps;
+pub mod texel_swizzle_stages;
 pub mod texel_swizzles;
 pub mod texel_views;
 pub mod texel_words;
@@ -854,6 +855,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([storage_alias_writes::StorageAliasWrites]),
         boxed(norm_specials::all()),
         norm_storage_writes::NormStorageWrites::all(),
+        texel_swizzle_stages::all(),
         texel_swizzles::all(),
         texel_views::all(),
         boxed(swizzled_storage::all()),

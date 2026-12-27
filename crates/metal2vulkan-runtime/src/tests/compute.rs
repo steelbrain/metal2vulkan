@@ -83,6 +83,7 @@ pub(crate) mod on_device {
             reaches_commands: false,
             handle_float_images: false,
             handle_float_writes: false,
+            handle_texel_reads: false,
             planes: false,
             writes_unbound: false,
             writes_records: false,

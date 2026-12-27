@@ -459,7 +459,7 @@ pub(super) fn declare(
 
 /// The texture's element and word: a slot's from its resource ID, an argument buffer's from its
 /// handle ([`HANDLE_WORD`]).
-fn element_word(
+pub(super) fn element_word(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     image: ImageRef,
@@ -527,9 +527,14 @@ pub(super) fn emit(
             let Some(v) = fb.call(f, &[element, word, x])? else {
                 return Err(cx.fail("a word read without a texel"));
             };
-            let v = match r.texel.lanes {
-                1 => fb.composite_extract(v, &[0])?,
-                _ => v,
+            let entry = match r.by_entry {
+                true => Some(super::swizzles::entry(cx, fb, r.image)?),
+                false => None,
+            };
+            let v = match (r.texel.lanes, entry) {
+                (1, _) => fb.composite_extract(v, &[0])?,
+                (_, Some(entry)) => super::swizzles::applied(fb, v, entry)?,
+                (_, None) => v,
             };
             let held = match r.texel.conv {
                 TexelConv::F32 | TexelConv::F16 => TexelClass::Float,
@@ -539,7 +544,7 @@ pub(super) fn emit(
             let v = match border {
                 Some((state, out)) => {
                     let bits = border_texels(fb, word)?;
-                    let border = through::border_texel(cx, fb, bits, &state, v)?;
+                    let border = through::border_texel(cx, fb, (bits, entry), &state, v)?;
                     fb.select(out, border, v)?
                 }
                 None => v,

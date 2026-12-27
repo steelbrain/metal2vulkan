@@ -4637,6 +4637,12 @@ counted! {
     /// (`PipelineInterface::handle_float_images`) runs the content lowered under
     /// `LoweringInputs::xr_srgb_handles`.
     () => XrSrgbTextures,
+    /// The texture buffers, and views of them, that read through a swizzle
+    /// (`TextureInner::texel_swizzle`), read inside the crate alone: while any lives, a draw or
+    /// dispatch of a stage that may read a texture buffer through a handle
+    /// (`PipelineInterface::handle_texel_reads`) runs the content lowered under
+    /// `LoweringInputs::texel_swizzles`.
+    () => SwizzledTextureBuffers,
     /// The textures of an `_sRGB` two-plane format that shaders may read through an index of
     /// their own, read inside the crate alone: while any lives, a draw or dispatch of a stage that
     /// reaches a `float` colour texture through a handle runs the content lowered under

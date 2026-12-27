@@ -10,7 +10,7 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{BinOp, Constant, Dim, GlslOp, ImageQuery, ImageUsage, Type as SType, UnOp};
 
-use super::super::{ImageDecl, ImageRef, Read, ReadSampler};
+use super::super::{swizzles, ImageDecl, ImageRef, Read, ReadSampler};
 use super::{compose, coord_len, u32s};
 
 /// A test the sampler's state decides: known as the function is emitted (a constexpr sampler's),
@@ -320,7 +320,11 @@ pub(super) fn finish(
                 None => out,
             };
             let bits = border_bits(cx, fb, r.image)?;
-            let border = border_texel(cx, fb, bits, s, texel)?;
+            let entry = match r.by_entry {
+                true => Some(swizzles::entry(cx, fb, r.image)?),
+                false => None,
+            };
+            let border = border_texel(cx, fb, (bits, entry), s, texel)?;
             fb.select(out, border, texel)?
         }
         None => texel,
@@ -383,11 +387,13 @@ fn border_bits(
 
 /// Metal's border texel of border texels `bits` ([`border_bits`]) for the color of `s`, in the
 /// form of `like` (a `float`, `half` or 32-bit integer scalar or vector of up to four lanes): lane
-/// `c` is 1 where bit `3c + color` of `bits` is set, else 0.
+/// `c` is 1 where bit `3c + color` of `bits` is set, else 0. A texture buffer's bits are those of
+/// each channel's own swizzle: the texel of one read by its entry of the swizzle table (`entry`,
+/// [`swizzles`]) takes its channels as that names them.
 pub(in crate::lower::texture) fn border_texel(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    bits: SValue,
+    (bits, entry): (SValue, Option<SValue>),
     s: &State,
     like: SValue,
 ) -> BResult<SValue> {
@@ -420,8 +426,12 @@ pub(in crate::lower::texture) fn border_texel(
         let set = fb.binary(BinOp::IEqual, v, low)?;
         parts.push(fb.select(set, one, nil)?);
     }
-    match parts.as_slice() {
-        [one] => Ok(*one),
-        _ => fb.composite_construct(ty, &parts),
+    match (parts.as_slice(), entry) {
+        ([one], _) => Ok(*one),
+        (_, None) => fb.composite_construct(ty, &parts),
+        (_, Some(entry)) => {
+            let own = fb.composite_construct(ty, &parts)?;
+            swizzles::applied(fb, own, entry)
+        }
     }
 }

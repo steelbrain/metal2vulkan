@@ -84,6 +84,11 @@ pub struct PipelineInterface {
     /// pipeline.
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_writes: bool,
+    /// Some stage's function may read a texture buffer through a handle and applies no swizzle to it
+    /// (`StageInterface::handle_texel_reads`); `false` is proven of every function of the
+    /// pipeline.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub handle_texel_reads: bool,
 }
 
 /// The value of a reach fact an interface does not state: unproven, so it reaches.
@@ -466,6 +471,12 @@ pub struct StageInterface {
     /// [`LoweringInputs::alias_handles`](crate::pipeline::LoweringInputs::alias_handles).
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_writes: bool,
+    /// The function may read a texture buffer through a handle and applies no swizzle to it;
+    /// `false` where it provably does not, and under
+    /// [`LoweringInputs::texel_swizzles`](crate::pipeline::LoweringInputs::texel_swizzles), which
+    /// has every such read look its texture buffer's up.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub handle_texel_reads: bool,
 }
 
 /// What a tessellation evaluation module (a post-tessellation vertex function) needs of the
