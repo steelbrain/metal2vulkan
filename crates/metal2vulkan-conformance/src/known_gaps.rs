@@ -63,6 +63,14 @@
 //! other, and is held while the run answers any of them ([`KnownGap::answers`]): a third answer is
 //! still a new gap, and a site that no longer diverges still reads the row as fixed.
 //!
+//! # Bytes nothing wrote
+//!
+//! A driver that reads a site from bytes nothing wrote answers it with whatever stood there, so a row
+//! that lists its answer is stale at the next run. Such a row ends its answer in [`BYTES_NOTHING_WROTE`]
+//! in place of our value: it covers every value of ours beside the same value of Metal's. It is for a
+//! driver's fault and nothing else: [`parse`] takes it only of a divergence, on a named device, whose
+//! gap begins with [`DRIVERS_FAULT`]. A run whose bytes are the right ones reads the row as fixed.
+//!
 //! # A write a driver loses now and then
 //!
 //! One word names no gap of a site: `loses`, of a case, a device and the driver's version, for a driver
@@ -114,6 +122,12 @@ pub const EVERY_CASE: &str = "*";
 
 /// What stands between the answers of a row that lists more than one ([`KnownGap::answers`]).
 pub const ANSWER_SEPARATOR: &str = " | ";
+
+/// What stands for our value in the answer of a row whose driver reads bytes nothing wrote.
+pub const BYTES_NOTHING_WROTE: &str = "ours the bytes nothing wrote";
+
+/// The head of the gap of a row that ends in [`BYTES_NOTHING_WROTE`].
+pub const DRIVERS_FAULT: &str = "The driver's fault:";
 
 /// The verdict a row expects at its site, or that its driver loses a colour write now and then.
 ///
@@ -225,7 +239,14 @@ impl KnownGap {
                 (self.case.as_str(), self.expects, self.site.as_str()) == (case, expects, site)
             }
         };
-        here && self.answers().any(|listed| listed == answer)
+        here && self
+            .answers()
+            .any(|listed| match listed.strip_suffix(BYTES_NOTHING_WROTE) {
+                Some(metals) => answer
+                    .strip_prefix(metals)
+                    .is_some_and(|ours| ours.starts_with("ours ")),
+                None => listed == answer,
+            })
     }
 
     /// Whether the row states its refusal once for every case ([`EVERY_CASE`]).
@@ -709,6 +730,24 @@ pub fn parse(text: &str) -> Result<Vec<KnownGap>, String> {
                 "known-gaps-rt.tsv line {at}: {case} names no gap. A row is an open bug, so it \
                  says what Metal does, what we do instead, and where the fix belongs"
             ));
+        }
+        if answer.contains(BYTES_NOTHING_WROTE) {
+            let metals = answer.trim().strip_suffix(BYTES_NOTHING_WROTE);
+            let of_metals_value = metals.is_some_and(|metals| {
+                metals.contains("Metal ")
+                    && metals.ends_with(", ")
+                    && !metals.contains(BYTES_NOTHING_WROTE)
+            });
+            let of_a_driver = expects == Expects::Divergent
+                && venue.trim() != EVERY_VENUE
+                && waiting_on.trim().starts_with(DRIVERS_FAULT);
+            if !(of_metals_value && of_a_driver) {
+                return Err(format!(
+                    "known-gaps-rt.tsv line {at}: {case}: {BYTES_NOTHING_WROTE:?} stands for our \
+                     value behind Metal's, once and at the answer's end, in a divergent row of a \
+                     named device whose gap begins with {DRIVERS_FAULT:?}"
+                ));
+            }
         }
         let reason = Reason::of(waiting_on.trim())
             .map_err(|why| format!("known-gaps-rt.tsv line {at}: {case}: {why}"))?;

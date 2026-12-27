@@ -4032,9 +4032,9 @@ const RDNA3: [&str; 2] = ["780M", "RX 7900 XTX"];
 
 /// The cases that an RX 550 answers otherwise than Metal and both cards of [`RDNA3`] answer as
 /// Metal: jobs 137842 (RX 7900 XTX) and 137867 (Radeon 780M), for the authored programs
-/// (`program-*`) 144445 and 144395, and for the cases of `RGB9E5Float` targets, which an RX 550 does
-/// not offer, 146728 and 146727.
-const RX_550_ALONE: [&str; 28] = [
+/// (`program-*`) 144445 and 144395, for the cases of `RGB9E5Float` targets, which an RX 550 does not
+/// offer, 146728 and 146727, and for `expressions-compilers-match` 153207 and 154286.
+const RX_550_ALONE: [&str; 29] = [
     "border-swizzles-a8unorm",
     "border-swizzles-bgra8unorm",
     "border-swizzles-r16float",
@@ -4044,6 +4044,7 @@ const RX_550_ALONE: [&str; 28] = [
     "border-swizzles-rgba16float",
     "border-swizzles-rgba8unorm",
     "edge-functions-half",
+    "expressions-compilers-match",
     "failed-stencil-tests-beside-a-fetch-of-rgb9e5",
     "half-texel-nans-rgb9e5f",
     "half-write-nans-r16f",
@@ -4426,7 +4427,8 @@ fn the_known_gaps_ledger_parses_and_names_real_cases() {
     // disagreed with a parser's. This makes that near-miss impossible without a device. A refused
     // row's site is where our side's run stopped, a step of the case's program that Metal's
     // transcript need not hold (`case/write-program/renderCommandEncoder`, a label setter's
-    // `set-label-0`), so it is held by the replay alone.
+    // `set-label-0`), so it is held by the replay alone. So is a site our run alone prints, which
+    // the row then says: what a probe tells of a wrong answer, and Metal's recording must not hold.
     let mut recordings = std::collections::BTreeMap::new();
     for known in ledger
         .iter()
@@ -4443,11 +4445,14 @@ fn the_known_gaps_ledger_parses_and_names_real_cases() {
                 .iter()
                 .any(|outcome| site_exists(&outcome.transcript.root, "case", &known.site))
         });
-        assert!(
+        assert_eq!(
             held,
-            "{}: no site {} in the committed recording. A row's site is the one the report \
-             prints, and a site the case never produces can never be held in either direction",
-            known.case, known.site
+            known.answer != "only ours observed this site",
+            "{}: the committed recording and the row disagree on the site {}. A row's site is the \
+             one the report prints, and a site the case never produces can never be held in either \
+             direction",
+            known.case,
+            known.site
         );
     }
 }
@@ -5240,6 +5245,70 @@ fn a_ledger_row_of_two_answers_covers_either_and_no_third() {
         ),
         "{found:?}"
     );
+}
+
+/// A driver that reads a site from bytes nothing wrote answers it otherwise in every run. Its row
+/// covers whatever stands there beside Metal's value, and no other value of Metal's; it dies the day
+/// the driver reads the right bytes; and only a driver's fault on a named device is written so.
+#[test]
+fn a_row_of_bytes_nothing_wrote_covers_any_of_them_and_dies_with_the_fault() {
+    use crate::known_gaps::{against, parse, Expectation, Now, BYTES_NOTHING_WROTE};
+    let case = LedgerCase::new("ledger-unwritten-bytes");
+    let recording = recording_of(&case, case.metal(7), 3);
+    let answering = |ours: u32| {
+        let mut side = StubSide::new(words(&[ours]));
+        let mut row = replay_against(&case, &mut side, &recording).unwrap();
+        row.venue = venue_named("a card");
+        row
+    };
+    let zero = answering(0);
+    let found = against(std::slice::from_ref(&zero), &[]);
+    let [Expectation::Unlisted { site, answer, .. }] = found.as_slice() else {
+        panic!("{found:?}");
+    };
+    let (metals, _) = answer.rsplit_once("ours ").unwrap();
+    let rows = |venue: &str, expects: &str, answer: &str, gap: &str| {
+        let name = case.name();
+        parse(&format!(
+            "{name}\t{venue}\t{expects}\t{site}\t{answer}\t{gap}\n"
+        ))
+    };
+    let unwritten = format!("{metals}{BYTES_NOTHING_WROTE}");
+    let gap = "The driver's fault: it reads this level from other bytes than were written";
+    let row = rows("a card", "divergent", &unwritten, gap).unwrap();
+    for ours in [0, 9, u32::MAX] {
+        assert_eq!(against(&[answering(ours)], &row), Vec::new(), "{ours}");
+    }
+
+    // The right bytes: the row must go.
+    let found = against(&[answering(7)], &row);
+    assert!(
+        matches!(
+            found.as_slice(),
+            [Expectation::NoLongerHeld {
+                now: Now::Matches,
+                ..
+            }]
+        ),
+        "{found:?}"
+    );
+    // Another value of Metal's is another gap, and the row is not the run's.
+    let other = unwritten.replacen("Metal 7", "Metal 8", 1);
+    assert_ne!(other, unwritten);
+    let row = rows("a card", "divergent", &other, gap).unwrap();
+    assert_eq!(against(std::slice::from_ref(&zero), &row).len(), 2);
+
+    let twice = format!("{unwritten} | {unwritten}");
+    for (venue, expects, answer, gap) in [
+        ("*", "divergent", unwritten.as_str(), gap),
+        ("a card", "refused", unwritten.as_str(), gap),
+        ("a card", "divergent", BYTES_NOTHING_WROTE, gap),
+        ("a card", "divergent", unwritten.as_str(), "a gap of ours"),
+        ("a card", "divergent", twice.as_str(), gap),
+    ] {
+        let why = rows(venue, expects, answer, gap).unwrap_err();
+        assert!(why.contains("stands for our value"), "{why}");
+    }
 }
 
 /// A divergence never launders a refusal of the same case: the verdict carries both, and the
