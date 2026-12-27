@@ -1873,13 +1873,19 @@ impl CommandBuffer {
 /// How the begin of a pass of Vulkan render area `reach` reaches its attachment `t`
 /// (`crate::over`): whole where the pass's load writes it whole before anything reads it,
 /// `Clear` or `DontCare` over its level, where one in an image of its own over a buffer takes no
-/// copy in.
+/// copy in; else its render area alone.
 fn reached(t: &Target, reach: [u32; 2]) -> Reached<'_> {
     let texture = TextureObject::object(&t.texture);
     match t.writes_whole(reach) {
         true => Reached::Whole(texture),
-        false => Reached::Texture(texture),
+        false => area(texture, reach),
     }
+}
+
+/// How a pass of Vulkan render area `reach` reaches `texture`, an attachment or a resolve texture:
+/// it writes no texel outside the area.
+fn area(texture: &Arc<TextureInner>, [width, height]: [u32; 2]) -> Reached<'_> {
+    Reached::Part(texture, [0, 0, width, height])
 }
 
 pub(crate) const INLINE_BARRIERS: usize = 12;
@@ -2081,7 +2087,7 @@ fn begin(
     // writes its image of floats whole (`Overs::before`): the store then writes both planes whole.
     let overs_before = || {
         (pass.targets().map(|t| reached(t, pass.reach)))
-            .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
+            .chain(resolves().map(|r| area(TextureObject::object(&r.texture), pass.reach)))
             .map(|reached| (reached, Access::ReadWrite))
     };
     // Mark attachments and resolves written here. The store draws mark the two-plane
@@ -2089,7 +2095,7 @@ fn begin(
     let overs_after = || {
         (pass.targets().filter(|t| t.ycbcr.is_none()))
             .map(|t| reached(t, pass.reach))
-            .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
+            .chain(resolves().map(|r| area(TextureObject::object(&r.texture), pass.reach)))
             .map(|reached| (reached, Access::ReadWrite))
     };
     // Each attachment's texture, and its view, which the texture evicts only once no command
@@ -4966,10 +4972,8 @@ impl RenderCommandEncoder {
             .chain(resolves().map(|r| &r.texture))
         };
         let reached = textures().map(|texture| {
-            (
-                Reached::Texture(TextureObject::object(texture)),
-                Access::ReadWrite,
-            )
+            let reached = area(TextureObject::object(texture), pass.reach);
+            (reached, Access::ReadWrite)
         });
         building.overs_attached(reached);
         for texture in textures() {

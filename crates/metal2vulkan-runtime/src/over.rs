@@ -114,6 +114,9 @@ impl Written {
     }
 }
 
+/// A box of a texture's texels: its first column and row, and the ones past its last.
+pub(crate) type TexelBox = [u32; 4];
+
 /// A resource a command reaches, as the copies read it: a texture, which says itself whether it
 /// lives in an image of its own over a buffer, or a buffer, by the memory it lies in.
 #[derive(Clone, Copy)]
@@ -129,6 +132,9 @@ pub(crate) enum Reached<'a> {
     /// `Whole` as well, so a blit, which writes the first alone, never reaches a texture of two
     /// planes so.
     Whole(&'a Arc<TextureInner>),
+    /// A texture whose texels outside the box the command writes none of, by its own account: a
+    /// blit into a region, or a render pass over its render area. One that reads it reads any.
+    Part(&'a Arc<TextureInner>, TexelBox),
     /// A buffer, by the bytes of memory it lies in
     /// ([`BufferObject::span`]).
     Buffer(Span),
@@ -308,10 +314,19 @@ struct Used {
     image_stale: bool,
     /// A command wrote the image after its bytes last went back.
     buffer_stale: bool,
+    /// While `buffer_stale`: the texels those commands may have written, which alone go back. What
+    /// the host wrote to the others meanwhile stays, as in Metal, whose texture is the buffer's
+    /// memory. Every texel where a command names no region: a shader's writes.
+    wrote: TexelBox,
     /// Its image is ahead of its buffer by what the open pass wrote as its attachments and
     /// resolves alone, and no memory barrier of the pass came since: Metal orders no read of the
     /// buffer after those writes ([`Overs::attached`], [`Overs::attachments_ordered`]).
     attached: bool,
+}
+
+/// The least box that holds `a` and `b`, neither empty.
+fn joined([ax, ay, ar, ab]: TexelBox, [bx, by, br, bb]: TexelBox) -> TexelBox {
+    [ax.min(bx), ay.min(by), ar.max(br), ab.max(bb)]
 }
 
 /// What a command reaches in memory through addresses outside its resources.
@@ -409,7 +424,7 @@ impl Overs {
         let mut copies = Copies::default();
         for (reached, _) in reached {
             let spans = match reached {
-                Reached::Texture(texture) | Reached::Whole(texture) => {
+                Reached::Texture(texture) | Reached::Whole(texture) | Reached::Part(texture, _) => {
                     let whole = matches!(reached, Reached::Whole(_));
                     [Some(texture), texture.plane_texture()].map(|plane| {
                         let plane = plane?;
@@ -457,7 +472,9 @@ impl Overs {
                 let planes = match reached {
                     Reached::Buffer(span) => return clear(span),
                     Reached::Whole(_) => return false,
-                    Reached::Texture(texture) => [Some(texture), texture.plane_texture()],
+                    Reached::Texture(texture) | Reached::Part(texture, _) => {
+                        [Some(texture), texture.plane_texture()]
+                    }
                 };
                 planes.into_iter().flatten().all(|plane| {
                     if !plane.copied_shared() {
@@ -529,6 +546,7 @@ impl Overs {
             leans: !wrote && !whole,
             image_stale: false,
             buffer_stale: false,
+            wrote: [0; 4],
             attached: false,
         });
         true
@@ -539,7 +557,7 @@ impl Overs {
     fn backs(&mut self, back: &mut Vec<OverCopy>, reaches: impl Fn(&Used) -> bool) {
         for used in &mut self.used {
             if used.buffer_stale && reaches(used) {
-                back.push(used.copy);
+                back.push(used.copy.of(used.wrote));
                 used.buffer_stale = false;
                 self.ahead -= 1;
                 let pair = (used.copy.memory, used.texture);
@@ -598,15 +616,21 @@ impl Overs {
                 continue;
             }
             let span = match reached {
-                Reached::Texture(texture) | Reached::Whole(texture) => {
+                Reached::Texture(texture) | Reached::Whole(texture) | Reached::Part(texture, _) => {
                     let id = texture.id();
                     if texture.copied_shared() {
                         if let Some(at) = self.used.iter().rposition(|used| used.texture == id) {
                             let memory = self.used[at].copy.memory;
                             let used = &mut self.used[at];
                             used.attached = attached && (used.attached || !used.buffer_stale);
-                            if !used.buffer_stale {
-                                used.buffer_stale = true;
+                            let wrote = match reached {
+                                Reached::Part(_, texels) => texels,
+                                _ => used.copy.texels(),
+                            };
+                            if used.buffer_stale {
+                                used.wrote = joined(used.wrote, wrote);
+                            } else {
+                                (used.buffer_stale, used.wrote) = (true, wrote);
                                 self.ahead += 1;
                             }
                             // The other images over these bytes hold them no longer.
@@ -694,11 +718,17 @@ impl Overs {
             let span = match reached {
                 _ if !access.writes() => None,
                 Reached::Buffer(span) => Some(span),
-                Reached::Texture(texture) | Reached::Whole(texture) => {
+                Reached::Texture(texture) | Reached::Whole(texture) | Reached::Part(texture, _) => {
                     if texture.copied_shared() {
                         let used = self.used.iter().rfind(|used| used.texture == texture.id());
                         return used.is_none_or(|used| {
-                            used.buffer_stale && stale(used.copy.memory, Some(used.texture))
+                            let wrote = match reached {
+                                Reached::Part(_, texels) => texels,
+                                _ => used.copy.texels(),
+                            };
+                            used.buffer_stale
+                                && joined(used.wrote, wrote) == used.wrote
+                                && stale(used.copy.memory, Some(used.texture))
                         });
                     }
                     texture.in_place_span()

@@ -2554,6 +2554,12 @@ side! { pub trait Side {
         states: crate::host_writes::States,
     ) -> Answer<crate::host_writes::HostWrites>;
 
+    /// What two buffers held behind a command buffer that wrote a box of a texture over each, the
+    /// host having written other rows of them while it ran ([`crate::beside_writes::BesideWrites`]).
+    ///
+    /// One call, because the fact is an order between a host write and a running command buffer.
+    fn host_writes_beside_the_gpus(&mut self) -> Answer<crate::beside_writes::BesideWrites>;
+
     /// What the wait-behind-a-running-signal probe observed
     /// ([`crate::event_orders::WaitBehindRunningSignal`]) on an `MTLSharedEvent` where `shared`,
     /// else an `MTLEvent`: a command buffer that waits for a signal another queue's command buffer

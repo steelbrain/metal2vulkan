@@ -52,6 +52,7 @@ pub mod attribute_classes;
 pub mod attribute_formats;
 pub mod attribute_strides;
 pub mod authored_draws;
+pub mod beside_writes;
 pub mod bicubic_formats;
 pub mod bicubic_samples;
 pub mod bicubic_texel_classes;
@@ -685,6 +686,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([shared_events::handle_round_trip()]),
         boxed(event_orders::all()),
         boxed([host_writes::HostWritesBehindAWait]),
+        boxed([beside_writes::HostWritesBesideTheGpus]),
         boxed(fence_orders::all()),
         boxed([scheduled_handlers::handler_order()]),
         boxed([scheduled_handlers::WithAnEncoderOpen]),

@@ -2357,6 +2357,10 @@ impl Side for RtSide<'_> {
         self.host_writes_behind_wait(states)
     }
 
+    fn host_writes_beside_the_gpus(&mut self) -> Answer<crate::beside_writes::BesideWrites> {
+        self.writes_beside_the_gpus()
+    }
+
     fn event_wait_behind_a_running_signal(
         &mut self,
         shared: bool,

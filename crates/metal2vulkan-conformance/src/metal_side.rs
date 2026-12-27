@@ -7966,6 +7966,133 @@ impl Side for MetalSide {
         })
     }
 
+    fn host_writes_beside_the_gpus(&mut self) -> Answer<crate::beside_writes::BesideWrites> {
+        use crate::beside_writes::{
+            shown, BesideWrites, BEFORE, BYTES, HOST, PITCH, ROWS, SIDE, SIZE, WRITTEN,
+        };
+        use crate::event_orders::{COMPLETION, LONG_FILLS, LONG_FILL_BYTES, RUNNING_WINDOW};
+        objc2::rc::autoreleasepool(|_| {
+            let queue = (self.device.newCommandQueue())
+                .ok_or_else(|| Failure::named("NewCommandQueue", "returned nil"))?;
+            let event = || {
+                (self.device.newSharedEvent())
+                    .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))
+            };
+            let (started, ended) = (event()?, event()?);
+            let buffer = |length: u64, options| {
+                (self
+                    .device
+                    .newBufferWithLength_options(length as usize, options))
+                .ok_or_else(|| Failure::named("NewBuffer", "returned nil"))
+            };
+            let shared = |length, byte: u8| {
+                let made = buffer(length, MTLResourceOptions::StorageModeShared)?;
+                // SAFETY: the buffer is Shared and `length` bytes long, and no command names it yet.
+                unsafe {
+                    (made.contents().cast::<u8>().as_ptr()).write_bytes(byte, length as usize)
+                };
+                Ok::<_, Failure>(made)
+            };
+            let row = u64::from(4 * SIZE[0]);
+            let image = row * u64::from(SIZE[1]);
+            let source = shared(image, WRITTEN)?;
+            let long = buffer(LONG_FILL_BYTES, MTLResourceOptions::StorageModePrivate)?;
+            let over = || {
+                let held = shared(BYTES, BEFORE)?;
+                let descriptor = MTLTextureDescriptor::new();
+                descriptor.setTextureType(MTLTextureType::Type2D);
+                descriptor.setPixelFormat(MTLPixelFormat::RGBA8Unorm);
+                // SAFETY: a size of the case's own, far inside Metal's limit.
+                unsafe {
+                    descriptor.setWidth(SIDE as usize);
+                    descriptor.setHeight(SIDE as usize);
+                }
+                descriptor.setStorageMode(held.storageMode());
+                descriptor.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget);
+                let texture = held
+                    .newTextureWithDescriptor_offset_bytesPerRow(&descriptor, 0, PITCH as usize)
+                    .ok_or_else(|| Failure::named("NewTexture", "over a buffer returned nil"))?;
+                Ok::<_, Failure>((held, texture))
+            };
+            let ((blitted, into), (cleared, target)) = (over()?, over()?);
+            let first = command_buffer_of(&queue)?;
+            first.encodeSignalEvent_value(ProtocolObject::from_ref(&*started), 1);
+            let running = command_buffer_of(&queue)?;
+            let blit = blit_encoder(&running)?;
+            for fill in 0..LONG_FILLS {
+                let whole = objc2_foundation::NSRange::new(0, LONG_FILL_BYTES as usize);
+                blit.fillBuffer_range_value(&long, whole, fill as u8);
+            }
+            let [width, height] = SIZE.map(u64::from);
+            // SAFETY: the buffer holds the region's rows and the texture the region.
+            unsafe {
+                blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                    &source,
+                    0,
+                    row as usize,
+                    image as usize,
+                    long_size([width, height, 1]),
+                    &into,
+                    0,
+                    0,
+                    long_origin([0; 3]),
+                );
+            }
+            blit.endEncoding();
+            let pass = MTLRenderPassDescriptor::renderPassDescriptor();
+            pass.setRenderTargetWidth(width as usize);
+            pass.setRenderTargetHeight(height as usize);
+            let color: Retained<MTLRenderPassColorAttachmentDescriptor> = pass_color(&pass, 0);
+            color.setTexture(Some(&target));
+            color.setLoadAction(MTLLoadAction::Clear);
+            color.setStoreAction(MTLStoreAction::Store);
+            color.setClearColor(MTLClearColor {
+                red: 1.0,
+                green: 1.0,
+                blue: 1.0,
+                alpha: 1.0,
+            });
+            let render = (running.renderCommandEncoderWithDescriptor(&pass))
+                .ok_or_else(|| Failure::named("RenderCommandEncoder", "returned nil"))?;
+            render.endEncoding();
+            running.encodeSignalEvent_value(ProtocolObject::from_ref(&*ended), 1);
+            let done = completion_channel(&running);
+            first.commit();
+            running.commit();
+            started.waitUntilSignaledValue_timeoutMS(1, COMPLETION.as_millis() as u64);
+            std::thread::sleep(RUNNING_WINDOW);
+            for held in [&blitted, &cleared] {
+                for at in ROWS {
+                    // SAFETY: the row's texel bytes lie in the Shared buffer, and no command names
+                    // its texels.
+                    unsafe {
+                        (held.contents().cast::<u8>().as_ptr())
+                            .add((u64::from(at) * PITCH) as usize)
+                            .write_bytes(HOST, 4 * SIDE as usize)
+                    };
+                }
+            }
+            let ended_before_the_write = ended.signaledValue() != 0;
+            let status = settled(&done, &running);
+            let read = |held: &ProtocolObject<dyn MTLBuffer>| {
+                // SAFETY: the buffer is Shared and [`BYTES`] long, and the command buffer that
+                // writes it completed or is recorded as one that never did.
+                shown(unsafe {
+                    std::slice::from_raw_parts(
+                        held.contents().cast::<u8>().as_ptr(),
+                        BYTES as usize,
+                    )
+                })
+            };
+            Ok(BesideWrites {
+                ended_before_the_write,
+                status,
+                blit: read(&blitted),
+                pass: read(&cleared),
+            })
+        })
+    }
+
     fn event_wait_behind_a_running_signal(
         &mut self,
         shared: bool,

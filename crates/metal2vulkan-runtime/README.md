@@ -2312,14 +2312,15 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   carry the copies, over 64 uses of one texture, each a command buffer of one dispatch that samples
   every texel, divided by 64, at the median of 5 rounds.
 
-  A CPU write beside the texture's own can be lost. The copy back writes the texture's whole
-  level, so what the CPU, or another device, wrote to the texture's bytes in the buffer after the
-  copy in and before the copy back is overwritten with what the copy in read, also where no command
-  wrote those texels. Metal copies nothing, so there it stays. So it is with every texture over
-  host memory's import on a discrete or virtual device, and on every device with any other copied
-  texture over a Shared buffer (`Metrics::over_by_cause`). The bytes between two rows, and those
-  of the buffer outside the texture's rows, are not written. Other command buffers' writes are
-  kept: the copies are ordered with them.
+  A CPU write beside a shader's can be lost. The copy back writes the least box that holds what
+  blits wrote and the render areas of passes, and the texture's whole level behind a function that
+  writes the texture, whose texels nothing tells. What the CPU, or another device, wrote to those
+  bytes of the buffer after the copy in and before the copy back is overwritten with what the copy
+  in read, also where no command wrote those texels. Metal copies nothing, so there it stays. So it
+  is with every texture over host memory's import on a discrete or virtual device, and on every
+  device with any other copied texture over a Shared buffer (`Metrics::over_by_cause`). The bytes
+  between two rows, and those of the buffer outside the texture's rows, are not written. Other
+  command buffers' writes are kept: the copies are ordered with them.
 
   No size and no usage puts such a texture in place on a discrete device. Four cards were measured
   with textures over imports of their own: `RGBA8Unorm` at each power of two of bytes from 1 KiB to

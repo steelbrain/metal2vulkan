@@ -48,6 +48,7 @@ pub mod archives;
 pub mod argument_encoders;
 pub mod attribute_coding;
 pub mod authored_names;
+pub mod beside_writes;
 pub mod buffer_texture;
 pub mod call_frames;
 pub mod case;

@@ -9,6 +9,7 @@
 //! answered, so no refusal leaves it held.
 
 use super::{host_address, waited_for, RtSide, QUEUE_COMMAND_BUFFERS};
+use crate::beside_writes::{shown, BesideWrites};
 use crate::case::{Answer, Failure};
 use crate::event_orders::{
     CrossQueueWait, HeldCommandBuffer, SignalBeforeWait, Status, WaitBehindRunningSignal,
@@ -473,6 +474,94 @@ impl RtSide<'_> {
             texture,
             commands,
             heap_texture,
+        })
+    }
+
+    /// [`crate::case::Side::host_writes_beside_the_gpus`].
+    pub(super) fn writes_beside_the_gpus(&mut self) -> Answer<BesideWrites> {
+        use crate::beside_writes::{BEFORE, BYTES, HOST, PITCH, ROWS, SIDE, SIZE, WRITTEN};
+        let device = &self.on.device;
+        let queue = self.own_queue()?;
+        let event = || device.new_shared_event().map_err(of_rt);
+        let (started, ended) = (event()?, event()?);
+        let filled = |length: u64, byte: u8| {
+            let made = self.scratch(rt::MemoryClass::Shared, length)?;
+            // SAFETY: the host reaches the buffer's `length` bytes, and no command names it yet.
+            unsafe {
+                (host_address(&made)?.as_ptr()).write_bytes(byte, length as usize);
+            }
+            Ok::<_, Failure>(made)
+        };
+        let row = u64::from(4 * SIZE[0]);
+        let source = filled(row * u64::from(SIZE[1]), WRITTEN)?;
+        let long = self.scratch(rt::MemoryClass::Private, LONG_FILL_BYTES)?;
+        let over = || {
+            let held = filled(BYTES, BEFORE)?;
+            let mut descriptor = rt::TextureDescriptor::new(
+                rt::TextureType::Type2D,
+                rt::PixelFormat::RGBA8Unorm,
+                SIDE,
+                SIDE,
+            );
+            descriptor.usage = rt::TextureUsage::SHADER_READ | rt::TextureUsage::RENDER_TARGET;
+            let index = self.on.next_index(rt::IndexClass::Texture);
+            let texture = (held.new_texture(&descriptor, Some(index), 0, PITCH)).map_err(of_rt)?;
+            Ok::<_, Failure>((held, texture))
+        };
+        let ((blitted, into), (cleared, target)) = (over()?, over()?);
+        let first = queue.command_buffer().map_err(of_rt)?;
+        (first.encode_signal_event(started.as_event(), 1)).map_err(of_rt)?;
+        let running = queue.command_buffer().map_err(of_rt)?;
+        let mut blit = running.blit_command_encoder().map_err(of_rt)?;
+        for at in 0..LONG_FILLS {
+            (blit.fill_buffer(&long, 0..LONG_FILL_BYTES, at as u8)).map_err(of_rt)?;
+        }
+        let layout = rt::BufferLayout {
+            offset: 0,
+            bytes_per_row: row,
+            bytes_per_image: 0,
+        };
+        let [width, height] = SIZE;
+        let place = rt::TexturePlace::default();
+        (blit.copy_from_buffer(&source, layout, [width, height, 1], &into, place))
+            .map_err(of_rt)?;
+        blit.end_encoding();
+        let mut pass = rt::RenderPassDescriptor {
+            render_target_width: width,
+            render_target_height: height,
+            ..rt::RenderPassDescriptor::default()
+        };
+        pass.color_attachments[0].texture = Some(target);
+        pass.color_attachments[0].load_action = rt::LoadAction::Clear;
+        pass.color_attachments[0].store_action = rt::StoreAction::Store;
+        pass.color_attachments[0].clear_color = rt::ClearColor {
+            red: 1.0,
+            green: 1.0,
+            blue: 1.0,
+            alpha: 1.0,
+        };
+        (running.render_command_encoder(&pass).map_err(of_rt)?).end_encoding();
+        (running.encode_signal_event(ended.as_event(), 1)).map_err(of_rt)?;
+        first.commit().map_err(of_rt)?;
+        running.commit().map_err(of_rt)?;
+        (started.wait_until_signaled_value(1, COMPLETION)).map_err(of_rt)?;
+        std::thread::sleep(RUNNING_WINDOW);
+        for held in [&blitted, &cleared] {
+            for at in ROWS {
+                // SAFETY: the row's texel bytes lie in the buffer, and no command names its texels.
+                unsafe {
+                    (host_address(held)?.as_ptr())
+                        .add((u64::from(at) * PITCH) as usize)
+                        .write_bytes(HOST, 4 * SIDE as usize);
+                }
+            }
+        }
+        let ended_before_the_write = ended.signaled_value() != 0;
+        Ok(BesideWrites {
+            ended_before_the_write,
+            status: settled(&running, COMPLETION),
+            blit: shown(&read(&blitted, BYTES)?),
+            pass: shown(&read(&cleared, BYTES)?),
         })
     }
 

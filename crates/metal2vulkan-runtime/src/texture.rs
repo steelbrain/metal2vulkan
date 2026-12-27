@@ -59,7 +59,7 @@ use crate::host_bytes::HostBytes;
 use crate::last_used::take_idle;
 use crate::made::Made;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own, Took};
-use crate::over::{Reached, Span};
+use crate::over::{Reached, Span, TexelBox};
 use crate::pass::moved;
 use crate::places::{Fits, Place, IMAGE_UNIT};
 use crate::reaper::{Free, Job};
@@ -12584,12 +12584,13 @@ pub(crate) trait TextureObject {
     /// How a copy of `aspect` into `placed`, from another texture or a buffer, reaches the
     /// texture, as the copies over buffers read it (`crate::over`): whole where it writes every
     /// texel (`TextureInner::writes_whole`), but not a texture of two planes, whose second plane
-    /// the copy leaves as it is.
+    /// the copy leaves as it is; else its region alone.
     fn copied_into(&self, placed: &Placed, aspect: vk::ImageAspectFlags) -> Reached<'_> {
         let object = self.object();
+        let ([x, y, _], [width, height, _]) = (placed.origin, placed.size);
         match object.writes_whole(placed, aspect) && object.plane_texture().is_none() {
             true => Reached::Whole(object),
-            false => Reached::Texture(object),
+            false => Reached::Part(object, [x, y, x + width, y + height]),
         }
     }
 
@@ -14686,6 +14687,40 @@ pub(crate) struct OverCopy {
     /// in too), and its pixel format, size and usage: the kind its copies name
     /// ([`Counters::over_copy_kinds`]).
     pub(crate) kind: OverCopyKind,
+}
+
+impl OverCopy {
+    /// The texels it copies: the texture's one level and slice, whole.
+    pub(crate) fn texels(&self) -> TexelBox {
+        let vk::Extent3D { width, height, .. } = self.region.image_extent;
+        [0, 0, width, height]
+    }
+
+    /// The copy of the texels in `texels` alone, out to whole blocks of the format, in the level.
+    /// Its range and memory stay the whole texture's, which the Shared rules track.
+    pub(crate) fn of(mut self, [x, y, right, bottom]: TexelBox) -> OverCopy {
+        let vk::Extent3D { width, height, .. } = self.region.image_extent;
+        let [across, down] = self.unit.block;
+        let (x, y) = (x - x % across, y - y % down);
+        let (right, bottom) = (
+            right.next_multiple_of(across).min(width),
+            bottom.next_multiple_of(down).min(height),
+        );
+        let row = match self.region.buffer_row_length {
+            0 => width,
+            length => length,
+        };
+        let texel = u64::from(self.unit.bytes);
+        let blocks = |texels: u32| u64::from(texels.div_ceil(across));
+        self.region.buffer_row_length = row;
+        self.region.buffer_offset += u64::from(y / down) * blocks(row) * texel + blocks(x) * texel;
+        self.region.image_offset.x += x as i32;
+        self.region.image_offset.y += y as i32;
+        self.region.image_extent.width = right - x;
+        self.region.image_extent.height = bottom - y;
+        self.bytes = blocks(right - x) * u64::from((bottom - y).div_ceil(down)) * texel;
+        self
+    }
 }
 
 impl crate::kept::Handle for Texture {
