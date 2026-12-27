@@ -5,7 +5,8 @@
 //! argument buffer's), `engine/argument_buffer_indices` (two run-time indices to one texture of an
 //! argument buffer), `engine/argument_buffer_locals` (handles kept in the function's own arrays and
 //! structs) and `engine/handle_array_choices` (an element of one of two array arguments) runs once
-//! per choice. Every texture is two texels wide and of a red of its own, and every sampler is
+//! per choice, and those of `engine/handles_kept_in_memory` (a sampler and textures read back from the
+//! thread's own memory, and textures of the arguments stored in a buffer) once. Every texture is two texels wide and of a red of its own, and every sampler is
 //! nearest, repeating or clamped to the edge, so each answer names the texture, the texel and the
 //! sampler that gave it. A chosen write with a texture bound that only its slot can write, through
 //! its storage alias, is refused at the dispatch.
@@ -144,6 +145,17 @@ mod on_device {
             entry: &str,
             bound: &Bound<'_>,
         ) -> Result<Vec<f32>, Error> {
+            let answers = self.answers(functions, entry, bound)?;
+            Ok(answers.iter().map(|a| f32::from_bits(a[0])).collect())
+        }
+
+        /// The words of each thread's answer, or what the dispatch is refused with.
+        fn answers(
+            &mut self,
+            functions: &Library,
+            entry: &str,
+            bound: &Bound<'_>,
+        ) -> Result<Vec<[u32; 4]>, Error> {
             let name = self.name;
             let function = functions.function(entry).expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -187,9 +199,9 @@ mod on_device {
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds `THREADS` answers, is alive, and its work has completed.
             let answers = unsafe {
-                std::slice::from_raw_parts(contents.as_ptr().cast::<[f32; 4]>(), THREADS)
+                std::slice::from_raw_parts(contents.as_ptr().cast::<[u32; 4]>(), THREADS)
             };
-            Ok(answers.iter().map(|a| a[0]).collect())
+            Ok(answers.to_vec())
         }
     }
 
@@ -223,11 +235,12 @@ mod on_device {
     #[test]
     fn every_device_reads_the_handle_a_kernel_chose() {
         let file = |stem: &str| library(&engine_dir().join(format!("{stem}.ll")));
-        let (or_bound, indices, locals, arrays) = (
+        let (or_bound, indices, locals, arrays, in_memory) = (
             file("argument_buffer_or_bound"),
             file("argument_buffer_indices"),
             file("argument_buffer_locals"),
             file("handle_array_choices"),
+            file("handles_kept_in_memory"),
         );
         each_device(|name, _, device| {
             let _grants = [
@@ -244,6 +257,7 @@ mod on_device {
             two_indices(&mut b, &indices);
             kept(&mut b, &locals);
             of_arrays(&mut b, &arrays);
+            kept_in_memory(&mut b, &in_memory);
             println!("chosen_handles: {name}: each choice read its own texture and sampler");
         });
     }
@@ -422,6 +436,42 @@ mod on_device {
                 close(&format!("{}: abi_other_picked {at}", b.name), &got, &want);
             }
         }
+    }
+
+    /// `engine/handles_kept_in_memory`: an argument buffer's sampler is each thread's own after a round
+    /// through its memory, and a texture of the arguments, alone or as one side of a choice, is stored as
+    /// its resource ID. The Metal Shading Language lets a function copy resources between structures and
+    /// arrays (2.13.1), and Metal on an M3 Max does neither rightly.
+    fn kept_in_memory(b: &mut Bench<'_>, functions: &Library) {
+        let samplers = [b.repeats.gpu_resource_id(), b.clamps.gpu_resource_id()];
+        let [repeats, clamps] = samplers.map(|id| id.to_bits());
+        let table = [
+            [b.id(0), b.id(1), b.id(2), b.id(3), repeats],
+            [b.id(4), b.id(5), b.id(6), b.id(7), clamps],
+        ];
+        let bound = Bound {
+            buffers: vec![ids(&table.concat())],
+            textures: Vec::new(),
+            samplers: Vec::new(),
+        };
+        let got = b.run(functions, "hkm_layers", &bound);
+        // Textures 3, 2, 2 and 3 of each: past the edge the repeating sampler reads the first texel,
+        // the clamped one the last.
+        let sum = |n: usize, x| 2.0 * (red(n + 2, x) + red(n + 3, x)) / 255.0;
+        let want = [sum(0, 0), sum(4, 1), sum(0, 0), sum(4, 1)];
+        close(&format!("{}: hkm_layers", b.name), &got, &want);
+        let own = [5, 6].map(|n| b.textures[n].clone());
+        let bound = Bound {
+            buffers: vec![ids(&table[0])],
+            textures: vec![(0, &own[0]), (1, &own[1])],
+            samplers: Vec::new(),
+        };
+        let got = b.answers(functions, "hkm_stored", &bound).expect("a run");
+        let stored: Vec<u64> = (got.iter())
+            .map(|w| u64::from(w[0]) | u64::from(w[1]) << 32)
+            .collect();
+        let want = [5, 6, 5, 3].map(|n| b.id(n));
+        assert_eq!(stored, want, "{}: hkm_stored", b.name);
     }
 
     /// `engine/argument_buffer_locals`: the argument buffer holds textures 1 to 4, the repeating
