@@ -12,10 +12,15 @@ use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_asse
 /// Kernels `kernels` of the fixture, built both ways, compile and pass L3 on a device of each of
 /// three vendors.
 fn compiled(kernels: &[&str]) {
+    compiled_of("handles_among_members", kernels);
+}
+
+/// The same of `fixture`.
+fn compiled_of(fixture: &str, kernels: &[&str]) {
     let profiles = ["amd-780m-radv", "intel-irisxe-anv", "nvidia-rtx50-linux"];
     let profiles = profiles.map(|stem| (stem, profile(stem).expect("profile")));
     let mut refused = Vec::new();
-    for library in ["handles_among_members", "handles_among_members_unoptimized"] {
+    for library in [fixture.to_string(), format!("{fixture}_unoptimized")] {
         let path = engine_dir().join(format!("../shader_programs/{library}.ll"));
         let bc = llvm_assemble(&path);
         for kernel in kernels {
@@ -134,5 +139,27 @@ fn the_sizes_of_written_textures_need_no_sampled_view() {
                 assert_eq!(held, sampled, "{library}: {entry}");
             }
         }
+    }
+}
+
+/// An element `k % 3` whose quotient the compiler folded into the index of the member in front, which
+/// is as large: the member is the one it lies in. The member in front of two of them holds sampled
+/// images, and those functions declare none.
+#[test]
+fn an_element_at_a_remainder_is_of_its_own_member() {
+    let p = profile("amd-780m-radv").expect("profile");
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/folded_remainders.ll"));
+    for (entry, access) in [
+        ("a_texture_after_the_items", ImageAccess::Sampled),
+        ("a_size_after_the_maps", ImageAccess::Storage),
+        ("a_texture_written_after_the_maps", ImageAccess::Storage),
+    ] {
+        let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{entry}: L3: {e}"));
+        let held = (a.interface.descriptors.iter()).filter_map(|d| match d.slot.kind {
+            ResourceKind::Heap(HandleClass::Image(class)) => Some(class.access),
+            _ => None,
+        });
+        assert_eq!(held.collect::<Vec<_>>(), [access], "{entry}");
     }
 }

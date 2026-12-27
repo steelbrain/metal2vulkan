@@ -154,6 +154,7 @@ mod dynamic_tests;
 mod erase;
 mod fc;
 mod fold;
+mod folded_remainders;
 mod forward;
 mod function_memory;
 pub mod function_table;
@@ -961,6 +962,8 @@ pub fn specialize_dynamic(
             }
         }
     }
+    // An element `k % n` whose quotient is part of another index is read at the remainder.
+    folded_remainders::expand(&mut parts, func, m)?;
     // A texture or sampler moved as the integer of its bits is moved as the pointer it is.
     let types = entry_params(&parts, func)?;
     let bound = ep.params.iter().chain(&absent);
