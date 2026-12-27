@@ -81,6 +81,10 @@ use super::provenance::{
 use super::union_find::UnionFind;
 use crate::budget::Meter;
 
+mod moves;
+
+use moves::{places_of, units, Moves};
+
 /// The null handle.
 pub const NULL_HANDLE: u32 = 0;
 
@@ -513,6 +517,30 @@ pub fn heap_handle(mp: &MemoryPlan, v: Value) -> Option<HandleClass> {
     }
 }
 
+/// The texture or sampler handle a store of `val` stores: `val` itself, or the handle whose
+/// `ptrtoint` to a pointer's 64 bits it is (the frontend's form of a store of a choice between two
+/// handles); `None` for any other value.
+pub(crate) fn stored_handle(e: &Entry, mp: &MemoryPlan, body: &Body, val: Value) -> Option<Value> {
+    use crate::air::ir::CastOp;
+    let handle = |v: Value| matches!(mp.repr(v), Some(Repr::Handle { .. }));
+    if handle(val) {
+        return Some(val);
+    }
+    let Value::Inst(id) = val else { return None };
+    match body.insts.get(id) {
+        Some(crate::air::ir::Inst {
+            kind:
+                InstKind::Cast {
+                    op: CastOp::PtrToInt,
+                    v,
+                },
+            ty,
+            ..
+        }) if matches!(e.module.types().get(*ty), Some(Type::Int(64))) && handle(*v) => Some(*v),
+        _ => None,
+    }
+}
+
 /// Whether `v` is a constant that is null or undefined (`null`, `undef` or `poison`).
 pub(crate) fn null_or_undef(e: &Entry, v: Value) -> bool {
     use crate::air::ir::Const;
@@ -525,7 +553,7 @@ pub(crate) fn null_or_undef(e: &Entry, v: Value) -> bool {
 
 /// Whether `v` is a null handle: a null, `undef`, or `poison` pointer constant, or a handle whose
 /// only root is null (`get_null_texture`).
-fn is_null_handle(e: &Entry, mp: &MemoryPlan, v: Value) -> bool {
+pub(crate) fn is_null_handle(e: &Entry, mp: &MemoryPlan, v: Value) -> bool {
     match v {
         Value::Const(_) => null_or_undef(e, v),
         _ => matches!(
@@ -1523,15 +1551,23 @@ pub struct HeapGroups {
     access: Vec<(ImageAccess, bool)>,
     /// The texture slots each group's merges take beside its heap handles, as `(group, slot)`.
     slots: BTreeSet<(u32, u32)>,
-    /// The stores of slots' textures into thread memory held as data, each read by some group.
+    /// The stores of textures into thread memory held as data whose bytes something may read.
     placed: BTreeSet<InstId>,
+    /// Those whose bytes nothing reads.
+    unread: BTreeSet<InstId>,
 }
 
 impl HeapGroups {
-    /// Whether store `at` puts a slot's texture where some group's load of thread memory held as
-    /// data may read it.
+    /// Whether store `at` puts a texture's handle in thread memory held as data, where something may
+    /// read it: a load of a handle, there or where a copy moves it, whose group then holds the
+    /// texture; or a load or a copy of the bytes.
     pub fn placed(&self, at: InstId) -> bool {
         self.placed.contains(&at)
+    }
+
+    /// Whether store `at` puts one there that nothing reads.
+    pub fn unread(&self, at: InstId) -> bool {
+        self.unread.contains(&at)
     }
 
     /// The texture slots whose textures handles of `group` may hold.
@@ -1580,6 +1616,13 @@ impl HeapGroups {
     /// The group of the heap handle instruction `at` defines.
     pub fn group(&self, at: InstId) -> Option<u32> {
         self.group.get(&at).copied()
+    }
+
+    /// The heap handles of group `g`.
+    pub fn members(&self, g: u32) -> impl Iterator<Item = InstId> + '_ {
+        (self.group.iter())
+            .filter(move |(_, group)| **group == g)
+            .map(|(id, _)| *id)
     }
 
     /// The heap array access of the texture whose resource ID load `at` of `body` reads: as a
@@ -1636,8 +1679,9 @@ struct Working {
     sides: Vec<(u32, u32)>,
     /// The loads of handles from thread memory held as data, each with its address.
     thread_loads: Vec<(u32, Value)>,
-    /// The stores of slots' textures one of those loads may read.
+    /// [`HeapGroups`]' two sets of the stores of textures into such memory.
     placed: BTreeSet<InstId>,
+    unread: BTreeSet<InstId>,
     /// The first load of each place, which every later load of it joins.
     first_load: BTreeMap<LoadKey, u32>,
     /// Each group's number, by its representative.
@@ -1675,9 +1719,6 @@ impl Working {
         for (_, inst) in body.insts.iter() {
             m.tick(1)?;
             self.choose(e, mp, inst, (quads, alike), m)?;
-        }
-        if self.index.is_empty() {
-            return Ok(HeapGroups::default());
         }
         // What each texture operation on a heap handle states of its access.
         for (_, inst) in body.insts.iter() {
@@ -1859,6 +1900,7 @@ impl Working {
             access,
             slots,
             placed: self.placed.clone(),
+            unread: self.unread.clone(),
         })
     }
 
@@ -1926,8 +1968,9 @@ impl Working {
     }
 
     /// Join each handle load of thread memory with what is stored where it reads: every handle
-    /// stored in its slot group, where the memory forwards them, and where it holds data the slots'
-    /// textures stored at an address the load's may be ([`may_meet`]).
+    /// stored in its slot group, where the memory forwards them, and where it holds data the
+    /// textures stored at a place whose bytes the load may read, there or where copies move them
+    /// ([`Moves`]).
     fn stored(
         &mut self,
         e: &Entry,
@@ -1935,10 +1978,7 @@ impl Working {
         mp: &MemoryPlan,
         m: &mut Meter,
     ) -> Result<(), Error> {
-        let cells = (self.first_load.keys()).any(|k| matches!(k, LoadKey::Cell(_)));
-        if !cells && self.thread_loads.is_empty() {
-            return Ok(());
-        }
+        let mut moves: Option<Moves> = None;
         for (at, inst) in body.insts.iter() {
             m.tick(1)?;
             let InstKind::Store { val, ptr, .. } = &inst.kind else {
@@ -1951,26 +1991,47 @@ impl Working {
                 }
                 continue;
             }
+            let Some(val) = stored_handle(e, mp, body, *val) else {
+                continue;
+            };
             let texture = matches!(
-                mp.repr(*val),
+                mp.repr(val),
                 Some(Repr::Handle {
                     class: HandleClass::Texture,
                     ..
                 })
             );
-            if !texture || !is_static(mp, *val) {
+            if !texture
+                || !matches!(mp.repr(*ptr), Some(Repr::PrivPtr(_)))
+                || !(is_static(mp, val)
+                    || is_null_handle(e, mp, val)
+                    || heap_handle(mp, val).is_some())
+            {
                 continue;
             }
+            let moves = match &mut moves {
+                Some(moves) => moves,
+                none => none.insert(Moves::of(e, body, mp, &mut self.charged, m)?),
+            };
+            let (places, mut read) = moves.reached(places_of(mp, *ptr), m)?;
             let mut k = 0;
             while let Some(&(me, from)) = self.thread_loads.get(k) {
-                m.tick(1)?;
                 k += 1;
-                if may_meet(mp, *ptr, from) {
-                    self.merge(e, mp, me, *val, m)?;
-                    m.charge(crate::budget::tree_bytes(1, std::mem::size_of::<InstId>()))?;
-                    self.placed.insert(at);
+                let mut met = false;
+                for from in places_of(mp, from) {
+                    m.tick(units(places.len()))?;
+                    met |= (places.iter()).any(|p| p.meets(8, from, Some(8)));
+                }
+                if met {
+                    self.merge(e, mp, me, val, m)?;
+                    read = true;
                 }
             }
+            m.charge(crate::budget::tree_bytes(1, std::mem::size_of::<InstId>()))?;
+            match read {
+                true => self.placed.insert(at),
+                false => self.unread.insert(at),
+            };
         }
         Ok(())
     }
@@ -2034,22 +2095,6 @@ impl Working {
         }
         Err(refused(Abc::HandleDefinition))
     }
-}
-
-/// Whether the 8 bytes at thread pointers `a` and `b` may share a byte: unless both point into one
-/// object each and the objects differ, or they are at constant offsets 8 bytes apart.
-fn may_meet(mp: &MemoryPlan, a: Value, b: Value) -> bool {
-    let (Some([ra @ Root::Alloca(_)]), Some([rb @ Root::Alloca(_)])) =
-        (mp.roots_of(a), mp.roots_of(b))
-    else {
-        return true;
-    };
-    let exact = |v| mp.offset(v).and_then(OffsetRange::exact);
-    ra == rb
-        && match (exact(a), exact(b)) {
-            (Some(a), Some(b)) => a.abs_diff(b) < 8,
-            _ => true,
-        }
 }
 
 /// What the loads and operations of a heap handle, or of a group of them, say of its texture.

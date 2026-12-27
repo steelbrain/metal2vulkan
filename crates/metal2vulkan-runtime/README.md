@@ -7571,6 +7571,11 @@ cache is answered compile-required on both.
   `ArgumentBufferCause::StaticAndHeap`) where the constexpr sampler has a level bias or Metal's
   bicubic filter: the word that states a sampler beside its resource ID holds neither. The
   conformance case `fixture-argument-buffer-or-bound` holds Metal's answers.
+- A function that stores a bound or constexpr sampler into device memory (`scene.by = mine;`,
+  `scene` an argument buffer it writes) is refused (`Error::Translation`, `AccessCause::HandleUse`),
+  and with it the whole pipeline. The Metal Shading Language forbids the store (2.13.1: a sampler goes
+  into an argument buffer straight from another argument buffer alone); Metal's compiler takes it, and
+  Metal runs the rest of the function. A texture, bound or an argument buffer's, may be stored.
 - A simdgroup sum, product, prefix sum or prefix product is a tree of shuffles with ordinary
   arithmetic on every device, never the device's subgroup arithmetic, which is slower than the tree
   on every NVIDIA card measured (an RTX 3090, an RTX 2080 and an RTX 5080 Laptop GPU) and faster on

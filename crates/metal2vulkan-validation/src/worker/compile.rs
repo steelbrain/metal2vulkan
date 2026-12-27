@@ -477,9 +477,9 @@ fn accept<P: PipelineArtifact>(
 /// another form, which the thread-memory reason predicts), or a texture or sampler handle the
 /// handle domain does not lower (`Cause::ArgumentBuffer`), but `ArgumentBufferCause::HeapFeatures`,
 /// which names device capabilities a profile lacks, not a structure. `AccessCause::HandleUse` is
-/// none: beside a plain buffer's handle stored into memory that holds data, it names uses of handle
-/// arrays and of handle parameters of no slot, which no plain buffer's handle reaches, so its
-/// refusal says nothing of what the trace raises.
+/// none: it names uses of handle arrays, of handle parameters of no slot and of a sampler of the
+/// arguments, which no plain buffer's handle reaches, so its refusal says nothing of what the trace
+/// raises.
 pub fn handle_cause(error: &Error) -> Option<String> {
     let Error::Unsupported(refusal) = error else {
         return None;

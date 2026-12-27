@@ -22,11 +22,13 @@
 //! pointer, whose every use is an `inttoptr` that provenance made that element's handle (the
 //! frontend's integer copy of a handle, `memory::provenance::round_trip`), is the element's handle
 //! index ([`plan_words`]), and each `inttoptr` a copy of it. The integer, the guest's bits of the
-//! handle, is never observed: a load with any other use stays refused. The same holds for a plain
+//! handle, is never observed: a load with any other use stays refused there. The same holds for a plain
 //! integer load of an argument-buffer member's resource id whose every use is an `inttoptr` to a
 //! heap texture or sampler (the frontend's form of a `select` between two members, `cond ? ab.a :
 //! ab.b`): the load is the member's heap lookup ([`HandleStrategy::Lookup`]), as a pointer load of
-//! the member is, and each `inttoptr` a copy.
+//! the member is, and each `inttoptr` a copy. Where such an integer is used otherwise too (stored
+//! into another argument buffer), its load is an integer's, and each `inttoptr` makes the handle of
+//! it ([`HandleStrategy::OfInteger`]).
 //!
 //! **Handle words merged at a join** (`memory::provenance::WordWebs`). An older frontend spells
 //! `cond ? samplers[i] : constexpr_sampler` by copying each branch's handle as an integer (an
@@ -78,8 +80,16 @@
 //! integer, and the whole argument buffer by `memcpy`), the bytes are the member's resource ID, and
 //! the load makes the handle of that ID, as one of the member itself does ([`Source::Arena`]).
 //!
-//! Every other use of a handle value here (a store into other memory, a compare, `ptrtoint`, a load
-//! through a handle) is refused. A static handle parked in a forwarding private cell is its index
+//! **Handles written into device memory**. A store of a handle there writes the eight bytes an
+//! argument buffer's member holds, its resource ID ([`HandleStrategy::Store`]): a slot texture's as it is
+//! pushed, the null handle's zeros, and an argument buffer's own, for which its texture is held as
+//! its ID wherever it is, the handle made of it where an operation uses it ([`keep_id`],
+//! [`heap_value`]). A store of a handle's `ptrtoint` is a store of the handle ([`plan_bits`]). The
+//! Metal Shading Language copies a sampler there straight from another argument buffer alone
+//! (2.13.1): the store of a bound or constexpr one is refused.
+//!
+//! Every other use of a handle value here (a store into threadgroup memory, a compare, another
+//! `ptrtoint`, a load through a handle) is refused. A static handle parked in a forwarding private cell is its index
 //! there (`access::cell`); one loaded from threadgroup memory stays `Lowering(Access)`, and a heap
 //! handle merged with static candidates in any other way, or one loaded from a buffer whose member
 //! is not known, is `ArgumentBufferTextures`
@@ -91,7 +101,7 @@
 //! carried between blocks, and the texture `read` that uses it, in any block, ignores it.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::ir::{AddrSpace, CastOp, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
@@ -104,7 +114,7 @@ use crate::pipeline::sym::{PushField, SlotClass, SlotRef};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
-use crate::spirv::ir::BinOp;
+use crate::spirv::ir::{BinOp, ConvOp};
 
 use super::dynamic::{self, Source};
 use super::{is_ptr_ty, operand, refuse, AccessPlan, GepTerms};
@@ -142,6 +152,9 @@ pub enum HandleOperand {
     /// A handle of static candidates (their count beside it) that a merge takes as a heap handle
     /// ([`plan_sides`]).
     Side(ValueId, u32),
+    /// Such a handle that a merge of handles held as their resource IDs ([`keep_id`]) takes, or a
+    /// store writes: its ID.
+    SideId(ValueId, u32),
 }
 
 /// The heap handle a static handle is where a merge takes it beside an argument buffer's
@@ -176,10 +189,12 @@ enum SideId {
 
 impl HandleOperand {
     /// The handle in the open block: a `u32` handle index, or for [`HandleOperand::NullId`] the
-    /// `uvec2` nil resource ID, and for [`HandleOperand::Side`] a heap handle.
+    /// `uvec2` nil resource ID, for [`HandleOperand::Side`] a heap handle, and for
+    /// [`HandleOperand::SideId`] the `uvec2` ID it is made of.
     pub fn emit(self, cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
         match self {
             HandleOperand::Side(v, _) => emit_side(cx, fb, v, false),
+            HandleOperand::SideId(v, _) => emit_side(cx, fb, v, true),
             HandleOperand::Value(v) => cx.operand(fb, v),
             HandleOperand::Const(k) => fb.u32_value(k),
             HandleOperand::NullId => {
@@ -200,24 +215,25 @@ fn id_type(mb: &mut ModuleBuilder) -> BResult<crate::spirv::ids::TypeId> {
     mb.ty(SType::Vector { elem: u, len: 2 })
 }
 
-/// The representation of an argument buffer's sampler handle: its resource ID, a `uvec2`
-/// ([`identity_sampler_id`]).
-const IDENTITY_SAMPLER_ID: DemoteTy = DemoteTy::Vector {
+/// The representation of an argument buffer's sampler handle ([`identity_sampler_id`]), and of its
+/// texture's where some store writes the ID ([`keep_id`]): its resource ID, a `uvec2`.
+const IDENTITY_ID: DemoteTy = DemoteTy::Vector {
     elem: crate::spirv::ids::ScalarTy::Int { bits: 32 },
     len: 2,
 };
 
-/// Whether handle value `v` is an argument buffer's sampler, held as its resource ID
-/// ([`IDENTITY_SAMPLER_ID`]).
-fn identity_sampler(cx: &SelectCx<'_>, v: Value) -> bool {
+/// Whether handle value `v` is held as its resource ID ([`IDENTITY_ID`]): an argument buffer's
+/// sampler, or its texture where some store writes the ID ([`keep_id`]).
+fn holds_id(cx: &SelectCx<'_>, v: Value) -> bool {
     handles::heap_handle(cx.memory, v) == Some(HandleClass::Sampler)
+        || matches!(v, Value::Inst(id) if cx.families.access.kept_ids.contains(&id))
 }
 
 /// The representation of handle word `v` ([`is_word`]): an argument buffer's sampler's resource
-/// ID ([`IDENTITY_SAMPLER_ID`]), every other word's handle index.
+/// ID ([`IDENTITY_ID`]), every other word's handle index.
 pub fn word_repr(cx: &SelectCx<'_>, v: Value) -> DemoteTy {
     match member_word(&cx.families.access, v) {
-        Some(HandleClass::Sampler) => IDENTITY_SAMPLER_ID,
+        Some(HandleClass::Sampler) => IDENTITY_ID,
         _ => DemoteTy::HandleIndex,
     }
 }
@@ -267,6 +283,13 @@ pub enum HandleStrategy {
     /// integer so loaded: the null handle, as the zero a load there reads; no memory is read.
     /// Where it meets an argument buffer's sampler, held as its resource ID, it is the nil ID.
     NullLoad,
+    /// The `inttoptr` of a resource ID the function loaded as an integer and uses otherwise too.
+    OfInteger(HandleClass, ValueId),
+    /// A store of a handle into device memory: its resource ID.
+    Store {
+        to: Box<Source>,
+        value: HandleOperand,
+    },
 }
 
 impl HandleStrategy {
@@ -286,6 +309,8 @@ impl HandleStrategy {
                 _ => "access.handle.lookup",
             }),
             HandleStrategy::NullLoad => "access.handle.null_load".into(),
+            HandleStrategy::OfInteger(..) => "access.handle.of_integer".into(),
+            HandleStrategy::Store { to, .. } => to.qualify("access.handle.store", slots),
         }
     }
 
@@ -298,7 +323,9 @@ impl HandleStrategy {
             HandleStrategy::Copy { .. } => 2,
             HandleStrategy::Select { t, f, .. } => {
                 let side = |o: &HandleOperand| match o {
-                    HandleOperand::Side(_, n) => LOOKUP_CALL_WORDS.saturating_mul(*n),
+                    HandleOperand::Side(_, n) | HandleOperand::SideId(_, n) => {
+                        LOOKUP_CALL_WORDS.saturating_mul(*n)
+                    }
                     _ => 0,
                 };
                 6u32.saturating_add(side(t)).saturating_add(side(f))
@@ -308,6 +335,16 @@ impl HandleStrategy {
             // The id's load, its two words, and their handle's arithmetic.
             HandleStrategy::Lookup(_, a) => LOOKUP_CALL_WORDS.saturating_add(a.words()),
             HandleStrategy::NullLoad => 2,
+            HandleStrategy::OfInteger(..) => LOOKUP_CALL_WORDS,
+            HandleStrategy::Store { to, value } => {
+                let side = match value {
+                    HandleOperand::Side(_, n) | HandleOperand::SideId(_, n) => {
+                        LOOKUP_CALL_WORDS.saturating_mul(*n)
+                    }
+                    _ => 0,
+                };
+                to.words().saturating_add(side).saturating_add(8)
+            }
         }
     }
 }
@@ -422,8 +459,8 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
     if !planned && super::phis::incoming(cx, v)?.is_some_and(|i| i.constant) {
         return Err(refuse(AccessCause::ConstantOperand));
     }
-    if identity_sampler(cx, v) {
-        return Ok(Some(IDENTITY_SAMPLER_ID));
+    if holds_id(cx, v) {
+        return Ok(Some(IDENTITY_ID));
     }
     Ok(Some(DemoteTy::HandleIndex))
 }
@@ -685,6 +722,41 @@ fn plan_sides(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
         m.charge(merge)?;
         cx.families.access.heap_merges.insert(id);
     }
+    plan_bits(cx, m)
+}
+
+/// Plan the `ptrtoint`s of handles whose every use is a store that writes the handle
+/// ([`stored_side`]), in `AccessPlan::handle_bits`. One pass over the body where some store writes
+/// one, and one work unit per instruction.
+fn plan_bits(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
+    let access = &cx.families.access;
+    if access.data_handles.is_empty() && access.unread_handles.is_empty() {
+        return Ok(());
+    }
+    let body = cx.body;
+    let mut bits: BTreeSet<InstId> = BTreeSet::new();
+    let mut other: BTreeSet<InstId> = BTreeSet::new();
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let writes = access.data_handles.contains(&id) || access.unread_handles.contains(&id);
+        let stored = match &inst.kind {
+            InstKind::Store { val, .. } if writes => Some(*val),
+            _ => None,
+        };
+        inst.kind.for_each_value(|v| {
+            let Value::Inst(def) = v else { return };
+            let cast = body.insts.get(def).map(|i| &i.kind);
+            let to_int = CastOp::PtrToInt;
+            if matches!(cast, Some(InstKind::Cast { op, .. }) if *op == to_int) {
+                match stored == Some(v) {
+                    true => bits.insert(def),
+                    false => other.insert(def),
+                };
+            }
+        });
+    }
+    m.charge(tree_bytes(bits.len(), std::mem::size_of::<InstId>()))?;
+    cx.families.access.handle_bits = bits.difference(&other).copied().collect();
     Ok(())
 }
 
@@ -756,14 +828,22 @@ pub(crate) fn heap_value(
             let id = emit_side(cx, fb, v, true)?;
             identity_handle(cx, fb, id)
         }
+        false if kept(cx, v) => {
+            let id = cx.operand(fb, v)?;
+            texture_of(cx, fb, v, id)
+        }
         false => cx.operand(fb, v),
     }
 }
 
-/// Plan the static handle store `at` puts at thread pointer `ptr`, where `val` is one: a heap
-/// handle where the memory forwards the pointers stored there and the loads of the slot read heap
-/// handles, and its resource ID where the memory holds data (`AccessPlan::data_handles`), a slot's
-/// texture only where some handle load may read it (`HeapGroups::placed`), which states its use.
+/// Plan the store `at` of handle `val` at `ptr`, where `val` is one: into thread memory that
+/// forwards the pointers stored there, a static handle is made a heap one where the loads of the
+/// slot read heap handles; into thread memory that holds data, and into device memory, the handle's
+/// resource ID is written (`AccessPlan::data_handles`), a texture's into thread memory only where
+/// something may read it (`HeapGroups::placed`); one nothing reads is not written
+/// (`AccessPlan::unread_handles`). An argument buffer's texture keeps its ID for it ([`keep_id`]).
+/// The Metal Shading Language copies a sampler into device memory straight from another argument
+/// buffer alone (2.13.1), so the store of a bound or constexpr one stays refused.
 fn stored_side(
     cx: &mut SelectCx<'_>,
     at: InstId,
@@ -781,22 +861,130 @@ fn stored_side(
         }
         return Ok(());
     }
-    if !matches!(cx.memory.repr(ptr), Some(Repr::PrivPtr(_))) {
-        return Ok(());
-    }
+    let device = match cx.memory.repr(ptr) {
+        Some(Repr::PrivPtr(_)) => false,
+        Some(Repr::BufPtr { .. }) => true,
+        _ => return Ok(()),
+    };
+    let val = handles::stored_handle(cx.entry, cx.memory, cx.body, val).unwrap_or(val);
     let Some(class) = stored_class(cx, val) else {
         return Ok(());
     };
-    if handles::heap_handle(cx.memory, val).is_some()
-        || class == HandleClass::Texture && !crate::lower::texture::heap_groups(cx, m)?.placed(at)
-    {
-        return Ok(());
+    let entry = tree_bytes(1, std::mem::size_of::<InstId>());
+    if class == HandleClass::Texture && !device {
+        let groups = crate::lower::texture::heap_groups(cx, m)?;
+        if groups.unread(at) {
+            m.charge(entry)?;
+            cx.families.access.unread_handles.insert(at);
+            return Ok(());
+        }
+        if !groups.placed(at) {
+            return Ok(());
+        }
     }
-    if plan_side(cx, val, class, m)? {
-        m.charge(tree_bytes(1, std::mem::size_of::<InstId>()))?;
+    let writes = match handles::heap_handle(cx.memory, val) {
+        // Held as its ID wherever it is.
+        Some(HandleClass::Sampler) => true,
+        Some(_) => keep_id(cx, val, m)?,
+        None if device && class == HandleClass::Sampler => false,
+        None => plan_side(cx, val, class, m)?,
+    };
+    if writes {
+        m.charge(entry)?;
         cx.families.access.data_handles.insert(at);
     }
     Ok(())
+}
+
+/// Hold argument buffers' texture `v` as its resource ID, for a store of it to write, and with it
+/// every handle of its group (`HeapGroups`): the loads of its members, and the `phi`s, `select`s and
+/// copies that merge them; whether they are. Each is made the heap handle of its ID where an
+/// operation uses it ([`heap_value`]). A group one of whose handles is made or kept otherwise (of
+/// merged integers, an aggregate's member, or one a pointer cell holds) is not. One work unit per handle
+/// of the function and per instruction, once a group.
+fn keep_id(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<bool, Error> {
+    let Value::Inst(at) = v else {
+        return Ok(false);
+    };
+    let groups = crate::lower::texture::heap_groups(cx, m)?;
+    let Some(group) = groups.group(at) else {
+        return Ok(false);
+    };
+    let storage = groups.access(group) == Some(crate::pipeline::sym::ImageAccess::Storage);
+    let members: BTreeSet<InstId> = groups.members(group).collect();
+    if let Some(kept) = cx.families.access.kept_groups.get(&group) {
+        return Ok(*kept);
+    }
+    let body = cx.body;
+    let mut kept = true;
+    // The integers that hold only the handles' IDs, which are loaded as integers once those are
+    // held.
+    let mut words: Vec<InstId> = Vec::new();
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        if let InstKind::Store { val, .. } = &inst.kind {
+            let val = cx.memory.cells.bits_of(*val).unwrap_or(*val);
+            let member = matches!(val, Value::Inst(val) if members.contains(&val));
+            kept &= !member || cx.memory.cells.group(id).is_none();
+        }
+        if !members.contains(&id) || handles::heap_handle(cx.memory, Value::Inst(id)).is_none() {
+            continue;
+        }
+        kept &= match &inst.kind {
+            InstKind::Load { .. } => cx.memory.cells.group(id).is_none(),
+            InstKind::Phi { .. } | InstKind::Select { .. } | InstKind::Freeze(_) => true,
+            InstKind::Cast {
+                op: CastOp::IntToPtr,
+                v: Value::Inst(l),
+            } => {
+                let word = cx.families.access.handle_words.get(l);
+                words.extend(word.is_some().then_some(*l));
+                !cx.memory.cells.words.contains_key(l)
+                    && matches!(word, None | Some(HandleWord::Member(_)))
+                    && handles::member_load(cx.entry, cx.memory, body, inst).is_some()
+            }
+            InstKind::Cast { op, .. } => {
+                matches!(op, CastOp::Bitcast | CastOp::AddrSpaceCast)
+            }
+            _ => false,
+        };
+    }
+    let bytes = tree_bytes(1, std::mem::size_of::<(u32, bool)>())
+        + match kept {
+            true => tree_bytes(members.len(), 2 * std::mem::size_of::<InstId>()),
+            false => 0,
+        };
+    m.charge(bytes)?;
+    cx.families.access.kept_groups.insert(group, kept);
+    if kept {
+        for l in words {
+            cx.families.access.handle_words.remove(&l);
+        }
+        for id in members {
+            if handles::heap_handle(cx.memory, Value::Inst(id)).is_none() {
+                continue;
+            }
+            cx.families.access.kept_ids.insert(id);
+            // A null handle beside them is the nil ID.
+            if let Some(InstKind::Phi { incoming, .. }) = body.insts.get(id).map(|i| &i.kind) {
+                for (v, _) in incoming {
+                    m.tick(1)?;
+                    if matches!(v, Value::Inst(_))
+                        && handles::is_null_handle(cx.entry, cx.memory, *v)
+                        && plan_side(cx, *v, HandleClass::Texture, m)?
+                    {
+                        cx.families.access.heap_merges.insert(id);
+                    }
+                }
+            }
+            if storage && cx.inputs.alias_handles {
+                let v = (cx.values.id(Value::Inst(id)))
+                    .ok_or_else(|| cx.invariant("a held handle out of range"))?;
+                cx.families.access.stored_handles.insert(v);
+            }
+        }
+    }
+    Ok(kept)
 }
 
 /// The class of handle `v`, a constexpr sampler's address included.
@@ -1090,7 +1278,7 @@ fn plan_phi_constants(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error>
         let Some(class) = handle_class(cx, here) else {
             continue;
         };
-        let identity = identity_sampler(cx, here);
+        let identity = holds_id(cx, here);
         let mut all = true;
         for (v, _) in incoming.iter() {
             m.tick(1)?;
@@ -1144,7 +1332,7 @@ pub fn phi_constant(
     if matches!(cx.plan.values.value(phi), Some(Value::Inst(p)) if access.heap_merges.contains(&p))
         && access.heap_sides.contains_key(&src)
     {
-        return emit_side(cx, fb, src, false).map(Some);
+        return emit_side(cx, fb, src, kept(cx, phi)).map(Some);
     }
     let ty = super::pointer::phi_ty(cx, phi);
     if matches!(
@@ -1154,7 +1342,7 @@ pub fn phi_constant(
         ))
     ) {
         return match ty {
-            Some(t) if t == IDENTITY_SAMPLER_ID => Ok(Some(HandleOperand::NullId.emit(cx, fb)?)),
+            Some(t) if t == IDENTITY_ID => Ok(Some(HandleOperand::NullId.emit(cx, fb)?)),
             _ => Ok(None),
         };
     }
@@ -1169,9 +1357,7 @@ pub fn phi_constant(
     };
     match ty {
         Some(DemoteTy::HandleIndex) => Ok(Some(fb.u32_value(handle)?)),
-        Some(t) if t == IDENTITY_SAMPLER_ID && null => {
-            Ok(Some(HandleOperand::NullId.emit(cx, fb)?))
-        }
+        Some(t) if t == IDENTITY_ID && null => Ok(Some(HandleOperand::NullId.emit(cx, fb)?)),
         _ => Ok(None),
     }
 }
@@ -1248,6 +1434,24 @@ pub fn select(
     let array = array_class(cx, here);
     let joined = joined_word(&cx.families.access, here);
     Ok(Some(match &inst.kind {
+        // A handle stored in device memory: an argument buffer's member the program writes.
+        InstKind::Store {
+            val,
+            ptr,
+            align,
+            volatile: false,
+            atomic: None,
+        } if cx.families.access.data_handles.contains(&at) => {
+            let val = handles::stored_handle(cx.entry, cx.memory, cx.body, *val).unwrap_or(*val);
+            let v = operand(cx, val)?;
+            let value = match cx.families.access.heap_sides.get(&v) {
+                Some(side) => HandleOperand::SideId(v, side.ids.len() as u32),
+                None => HandleOperand::Value(v),
+            };
+            let leaf = super::cell::leaf(super::cell::Encoding::Pair, *align);
+            let to = Box::new(dynamic::source(cx, *ptr, leaf, (true, false), m)?);
+            HandleStrategy::Store { to, value }
+        }
         // A merge of a word web's handle words, or the bits of one of its handles: the handle
         // index of the branch taken ([`plan_words`]).
         InstKind::Select { c, t, f, .. } if joined.is_some() => {
@@ -1308,12 +1512,16 @@ pub fn select(
                 c => operand(cx, *c)?,
             };
             let (t, f) = match (result, array) {
-                // An argument buffer's sampler under the identity domains is its resource ID, so
-                // its null operand is the nil ID.
-                (Some(class), _) if identity_sampler(cx, here) => {
+                // A handle held as its resource ID takes the nil ID for a null operand, and a
+                // slot's ID for the slot's.
+                (Some(class), _) if holds_id(cx, here) => {
                     let id = |v: Value| match merge_operand(cx, at, v, class)? {
                         // A sampler loaded through the null pointer: the nil ID.
                         _ if super::pointer::null_load(cx, v) => Ok(HandleOperand::NullId),
+                        _ if handles::is_null_handle(cx.entry, cx.memory, v) => {
+                            Ok(HandleOperand::NullId)
+                        }
+                        HandleOperand::Side(v, n) => Ok(HandleOperand::SideId(v, n)),
                         HandleOperand::Const(NULL_HANDLE) => Ok(HandleOperand::NullId),
                         HandleOperand::Const(_) => Err(refuse(AccessCause::ConstantOperand)),
                         op => Ok(op),
@@ -1353,6 +1561,30 @@ pub fn select(
         } if result.is_some() && is_word(&cx.families.access, *v) => HandleStrategy::Copy {
             of: HandleOperand::Value(operand(cx, *v)?),
         },
+        // The `inttoptr` of a resource ID loaded as an integer with other uses (a store of it).
+        InstKind::Cast {
+            op: CastOp::IntToPtr,
+            v: v @ Value::Inst(l),
+        } if handles::heap_handle(cx.memory, here).is_some()
+            && !cx.memory.cells.words.contains_key(l)
+            && crate::memory::provenance::round_trip(
+                cx.entry,
+                &cx.memory.layouts,
+                cx.body,
+                *v,
+                inst.ty,
+            )
+            .is_some() =>
+        {
+            let class = result.ok_or_else(|| refuse(AccessCause::HandleUse))?;
+            if let Some((ptr, bytes)) = handles::member_load(cx.entry, cx.memory, cx.body, inst) {
+                handles::member_access(cx.entry, cx.memory, cx.body, ptr, bytes, class, m)?;
+            }
+            if cx.inputs.alias_handles && class == HandleClass::Texture {
+                note_stored(cx, at, m)?;
+            }
+            HandleStrategy::OfInteger(class, operand(cx, *v)?)
+        }
         // A heap handle, or an argument-buffer member's resource id loaded as an integer whose every
         // use is an `inttoptr` to it.
         InstKind::Load {
@@ -1425,6 +1657,44 @@ fn note_stored(cx: &mut SelectCx<'_>, at: InstId, m: &mut Meter) -> Result<(), E
     Ok(())
 }
 
+/// The handle `vid` of class `class` whose resource ID `id` was loaded.
+fn loaded(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    vid: ValueId,
+    class: HandleClass,
+    id: SValue,
+) -> BResult<SValue> {
+    match class {
+        HandleClass::Sampler => identity_sampler_id(fb, id),
+        // `heap_value` makes the handle of it where it is used.
+        _ if kept(cx, vid) => Ok(id),
+        _ => texture_of(cx, fb, vid, id),
+    }
+}
+
+/// The heap handle of texture `vid`, whose resource ID is `id`.
+fn texture_of(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    vid: ValueId,
+    id: SValue,
+) -> BResult<SValue> {
+    let h = identity_handle(cx, fb, id)?;
+    let access = &cx.plan.families.access;
+    match access.heap_aliased && access.stored_handles.contains(&vid) {
+        true => crate::lower::texture::alias::marked(cx, fb, id, h),
+        false => Ok(h),
+    }
+}
+
+/// Whether the handle `v` is an argument buffer's texture held as its resource ID (the emitter's
+/// view of [`holds_id`]).
+fn kept(cx: &EmitCx<'_>, v: ValueId) -> bool {
+    matches!(cx.plan.values.value(v), Some(Value::Inst(id))
+        if cx.plan.families.access.kept_ids.contains(&id))
+}
+
 /// The resource-id load of a heap handle of class `class` through buffer pointer `ptr` (the
 /// argument buffer's member) or thread pointer `ptr`: two words, contained like any leaf access
 /// there. The ID is the handle: its index is the element of the set-1 arrays (`identity_handle`,
@@ -1480,19 +1750,20 @@ pub fn emit(
             let off = cx.operand(fb, *ptr)?;
             super::emit::table_entry(fb, off, *size, (*handle_lo, [*lo, *hi]))?
         }
+        HandleStrategy::Store { to, value } => {
+            let id = value.emit(cx, fb)?;
+            dynamic::emit_source(cx, fb, to, Some(id))?;
+            return Ok(());
+        }
         HandleStrategy::Lookup(class, a) => {
             let id = dynamic::emit_word(cx, fb, a)?;
-            match class {
-                HandleClass::Sampler => identity_sampler_id(fb, id)?,
-                _ => {
-                    let h = identity_handle(cx, fb, id)?;
-                    let access = &cx.plan.families.access;
-                    match access.heap_aliased && access.stored_handles.contains(&vid) {
-                        true => crate::lower::texture::alias::marked(cx, fb, id, h)?,
-                        false => h,
-                    }
-                }
-            }
+            loaded(cx, fb, vid, *class, id)?
+        }
+        HandleStrategy::OfInteger(class, v) => {
+            let bits = cx.operand(fb, *v)?;
+            let ty = id_type(fb.module())?;
+            let id = fb.convert(ConvOp::Bitcast, bits, ty)?;
+            loaded(cx, fb, vid, *class, id)?
         }
     };
     cx.define(vid, r);

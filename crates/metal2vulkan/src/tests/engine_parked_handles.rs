@@ -21,10 +21,10 @@
 //!   handle is there, `ArgumentBufferTextures`.
 //! - `parked_heap_handles_stepped` reads a weight through the address of another at a run-time
 //!   index, offset by a second GEP: that address is no GEP into an array field, its offsets stay
-//!   unknown, the struct stays open, and a volatile store of the texture into it is refused,
-//!   `Lowering(Access)`.
+//!   unknown, and the struct stays open: the texture is held there as its resource ID
+//!   (`memory::handles::moves`).
 
-use crate::error::{Error, Feature, LowerFamily};
+use crate::error::{Error, Feature};
 use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_assemble_text, uses};
 use crate::spirv::testing::committed_profiles;
 
@@ -95,25 +95,20 @@ fn heap_handles_parked_and_read_back_compile() {
     }
 }
 
-/// A struct one of whose accesses is offset past its GEP into an array field holds data: the
-/// texture nothing reads back from it leaves with its plain store, and a volatile store of it stays
-/// refused, as the handle no longer has the resource ID its bytes are.
+/// A struct one of whose accesses is offset past its GEP into an array field holds data: a volatile
+/// store of the texture into it writes the handle's resource ID, the bytes a handle is there, and a
+/// plain one, which nothing reads back, leaves.
 #[test]
-fn a_heap_texture_parked_among_data_is_not_kept() {
+fn a_heap_texture_parked_among_data_is_its_resource_id() {
     let entry = "parked_heap_handles_stepped";
     for (held, bc) in fixtures() {
         for (stem, p) in committed_profiles().expect("profiles") {
             if !has_sampled_heap(&p) {
                 continue;
             }
-            match compile(&bc, entry, &p) {
-                Ok(a) if !held => {
-                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-                }
-                Err(Error::Unsupported(u))
-                    if held && u.feature == Feature::Lowering(LowerFamily::Access) => {}
-                other => panic!("{stem}, held {held}: {:?}", other.map(|_| ())),
-            }
+            let what = format!("{stem}, held {held}");
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
         }
     }
 }

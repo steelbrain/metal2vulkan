@@ -205,6 +205,18 @@ define void @k_slot_heap_sampler(ptr addrspace(2) %r, ptr addrspace(1) %out, i32
   ret void
 }}
 
+define void @k_sampler_stored(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid, ptr addrspace(2) %bound) {{
+  store ptr addrspace(2) %bound, ptr addrspace(1) %out, align 8
+  ret void
+}}
+
+define void @k_heap_sampler_stored(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
+  %ps = getelementptr inbounds i8, ptr addrspace(2) %r, i64 16
+  %s = load ptr addrspace(2), ptr addrspace(2) %ps, align 8
+  store ptr addrspace(2) %s, ptr addrspace(1) %out, align 8
+  ret void
+}}
+
 declare ptr addrspace(2) @air.get_read_sampler()
 declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
 declare {{ <4 x float>, i8 }} @air.read_texture_cube.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, i32, i32, i32)
@@ -212,7 +224,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
 declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
 
-!air.kernel = !{{!0, !11, !12, !13, !14, !15, !16, !17, !18, !19, !20, !25, !26, !27, !30}}
+!air.kernel = !{{!0, !11, !12, !13, !14, !15, !16, !17, !18, !19, !20, !25, !26, !27, !30, !36, !37}}
 !air.version = !{{!9}}
 !air.language_version = !{{!10}}
 !0 = !{{ptr @k_heap_write, !1, !2}}
@@ -251,6 +263,10 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 !33 = !{{i32 3, !"air.indirect_buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !35, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"D", !"air.arg_name", !"d"}}
 !34 = !{{i32 0, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s0"}}
 !35 = !{{i32 0, i32 16, i32 0, !"float4", !"v"}}
+!36 = !{{ptr @k_sampler_stored, !1, !38}}
+!37 = !{{ptr @k_heap_sampler_stored, !1, !2}}
+!38 = !{{!3, !7, !8, !39}}
+!39 = !{{i32 3, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"bound"}}
 "#
     )
 }
@@ -394,6 +410,21 @@ fn each_argument_buffer_refusal_names_its_cause() {
             .push("HeapFeatures: no device without a storage feature refused k_heap_write".into());
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// A sampler goes into device memory straight from another argument buffer alone (Metal Shading
+/// Language, 2.13.1): the store of an argument buffer's compiles, and the store of a bound one is
+/// refused.
+#[test]
+fn a_bound_sampler_is_not_stored_into_device_memory() {
+    let text = assemble_text(&kernels());
+    let m3 = profile("moltenvk-m3").expect("profile");
+    if let Err(e) = compile(&text, "k_heap_sampler_stored", &m3) {
+        panic!("an argument buffer's sampler stored into device memory is refused: {e}");
+    }
+    let e = (compile(&text, "k_sampler_stored", &m3).map(|_| ()))
+        .expect_err("a bound sampler stored into device memory compiles");
+    assert!(format!("{e:?}").contains("HandleUse"), "{e}");
 }
 
 /// A member-wise `phi` of two packs that each hold the texture one load reads from an argument

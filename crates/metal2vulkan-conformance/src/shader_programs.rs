@@ -798,8 +798,17 @@ impl Bench {
                 });
             }
         }
+        // An image a kernel is bound, and another reads through an argument buffer, is both.
+        let through = |image: &Image| {
+            row.buffers.iter().any(|buffer| match &buffer.holds {
+                Holds::Bytes(_) => false,
+                Holds::Argument(words) => {
+                    (words.iter()).any(|word| matches!(word, Word::Texture(of) if of == image))
+                }
+            })
+        };
         for (image, held) in &images {
-            if !row.textures.iter().any(|(_, bound)| bound == image) {
+            if through(image) || !row.textures.iter().any(|(_, bound)| bound == image) {
                 steps.push(ComputeStep::UseResource {
                     resource: PassResource::Texture(*held),
                     usage: match image {

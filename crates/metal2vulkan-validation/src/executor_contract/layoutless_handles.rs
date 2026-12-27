@@ -1616,8 +1616,8 @@ mod tests {
             .unwrap()
     }
 
-    /// The thread-memory reason against what the translator refuses, read on two committed
-    /// profiles for edits of owned public fixtures:
+    /// The thread-memory reason, and the translator's answer, read on two committed profiles for edits
+    /// of owned public fixtures. Every one compiles:
     /// - a thread struct holding a plain buffer's own address beside a texture parameter, both
     ///   loaded back and used (`a4_query_dynamic_level`, its `lod` buffer read through the loaded
     ///   address and its texture queried through the loaded handle): not raised, compiled. The
@@ -1646,17 +1646,11 @@ mod tests {
     /// - the word's bytes copied by `llvm.memcpy` from its alloca into a second, from which the
     ///   handle is loaded, written once by the copy or written null first: raised, compiled;
     /// - the word in one of two allocas whose addresses a `select` merges before the load, an
-    ///   integer in the other, and the word's texture queried as well: raised, and refused as a use
-    ///   of a handle (`AccessCause::HandleUse`). Such memory holds data, and the handle of the query
-    ///   no longer has the resource ID its bytes would be.
-    ///
-    /// No shape the translator refuses goes unraised. The refusal's cause is none the authored
-    /// compile census names as the trace's to predict (`worker::compile::handle_cause`).
+    ///   integer in the other, and the word's texture queried as well: raised, compiled. Such memory
+    ///   holds data, and the word there is the handle's resource ID (`memory::handles::moves`).
     #[test]
-    fn thread_memory_raises_where_the_translator_refuses_the_handle() {
-        use crate::acceptance::{compile_pipeline, PipelineCompileError, PipelineRequest};
-        use crate::worker::compile::handle_cause;
-        use metal2vulkan::error::{AccessCause, Cause, Error};
+    fn a_plain_buffer_s_word_kept_in_thread_memory_is_raised() {
+        use crate::acceptance::{compile_pipeline, PipelineRequest};
 
         let address = {
             let module = engine_fixture("a4_query_dynamic_level");
@@ -1733,11 +1727,6 @@ mod tests {
             "@air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %7,",
             "@air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %word,",
         );
-        let handle_use = format!(
-            "refused {:?} {:?}",
-            Some(Cause::Access(AccessCause::HandleUse)),
-            None::<String>
-        );
         let raised = vec![Unplaced::ThreadMemory];
         let shapes = [
             (
@@ -1745,35 +1734,25 @@ mod tests {
                 "a4_query_dynamic_level",
                 address,
                 vec![],
-                "compiled",
             ),
-            (
-                "a forwarded word",
-                "ubh_sampled",
-                forwarded,
-                raised.clone(),
-                "compiled",
-            ),
+            ("a forwarded word", "ubh_sampled", forwarded, raised.clone()),
             (
                 "a word in a field written twice",
                 "ubh_sampled",
                 twice,
                 raised.clone(),
-                "compiled",
             ),
             (
                 "a word behind a select of allocas",
                 "ubh_sampled",
                 merged,
                 raised.clone(),
-                "compiled",
             ),
             (
                 "a word behind a stored address",
                 "ubh_sampled",
                 stored,
                 vec![],
-                "compiled",
             ),
             // A second forwarding over-raise: the translator forwards the copy's load and the
             // handle's, so the handle is the buffer's own load.
@@ -1782,101 +1761,66 @@ mod tests {
                 "ubh_sampled",
                 copy_once,
                 raised.clone(),
-                "compiled",
             ),
             (
                 "a word copied into a field written twice",
                 "ubh_sampled",
                 copy_into_twice,
                 raised.clone(),
-                "compiled",
             ),
             (
                 "a word copied out of a field written twice",
                 "ubh_sampled",
                 copy_out_of_twice,
                 raised.clone(),
-                "compiled",
             ),
             (
                 "a word copied behind a select of allocas",
                 "ubh_sampled",
                 copy_merged,
                 raised.clone(),
-                "compiled",
             ),
             (
                 "a word copied twice over",
                 "ubh_sampled",
                 copy_chain,
                 raised.clone(),
-                "compiled",
             ),
             (
                 "a word's bytes copied, each alloca written once",
                 "ubh_sampled",
                 memcpy_once,
                 raised.clone(),
-                "compiled",
             ),
             (
                 "a word's bytes copied into a field written twice",
                 "ubh_sampled",
                 memcpy_into_twice,
                 raised.clone(),
-                "compiled",
             ),
             (
                 "a word in memory that holds data",
                 "ubh_sampled",
                 beside_data,
                 raised,
-                handle_use.as_str(),
             ),
         ];
         let profiles = ["gate-lavapipe", "amd-780m-radv"];
-        let mut seen = Vec::new();
-        let mut want = Vec::new();
-        for (name, entry, module, reasons, outcome) in &shapes {
+        for (name, entry, module, reasons) in &shapes {
             let text = crate::air::entry_text(module, entry).unwrap().into_owned();
             let reflection = inspect(&text, Stage::Kernel, entry, &[]).unwrap();
-            let traced = layoutless_handles(&text, &reflection)
-                .reasons()
-                .collect::<Vec<_>>();
-            let bitcode = Some(metal2vulkan_devtools::llvm_assemble_text(module));
-            let mut outcomes = Vec::new();
-            let mut wanted = Vec::new();
+            let traced = layoutless_handles(&text, &reflection);
+            assert_eq!(&traced.reasons().collect::<Vec<_>>(), reasons, "{name}");
+            let bitcode = metal2vulkan_devtools::llvm_assemble_text(module);
             for profile in profiles {
-                let Some(bitcode) = &bitcode else { break };
                 let device = crate::engine::load_device(profile).unwrap();
                 let request = PipelineRequest::Compute {
                     entry: entry.to_string(),
                     constants: Default::default(),
                 };
-                let got = match compile_pipeline(&[bitcode.as_slice()], &request, &device, None) {
-                    Ok(_) => "compiled".to_string(),
-                    Err(PipelineCompileError::Product(error)) => match &error {
-                        Error::Unsupported(refusal) => {
-                            format!("refused {:?} {:?}", refusal.cause, handle_cause(&error))
-                        }
-                        other => format!("failed {other:?}"),
-                    },
-                    Err(other) => format!("failed {other:?}"),
-                };
-                outcomes.push((profile, got));
-                wanted.push((profile, outcome.to_string()));
-            }
-            seen.push((*name, traced, outcomes));
-            want.push((*name, reasons.clone(), wanted));
-        }
-        assert_eq!(seen, want);
-        // No shape the translator refuses goes unraised.
-        for (name, traced, outcomes) in &seen {
-            for (profile, outcome) in outcomes {
-                assert!(
-                    !outcome.starts_with("refused") || traced.contains(&Unplaced::ThreadMemory),
-                    "{name} on {profile}: {outcome}, raised {traced:?}"
-                );
+                if let Err(error) = compile_pipeline(&[&bitcode], &request, &device, None) {
+                    panic!("{name} on {profile}: {error:?}");
+                }
             }
         }
     }

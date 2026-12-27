@@ -1,7 +1,8 @@
 //! Rows that find a texture, a sampler or a pointer at run time: in an array of argument buffers,
 //! in a local array or struct, by a choice between an argument buffer's and a bound one, and in
 //! the members of two argument buffers merged. Rows whose argument buffer holds them in structs of
-//! one member each. And rows of structures that hold them, chosen whole and passed by value.
+//! one member each. Rows of structures that hold them, chosen whole, passed by value, and kept in
+//! arrays. And argument buffers a kernel writes.
 
 use crate::allowance::Allowance;
 use crate::degradation::Degradation;
@@ -16,12 +17,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 12] {
+pub fn all() -> [ShaderPrograms; 14] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 12] = [
+const CASES: [ShaderPrograms; 14] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -81,6 +82,16 @@ const CASES: [ShaderPrograms; 12] = [
         name: "textures-of-merged-argument-buffers",
         rows: merged_buffers,
         allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "arrays-of-structures-of-handles",
+        rows: arrays,
+        allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "argument-buffers-of-bound-handles-written",
+        rows: handles_written,
+        allowances: both_samplers,
     },
 ];
 
@@ -195,6 +206,73 @@ fn merged_buffers() -> Vec<Row> {
             node(Address(1, 0), 2, 2.0),
             node(Address(2, 0), 0, 1.0).at(1, 0),
         ]),
+    ]
+}
+
+/// Arrays of structures of textures and samplers, made null, set, sorted, copied and read.
+fn arrays() -> Vec<Row> {
+    const FIXTURE: &str = "shader_programs/arrays_of_handles";
+    const BOUND: [&[&str]; 5] = [
+        &["made_then_set"],
+        &["pushed_and_popped"],
+        &["sorted"],
+        &["copied_backwards"],
+        &["left_null"],
+    ];
+    let run = |entries: &'static [&'static str]| {
+        Row::new(entries[0], FIXTURE, entries, 8).textures([(0, Square), (1, Colour(5))])
+    };
+    let bound = |entries| {
+        run(entries)
+            .buffers([answer(0, 8, F32)])
+            .samplers([(0, Clamp), (1, Repeat)])
+    };
+    let table = [
+        Texture(Colour(1)),
+        weight(1.0),
+        Texture(Colour(2)),
+        weight(2.0),
+    ];
+    let tabled = |entries| bound(entries).buffers([Buffer::argument(table).at(1, 0)]);
+    let mut rows: Vec<Row> = BOUND.into_iter().map(bound).collect();
+    rows.push(tabled(&["set_in_a_loop"]));
+    rows.push(tabled(&["used_and_kept"]));
+    rows.push(run(&["read_and_written"]).textures([(2, Written(0))]));
+    rows
+}
+
+/// Argument buffers one kernel writes, of handles bound to it, and another reads.
+fn handles_written() -> Vec<Row> {
+    const FIXTURE: &str = "shader_programs/handles_written";
+    // What the first kernel writes over names the textures it writes, which makes them resident.
+    let written = || {
+        let mut words = vec![Plain(0); 24];
+        words[..3].copy_from_slice(&[Square, Colour(1), Colour(2)].map(Texture));
+        Buffer::argument(words).at(1, 0).scratch()
+    };
+    let table = || {
+        let words = [
+            Texture(Colour(1)),
+            Sampler(Repeat),
+            weight(1.0),
+            Texture(Colour(2)),
+            Sampler(Clamp),
+            weight(2.0),
+            Texture(Square),
+            Sampler(Repeat),
+            weight(4.0),
+        ];
+        Buffer::argument(words).at(2, 0)
+    };
+    let run = |entries: &'static [&'static str]| {
+        Row::new(entries[0], FIXTURE, entries, 8).buffers([answer(0, 8, F32), written(), table()])
+    };
+    let values = Buffer::of(f32s((1..17u8).map(f32::from)));
+    vec![
+        run(&["materials_written", "materials_read"]),
+        run(&["materials_written_whole", "materials_read"]),
+        run(&["materials_moved", "materials_read"]),
+        run(&["draws_written", "draws_read"]).buffers([values.at(3, 0)]),
     ]
 }
 

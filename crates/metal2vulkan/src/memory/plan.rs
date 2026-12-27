@@ -379,8 +379,8 @@ pub struct MemoryPlan {
     /// argument's, by parameter, each with that alignment's base-2 logarithm
     /// ([`stated_alignments`]).
     pub stated: Vec<(u32, u8)>,
-    /// The device and constant pointer values whose offset is a constant plus a dynamic multiple of
-    /// each of some strides (`Shape::Strided`: one dynamic index a nested array level), with that
+    /// The device and constant pointer values, and those into the private arena, whose offset is a
+    /// constant plus a dynamic multiple of each of some strides (`Shape::Strided`: one dynamic index a nested array level), with that
     /// base and those strides, sorted by value.
     pub strided: Vec<(ValueId, i64, Strides)>,
     /// The offset shape of every pointer value into a typed object, sorted by value: what typed
@@ -542,8 +542,9 @@ impl MemoryPlan {
         1 << base.min(self.offset_twos(v))
     }
 
-    /// `(base, strides)` when the offset of device or constant pointer value `v` is `base` plus a
-    /// dynamic multiple of each stride (`Shape::Strided`); `None` for any other shape.
+    /// `(base, strides)` when the offset of `v`, a device or constant pointer or one into the
+    /// private arena, is `base` plus a dynamic multiple of each stride (`Shape::Strided`); `None`
+    /// for any other shape.
     pub fn strided(&self, v: Value) -> Option<(i64, Strides)> {
         let id = self.values.id(v)?;
         let at = self
@@ -2752,7 +2753,8 @@ impl Planner<'_> {
             if let Some(slot) = repr.get_mut(v.index()) {
                 *slot = Some(r);
             }
-            if let (Repr::BufPtr { .. }, Shape::Strided { base, strides }) = (r, f.shape) {
+            let untyped = matches!(r, Repr::BufPtr { .. } | Repr::PrivPtr(PrivForm::Arena));
+            if let (true, Shape::Strided { base, strides }) = (untyped, f.shape) {
                 grow(&mut strided, 1, m)?;
                 strided.push((v, base, strides));
             }

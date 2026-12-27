@@ -782,9 +782,18 @@ pub struct AccessPlan {
     /// An upper estimate of the words the samplings of textures chosen among slots make their
     /// heap handles with (`handle::plan_chosen`).
     pub chosen_words: u32,
-    /// The stores of static handles into thread memory held as data, each writing its handle's
-    /// resource ID ([`cell`]).
+    /// The stores of handles into thread memory held as data ([`cell`]) and into device memory
+    /// ([`handle`]), each writing its handle's resource ID.
     pub data_handles: BTreeSet<InstId>,
+    /// Those of textures whose bytes nothing reads, which write nothing.
+    pub unread_handles: BTreeSet<InstId>,
+    /// The `ptrtoint`s of handles whose every use is one of those stores, which store the handles.
+    pub handle_bits: BTreeSet<InstId>,
+    /// The argument buffers' textures held as their resource IDs, which such a store writes: every
+    /// handle of a group, or none ([`handle`]).
+    pub kept_ids: BTreeSet<InstId>,
+    /// The groups of handles tried, each with whether it is held so.
+    pub kept_groups: BTreeMap<u32, bool>,
     /// The encodings the loads of each pointer-cell slot group read ([`cell`]), by group: planned
     /// before any store is selected ([`cell::plan_reads`]).
     pub cell_reads: BTreeMap<InstId, cell::Reads>,
