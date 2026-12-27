@@ -309,8 +309,9 @@ pub(crate) struct Validated {
 
 impl Validated {
     /// The guard of a test whose log holds exactly the messages naming `ids` (one each, in
-    /// order): a test of the log itself.
+    /// order); under [`UNVALIDATED`], where no layer writes one, none.
     pub(crate) fn expecting(mut self, ids: &[&str]) -> Validated {
+        let ids: &[&str] = if unvalidated() { &[] } else { ids };
         self.watch.expected = ids.iter().map(|id| id.to_string()).collect();
         self
     }
