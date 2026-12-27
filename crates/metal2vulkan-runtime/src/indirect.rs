@@ -687,7 +687,8 @@ impl IndirectCommandBuffer {
     }
 
     /// The buffer keeps its first state, type or barrier of a command where `first` says so: no
-    /// function copies commands while it lives ([`Indirect::no_command_copies`]).
+    /// function whose encoder declares no buffer copies commands while it lives
+    /// ([`Indirect::undeclared_copies`]).
     pub(crate) fn keeps(&self, first: bool) {
         if let (true, Some(indirect)) = (first, &self.inner.core.indirect) {
             indirect.kept_states.fetch_add(1, Ordering::Relaxed);
@@ -789,7 +790,7 @@ pub(crate) struct Indirect {
     /// What the CPU set of buffers' commands since the last commit (`crate::encoded`).
     pub(crate) encoded: Encoded,
     /// The live buffers that keep something the CPU set of their commands apart from the records
-    /// (`CommandStates::kept`, [`no_command_copies`](Self::no_command_copies)).
+    /// (`CommandStates::kept`, [`undeclared_copies`](Self::undeclared_copies)).
     kept_states: AtomicU32,
     /// The idle regions, the oldest first.
     regions: Mutex<Vec<Region>>,
@@ -994,17 +995,17 @@ impl Indirect {
         }
     }
 
-    /// Whether a function that copies render commands may run: a command's own state, a primitive
-    /// type other than triangles and a barrier are the CPU's (`crate::command_states`), and the
-    /// command the function copies is the GPU's to choose.
+    /// Whether a function that copies render commands may run where its encoder declares no buffer of
+    /// them written: what a buffer the encoder declares takes of the commands copied to it
+    /// (`crate::command_functions`), nothing takes there.
     ///
-    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::CommandCopies`] while a
-    /// buffer of such commands lives.
-    pub(crate) fn no_command_copies(&self) -> Result<(), Error> {
+    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::UndeclaredCommands`] while a
+    /// buffer lives whose commands hold what no record does.
+    pub(crate) fn undeclared_copies(&self) -> Result<(), Error> {
         match self.kept_states.load(Ordering::Relaxed) {
             0 => Ok(()),
             _ => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-                kind: IndirectCommandsKind::CommandCopies,
+                kind: IndirectCommandsKind::UndeclaredCommands,
             })),
         }
     }

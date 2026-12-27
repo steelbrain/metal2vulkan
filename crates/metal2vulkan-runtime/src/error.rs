@@ -2330,11 +2330,13 @@ pub enum IndirectCommandsKind {
     /// ([`Metrics::indirect_deferred_executions`](crate::Metrics::indirect_deferred_executions)).
     /// The same set again is no change, and once every such command buffer is committed the command takes any.
     StateAfterExecution,
-    /// A dispatch or a draw of a function that copies render commands
-    /// (`render_command::copy_command`) while an indirect command buffer lives on the device whose
-    /// commands set their own pipeline state (`inheritPipelineState` false), or of which one has a
-    /// barrier or was given a primitive type other than triangles: the
-    /// runtime keeps those on the CPU, and which command the function copies only the GPU reads.
+    /// An execution of render commands a function may have copied
+    /// (`render_command::copy_command`), or their copy out
+    /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)),
+    /// where the commands it may have copied, and the ones it copied over, have more than one
+    /// pipeline state between them (`inheritPipelineState` false), or one of them draws an indexed
+    /// strip: no record holds those, and which command the function copied only the GPU reads. The
+    /// commands it may copy are those of the buffers its encoder declares.
     ///
     /// An execution of dispatches a kernel may have copied
     /// (`compute_command::copy_command`), or their copy out
@@ -2381,11 +2383,14 @@ pub enum IndirectCommandsKind {
     /// out
     /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)).
     EncodedSizes,
-    /// A dispatch of a kernel that encodes or copies dispatches, or a dispatch or draw of a function that
-    /// encodes draws of another primitive type than triangles, by an encoder that declares no
+    /// A dispatch of a kernel that encodes or copies dispatches, or a dispatch or draw of a function
+    /// that encodes draws of another primitive type than triangles, by an encoder that declares no
     /// indirect command buffer of that kind with a write (`useResource:usage:`): which buffer it
     /// writes only the GPU reads, and an execution of it would leave out a size or a type the
-    /// runtime was not told of.
+    /// runtime was not told of. And one of a function that copies render commands
+    /// (`render_command::copy_command`) by such an encoder, while an indirect command buffer lives on
+    /// the device whose commands set their own pipeline state, or of which one has a barrier or was
+    /// given another primitive type than triangles.
     UndeclaredCommands,
 }
 

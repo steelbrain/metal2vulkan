@@ -1293,9 +1293,10 @@ impl ComputeCommandEncoder {
     /// slots, which orders against every write since the last barrier. One declared with a usage
     /// that writes takes what the encoder's kernels encode of its commands that no command's record
     /// holds, a dispatch's threadgroup size and a draw's primitive type among it, for every
-    /// execution encoded after it. A kernel that copies dispatches
-    /// (`compute_command::copy_command`) copies what the commands of every buffer the encoder
-    /// declares hold of it, whatever the usage: declare the buffers it copies from.
+    /// execution encoded after it. A kernel that copies commands
+    /// (`compute_command::copy_command`, `render_command::copy_command`) copies what the commands of
+    /// every buffer the encoder declares hold of it, whatever the usage: declare the buffers it
+    /// copies from.
     ///
     /// A texture of `Memoryless` storage, of any usage, declares nothing, answers `Ok`, and fails
     /// the command buffer with
@@ -2020,10 +2021,6 @@ impl ComputeCommandEncoder {
                 *held = (held.0.max(nil), held.1.max(zero), held.2.max(texels));
             }
             if interface.reaches_commands {
-                // Looked at by each dispatch of such a kernel, which never holds its facts.
-                if let (true, Some(indirect)) = (interface.copies_commands, &core.indirect) {
-                    indirect.no_command_copies()?;
-                }
                 // What it encodes of commands that no record holds goes to each buffer it may
                 // write, once for the facts: a buffer declared later takes it as it is.
                 if interface.encodes.is_some() || !interface.draws.is_empty() {
@@ -2034,6 +2031,10 @@ impl ComputeCommandEncoder {
                 if interface.copies_dispatches {
                     let building = recording(&mut self.building);
                     self.declared.commands_written().copies(building)?;
+                }
+                if interface.copies_commands {
+                    let building = recording(&mut self.building);
+                    self.declared.commands_written().copies_draws(building)?;
                 }
             }
             // Whether its bound slots reach a device copy or write Shared memory, and what they
@@ -2066,7 +2067,7 @@ impl ComputeCommandEncoder {
             }
             (self.facts.managed, self.facts.host) = (managed, host);
             (self.facts.images, self.facts.turn) = (images, None);
-            self.facts.module = (!interface.copies_commands).then_some(module);
+            self.facts.module = Some(module);
             self.facts.filled = false;
             building.again = Again::default();
             // What the kernel may reach past its bound slots, once for the facts: the state is

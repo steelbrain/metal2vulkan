@@ -409,6 +409,10 @@ struct States {
     types: Types,
     /// What functions may encode of the dispatches that no record holds; none before the first.
     encoded: Option<Arc<Encoded>>,
+    /// What functions may have copied to the draws; none before the first copy of anything.
+    copied: Option<Box<Copied>>,
+    /// What a function's copy may take of the draws, until a command changes.
+    held: Option<HeldDraws>,
     /// The command buffers not yet retired that execute or copy the commands, or, where the
     /// flag says so, that let a function or a copy write them, and some that have retired since the
     /// list was last swept ([`runs_with`](States::runs_with)).
@@ -421,6 +425,66 @@ struct States {
     /// The commands looked at to gather runs.
     #[cfg(test)]
     looked: usize,
+}
+
+/// What functions copy of draws, or may have copied to a buffer's commands, that no record holds
+/// (`render_command::copy_command`), beside the primitive types ([`Types`]).
+#[derive(Clone, Default)]
+pub(crate) struct Copied {
+    /// The commands' pipeline states, in the order they were found: two say all that is asked, that
+    /// there are several.
+    states: [Option<RenderPipelineState>; 2],
+    /// One of them has a barrier.
+    barrier: bool,
+    /// One of them draws an indexed strip, whose index buffer an execution binds from what the CPU
+    /// set of the command ([`StripIndices`]).
+    strips: bool,
+}
+
+impl Copied {
+    /// Whether it holds nothing.
+    fn is_empty(&self) -> bool {
+        self.states[0].is_none() && !self.barrier && !self.strips
+    }
+
+    /// Puts `state` among its states, where it is not among them and they are not two yet.
+    fn add(&mut self, state: &RenderPipelineState) {
+        if !self.states.iter().flatten().any(|own| own.is(state)) {
+            if let Some(free) = self.states.iter_mut().find(|own| own.is_none()) {
+                *free = Some(state.clone());
+            }
+        }
+    }
+
+    /// Takes what `other` holds too. Answers whether that is anything more.
+    fn take(&mut self, other: &Copied) -> bool {
+        let held = |of: &Copied| (of.states.iter().flatten().count(), of.barrier, of.strips);
+        let before = held(self);
+        for state in other.states.iter().flatten() {
+            self.add(state);
+        }
+        self.barrier |= other.barrier;
+        self.strips |= other.strips;
+        held(self) != before
+    }
+}
+
+/// What a function that copies draws may take of a buffer's commands beside their records.
+#[derive(Clone, Default)]
+pub(crate) struct HeldDraws {
+    copied: Copied,
+    types: Types,
+    /// Whether some of them may be triangles.
+    triangles: bool,
+}
+
+impl HeldDraws {
+    /// Takes what `other` holds too.
+    pub(crate) fn join(&mut self, other: &HeldDraws) {
+        self.copied.take(&other.copied);
+        self.types = self.types.joined(other.types);
+        self.triangles |= other.triangles;
+    }
 }
 
 /// The runs of a range as they were gathered.
@@ -470,7 +534,7 @@ impl States {
             .filter(|(by, ..)| but.is_none_or(|but| by.as_ptr() != Arc::as_ptr(but)))
             .any(|(_, read, _)| read.start < range.end && range.start < read.end);
         if !read {
-            self.gathered = None;
+            (self.gathered, self.held) = (None, None);
         }
         !read
     }
@@ -685,6 +749,8 @@ impl CommandStates {
                 deferred: Vec::new(),
                 types: Types::default(),
                 encoded: None,
+                copied: None,
+                held: None,
                 running: Vec::new(),
                 sweep_running: SWEEP,
                 gathered: None,
@@ -718,7 +784,7 @@ impl CommandStates {
     }
 
     /// Whether the buffer keeps something of its render commands here, which a function's copy of
-    /// one would leave behind: no function copies a dispatch.
+    /// one takes where its encoder declares the buffer (`crate::command_functions`).
     pub(crate) fn kept_of_draws(&self) -> bool {
         !self.dispatches && self.kept()
     }
@@ -874,6 +940,7 @@ impl CommandStates {
             states.running.retain(|(by, _)| by.strong_count() > 0);
             if !states.running.iter().any(|&(_, writes)| writes) {
                 (states.encoded, states.types) = (None, Types::default());
+                states.copied = None;
                 self.triangles.store(false, Ordering::Relaxed);
             }
         }
@@ -933,6 +1000,100 @@ impl CommandStates {
             self.triangles.store(true, Ordering::Relaxed);
         }
         Ok(())
+    }
+
+    /// What a function that `by` runs may copy with one of these, draws: what the CPU set of each
+    /// and what functions may have. `by` reads them all: none changes until it commits.
+    pub(crate) fn draws_copied_from(&self, by: &Arc<Uncommitted>) -> HeldDraws {
+        let mut states = lock(&self.states);
+        let mut held = match &states.held {
+            Some(held) => held.clone(),
+            None => {
+                let mut held = HeldDraws {
+                    copied: states.copied.as_deref().cloned().unwrap_or_default(),
+                    types: states.types,
+                    triangles: false,
+                };
+                for state in states.of.iter().flatten() {
+                    held.copied.add(state);
+                }
+                for primitives in &states.primitives {
+                    held.types.add(primitives.primitive_type);
+                    held.copied.strips |= primitives.indices.is_some();
+                }
+                held.copied.barrier |= states.barriers.contains(&true);
+                states.held = Some(held.clone());
+                held
+            }
+        };
+        held.triangles = self.triangles.load(Ordering::Relaxed);
+        let every = 0..states.commands as u32;
+        states.reads(by, every);
+        held
+    }
+
+    /// `by` lets a function copy to these, draws, commands of which `held` is what no record holds,
+    /// for every execution encoded after this call. Commands that inherit the encoder's pipeline
+    /// state take none. Answers whether it is the first the buffer keeps anything for.
+    ///
+    /// Err: as [`join_draws`](Self::join_draws).
+    pub(crate) fn takes_copies(
+        &self,
+        by: &Arc<Uncommitted>,
+        held: &HeldDraws,
+    ) -> Result<bool, Error> {
+        let first = self.join_draws(by, held.types)?;
+        if held.triangles {
+            self.takes_triangles(by)?;
+        }
+        Ok(self.copied_to(by, &held.copied)? || first)
+    }
+
+    /// `by` lets something copy commands to these, draws, that hold `copied`. Answers whether it is
+    /// the first the buffer keeps anything for.
+    ///
+    /// Err: as [`join_draws`](Self::join_draws).
+    fn copied_to(&self, by: &Arc<Uncommitted>, copied: &Copied) -> Result<bool, Error> {
+        let mut copied = copied.clone();
+        if self.inherits {
+            copied.states = [None, None];
+        }
+        if copied.is_empty() {
+            return Ok(false);
+        }
+        let mut states = lock(&self.states);
+        let mut joined = states.copied.as_deref().cloned().unwrap_or_default();
+        if joined.take(&copied) {
+            states.adds(by)?;
+            states.copied = Some(Box::new(joined));
+        }
+        Ok(!self.kept.swap(true, Ordering::Relaxed))
+    }
+
+    /// Checks that commands `range`, draws, each have one pipeline state, theirs or the one a
+    /// function may have copied over it, and that none is a copy of an indexed strip.
+    ///
+    /// Err: [`IndirectCommandsKind::CommandCopies`].
+    pub(crate) fn drawn_alike(&self, range: &Range<u32>) -> Result<(), Error> {
+        if !self.kept() {
+            return Ok(());
+        }
+        let states = lock(&self.states);
+        let Some(copied) = states.copied.as_deref() else {
+            return Ok(());
+        };
+        let of = states.of.get(places(range)).unwrap_or_default();
+        let one = match &copied.states {
+            [None, _] => true,
+            [Some(copied), None] => of.iter().flatten().all(|own| own.is(copied)),
+            [Some(_), Some(_)] => false,
+        };
+        match one && !copied.strips {
+            true => Ok(()),
+            false => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                kind: IndirectCommandsKind::CommandCopies,
+            })),
+        }
     }
 
     /// `by` lets a function write the dispatches that encodes `encoded` of them, for every
@@ -1054,8 +1215,13 @@ impl CommandStates {
         }
         let mut runs: Vec<Run> = Vec::new();
         // Commands with a state of their own and nothing else differ in that alone.
-        let states_alone = states.states_alone();
+        let states_alone = states.states_alone() && states.copied.is_none();
         let encoded = states.encoded.clone();
+        // What a function may have copied over any of them (`drawn_alike`): its state is theirs,
+        // and where one it copied has a barrier each waits for the ones before it.
+        let copied = states.copied.clone();
+        let copied = copied.as_deref();
+        let copied_state = copied.and_then(|copied| copied.states[0].as_ref());
         let dispatches = encoded.as_deref().filter(|encoded| encoded.dispatches());
         let (mut barrier, mut awaits) = (false, false);
         for command in range.clone() {
@@ -1069,6 +1235,8 @@ impl CommandStates {
                 }
             }
             let mut look = states.look(command as usize);
+            look.state = look.state.or(copied_state);
+            look.barrier |= copied.is_some_and(|copied| copied.barrier);
             if !all && look.runs_nothing(self.inherits, dispatches) {
                 barrier |= look.dispatched.is_some() && look.barrier;
                 awaits |= dispatches.is_none();
@@ -1123,10 +1291,10 @@ impl CommandStates {
     ) -> Result<bool, Error> {
         let into = to..to + (range.end - range.start);
         // The records it copies may be ones a function wrote.
-        let (encoded, types) = {
+        let (encoded, types, held) = {
             let mut states = lock(&source.states);
             states.runs_with(by, false);
-            (states.encoded.clone(), states.types)
+            (states.encoded.clone(), states.types, states.copied.clone())
         };
         // One that another command buffer reads at its commit, which may come before this one's.
         if lock(&destination.states).deferred_by_others(by, &into) {
@@ -1138,6 +1306,9 @@ impl CommandStates {
         let mut first = !source.dispatches && destination.join_draws(by, types)?;
         if source.triangles.load(Ordering::Relaxed) {
             destination.takes_triangles(by)?;
+        }
+        if let Some(held) = held {
+            first |= destination.copied_to(by, &held)?;
         }
         if source.kept() || destination.kept() {
             let (of, primitives, strides, barriers, dispatched) = {
@@ -1165,6 +1336,8 @@ impl CommandStates {
                 deferred: Vec::new(),
                 types: Types::default(),
                 encoded: None,
+                copied: None,
+                held: None,
                 running: Vec::new(),
                 sweep_running: SWEEP,
                 gathered: None,

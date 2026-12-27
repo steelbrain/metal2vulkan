@@ -24,11 +24,17 @@
 //! that may be of several run under none: the execution is refused
 //! ([`IndirectCommandsKind::CommandCopies`]).
 //!
+//! A function copies draws so too (`render_command::copy_command`,
+//! [`Written::copies_draws`]): the types, the barriers and the pipeline states of the ones it may
+//! copy go to the buffers it may write, and an execution of commands that may be of several states
+//! is refused ([`CommandStates::drawn_alike`]).
+//!
 //! A draw's primitive type is the one thing of a function's draw that a pipeline is made for: the
 //! types ([`Types`], `RuntimeFact::EncodedDraw`) join a buffer of draws the same way, and an
 //! execution of commands of several draws each under every one, its record's word of the type its
 //! count (`IndirectDrawLayout::draws`).
 //!
+//! [`CommandStates::drawn_alike`]: crate::command_states::CommandStates::drawn_alike
 //! [`CommandStates::join`]: crate::command_states::CommandStates::join
 //! [`CommandStates::reset`]: crate::command_states::CommandStates::reset
 
@@ -38,7 +44,7 @@ use metal2vulkan::metal::PrimitiveType;
 use metal2vulkan::pipeline::RuntimeFact;
 
 use crate::command::Building;
-use crate::command_states::{Dispatched, Uncommitted};
+use crate::command_states::{Dispatched, HeldDraws, Uncommitted};
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
 use crate::indirect::IndirectCommandBuffer;
 use crate::pipeline::ComputePipelineState;
@@ -59,7 +65,7 @@ impl Types {
         };
         for of in PrimitiveType::ALL {
             if primitive_type.is_none_or(|own| own == *of) {
-                self.0 |= 1 << of.as_raw();
+                self.add(*of);
             }
         }
         true
@@ -68,6 +74,11 @@ impl Types {
     /// Both what `self` and what `other` hold.
     pub(crate) fn joined(self, other: Types) -> Types {
         Types(self.0 | other.0)
+    }
+
+    /// Takes `primitive_type` too.
+    pub(crate) fn add(&mut self, primitive_type: PrimitiveType) {
+        self.0 |= 1 << primitive_type.as_raw();
     }
 
     /// Those that are not triangles.
@@ -97,13 +108,15 @@ impl Types {
 #[derive(Clone, Default)]
 pub(crate) struct Written {
     buffers: Vec<IndirectCommandBuffer>,
-    /// The buffers of dispatches the encoder declares read alone.
+    /// The buffers the encoder declares read alone.
     read: Vec<IndirectCommandBuffer>,
     /// Of dispatches; none before the first function that encodes any.
     dispatches: Option<Named>,
     draws: Types,
     /// Whether a kernel copies dispatches.
     copies: bool,
+    /// Whether a function copies draws.
+    copies_draws: bool,
 }
 
 impl Written {
@@ -127,8 +140,8 @@ impl Written {
         self.copied(by)
     }
 
-    /// The encoder that records into `building` declares `commands` read: a kernel may copy its
-    /// dispatches.
+    /// The encoder that records into `building` declares `commands` read: a function may copy its
+    /// commands.
     ///
     /// Err: as [`declare`](Self::declare).
     pub(crate) fn declare_read(
@@ -139,7 +152,7 @@ impl Written {
         if !commands.is_of(building.device.core()) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        if commands.dispatches().is_ok() && !self.read.iter().any(|read| read.is(commands)) {
+        if !self.read.iter().any(|read| read.is(commands)) {
             self.read.push(commands.clone());
             self.copied(building.uncommitted())?;
         }
@@ -173,9 +186,36 @@ impl Written {
         self.copied(building.uncommitted())
     }
 
-    /// Where a kernel copies dispatches, each buffer `by` lets it write takes what the commands of
-    /// each one it may read hold.
+    /// A function the encoder that records into `building` runs copies draws, of any buffer the
+    /// encoder declares to any it declares written.
+    ///
+    /// Err: [`IndirectCommandsKind::UndeclaredCommands`] where it declares no buffer of draws
+    /// written while one lives that holds what no record does ([`Indirect::undeclared_copies`]); as
+    /// [`CommandStates::takes_copies`](crate::command_states::CommandStates::takes_copies).
+    ///
+    /// [`Indirect::undeclared_copies`]: crate::indirect::Indirect::undeclared_copies
+    pub(crate) fn copies_draws(&mut self, building: &mut Building) -> Result<(), Error> {
+        self.copies_draws = true;
+        if !(self.buffers.iter()).any(|commands| commands.check_draws().is_ok()) {
+            let indirect = building.device.core().indirect.as_ref();
+            return indirect.map_or(Ok(()), |indirect| indirect.undeclared_copies());
+        }
+        self.copied(building.uncommitted())
+    }
+
+    /// Where a function copies commands, each buffer `by` lets it write takes what the commands of
+    /// each one of their kind it may read hold.
     fn copied(&self, by: &Arc<Uncommitted>) -> Result<(), Error> {
+        if self.copies_draws {
+            let draws = |of: &&IndirectCommandBuffer| of.check_draws().is_ok();
+            let mut held = HeldDraws::default();
+            for commands in self.buffers.iter().chain(&self.read).filter(draws) {
+                held.join(&commands.states().draws_copied_from(by));
+            }
+            for commands in self.buffers.iter().filter(draws) {
+                commands.keeps(commands.states().takes_copies(by, &held)?);
+            }
+        }
         if !self.copies {
             return Ok(());
         }

@@ -994,8 +994,7 @@ pub(crate) struct Interface {
     pub(crate) constexprs: Vec<(usize, CombinedSampler)>,
     /// Whether the kernel reads through an address that is not one of its bound slots.
     pub(crate) reads_unbound: bool,
-    /// Whether the kernel copies render commands (`RuntimeFact::CommandCopies`), which each
-    /// dispatch looks at (`Indirect::no_command_copies`).
+    /// Whether the kernel copies render commands (`RuntimeFact::CommandCopies`).
     pub(crate) copies_commands: bool,
     /// Whether the kernel copies dispatches (`RuntimeFact::DispatchCopies`).
     pub(crate) copies_dispatches: bool,

@@ -5377,7 +5377,8 @@ impl RenderCommandEncoder {
     ///
     /// An indirect command buffer's records are kept and declare no access, as a heap's block
     /// ([`use_heap`](Self::use_heap)). One declared with a usage that writes takes the primitive
-    /// types of the draws the encoder's functions encode, for every execution encoded after it, as
+    /// types of the draws the encoder's functions encode, and what the CPU set of the commands they
+    /// may copy, for every execution encoded after it, as
     /// [`ComputeCommandEncoder::use_resource`](crate::ComputeCommandEncoder::use_resource) says.
     ///
     /// A texture of `Memoryless` storage, of any usage, declares nothing, answers `Ok`, and fails
@@ -5395,8 +5396,10 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         let building = recording(&mut self.building);
         if let Resource::IndirectCommandBuffer(commands) = resource {
-            if usage.access().is_some_and(|access| access.writes()) {
-                (self.declared.all.commands_written()).declare(building, commands)?;
+            let written = self.declared.all.commands_written();
+            match usage.access().is_some_and(|access| access.writes()) {
+                true => written.declare(building, commands)?,
+                false => written.declare_read(building, commands)?,
             }
         }
         let declared = &mut self.declared;
@@ -6253,7 +6256,7 @@ impl RenderCommandEncoder {
         // enable to the colour aspect, and every other draw to none.
         let looped = reads.as_ref().is_some_and(|reads| reads.looped);
         if !self.facts.held {
-            let holds = !executes && !draws.copies_commands;
+            let holds = !executes;
             self.check_facts(binds)?;
             self.facts.held = holds;
         }
@@ -7028,11 +7031,10 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let draws = &state.inner.compiled.draws;
-        // Looked at by each draw of a state that copies commands, which never holds its facts, and
-        // once for one that encodes draws.
+        // Once for a state that copies commands or encodes draws.
         if draws.reaches_commands {
             let building = self.building.as_deref_mut();
-            reached_commands(draws, &self.core, building, &mut self.declared.all)?;
+            reached_commands(draws, building, &mut self.declared.all)?;
         }
         if let Some(building) = self.building.as_deref_mut() {
             building.last_draw.vertex = None;
@@ -7677,6 +7679,7 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         buffer.check_range(self.building().device.core(), &range)?;
         buffer.check_draws()?;
+        buffer.states().drawn_alike(&range)?;
         let sequences = range.end - range.start;
         let runs = (buffer.states()).runs(self.building().uncommitted(), range);
         self.keep_indices(&runs);
@@ -7822,6 +7825,7 @@ impl RenderCommandEncoder {
             return Ok(());
         }
         let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
+        buffer.states().drawn_alike(&(0..buffer.size()))?;
         // The parts of every run first, so that the rendering ends once for all their counts.
         let runs = (buffer.states()).runs(self.building().uncommitted(), 0..buffer.size());
         self.keep_indices(&runs);
@@ -10600,27 +10604,29 @@ fn patch_reads<'a>(
     Ok([reads.patches, reads.control_points])
 }
 
-/// What each find of the facts of a draw asks of `draws`' functions, which copy render commands or
-/// encode draws: whether they may copy them, and that the types they name go to each buffer the
-/// encoder declares written, once for the state: a buffer declared later takes them as it is.
+/// What the find of the facts of a draw gives the buffers the encoder declares written, where
+/// `draws`' functions copy render commands or encode draws: what the commands they may copy hold,
+/// and the types of the draws they encode, once for the state. A buffer declared later takes them as
+/// it is.
 ///
-/// Err: as [`Indirect::no_command_copies`](crate::indirect::Indirect::no_command_copies) and
+/// Err: as [`Written::copies_draws`](crate::command_functions::Written::copies_draws) and
 /// [`Written::encode`](crate::command_functions::Written::encode).
 #[inline(never)]
 fn reached_commands(
     draws: &Draws,
-    core: &Core,
     building: Option<&mut Building>,
     declared: &mut DeclaredResources,
 ) -> Result<(), Error> {
-    if let (true, Some(indirect)) = (draws.copies_commands, &core.indirect) {
-        indirect.no_command_copies()?;
+    let Some(building) = building else {
+        return Ok(());
+    };
+    let written = declared.commands_written();
+    if draws.copies_commands {
+        written.copies_draws(building)?;
     }
-    match building {
-        Some(building) if !draws.encodes.is_empty() => {
-            (declared.commands_written()).encode(building, None, draws.encodes)
-        }
-        _ => Ok(()),
+    match draws.encodes.is_empty() {
+        true => Ok(()),
+        false => written.encode(building, None, draws.encodes),
     }
 }
 

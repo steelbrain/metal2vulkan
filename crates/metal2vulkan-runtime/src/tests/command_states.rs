@@ -9,6 +9,7 @@ use metal2vulkan::pipeline::{IndirectDrawLayout, RuntimeFact};
 use crate::command_functions::Types;
 use crate::command_records::{CommandRecords, RecordedDraw};
 use crate::command_states::{CommandStates, Primitives, StripIndices, Uncommitted};
+use crate::error::{Error, Gap, IndirectCommandsKind};
 use crate::indirect::{CommandDraws, IndirectCommandType, Records};
 
 /// The types of a function's draws that name `each`.
@@ -84,6 +85,79 @@ fn a_run_s_types_are_the_cpu_s_and_the_functions() {
     drop(by);
     states.reset(0..4);
     assert_eq!(runs(), [(0..4, vec![Triangle])]);
+}
+
+/// What a function copies of commands goes to the buffer it writes: the types and the barrier of
+/// the ones it may copy, for each of its commands; a copy of an indexed strip is executed under no
+/// index buffer, so it is refused; and a reset of every command takes the copies back.
+#[test]
+fn a_function_s_copies_take_what_the_cpu_set() {
+    use PrimitiveType::{Point, Triangle, TriangleStrip};
+    let (from, into) = (CommandStates::new(4, true), CommandStates::new(2, true));
+    let by = Uncommitted::of(0);
+    let copy = || into.takes_copies(&by, &from.draws_copied_from(&by));
+    let types = || {
+        let runs = into.runs(&by, 0..2);
+        (runs.iter())
+            .map(|run| {
+                let several: Vec<_> = run.types().iter().map(|of| of.primitive_type).collect();
+                (run.commands.clone(), run.barrier, several)
+            })
+            .collect::<Vec<_>>()
+    };
+    let none = Primitives::new(Triangle);
+    assert!(matches!(
+        from.set_primitives((3, 4), none.clone()),
+        Ok(false)
+    ));
+    assert!(matches!(copy(), Ok(false)), "nothing beside the records");
+    assert!(!into.kept(), "a copy of triangles is kept nowhere");
+    assert_eq!(types(), [(0..2, false, vec![])]);
+
+    assert!(from.set_primitives((1, 4), Primitives::new(Point)).is_err());
+    drop(by);
+    let by = Uncommitted::of(0);
+    let copy = || into.takes_copies(&by, &from.draws_copied_from(&by));
+    assert!(from.set_primitives((1, 4), Primitives::new(Point)).is_ok());
+    assert!(matches!(copy(), Ok(true)), "the first thing it keeps");
+    let two = into.runs(&by, 0..2);
+    let several = |run: &crate::command_states::Run| -> Vec<_> {
+        run.types().iter().map(|of| of.primitive_type).collect()
+    };
+    assert_eq!(
+        two.iter().map(several).collect::<Vec<_>>(),
+        [vec![Triangle, Point]]
+    );
+    assert!(into.drawn_alike(&(0..2)).is_ok());
+    drop(by);
+
+    let by = Uncommitted::of(0);
+    let copy = || into.takes_copies(&by, &from.draws_copied_from(&by));
+    assert!(from.set_barrier((2, 4), true).is_ok());
+    assert!(copy().is_ok());
+    let waits = into.runs(&by, 0..2);
+    let barriers: Vec<_> = (waits.iter())
+        .map(|run| (run.commands.clone(), run.barrier))
+        .collect();
+    assert_eq!(barriers, [(0..1, true), (1..2, true)]);
+    drop(by);
+
+    let by = Uncommitted::of(0);
+    let strip = Primitives {
+        indices: Some(StripIndices::of(IndexType::UInt16, Weak::new(), 0).0),
+        ..Primitives::new(TriangleStrip)
+    };
+    assert!(from.set_primitives((0, 4), strip).is_ok());
+    assert!((into.takes_copies(&by, &from.draws_copied_from(&by))).is_ok());
+    assert!(matches!(
+        into.drawn_alike(&(1..2)),
+        Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+            kind: IndirectCommandsKind::CommandCopies
+        }))
+    ));
+    drop(by);
+    into.reset(0..2);
+    assert!(into.drawn_alike(&(0..2)).is_ok(), "after a reset");
 }
 
 /// A command read back names the type its record does and the strides it was bound with, whatever
@@ -604,8 +678,8 @@ mod on_device {
     /// inherits the encoder's; one made without `supportIndirectCommandBuffers`; another state
     /// than a command has while a command buffer not yet committed executes it, where the same one
     /// is taken and any is once the command buffer is committed or let go; a copy between a buffer
-    /// that inherits and one that does not; and a function's copy of commands while a buffer of
-    /// such commands lives, which runs once it is gone.
+    /// that inherits and one that does not; a function's copy by an encoder that declares no buffer,
+    /// while commands with a state live; and an execution of copies of commands of two states.
     #[test]
     fn every_device_refuses_a_command_s_state_by_its_cause() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
@@ -687,18 +761,17 @@ mod on_device {
             }
             blit.end_encoding();
             ran(name, &command_buffer);
-            // A function's copy: each dispatch looks, the second of one encoder too.
+            // A function's copy of commands of two states: an encoder that declares no buffer is
+            // refused it while such commands live, and one that does takes it; which of the states
+            // a command has then only the GPU knows, so an execution of any is refused.
+            set(name, &commands, &states, &[0, 1, 0, 1]);
             let copy = kernel(name, &device, &copier, "icb_copies_render");
-            let into = ok(
-                name,
-                device.new_indirect_command_buffer(&descriptor(3, 1), N),
-            );
+            let into = ok(name, device.new_indirect_command_buffer(&own(), N));
             let mut ids = into.gpu_resource_id().to_le_bytes().to_vec();
-            ids.extend(inheriting.gpu_resource_id().to_le_bytes());
+            ids.extend(commands.gpu_resource_id().to_le_bytes());
             let mut buffers = Buffers::new(&device);
             let ids = buffers.of(&device, &ids);
             let copies = buffers.of(&device, &words(&[0, 1]));
-            let mut own_ones = Some(commands);
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut e = ok(
                 name,
@@ -707,24 +780,44 @@ mod on_device {
             ok(name, e.set_compute_pipeline_state(&copy));
             ok(name, e.set_buffer(Some(&ids), 0, 0));
             ok(name, e.set_buffer(Some(&copies), 0, 1));
+            let one = [1, 1, 1];
+            refused(
+                e.dispatch_threads(one, one),
+                IndirectCommandsKind::UndeclaredCommands,
+                "a function's copy, no buffer declared, while own states live",
+            );
             for (commands, usage) in [
-                (&inheriting, ResourceUsage::READ),
+                (&commands, ResourceUsage::READ),
                 (&into, ResourceUsage::WRITE),
             ] {
-                ok(
-                    name,
-                    e.use_resource(Resource::IndirectCommandBuffer(commands), usage),
-                );
+                let used = Resource::IndirectCommandBuffer(commands);
+                ok(name, e.use_resource(used, usage));
             }
-            let mut dispatch = || e.dispatch_threads([1, 1, 1], [1, 1, 1]);
-            let kind = IndirectCommandsKind::CommandCopies;
-            refused(dispatch(), kind, "a function's copy while own states live");
-            own_ones.take();
-            ok(name, dispatch());
-            let again = ok(name, device.new_indirect_command_buffer(&own(), 1));
-            refused(dispatch(), kind, "the next dispatch, with one alive again");
-            drop(again);
-            ok(name, dispatch());
+            ok(name, e.dispatch_threads(one, one));
+            e.end_encoding();
+            let mut e = ok(
+                name,
+                command_buffer.render_command_encoder(&pass(&color, None)),
+            );
+            refused(
+                e.execute_commands_in_buffer(&into, 0..1),
+                IndirectCommandsKind::CommandCopies,
+                "commands that may be of either state",
+            );
+            e.end_encoding();
+            ran(name, &command_buffer);
+            drop(command_buffer);
+            // A reset of every command, once nothing may write them, takes the copies back.
+            ok(name, into.reset(0..N));
+            ok(name, into.indirect_render_command(0))
+                .set_render_pipeline_state(&states[1])
+                .expect("a state");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = ok(
+                name,
+                command_buffer.render_command_encoder(&pass(&color, None)),
+            );
+            ok(name, e.execute_commands_in_buffer(&into, 0..1));
             e.end_encoding();
             ran(name, &command_buffer);
             println!("{name}: a command's own state is refused by its cause");
@@ -1288,7 +1381,7 @@ mod on_device {
     /// What of a command's primitive type and strides is refused, each by its cause: another type
     /// while a command buffer not yet committed executes the command, where the same one is taken,
     /// and lines are beside writes the CPU declared of the buffer; a function's copy of commands
-    /// while the buffer lives; and a stride on a command of a buffer made without support for one.
+    /// while the buffer lives, by an encoder that declares none; and a stride on a command of a buffer made without support for one.
     #[test]
     fn every_device_refuses_a_command_s_primitive_type_by_its_cause() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
@@ -1328,16 +1421,16 @@ mod on_device {
                 );
                 ok(name, write(&mut e));
                 ok(name, draw(1, PrimitiveType::Triangle));
-                ok(name, indirect.no_command_copies());
+                ok(name, indirect.undeclared_copies());
                 ok(name, draw(1, PrimitiveType::Line));
                 e.end_encoding();
                 ran(name, &command_buffer);
             }
             encode_band(name, &commands, &s, 1);
             refused(
-                indirect.no_command_copies(),
-                IndirectCommandsKind::CommandCopies,
-                "a function's copy beside lines",
+                indirect.undeclared_copies(),
+                IndirectCommandsKind::UndeclaredCommands,
+                "a function's copy beside lines, no buffer declared",
             );
             {
                 let command_buffer = queue.command_buffer().expect("a command buffer");

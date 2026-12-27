@@ -11102,11 +11102,15 @@ of the record's address, on every device: no extension, and no kernel beside the
   GPU reaches them. Two command
   buffers of which one copies commands and the other executes the copies are taken to run in the
   order they were encoded in.
-- A function that copies render commands (`render_command::copy_command`) is refused at its dispatch
-  or draw while an indirect command buffer lives on the device whose commands set their own state, or
-  that ever held one of a barrier or, by the CPU or by a function, of another primitive type than
-  triangles (`IndirectCommandsKind::CommandCopies`), whichever buffers it copies between: those are the
-  CPU's, and which command it copies only the GPU reads.
+- A function that copies render commands (`render_command::copy_command`) leaves out what no record
+  holds of them: the pipeline state, the primitive type and the barrier the CPU set. The runtime takes
+  those from the buffers the function's encoder declares (`useResource:usage:`): the ones it declares
+  written may then hold any command of the ones it declares. Copies of commands of several pipeline
+  states between them, the ones copied over included, are refused where they are executed or copied out
+  (`IndirectCommandsKind::CommandCopies`), as are copies of an indexed strip; where one of the commands
+  has a barrier, every command that may be a copy waits for the ones before it. An encoder that declares
+  no buffer of draws written is refused the function (`UndeclaredCommands`) while an indirect command
+  buffer lives on the device whose commands hold any of these.
 - A function's `draw_indexed_primitives` of a strip, or of a primitive type it finds as it runs, is
   the translator's refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). A strip
   restarts at the all-ones index of its index type, which the drivers here take from the last

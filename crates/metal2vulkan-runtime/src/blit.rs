@@ -1778,6 +1778,7 @@ impl BlitCommandEncoder {
             copies.map(|(first, into, size)| buffer_to_buffer(from, first, to, into, size, false));
         let [of_records, of_strips] = copies;
         let copies = [of_records?, of_strips?];
+        commands.states().drawn_alike(&range)?;
         let runs = (commands.states()).snapshot(building.uncommitted(), range.clone());
         for dispatches in runs.iter().filter_map(|run| run.dispatches()) {
             if let Some(encoded) = dispatches.encoded.as_deref() {

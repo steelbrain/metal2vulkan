@@ -637,8 +637,8 @@ pub(crate) struct Draws {
     /// runtime does not take, would ask it of their pass too: the vertex stage's time would else
     /// hold no wait for the passes before.
     pub(crate) early: Option<Early>,
-    /// Whether a function copies render commands (`RuntimeFact::CommandCopies`), which each draw
-    /// looks at (`Indirect::no_command_copies`).
+    /// Whether a function copies render commands (`RuntimeFact::CommandCopies`): what they hold goes
+    /// to the buffers it may write (`crate::command_functions`).
     pub(crate) copies_commands: bool,
     /// The primitive types of the draws its functions encode, which each draw joins to the buffers
     /// they may write (`crate::command_functions`); none where they encode none.
@@ -2294,9 +2294,7 @@ fn draws(
             // A fragment function's stencil output on a device without stencil export, which each
             // draw takes by bits through its push field (`Draws::stencil_bit`).
             RuntimeFact::StencilBitDraws => {}
-            // A copy of a render command, which leaves out the pipeline state of a command that
-            // sets its own: refused at the draw while such a command lives
-            // (`Draws::copies_commands`).
+            // A copy of a render command (`Draws::copies_commands`).
             RuntimeFact::CommandCopies => {}
             // What a function encodes of draws that no record holds (`Draws::encodes`).
             fact if encodes.state(fact) => {}
@@ -2691,7 +2689,6 @@ fn draws(
     draws.lasts = !(draws.patches
         || draws.first_instance_zero
         || draws.pushes_levels
-        || draws.copies_commands
         || draws.stencil_bit.is_some());
     draws.plain = draws.lasts
         && draws.fetched.is_empty()
