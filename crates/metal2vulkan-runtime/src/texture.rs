@@ -1979,6 +1979,9 @@ enum Under {
     Buffer {
         _buffer: Arc<BufferInner>,
         _import: Option<Arc<Block>>,
+        /// The other API's queue family, where each submission that uses the block hands it over,
+        /// and the image over its bytes with it (`crate::handed`).
+        family: Option<u32>,
     },
     /// A surface plane's image in place ([`Device::new_exported_surface`]): the opaque
     /// handle's allocation it is bound in, or none for a dma-buf's plane on its own import; or
@@ -2254,7 +2257,13 @@ impl Image {
     pub(crate) fn handed(&self, family: u32, acquire: bool) -> vk::ImageMemoryBarrier2<'static> {
         let (stage, access) = crate::handed::masks(acquire);
         let other = match self._under {
-            Some(Under::Surface { family, .. }) => family,
+            Some(
+                Under::Surface { family, .. }
+                | Under::Buffer {
+                    family: Some(family),
+                    ..
+                },
+            ) => family,
             _ => vk::QUEUE_FAMILY_EXTERNAL,
         };
         let barrier = vk::ImageMemoryBarrier2::default()
@@ -2309,7 +2318,7 @@ impl Image {
     pub(crate) fn homing(&self) -> Option<Homing> {
         // A surface's plane is moved, where it owes a move, by its making's command buffer
         // ([`making_move`](Self::making_move)).
-        if self.surface() || self.homed.swap(true, Ordering::Relaxed) {
+        if self.shared() || self.homed.swap(true, Ordering::Relaxed) {
             return None;
         }
         // A drawable's image moves home at each acquire: from the present layout after a present.
@@ -2462,7 +2471,7 @@ impl Image {
         let in_place = self.first == vk::ImageLayout::PREINITIALIZED || self.imported.is_some();
         let unified =
             self.core.capabilities.unified_layouts && self.home == vk::ImageLayout::GENERAL;
-        match in_place || self.surface() || unified {
+        match in_place || self.shared() || unified {
             true => self.home,
             false => transfer,
         }
@@ -2478,6 +2487,20 @@ impl Image {
     /// stays in the general layout through every copy, as the other API reads its bytes linearly.
     pub(crate) fn surface(&self) -> bool {
         matches!(self._under, Some(Under::Surface { .. }))
+    }
+
+    /// Whether another API shares its memory, which each submission that uses it hands over with it
+    /// in the general layout ([`handed`](Self::handed)): a surface's plane, and an image in place
+    /// over a dma-buf of a device's own memory (`crate::import`).
+    pub(crate) fn shared(&self) -> bool {
+        self.surface()
+            || matches!(
+                self._under,
+                Some(Under::Buffer {
+                    family: Some(_),
+                    ..
+                })
+            )
     }
 
     /// Whether its textures read it as an attachment through the attachment feedback loop: it has
@@ -3884,6 +3907,7 @@ impl Device {
                 let under = Under::Buffer {
                     _buffer: Arc::clone(buffer.object()),
                     _import: ground.import.clone().filter(|_| bound),
+                    family: ground.family,
                 };
                 (over.bind, Some(under))
             }
@@ -5208,6 +5232,8 @@ struct Ground {
     /// made, and the fd it holds of the dma-buf ([`dma_buf_fd`]).
     import: Option<Arc<Block>>,
     dma_buf: Option<i32>,
+    /// The queue family of the other API that shares those bytes (`Memory::handed_family`).
+    family: Option<u32>,
 }
 
 impl Ground {
@@ -5248,6 +5274,7 @@ impl Ground {
             memory_types: 1 << memory_type,
             dma_buf: import.as_deref().and_then(dma_buf_fd),
             import,
+            family: memory.handed_family(),
         }
     }
 
@@ -5273,6 +5300,7 @@ impl Ground {
             memory_types,
             import: None,
             dma_buf: None,
+            family: None,
         })
     }
 }
@@ -9116,7 +9144,7 @@ impl TextureInner {
     /// which each `vkQueueSubmit2` part that reaches it hands over at its start and its end
     /// ([`Image::handed`], `crate::handed`): read from its fields, with no count taken.
     pub(crate) fn handed_image(&self) -> Option<&Arc<Image>> {
-        self.image_of().filter(|image| image.surface())
+        self.image_of().filter(|image| image.shared())
     }
 
     /// The exported block of the buffer it lies over, where it is a texture over a buffer in one,

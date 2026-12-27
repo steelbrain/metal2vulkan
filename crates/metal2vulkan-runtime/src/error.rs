@@ -262,12 +262,13 @@ pub enum Refusal {
         /// The block named.
         block: BlockId,
     },
-    /// A call about another API's access of a block that is not exported: the mark of its writes
-    /// ([`Block::external_writes_done`](crate::Block::external_writes_done)) or the wait for the
-    /// block's making ([`Block::wait_until_ready`](crate::Block::wait_until_ready)). Metal has no
-    /// counterpart.
+    /// A call about another API's access of a block no other API shares: the mark of its writes
+    /// ([`Block::external_writes_done`](crate::Block::external_writes_done)) on one neither
+    /// exported nor over a dma-buf of a device's own memory, or the wait for the block's making
+    /// ([`Block::wait_until_ready`](crate::Block::wait_until_ready)) on one that is not exported.
+    /// Metal has no counterpart.
     ///
-    /// Basis: ours (only an exported block's memory is another API's to write or read).
+    /// Basis: ours (only memory another API shares is its to write or read).
     NotExported {
         /// The block named.
         block: BlockId,

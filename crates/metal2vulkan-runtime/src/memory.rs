@@ -788,23 +788,28 @@ impl Memory {
         }
     }
 
-    /// Whether no host write reaches its bytes: a Private block of the pool, whose allocation
-    /// the runtime never maps (it maps the Shared allocations alone) and whose memory no public
-    /// call names ([`BlockInfo::contents`] and [`AllocationInfo::contents`] are `None` for it, as
+    /// Whether no host write reaches its bytes: a Private block of the pool, whose allocation the
+    /// runtime never maps (it maps the Shared allocations alone) and whose memory no public call
+    /// names ([`BlockInfo::contents`] and [`AllocationInfo::contents`] are `None` for it, as
     /// `Buffer::contents` is for a buffer in it, and [`crate::RawDevice`] holds no memory), or an
     /// exported block, Private and never mapped, whose other API's writes the consumer marks
-    /// (`crate::Block::external_writes_done`). Not an import, whose memory the consumer brought
-    /// and writes.
+    /// (`crate::Block::external_writes_done`), or an import of a dma-buf of a device's own memory,
+    /// marked the same way (`crate::import`). Not a Shared import, whose memory the consumer
+    /// brought and writes.
     pub(crate) fn host_unwritten(&self) -> bool {
-        self.class == MemoryClass::Private && (self.own.is_none() || self.exported())
+        self.class == MemoryClass::Private
     }
 
-    /// The other API's queue family, where another API shares the memory and each submission
-    /// part that uses it hands it over (`crate::handed`): an exported block's. `None` for every
-    /// other block, an import of another API's memory among them.
+    /// The other API's queue family, where another API shares the memory and each submission part
+    /// that uses it hands it over (`crate::handed`): an exported block's, and that of an import of
+    /// a dma-buf of a device's own memory, the foreign one. `None` for every other block, an import
+    /// of the consumer's pages among them.
     pub(crate) fn handed_family(&self) -> Option<u32> {
         match self.own {
             Some(Own::Export { handle, .. }) => Some(handle.family()),
+            Some(_) if self.imported() && self.class == MemoryClass::Private => {
+                Some(vk::QUEUE_FAMILY_FOREIGN_EXT)
+            }
             _ => None,
         }
     }
@@ -5011,7 +5016,14 @@ pub(crate) unsafe fn import(
         buffer,
         address,
         mapping,
-        ..Memory::own(core, MemoryClass::Shared, block_len, numbers, index, own)
+        ..Memory::own(
+            core,
+            core.imports.class(index),
+            block_len,
+            numbers,
+            index,
+            own,
+        )
     })
 }
 
@@ -5168,7 +5180,7 @@ pub(crate) fn sparse_block(
         // SAFETY: the buffer has device-address usage, and it is sparse. Its addresses run over
         // its whole size (`VUID-VkDeviceAddress-size-11364`), across its imports.
         address: unsafe { address_of(core, buffer) },
-        ..Memory::own(core, MemoryClass::Shared, len, numbers, index, own)
+        ..Memory::own(core, core.imports.class(index), len, numbers, index, own)
     };
     beneath_block(core, memory, (imports, index, bind), dma_buf, release)
 }

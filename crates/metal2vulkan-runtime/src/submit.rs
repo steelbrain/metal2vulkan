@@ -4684,7 +4684,7 @@ fn submit(
     for upload in &uploads {
         for held in upload.held.iter() {
             let item = match held {
-                Held::Texture(image) if image.surface() => Handed::Image(Arc::clone(image)),
+                Held::Texture(image) if image.shared() => Handed::Image(Arc::clone(image)),
                 Held::Block(block) if block.memory.handed_family().is_some() => {
                     Handed::Block(Arc::clone(block))
                 }

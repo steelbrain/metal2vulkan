@@ -14,7 +14,7 @@ use crate::device::Device;
 use crate::error::{Error, Limit, Refusal};
 use crate::floor;
 use crate::handed::Handed;
-use crate::memory::{self, Own};
+use crate::memory;
 use ash::vk;
 use std::ffi::CStr;
 use std::sync::Arc;
@@ -276,7 +276,8 @@ impl Device {
 
 impl Block {
     /// No Metal counterpart: the other API's writes into this exported block
-    /// ([`Device::new_exported_block`]) are done, and the runtime's commands may now read them.
+    /// ([`Device::new_exported_block`]), or into this block over a dma-buf of a device's own memory
+    /// (`Device::import_dma_buf`, on Unix), are done, and the runtime's commands may now read them.
     /// The consumer calls it once the other API's work that wrote the block has completed (its
     /// own wait on the decoder, for one), and before it commits the command buffers that read
     /// what it wrote.
@@ -290,11 +291,11 @@ impl Block {
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)) takes the block's bytes again
     /// before its next use.
     ///
-    /// Err: [`Refusal::NotExported`] for a block that is not exported;
+    /// Err: [`Refusal::NotExported`] for a block that is neither;
     /// [`Error::Quiesced`].
     pub fn external_writes_done(&self) -> Result<(), Error> {
         let (core, block) = self.held()?;
-        if !matches!(block.memory.own, Some(Own::Export { .. })) {
+        if block.memory.handed_family().is_none() {
             return Err(Error::Refused(Refusal::NotExported { block: self.id }));
         }
         // The other API's writes change the bytes of the textures over the block

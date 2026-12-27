@@ -1107,8 +1107,10 @@ consumer's.
   for where such an import lives. Where it is a host-visible, host-coherent type the requirements
   list, the import takes it. Where it is device-local, the import takes the first type the query
   offers that the requirements list and that is device-local, host-visible and host-coherent, in
-  that first type's own heap. Anything else is refused. A device whose Shared type is not
-  host-coherent (Shared memory's coherence) refuses every dma-buf with `Limit::ImportCoherence`,
+  that first type's own heap. A dma-buf of a device's own memory is the one other case (Device
+  memory, below). Anything else is refused. A device whose Shared type is not
+  host-coherent (Shared memory's coherence) refuses every other dma-buf with
+  `Limit::ImportCoherence`,
   whatever its query offers; anything else is `Limit::ImportType`; nothing is imported after
   either. It takes the fd (the consumer's
   dup): after `Ok` the driver owns it; after a refusal or a failed query the runtime closes it, as
@@ -1164,6 +1166,22 @@ alone on a UHD 630 (Intel's Windows driver 101.2140): CPU and GPU writes to byte
 the import, and no CPU write was lost at the pointer's query, while the import lived, used and
 idle, or at its free. Under Linux the same program lost no write, CPU or GPU, on a Radeon 780M
 (RADV) or an RTX 2080 (NVIDIA 620.85.02).
+
+Device memory: a dma-buf of memory the host does not map, as a video decoder's driver exports its
+pictures, offers only device-local types that are not host-visible, and `import_dma_buf` and
+`import_dma_bufs` take the first of them, on a device with `VK_EXT_queue_family_foreign`, whether or
+not its Shared type is host-coherent. Its block is `MemoryClass::Private`, so its buffers and
+textures are Private, and a zeroed buffer in it is zeroed by a GPU fill. Another API writes it, so
+each `vkQueueSubmit2` part that uses it acquires it from `VK_QUEUE_FAMILY_FOREIGN_EXT` and releases
+it after, a texture in place over it with it (`Metrics::external_acquires`,
+`Metrics::external_releases`), as an exported block's does. The consumer orders the two sides: the
+runtime waits for no work of the other API, and reads no fence the dma-buf carries. It commits the
+command buffers that read a picture once the decoder has completed it, after
+`Block::external_writes_done()`, and has the decoder write the picture again once they have
+completed. The bytes are read as they lie, so the consumer asks the decoder for a linear layout and
+names its offsets and pitches. A type with no property flag beside those counts for nothing, as
+NVIDIA's Linux driver offers one for every dma-buf. Where the query offers any other type, the
+memory is imported by the rule for the consumer's pages, or refused (`Limit::ImportType`).
 
 Padding: the memory a guest names seldom ends at a multiple of the granule, so the calls for
 dma-bufs take the block's own `length` apart from the dma-bufs' bytes. The bytes past it, fewer than

@@ -2,16 +2,18 @@
 //! (`crate::submit::Part`): a Direct3D 11 plane's image (`Device::import_d3d11_surface`, on
 //! Windows), an exported surface's plane in place
 //! ([`Device::new_exported_surface`](crate::Device::new_exported_surface)), and an exported block
-//! ([`Device::new_exported_block`](crate::Device::new_exported_block)), a copy-form surface's
-//! among them. Each part acquires every one it uses from the other API's queue family at its head
-//! and releases it to that family at its end, so the other API owns the memory between rt's
-//! submissions. Memory rt exported is also released once at its making, after an image's first
-//! move within the runtime's queue family ([`moves`]), so that each release and acquire of an
-//! image names the general layout, in a command buffer at the head of the submission that takes
-//! the make's upload
-//! ([`Work::create`](crate::submit::Work::create)): every acquire of it has a release before it
-//! (`VUID-vkQueueSubmit2-commandBuffer-03879`). A Direct3D 11 plane is Direct3D 11's from its
-//! making, the import's documented case (section 12.10.1, Table 17).
+//! ([`Device::new_exported_block`](crate::Device::new_exported_block)), a copy-form surface's among
+//! them, and a block over a dma-buf of a device's own memory (`Device::import_dma_buf`, on Unix),
+//! with the images that lie over its bytes in place. Each part acquires every one it uses from the
+//! other API's queue family at its head and releases it to that family at its end, so the other API
+//! owns the memory between rt's submissions. Memory rt exported is also released once at its
+//! making, after an image's first move within the runtime's queue family ([`moves`]), so that each
+//! release and acquire of an image names the general layout, in a command buffer at the head of the
+//! submission that takes the make's upload ([`Work::create`](crate::submit::Work::create)): every
+//! acquire of it has a release before it (`VUID-vkQueueSubmit2-commandBuffer-03879`). A Direct3D 11
+//! plane is Direct3D 11's from its making, the import's documented case (section 12.10.1, Table
+//! 17), and so is a dma-buf of a device's own memory its exporter's: the first submission that uses
+//! it acquires it.
 //!
 //! An exported surface in place is one memory that its planes' images alias
 //! ([`Aliases`]): a part that hands one of them over hands over each of them that lives, as
