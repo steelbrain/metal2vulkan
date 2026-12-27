@@ -9,10 +9,11 @@
 //! no getter.
 
 use super::{waited_for, RtSide, WAIT};
-use crate::case::{Answer, Failure, Handle};
+use crate::case::{Answer, Failure, Handle, Side};
 use crate::compute_pass::{
     ComputePass, ComputePassOutcome, ComputeStep, Dispatching, PassResource,
 };
+use crate::render::let_go;
 use crate::transcript::{Negative, Value};
 use metal2vulkan_runtime as rt;
 
@@ -72,6 +73,8 @@ impl RtSide<'_> {
         step: &ComputeStep,
     ) -> Answer<()> {
         match step {
+            // The pass's own ([`encode_compute_pass`](Self::encode_compute_pass)).
+            ComputeStep::NewTexture { .. } => Ok(()),
             ComputeStep::Pipeline(state) => {
                 (encoder.set_compute_pipeline_state(self.held_pipeline(*state)?)).map_err(of_rt)
             }
@@ -271,7 +274,7 @@ impl RtSide<'_> {
 
     /// One compute encoder of `command_buffer` with `pass`'s steps, ended: what each step refused.
     pub(super) fn encode_compute_pass(
-        &self,
+        &mut self,
         command_buffer: &rt::CommandBuffer,
         pass: &ComputePass<'_>,
     ) -> Answer<Vec<Option<Failure>>> {
@@ -281,7 +284,12 @@ impl RtSide<'_> {
         }))
         .map_err(of_rt)?;
         let refused = (pass.steps.iter())
-            .map(|step| self.compute_step(&mut encoder, step).err())
+            .map(|step| match step {
+                ComputeStep::NewTexture { spec, texture } => (self.target(spec))
+                    .and_then(|_| let_go(&mut self.textures, *texture).map(drop))
+                    .err(),
+                step => self.compute_step(&mut encoder, step).err(),
+            })
             .collect();
         encoder.end_encoding();
         Ok(refused)

@@ -4,7 +4,8 @@
 use crate::case::Handle;
 use crate::compute_pass::PassResource;
 use crate::render::{
-    BlendColorChannels, DepthBiasValues, LodClamp, ScissorBox, StepResource, ViewportRect,
+    BlendColorChannels, DepthBiasValues, LodClamp, ScissorBox, StepResource, TargetSpec,
+    ViewportRect,
 };
 use crate::sparse_mapping::{MappingMode, TileRect};
 use crate::values::{StoreAction, VisibilityResultMode};
@@ -122,6 +123,12 @@ own_words!(
     ViewportRect,
     TileRect
 );
+
+impl Words for Box<TargetSpec> {
+    fn words(&self, out: &mut Vec<u8>) {
+        out.extend(TargetSpec::words(self));
+    }
+}
 
 impl<T: Words, const N: usize> Words for [T; N] {
     fn words(&self, out: &mut Vec<u8>) {

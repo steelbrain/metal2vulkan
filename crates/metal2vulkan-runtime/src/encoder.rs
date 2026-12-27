@@ -132,12 +132,17 @@ pub(crate) fn check_usage(
 ) -> Result<(), Error> {
     match texture.uses().contains(asked) {
         true => Ok(()),
-        false => Err(Error::Refused(Refusal::TextureUsageAtSlot {
-            stage,
-            index,
-            usage: texture.metal_usage(),
-        })),
+        false => Err(usage_refused(stage, index, texture)),
     }
+}
+
+/// [`Refusal::TextureUsageAtSlot`] of `texture`, bound at texture slot `index` of `stage`.
+pub(crate) fn usage_refused(stage: Stage, index: u32, texture: &Arc<TextureInner>) -> Error {
+    Error::Refused(Refusal::TextureUsageAtSlot {
+        stage,
+        index,
+        usage: texture.metal_usage(),
+    })
 }
 
 /// [`Gap::SwizzledReadWrite`] where `texture`, bound at texture slot `slot`, which a function that
@@ -372,9 +377,12 @@ impl StageIn {
 /// alone, which the next dispatch looks at of the moved slots (`moved`): where the state's own
 /// module takes each before and after, the facts stay. Nothing outside the encoder changes what a
 /// fact holds: each is of the objects bound (a buffer's device copy and storage, a texture's
-/// storage) and of the kernel, which do not change. What can change outside it between two
-/// dispatches, a Managed buffer's textures over its device copy and the textures over a buffer in
-/// images of their own that live, each dispatch looks at again where a fact says it may matter.
+/// storage) and of the kernel, which do not change, but one. A render target sampled though its
+/// usage does not ask it loses that read as another texture is placed over it in its heap, so a
+/// dispatch asks it of each such texture bound (`crate::away`). What else can change outside the
+/// encoder between two dispatches, a Managed buffer's textures over its device copy and the textures
+/// over a buffer in images of their own that live, each dispatch looks at again where a fact says it
+/// may matter.
 #[derive(Default)]
 struct DispatchFacts {
     /// A dispatch looked for them since the last change: where none did, they are the default's, and
@@ -430,10 +438,11 @@ struct DispatchFacts {
     /// with the alignments ([`ComputeCommandEncoder::rows_slots`]): the content that runs is
     /// lowered for them, and each pushes its texture's word.
     rows: u128,
-    /// The texture slots the kernel reaches whose textures have rows but whose images it uses,
-    /// over a Managed buffer's device copy, found with the alignments: each dispatch marks them
-    /// for their copies in ([`Building::imaged_managed`]).
-    imaged: u128,
+    /// The texture slots the kernel reaches whose textures each dispatch looks at again, found with
+    /// the alignments: those with rows whose images it uses, over a Managed buffer's device copy,
+    /// which it marks for their copies in ([`Building::imaged_managed`]), and those it moves out of
+    /// their home layout, whose read another texture placed over them takes away (`crate::away`).
+    again: u128,
     /// The parameters the last dispatch filled ([`Parameters`]) hold the module's fields of the
     /// state and the argument tables as they are: a sampler, a `set_bytes` copy or a stride set
     /// since, which change none of the facts above, clears it alone.
@@ -1840,10 +1849,16 @@ impl ComputeCommandEncoder {
                 Some(variant) if rows != 0 => rows & variant.whole.interface.rows,
                 _ => 0,
             };
-            // The slots whose textures have rows but whose images the kernel uses, over a
-            // Managed buffer's device copy, which their binding did not mark
-            // (`Building::lend_slot_texture`).
-            self.facts.imaged = managed_rows & !self.facts.rows;
+            // The slots each dispatch looks at again: whose textures have rows but whose images the
+            // kernel uses, over a Managed buffer's device copy, which their binding did not mark
+            // (`Building::lend_slot_texture`), and whose textures it samples out of their home
+            // layout.
+            let away = match table.samples_away {
+                0 => 0,
+                held => (interface.textures.iter())
+                    .fold(0, |slots, &(slot, _)| slots | held & 1 << slot),
+            };
+            self.facts.again = (managed_rows | away) & !self.facts.rows;
             let mut levels = false;
             for field in &ran.texture_fields {
                 match field.value {
@@ -1880,12 +1895,22 @@ impl ComputeCommandEncoder {
             };
         }
         let variant = self.facts.variant.as_deref();
+        let mut again = self.facts.again;
+        // Another texture placed over one since the facts were found takes away the read its usage
+        // does not ask (`crate::away`): the one thing they hold that no call of the encoder
+        // changes.
+        if again & table.samples_away != 0 {
+            for (slot, usage) in asked(table, interface, &interface.usages) {
+                if let Some(texture) = table.texture(slot) {
+                    check_usage(Stage::Kernel, slot, usage, texture)?;
+                }
+            }
+        }
         // The images over a Managed buffer's device copy the kernel uses of textures with rows
         // take the copies in their events owe them (`crate::over::ManagedOvers`).
-        let mut imaged = self.facts.imaged;
-        while imaged != 0 {
-            let slot = imaged.trailing_zeros();
-            imaged &= imaged - 1;
+        while again != 0 {
+            let slot = again.trailing_zeros();
+            again &= again - 1;
             if let Some(texture) = table.texture(slot) {
                 recording(&mut self.building).imaged_managed(texture);
             }
@@ -2199,14 +2224,23 @@ impl ComputeCommandEncoder {
             }
             // The images it samples out of their home layout move first (`crate::away`).
             if table.samples_away != 0 || declared.samples_away {
-                let sampled = accesses
-                    .overs(interface, false, false)
-                    .filter(|(_, access)| access.reads());
-                let sampled = sampled.filter_map(|(reached, _)| match reached {
-                    Reached::Texture(texture) => Some(texture),
-                    _ => None,
-                });
-                let owed = self.away.owed(sampled);
+                let mut owed = Vec::new();
+                let away =
+                    |slot: u32| table.samples_away >> slot & !(self.facts.rows >> slot) & 1 == 1;
+                let slots = (interface.textures.iter())
+                    .filter(|&&(slot, access)| away(slot) && access.reads());
+                for &(slot, _) in slots {
+                    // Another thread placed a texture over it since it was asked above.
+                    if let Some(texture) = table.texture(slot) {
+                        if !self.away.owes(texture, &mut owed) {
+                            return Err(usage_refused(Stage::Kernel, slot, texture));
+                        }
+                    }
+                }
+                let reads = (accesses.declared.iter()).filter(|(_, access, ..)| access.reads());
+                for texture in reads.filter_map(|(_, _, texture, ..)| texture.as_deref()) {
+                    self.away.owes(texture, &mut owed);
+                }
                 building.move_images(&away::barriers(&owed))?;
                 self.away.moved(owed);
             }

@@ -12,7 +12,8 @@
 //! encoded before another and committed after it names the layouts the image is in. In a heap, an
 //! image whose bytes another placement's meet stays home, as the other's write leaves it in no
 //! layout (`crate::alias`): one that an encoder moved before the other was placed goes home before
-//! the encoder's next command.
+//! the encoder's next command, which is refused where a slot of it reads the texture, as an
+//! encoder's first is.
 
 use crate::alias::Placement;
 use crate::pass::layout_barrier;
@@ -44,6 +45,16 @@ impl Sampled {
     }
 }
 
+/// For the device tests: what runs once as this thread next looks for an image to move
+/// ([`Away::owes`]), behind the command's checks, as another thread's call may.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) type Between = std::cell::RefCell<Option<Box<dyn FnOnce()>>>;
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+thread_local! {
+    pub(crate) static BETWEEN: Between = const { std::cell::RefCell::new(None) };
+}
+
 /// Whether an encoder that samples `texture` may move its image from home first. The same at
 /// every call.
 pub(crate) fn moves(texture: &Arc<TextureInner>) -> bool {
@@ -57,20 +68,26 @@ pub(crate) struct Away {
 }
 
 impl Away {
-    /// Of `textures`, which a command samples, the images it moves first: each once, and none the
-    /// encoder moved already.
-    pub(crate) fn owed<'a>(
-        &self,
-        textures: impl Iterator<Item = &'a Arc<TextureInner>>,
-    ) -> Vec<Sampled> {
-        let mut owed: Vec<Sampled> = Vec::new();
-        for sampled in textures.filter_map(|t| t.sampled_away()) {
-            let held = |images: &[Sampled]| images.iter().any(|s| s.image == sampled.image);
-            if !held(&self.images) && !held(&owed) {
-                owed.push(sampled);
-            }
+    /// Adds to `owed` the image of `texture`, which a command samples, where the command moves it
+    /// first: once, and not one the encoder moved already. False where another placement's bytes
+    /// meet its in a heap, which one placed since the encoder's last command may be the first to:
+    /// it lies home then, where its element does not read it.
+    pub(crate) fn owes(&self, texture: &Arc<TextureInner>, owed: &mut Vec<Sampled>) -> bool {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(between) = BETWEEN.take() {
+            between();
         }
-        owed
+        let Some(sampled) = texture.read_elsewhere() else {
+            return true;
+        };
+        if sampled.linked() {
+            return false;
+        }
+        let held = |images: &[Sampled]| images.iter().any(|s| s.image == sampled.image);
+        if !held(&self.images) && !held(owed) {
+            owed.push(sampled);
+        }
+        true
     }
 
     /// The encoder moved `owed`.

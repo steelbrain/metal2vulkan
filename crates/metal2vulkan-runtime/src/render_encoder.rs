@@ -81,7 +81,7 @@ use crate::device::Core;
 use crate::dynamic::{line_width, needed, Several, MAX_VIEWPORTS};
 use crate::encoder::{
     check_alignment, check_arguments, check_bicubic, check_read_write, check_usage, recording,
-    Resource, ResourceUsage, BUFFER_SLOTS, TEXTURE_SLOTS,
+    usage_refused, Resource, ResourceUsage, BUFFER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
     AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
@@ -512,6 +512,16 @@ impl Facts {
     }
 }
 
+/// The stage whose slots the argument table `table` of a render encoder holds.
+fn stage_of(table: usize) -> Stage {
+    match table {
+        VERTEX => Stage::Vertex,
+        OBJECT => Stage::Object,
+        MESH => Stage::Mesh,
+        _ => Stage::Fragment,
+    }
+}
+
 /// What the textures bound in `tables` may refuse a draw of `draws`, and the level elements it
 /// holds: of a content that writes a texture, reads one as storage, samples one through a bicubic
 /// filter or names one's levels ([`Draws::asks_textures`]), or, where `odd`, with a texture bound
@@ -543,13 +553,7 @@ fn check_textures(
             continue;
         }
         if let Some(texture) = tables[table].texture(slot) {
-            let stage = match table {
-                VERTEX => Stage::Vertex,
-                OBJECT => Stage::Object,
-                MESH => Stage::Mesh,
-                _ => Stage::Fragment,
-            };
-            check_usage(stage, slot, asked, texture)?;
+            check_usage(stage_of(table), slot, asked, texture)?;
         }
     }
     // A bicubic sample's texture, of a format the filter's treatment is known for; a content
@@ -6335,8 +6339,10 @@ impl RenderCommandEncoder {
         }
         // The buffers bound, looked at again, may ask the state's content that holds some of
         // them to 4: the draw draws through it from here.
-        if !self.facts.held {
-            self.bind_content(binds)?;
+        match self.facts.held {
+            false => self.bind_content(binds)?,
+            true if self.samples_away => self.asks_away()?,
+            true => {}
         }
         // A draw of a content lowered for a 4:2:2 texture, or for one held in two planes.
         let of_kinds = self.chroma.any();
@@ -9081,6 +9087,26 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
+    /// Asks again the usage of each texture the draw may sample out of its home layout, of a draw
+    /// whose facts hold: another texture placed over one since they were found takes away the read
+    /// its usage does not ask (`crate::away`), the one thing they hold that no call of the encoder
+    /// changes.
+    #[cold]
+    fn asks_away(&self) -> Result<(), Error> {
+        let Some(state) = &self.pipeline else {
+            return Ok(());
+        };
+        for &(table, slot, asked) in &state.inner.compiled.draws.usages {
+            let table_of = &self.tables[table];
+            if table_of.samples_away >> slot & 1 == 1 {
+                if let Some(texture) = table_of.texture(slot) {
+                    check_usage(stage_of(table), slot, asked, texture)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The images the draw samples out of their home layout, through its slots or a read
     /// declaration, move first, between the rendering's end and its new beginning, or before it
     /// (`crate::away`). One that is an attachment of the pass is the feedback loop's to move
@@ -9090,20 +9116,30 @@ impl RenderCommandEncoder {
             return Ok(());
         };
         let tables = &self.tables;
-        let slots = (state.inner.compiled.draws.textures.iter())
-            .filter(|(.., access)| access.reads())
-            .filter_map(|&(table, slot, _)| tables[table].texture(slot));
+        let pass = &self.pass;
+        let attached = |texture: &Arc<TextureInner>| {
+            let bytes = texture.texel_bytes_in();
+            pass.targets().any(|t| bytes.meet(&t.texture))
+                || (pass.resolving && pass.resolves().any(|r| bytes.meet(&r.texture)))
+        };
+        let mut owed = Vec::new();
+        let slots = (state.inner.compiled.draws.textures.iter()).filter(|(table, slot, access)| {
+            tables[*table].samples_away >> slot & 1 == 1 && access.reads()
+        });
+        for &(table, slot, _) in slots {
+            // Another thread placed a texture over it since the draw asked its usage.
+            if let Some(texture) = tables[table].texture(slot).filter(|&t| !attached(t)) {
+                if !self.away.owes(texture, &mut owed) {
+                    return Err(usage_refused(stage_of(table), slot, texture));
+                }
+            }
+        }
         let declared = (self.declared.all.each.iter())
             .filter(|(_, access, ..)| access.reads())
             .filter_map(|(_, _, texture, ..)| texture.as_deref());
-        let pass = &self.pass;
-        let sampled = slots.chain(declared).filter(|texture| {
-            let bytes = texture.texel_bytes_in();
-            let attached = pass.targets().any(|t| bytes.meet(&t.texture))
-                || (pass.resolving && pass.resolves().any(|r| bytes.meet(&r.texture)));
-            !attached
-        });
-        let owed = self.away.owed(sampled);
+        for texture in declared.filter(|&t| !attached(t)) {
+            self.away.owes(texture, &mut owed);
+        }
         if owed.is_empty() {
             return Ok(());
         }

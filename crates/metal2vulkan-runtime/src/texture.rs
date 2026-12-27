@@ -12972,9 +12972,10 @@ pub(crate) trait TextureObject {
         })
     }
 
-    /// The same, where an encoder that samples it moves the image from home first
-    /// (`crate::away`): not in a heap where another placement's bytes meet its, whose write leaves
-    /// the image in no layout.
+    /// For the device tests: the same, where an encoder that samples it moves the image from home
+    /// first (`crate::away`): not in a heap where another placement's bytes meet its, whose write
+    /// leaves the image in no layout.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn sampled_away(&self) -> Option<crate::away::Sampled> {
         self.read_elsewhere().filter(|sampled| !sampled.linked())
     }

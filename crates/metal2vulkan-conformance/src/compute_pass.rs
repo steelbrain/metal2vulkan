@@ -30,6 +30,7 @@
 //! of these commands refuses it typed, at its own step.
 
 use crate::case::{Failure, Handle};
+use crate::render::TargetSpec;
 use crate::steps::{steps, Words};
 use crate::transcript::{Node, NodeName, Observed, Value};
 
@@ -180,6 +181,10 @@ pub enum ComputeStep {
     Texture { texture: Handle, index: u32 } => "setTexture",
     /// `setTextures:withRange:`: several textures in one call, from `first`.
     Textures { first: u32, textures: Vec<Handle> } => "setTextures",
+    /// The program makes a texture of `spec` between the commands around the step
+    /// (`newTextureWithDescriptor:offset:` of a heap's), and `texture`, whose texture it lets go
+    /// of, names it from here.
+    NewTexture { spec: Box<TargetSpec>, texture: Handle } => "newTexture",
     /// `setSamplerState:atIndex:`.
     Sampler { sampler: Handle, index: u32 } => "setSamplerState",
     /// `setSamplerStates:withRange:`: several sampler states in one call, from `first`.

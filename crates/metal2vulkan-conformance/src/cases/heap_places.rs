@@ -12,6 +12,10 @@
 //!   function, whose pass waits for the fence.
 //! - `one-place-of-a-heap-behind-barriers`: two buffers and a texture by turns within one compute
 //!   encoder, a memory barrier of a scope or of the resources between each two dispatches.
+//! - `a-texture-read-on-as-another-is-made-over-its-place`: a kernel reads a texture into a buffer,
+//!   and once more behind the making of a second texture over the same place, with nothing set
+//!   between the two dispatches, or the buffer's offset, a constant's bytes or another buffer. The
+//!   first's texels hold: nothing uses the second.
 //!
 //! A resource's texels or bytes are all written before one is read, as Metal asks where another
 //! resource was last in its place.
@@ -58,6 +62,10 @@ pub fn all() -> Vec<Scene> {
         }),
         Scene::new("one-place-of-a-heap-drawn-in-turn", drawn),
         Scene::new("one-place-of-a-heap-behind-barriers", barriers),
+        Scene::new(
+            "a-texture-read-on-as-another-is-made-over-its-place",
+            read_on,
+        ),
     ]
 }
 
@@ -462,5 +470,78 @@ fn barriers(b: &mut Bench<'_>) {
                 Ok(())
             });
         }
+    }
+}
+
+fn read_on(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "harness/workloads";
+    // Whole numbers of a format that keeps every one.
+    const LONG: usize = (16 * WORDS) as usize;
+    for since in ["nothing", "an-offset", "bytes", "another-buffer"] {
+        b.row(&format!("{since}-set-since"), |b| {
+            let heap = untracked(b)?;
+            let (writes, reads) = (
+                b.kernel(FIXTURE, "texels_in")?,
+                b.kernel(FIXTURE, "texels_out")?,
+            );
+            let own = TargetSpec::read(PixelFormat::RGBA32Float, SIZE).written();
+            let spec = own.placed(heap, PLACE);
+            let first = b.target(&spec)?;
+            // One of its own memory, until the pass makes the second.
+            let second = b.target(&own)?;
+            let contents: Vec<f32> = (1..=4 * WORDS).map(|at| at as f32).collect();
+            let contents = b.floats(&contents)?;
+            let (into, other) = (b.zeroed(2 * LONG)?, b.zeroed(2 * LONG)?);
+            let width = || ComputeStep::Bytes {
+                bytes: SIZE[0].to_le_bytes().to_vec(),
+                index: 1,
+            };
+            let to = |buffer| ComputeStep::Buffer {
+                buffer,
+                offset: 0,
+                index: 0,
+            };
+            let runs = || ComputeStep::DispatchThreads {
+                grid: [SIZE[0], SIZE[1], 1],
+                threads: [4, 2, 1],
+            };
+            let of = |pipeline, buffer| {
+                [
+                    ComputeStep::Pipeline(pipeline),
+                    ComputeStep::Texture {
+                        texture: first,
+                        index: 0,
+                    },
+                    to(buffer),
+                    width(),
+                    runs(),
+                ]
+            };
+            let mut steps = Vec::from(of(writes, contents));
+            steps.push(ComputeStep::BarrierResources {
+                resources: vec![PassResource::Texture(first)],
+            });
+            steps.extend(of(reads, into));
+            steps.push(ComputeStep::NewTexture {
+                spec: Box::new(spec),
+                texture: second,
+            });
+            steps.extend(match since {
+                "an-offset" => Some(ComputeStep::BufferOffset {
+                    offset: LONG as u64,
+                    index: 0,
+                }),
+                "bytes" => Some(width()),
+                "another-buffer" => Some(to(other)),
+                _ => None,
+            });
+            steps.push(runs());
+            b.compute(&steps)?;
+            for (name, buffer) in [("into", into), ("another", other)] {
+                let texels = b.read(buffer, 2 * LONG)?;
+                b.shows(name, texels, Element::F32, 16 * SIZE[0]);
+            }
+            Ok(())
+        });
     }
 }

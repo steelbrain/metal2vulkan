@@ -27,7 +27,9 @@
 //!   `ShaderRead` usage too reads at every texel, the second plane's alpha among them. Until an
 //!   encoder declares a read of it, no other work runs a content lowered for its format.
 //! - One in a heap where another texture is placed over its bytes goes home before the encoder's
-//!   next command, and is refused at a slot from there on a device that would move it.
+//!   next command, declared read or bound, and is refused at a slot from there on a device that
+//!   would move it, by a dispatch and by a draw, whatever was set since the last: of two slots, the
+//!   first. One made with `ShaderRead` usage reads on.
 //! - A target a draw of its own pass samples is moved by the feedback loop alone: bound at the
 //!   slot and declared read, it is moved once, and no other move is recorded.
 //! - Two command buffers that sample and render into one target, encoded in one order and
@@ -46,6 +48,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::away;
     use crate::counters::Gauge;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, each_device_with, private_heap, ran};
@@ -53,19 +56,22 @@ mod on_device {
         descriptor, examples, floats, library, pass, read, state, Buffers, SIDE,
     };
     use crate::tests::extended_range::on_device::Readers;
+    use crate::tests::indirect::on_device::{commands, each_form};
     use crate::tests::no_constexpr_samplers;
     use crate::tests::slot_usage::on_device::kernel;
     use crate::texture::TextureObject;
     use crate::{
         AttachmentUsageCause, Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
         ComputePipelineState, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor,
-        HeapRange, IndexClass, LoadAction, PassCut, PixelFormat, PrimitiveType, Refusal, Region,
-        RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
-        Resource, ResourceUsage, SamplerDescriptor, StageSource, StorageMode, Texture,
-        TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
+        HeapRange, IndexClass, IndirectCommandBufferDescriptor, IndirectCommandType, LoadAction,
+        PassCut, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
+        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, Resource,
+        ResourceUsage, SamplerDescriptor, StageSource, StorageMode, Texture, TextureDescriptor,
+        TextureType, TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
     use std::sync::atomic::Ordering::Relaxed;
 
     const FORMAT: PixelFormat = PixelFormat::BGRA8Unorm;
@@ -685,6 +691,331 @@ mod on_device {
                 "{name}: there and back once"
             );
             floats_hold("read before another was placed", &outs[0], 0);
+        });
+    }
+
+    /// A target another texture is placed over between two commands of one encoder lies home from
+    /// then on, where no slot reads it: the second is refused whatever was set since the first, a
+    /// buffer's offset, bytes, another buffer or nothing, as the first command of an encoder is.
+    /// So is one that another thread places it over behind that command's checks. One made with
+    /// `ShaderRead` usage reads on.
+    #[test]
+    fn every_device_asks_a_targets_reads_again_once_another_is_placed_over_it() {
+        let libraries = libraries();
+        each_device(|name, _, device| {
+            let mut tools = Tools::new(name, &device, &libraries);
+            let bytes = (SIDE * SIDE * 16) as usize;
+            let outs = [0, 1].map(|_| tools.zeros(&device, 2 * bytes));
+            let into = tools.made(&device, FORMAT, TARGET, true);
+            let queue = ok(device.new_command_queue(2));
+            let width = SIDE.to_le_bytes();
+            let next = tools.next.get();
+            let mut wrong = Vec::new();
+            let mut check = |since: &str, draws: bool, usage: TextureUsage| {
+                let what = format!("{name}: {usage:?}: {since} set since, by a draw {draws}");
+                // The last one's textures are gone, and their work with them.
+                tools.next.set(next);
+                let (_block, heap) = private_heap(name, &device);
+                let mut d = drawable();
+                d.usage = usage;
+                let target = ok(device.new_heap_texture(&d, Some(tools.index()), heap, 0));
+                let over = Rc::new(RefCell::new(None));
+                // Places the second here, or behind the next command's checks.
+                let place = || {
+                    let (over, d, index) = (Rc::clone(&over), d, tools.index());
+                    let device = device.clone();
+                    let placed = move || {
+                        let texture = ok(device.new_heap_texture(&d, Some(index), heap, 0));
+                        *over.borrow_mut() = Some(texture);
+                    };
+                    match since {
+                        "the state, behind the checks" => {
+                            away::BETWEEN.set(Some(Box::new(placed)));
+                        }
+                        _ => placed(),
+                    }
+                };
+                let command_buffer = ok(queue.command_buffer());
+                cleared(&command_buffer, &target, 0);
+                ran(name, &command_buffer);
+                let moves = target.sampled_away().is_some();
+                assert!(!(moves && usage.contains(READ)), "{what}: read where it is");
+                let command_buffer = ok(queue.command_buffer());
+                let (answer, stage) = if draws {
+                    let mut encoder = ok(command_buffer.render_command_encoder(&clears(&into, 1)));
+                    tools.draw(&mut encoder, &target, false);
+                    let zeros = [0; 48];
+                    ok(encoder.set_vertex_bytes(&zeros, 1));
+                    let draw = |encoder: &mut RenderCommandEncoder| {
+                        encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                    };
+                    ok(draw(&mut encoder));
+                    ok(draw(&mut encoder));
+                    place();
+                    match since {
+                        "an offset" => ok(encoder.set_vertex_buffer_offset(4, 0)),
+                        "bytes" => ok(encoder.set_vertex_bytes(&zeros, 1)),
+                        "another buffer" => {
+                            ok(encoder.set_vertex_buffer(Some(&tools.colors), 0, 0));
+                        }
+                        // A draw behind nothing set samples the image where the last one did.
+                        "the state, behind the checks" => {
+                            ok(encoder.set_render_pipeline_state(&tools.own_pixel));
+                        }
+                        _ => {}
+                    }
+                    let answer = draw(&mut encoder);
+                    encoder.end_encoding();
+                    (answer, crate::Stage::Fragment)
+                } else {
+                    let mut encoder =
+                        ok(command_buffer.compute_command_encoder(DispatchType::Serial));
+                    ok(encoder.set_compute_pipeline_state(&tools.texels_out));
+                    ok(encoder.set_texture(Some(&target), 0));
+                    ok(encoder.set_buffer(Some(&outs[0]), 0, 0));
+                    ok(encoder.set_bytes(&width, 1));
+                    let dispatch = |encoder: &mut crate::ComputeCommandEncoder| {
+                        encoder.dispatch_threads([SIDE, SIDE, 1], [8, 8, 1])
+                    };
+                    ok(dispatch(&mut encoder));
+                    place();
+                    match since {
+                        "an offset" => ok(encoder.set_buffer_offset(bytes as u64, 0)),
+                        "bytes" => ok(encoder.set_bytes(&width, 1)),
+                        "another buffer" => ok(encoder.set_buffer(Some(&outs[1]), 0, 0)),
+                        "the state, behind the checks" => {
+                            ok(encoder.set_compute_pipeline_state(&tools.texels_out));
+                        }
+                        _ => {}
+                    }
+                    let answer = dispatch(&mut encoder);
+                    encoder.end_encoding();
+                    (answer, crate::Stage::Kernel)
+                };
+                ran(name, &command_buffer);
+                // Where nothing moves no command looks, and the second is placed nowhere.
+                assert_eq!(
+                    away::BETWEEN.take().is_none(),
+                    over.borrow().is_some(),
+                    "{what}"
+                );
+                assert!(!moves || over.borrow().is_some(), "{what}: placed");
+                match (moves, answer) {
+                    (
+                        true,
+                        Err(Error::Refused(Refusal::TextureUsageAtSlot {
+                            stage: at,
+                            index: 0,
+                            usage: named,
+                        })),
+                    ) if at == stage && named == usage => {}
+                    (false, Ok(())) => {}
+                    (_, answer) => {
+                        wrong.push(format!("{what}: moves {moves}, answered {answer:?}"))
+                    }
+                }
+                if !draws {
+                    floats_hold(&what, &outs[0], 0);
+                }
+            };
+            for since in [
+                "nothing",
+                "an offset",
+                "bytes",
+                "another buffer",
+                "the state, behind the checks",
+            ] {
+                for draws in [false, true] {
+                    for usage in [TARGET, TARGET | READ] {
+                        check(since, draws, usage);
+                    }
+                }
+            }
+            assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        });
+    }
+
+    /// Of two such targets at two slots of a kernel or a fragment function, the refusal names the
+    /// first another texture was placed over.
+    #[test]
+    fn every_device_names_the_first_target_another_was_placed_over() {
+        let libraries = libraries();
+        let selects = ["a4_select_is_null", "a4_fragment_select_sample"]
+            .map(|name| (library(&engine_dir().join(format!("{name}.ll"))), name));
+        each_device(|name, _, device| {
+            let mut tools = Tools::new(name, &device, &libraries);
+            let [(of_kernel, kernel_name), (of_fragment, fragment)] = &selects;
+            let compute = ok(device.new_compute_pipeline_state(
+                &kernel(of_kernel, kernel_name),
+                no_constexpr_samplers,
+            ));
+            let mut d = descriptor(&libraries[0], "first_texel_fragment", FORMAT);
+            d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
+                of_fragment.function(fragment).expect("the function"),
+            )));
+            let render = state(name, &device, &d);
+            let out = tools.zeros(&device, SIDE as usize * 16);
+            let pick = tools.zeros(&device, 4);
+            let into = tools.made(&device, FORMAT, TARGET, true);
+            let queue = ok(device.new_command_queue(2));
+            let next = tools.next.get();
+            for (draws, both) in [(false, false), (false, true), (true, false), (true, true)] {
+                let what = format!("{name}: by a draw {draws}, over both {both}");
+                tools.next.set(next);
+                let (_block, heap) = private_heap(name, &device);
+                let placed =
+                    |at| ok(device.new_heap_texture(&drawable(), Some(tools.index()), heap, at));
+                // Farther apart than either is long.
+                let places = [0, 1 << 20];
+                let targets = places.map(placed);
+                let command_buffer = ok(queue.command_buffer());
+                for target in &targets {
+                    cleared(&command_buffer, target, 0);
+                }
+                ran(name, &command_buffer);
+                let moves = targets[0].sampled_away().is_some();
+                let over = || {
+                    places[usize::from(!both)..]
+                        .iter()
+                        .map(|&at| placed(at))
+                        .collect()
+                };
+                let command_buffer = ok(queue.command_buffer());
+                let (_over, answer): (Vec<Texture>, _) = if draws {
+                    let mut encoder = ok(command_buffer.render_command_encoder(&clears(&into, 1)));
+                    ok(encoder.set_vertex_buffer(Some(&tools.whole), 0, 0));
+                    ok(encoder.set_vertex_buffer(Some(&tools.colors), 0, 1));
+                    ok(encoder.set_fragment_sampler_state(Some(&tools.sampler), 0));
+                    ok(encoder.set_render_pipeline_state(&render));
+                    for (slot, target) in (0..).zip(&targets) {
+                        ok(encoder.set_fragment_texture(Some(target), slot));
+                    }
+                    let draw = |encoder: &mut RenderCommandEncoder| {
+                        encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                    };
+                    ok(draw(&mut encoder));
+                    let over = over();
+                    let answer = draw(&mut encoder);
+                    encoder.end_encoding();
+                    (over, answer)
+                } else {
+                    let mut encoder =
+                        ok(command_buffer.compute_command_encoder(DispatchType::Serial));
+                    ok(encoder.set_compute_pipeline_state(&compute));
+                    for (slot, target) in (0..).zip(&targets) {
+                        ok(encoder.set_texture(Some(target), slot));
+                    }
+                    ok(encoder.set_buffer(Some(&out), 0, 0));
+                    ok(encoder.set_buffer(Some(&pick), 0, 1));
+                    let dispatch = |encoder: &mut crate::ComputeCommandEncoder| {
+                        encoder.dispatch_threads([SIDE, 1, 1], [8, 1, 1])
+                    };
+                    ok(dispatch(&mut encoder));
+                    let over = over();
+                    let answer = dispatch(&mut encoder);
+                    encoder.end_encoding();
+                    (over, answer)
+                };
+                ran(name, &command_buffer);
+                match (moves, &answer) {
+                    (true, Err(Error::Refused(Refusal::TextureUsageAtSlot { index, .. })))
+                        if *index == u32::from(!both) => {}
+                    (false, Ok(())) => {}
+                    _ => panic!("{what}: moves {moves}, answered {answer:?}"),
+                }
+            }
+        });
+    }
+
+    /// A target a read declaration names, which a kernel, a fragment function or the commands of
+    /// an indirect command buffer reach through a handle, goes home before the encoder's next
+    /// command once another texture is placed over it, and is moved from there by none after it.
+    #[test]
+    fn every_device_brings_a_declared_target_home_as_another_is_placed_over_it() {
+        let libraries = libraries();
+        each_form(|name, _, device| {
+            let mut tools = Tools::new(name, &device, &libraries);
+            let bytes = (SIDE * SIDE * 16) as usize;
+            let out = tools.zeros(&device, bytes);
+            let into = tools.made(&device, FORMAT, TARGET, true);
+            let blank = tools.made(&device, FORMAT, READ, true);
+            let mut d = descriptor(&libraries[0], "colored_fragment", FORMAT);
+            d.support_indirect_command_buffers = true;
+            let flagged = state(name, &device, &d);
+            let mut d = IndirectCommandBufferDescriptor::new();
+            d.command_types = IndirectCommandType::DRAW;
+            d.inherit_pipeline_state = true;
+            d.inherit_buffers = true;
+            // One command, which no function encodes: its execution draws nothing.
+            let commands = commands(name, &device, &d, 1);
+            let queue = ok(device.new_command_queue(2));
+            settled(&device);
+            let command_buffer = ok(queue.command_buffer());
+            cleared(&command_buffer, &into, 1);
+            tools.dispatch(&command_buffer, &blank, &out);
+            ran(name, &command_buffer);
+            let next = tools.next.get();
+            for by in ["a dispatch", "a draw", "an execution"] {
+                let commands = match (by, &commands) {
+                    ("an execution", None) => continue,
+                    (_, commands) => commands.as_ref(),
+                };
+                tools.next.set(next);
+                let (_block, heap) = private_heap(name, &device);
+                let placed =
+                    || ok(device.new_heap_texture(&drawable(), Some(tools.index()), heap, 0));
+                let target = placed();
+                let command_buffer = ok(queue.command_buffer());
+                cleared(&command_buffer, &target, 0);
+                ran(name, &command_buffer);
+                let moves = target.sampled_away().is_some();
+                let before = device.counters().metrics().home_moves;
+                let command_buffer = ok(queue.command_buffer());
+                let mut over = Vec::new();
+                if by == "a dispatch" {
+                    let mut encoder =
+                        ok(command_buffer.compute_command_encoder(DispatchType::Serial));
+                    ok(encoder.use_resource(Resource::Texture(&target), ResourceUsage::READ));
+                    ok(encoder.set_compute_pipeline_state(&tools.texels_out));
+                    ok(encoder.set_texture(Some(&blank), 0));
+                    ok(encoder.set_buffer(Some(&out), 0, 0));
+                    ok(encoder.set_buffer(Some(&tools.width), 0, 1));
+                    for _ in 0..3 {
+                        ok(encoder.dispatch_threads([SIDE, SIDE, 1], [8, 8, 1]));
+                        if over.is_empty() {
+                            over.push(placed());
+                        }
+                    }
+                    encoder.end_encoding();
+                } else {
+                    let mut encoder = ok(command_buffer.render_command_encoder(&clears(&into, 1)));
+                    ok(encoder.use_resource(Resource::Texture(&target), ResourceUsage::READ));
+                    ok(encoder.set_vertex_buffer(Some(&tools.whole), 0, 0));
+                    ok(encoder.set_vertex_buffer(Some(&tools.colors), 0, 1));
+                    ok(encoder.set_render_pipeline_state(&flagged));
+                    for _ in 0..3 {
+                        match commands.filter(|_| by == "an execution") {
+                            Some(commands) => {
+                                ok(encoder.execute_commands_in_buffer(commands, 0..1));
+                            }
+                            None => {
+                                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                            }
+                        }
+                        if over.is_empty() {
+                            over.push(placed());
+                        }
+                    }
+                    encoder.end_encoding();
+                }
+                ran(name, &command_buffer);
+                let after = device.counters().metrics().home_moves;
+                assert_eq!(
+                    after - before,
+                    if moves { 2 } else { 0 },
+                    "{name}: {by}: there and back once"
+                );
+            }
         });
     }
 

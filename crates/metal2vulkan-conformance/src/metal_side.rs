@@ -14365,7 +14365,7 @@ impl MetalSide {
 
     /// One compute encoder of `command_buffer` with `pass`'s steps, ended: its `dispatchType`.
     fn encode_compute_pass(
-        &self,
+        &mut self,
         command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
         pass: &ComputePass<'_>,
     ) -> Answer<Value> {
@@ -14390,7 +14390,13 @@ impl MetalSide {
             _ => "Serial",
         });
         for step in pass.steps {
-            self.encode_compute_step(&encoder, step)?;
+            match step {
+                ComputeStep::NewTexture { spec, texture } => {
+                    self.target(spec)?;
+                    let_go(&mut self.textures, *texture)?;
+                }
+                step => self.encode_compute_step(&encoder, step)?,
+            }
         }
         encoder.endEncoding();
         Ok(dispatch_type)
@@ -14430,6 +14436,8 @@ impl MetalSide {
             }
         };
         match step {
+            // The pass's own ([`encode_compute_pass`](Self::encode_compute_pass)).
+            ComputeStep::NewTexture { .. } => {}
             ComputeStep::Pipeline(pipeline) => {
                 let state = self
                     .pipelines
