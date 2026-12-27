@@ -17,12 +17,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 18] {
+pub fn all() -> [ShaderPrograms; 20] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 18] = [
+const CASES: [ShaderPrograms; 20] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -111,6 +111,16 @@ const CASES: [ShaderPrograms; 18] = [
     ShaderPrograms {
         name: "structures-of-handles-with-functions-without-optimization",
         rows: || with_functions("shader_programs/handles_with_functions_unoptimized"),
+        allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "handles-among-members",
+        rows: || among_members("shader_programs/handles_among_members"),
+        allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "handles-among-members-without-optimization",
+        rows: || among_members("shader_programs/handles_among_members_unoptimized"),
         allowances: both_samplers,
     },
 ];
@@ -390,6 +400,68 @@ fn with_functions(fixture: &'static str) -> Vec<Row> {
         run(&["a_scene_s_or_a_bound_one"]).buffers(scenes()),
         run(&["a_group_s_cells"]).threadgroup_memory(32),
         run(&["a_texture_a_switch_returns"]),
+    ]
+}
+
+/// Textures and samplers chosen among the members of one argument buffer at places the run decides,
+/// kept beside bound ones in thread memory, and chosen again there: each texture's number, or twice it
+/// and whether the sampler clamps.
+fn among_members(fixture: &'static str) -> Vec<Row> {
+    let run = |entries: &'static [&'static str]| {
+        let texture = |n| Texture(Colour(n));
+        let surface = |map, by, tag| [texture(map), Sampler(by), texture(map + 1), Plain(tag)];
+        let mut scene = Vec::new();
+        scene.extend(surface(4, Clamp, 1));
+        scene.extend(surface(7, Repeat, 2));
+        scene.extend(surface(9, Clamp, 3));
+        scene.extend(surface(11, Repeat, 4));
+        scene.extend([texture(13), texture(14), Sampler(Clamp), Sampler(Repeat)]);
+        scene.extend([texture(15), texture(16), Sampler(Clamp), Sampler(Repeat)]);
+        scene.push(texture(17));
+        for first in [19, 22] {
+            let layer = |map| [Plain(5 | 6 << 32), texture(map)];
+            scene.extend(layer(first).into_iter().chain(layer(first + 1)));
+            scene.push(texture(first + 2));
+        }
+        scene.push(Address(1, 0));
+        let sheet = |map, tag| [texture(map), Plain(tag), texture(map + 1), texture(map + 2)];
+        let book: Vec<Word> = sheet(25, 7).into_iter().chain(sheet(28, 8)).collect();
+        let lights = vec![texture(18), Sampler(Clamp), Sampler(Repeat)];
+        Row::new(entries[0], fixture, entries, 8)
+            .buffers([
+                answer(0, 8, U32),
+                Buffer::argument(book),
+                Buffer::argument(scene).at(1, 0),
+                given(2, [3, 1, 4, 1, 5, 9, 2, 6]),
+                Buffer::argument(lights).at(3, 0),
+            ])
+            .textures([
+                (0, Colour(0)),
+                (1, Colour(1)),
+                (2, Colour(2)),
+                (3, Colour(3)),
+            ])
+            .samplers([(0, Clamp), (1, Repeat)])
+    };
+    vec![
+        run(&["one_member_or_another"]),
+        run(&["a_sampler_by_the_last_key"]),
+        run(&["an_array_of_both"]),
+        run(&["structures_never_read"]),
+        run(&["a_structure_made_again"]),
+        run(&["a_stack_turned_twice"]),
+        run(&["a_pair_changed_in_rounds"]),
+        run(&["members_of_two"]),
+        run(&["a_bound_one_or_a_copy_s"]),
+        run(&["a_choice_in_a_choice"]),
+        run(&["a_texture_kept"]),
+        run(&["a_texture_or_none"]),
+        run(&["a_choice_decided"]),
+        run(&["a_member_passed_and_kept"]),
+        run(&["a_member_written_in_rounds"]),
+        run(&["an_array_never_read"]),
+        run(&["a_sheet_of_the_book_or_not"]),
+        run(&["a_choice_left_with_one_side"]),
     ]
 }
 

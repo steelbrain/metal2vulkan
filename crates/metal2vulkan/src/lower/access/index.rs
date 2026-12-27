@@ -317,11 +317,14 @@ pub fn read_value(body: &Body, plan: &AccessPlan, v: Value) -> Value {
     }
 }
 
-/// Whether instruction `at` is a planned index extension or a `ptrtoint` whose bits go only into
-/// forwarding cells (`AccessPlan::cell_bits`): it emits nothing, so it reads its operand nowhere,
-/// and a use of it reads that operand ([`read_value`]).
+/// Whether instruction `at` is a planned index extension, a `ptrtoint` whose bits go only into
+/// forwarding cells (`AccessPlan::cell_bits`), or a store whose bytes nothing reads
+/// (`AccessPlan::unread_stores`): it emits nothing, so it reads its operands nowhere, and a use of
+/// it reads its operand ([`read_value`]).
 pub fn reads_nothing(plan: &AccessPlan, at: InstId) -> bool {
-    plan.index_extensions.contains(&at) || plan.cell_bits.contains(&at)
+    plan.index_extensions.contains(&at)
+        || plan.cell_bits.contains(&at)
+        || plan.unread_stores.contains(&at)
 }
 
 /// Whether instruction `at` is an index extension ([`plan_extensions`] computed them).

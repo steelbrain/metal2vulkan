@@ -215,14 +215,16 @@ pub struct FamilyPlans {
 }
 
 impl FamilyPlans {
-    /// Call `f` with each value instruction `id` (`inst`) of `body` reads where it stands, as
-    /// the families lower it: none for an instruction that emits nothing (a planned index
-    /// extension, or a `ptrtoint` whose bits go only into forwarding cells); the value a forwarding
-    /// `extractvalue` forwards, instead of its aggregate; the values a saturation is computed from
-    /// (`arith::saturate`), instead of its operands; and otherwise each operand, a use of an index
-    /// extension reading the extension's narrow operand. A typed access whose chain takes its `getelementptr`'s index operands reads those
-    /// too. A phi reads nothing where it stands: its copies read at the end of each incoming block
-    /// ([`FamilyPlans::incoming_read`]).
+    /// Call `f` with each value instruction `id` (`inst`) of `body` reads where it stands, as the
+    /// families lower it: none for an instruction that emits nothing (a planned index extension, a
+    /// `ptrtoint` whose bits go only into forwarding cells, or a store whose bytes nothing reads);
+    /// the value a forwarding `extractvalue` forwards, instead of its aggregate; the values a
+    /// saturation is computed from (`arith::saturate`), instead of its operands; the handle whose
+    /// resource ID a store writes, instead of the `ptrtoint` of it that it stores
+    /// (`access::handle::written`); and otherwise each operand, a use of an index extension reading
+    /// the extension's narrow operand. A typed access whose chain takes its `getelementptr`'s index
+    /// operands reads those too. A phi reads nothing where it stands: its copies read at the end of
+    /// each incoming block ([`FamilyPlans::incoming_read`]).
     ///
     /// This is the one hook for what an instruction reads: the block-crossing values (`select`),
     /// each block's imports and the predicated walk's reloads (`lower::emit`), and the predicated
@@ -258,6 +260,7 @@ impl FamilyPlans {
             .index_extensions
             .iter()
             .chain(&self.access.cell_bits)
+            .chain(&self.access.unread_stores)
         {
             mark(id, ReadIndex::READS_NOTHING);
         }
@@ -266,6 +269,9 @@ impl FamilyPlans {
         }
         for &id in self.access.typed_indices.keys() {
             mark(id, ReadIndex::TYPED_INDICES);
+        }
+        for &id in &self.access.data_handles {
+            mark(id, ReadIndex::WRITES_HANDLE);
         }
         ReadIndex { flags }
     }
@@ -290,6 +296,12 @@ impl FamilyPlans {
         if named(id, ReadIndex::FORWARDED) {
             if let Some(s) = self.arith.saturations.get(&id) {
                 return s.for_each_value(|v| f(read(v)));
+            }
+        }
+        if named(id, ReadIndex::WRITES_HANDLE) {
+            if let Some((handle, ptr)) = access::handle::written(body, &self.access, id) {
+                f(read(handle));
+                return f(read(ptr));
             }
         }
         let forwarded = if named(id, ReadIndex::FORWARDED) {
@@ -333,6 +345,8 @@ impl ReadIndex {
     const FORWARDED: u8 = 2;
     /// A typed access that reads its GEP's index operands (`access::AccessPlan::typed_indices`).
     const TYPED_INDICES: u8 = 4;
+    /// A store of a handle's resource ID (`access::AccessPlan::data_handles`).
+    const WRITES_HANDLE: u8 = 8;
 
     /// Whether a plan of kind `bit` may name instruction `id`.
     fn names(&self, id: InstId, bit: u8) -> bool {

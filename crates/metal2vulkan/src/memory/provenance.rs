@@ -1824,7 +1824,7 @@ impl<'a> Cx<'a> {
             }
             // A pointer loaded from a forwarding cell is one of the pointers stored at its slot.
             if let Some(me) = self.ptr_index(Value::Inst(id)) {
-                if let Some(x) = self.cell_load(me as u32, f, m)? {
+                if let Some(x) = self.cell_load(id, me as u32, f, m)? {
                     return Ok(x);
                 }
             }
@@ -1849,9 +1849,12 @@ impl<'a> Cx<'a> {
                 }
                 // A pointer word read from a forwarding cell is one of the pointers stored at
                 // its slot, as a pointer load of it is.
-                let word = matches!(v, Value::Inst(l) if self.cells.word_loads.contains_key(l));
-                if let (true, Some(me)) = (word, self.ptr_index(Value::Inst(id))) {
-                    if let Some(x) = self.cell_load(me as u32, f, m)? {
+                let word = match v {
+                    Value::Inst(l) if self.cells.word_loads.contains_key(l) => Some(*l),
+                    _ => None,
+                };
+                if let (Some(l), Some(me)) = (word, self.ptr_index(Value::Inst(id))) {
+                    if let Some(x) = self.cell_load(l, me as u32, f, m)? {
                         return Ok(x);
                     }
                 }
@@ -2382,7 +2385,86 @@ fn uf_len(i: usize) -> Result<u32, Error> {
 
 /// Run the provenance analysis over `e`; an argument buffer's command-buffer field holds its word,
 /// plain data (`objects`).
+///
+/// One slot group of the pointer cells ([`CellFacts::groups`]) holds its textures or samplers in one
+/// form, so where it may hold an argument buffer's handle and a load reads only slots', the analysis
+/// runs again with that load's handles `Dynamic` too ([`slot_loads`]): each then reads what the
+/// group's stores write, an argument buffer's handle or a slot's as one.
 pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Provenance, Error> {
+    let mut heap = BTreeSet::new();
+    loop {
+        let before = m.ledger();
+        let found = round(e, layouts, heap.clone(), m)?;
+        let mut more = slot_loads(e, &found, m)?;
+        more.retain(|load| !heap.contains(load));
+        if more.is_empty() {
+            return Ok(found);
+        }
+        drop(found);
+        m.release(usize::try_from(m.ledger().saturating_sub(before)).unwrap_or(usize::MAX));
+        m.charge(more.len().saturating_mul(map_entry_bytes::<InstId, ()>()))?;
+        heap.extend(more);
+    }
+}
+
+/// The loads of textures and samplers from pointer cells that read only slots' handles, in the slot
+/// groups where another load may read, or a store writes, an argument buffer's.
+fn slot_loads(e: &Entry, found: &Provenance, m: &mut Meter) -> Result<Vec<InstId>, Error> {
+    let body = (e.module.func(e.func).and_then(|f| f.body.as_ref()))
+        .ok_or_else(|| invariant("the entry function has no body"))?;
+    // Whether handle `v` may be an argument buffer's; `None` of any other pointer.
+    let dynamic = |v: Value| {
+        let v = found.values.id(v)?;
+        let i = (found.facts.binary_search_by_key(&v, |(k, _)| *k)).ok()?;
+        let class = found.classes.get(i)?;
+        let (_, f) = found.facts.get(i)?;
+        let roots = found.sets.get(f.roots);
+        matches!(
+            class,
+            Class::Handle(HandleClass::Texture | HandleClass::Sampler)
+        )
+        .then(|| roots.binary_search(&Root::Dynamic).is_ok())
+    };
+    // Each access: its group, a load, and whether its handle may be an argument buffer's.
+    let mut accesses: Vec<(InstId, Option<InstId>, bool)> = Vec::new();
+    for (&at, &group) in &found.cells.groups {
+        m.tick(1)?;
+        let (load, v) = match body.insts.get(at).map(|i| &i.kind) {
+            Some(InstKind::Load { .. }) => {
+                let read = found.cells.words.get(&at).copied().unwrap_or(at);
+                (Some(at), Value::Inst(read))
+            }
+            Some(InstKind::Store { val, .. }) => (None, found.cells.bits_of(*val).unwrap_or(*val)),
+            _ => continue,
+        };
+        if let Some(dynamic) = dynamic(v) {
+            grow(&mut accesses, 1, m)?;
+            accesses.push((group, load, dynamic));
+        }
+    }
+    accesses.sort_unstable();
+    let mut out = Vec::new();
+    for group in accesses.chunk_by(|a, b| a.0 == b.0) {
+        if group.iter().any(|(_, _, dynamic)| *dynamic) {
+            out.extend(
+                group
+                    .iter()
+                    .filter(|(_, _, d)| !d)
+                    .filter_map(|(_, load, _)| *load),
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// One run of [`analyze`], the loads `heap` from pointer cells reading `Dynamic` handles beside the
+/// ones stored there.
+fn round(
+    e: &Entry,
+    layouts: &TypeLayouts,
+    heap: BTreeSet<InstId>,
+    m: &mut Meter,
+) -> Result<Provenance, Error> {
     let func = e
         .module
         .func(e.func)
@@ -2448,6 +2530,7 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
         abi: AbiIndex::of(e, m)?,
         array_geps: array_geps(e, layouts, body, m)?,
     };
+    cx.cells.heap = heap;
     for &t in &param_tys {
         cx.check_ty(t)?;
     }

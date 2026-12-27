@@ -59,3 +59,15 @@ fn handles_moved_as_numbers_and_through_choices_of_choices_are_handles() {
         "a_choice_left_with_one_side",
     ]);
 }
+
+/// Thread memory that holds argument buffers' handles beside bound ones, that is written and never
+/// read, or that is copied whole beside a store of one member.
+#[test]
+fn thread_memory_holds_handles_of_both_kinds() {
+    compiled(&[
+        "an_array_of_both",
+        "a_structure_made_again",
+        "a_member_written_in_rounds",
+        "an_array_never_read",
+    ]);
+}

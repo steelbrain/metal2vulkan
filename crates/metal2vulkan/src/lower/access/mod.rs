@@ -784,13 +784,16 @@ pub struct AccessPlan {
     /// The stores of handles into thread memory held as data ([`cell`]) and into device memory
     /// ([`handle`]), each writing its handle's resource ID.
     pub data_handles: BTreeSet<InstId>,
-    /// Those of textures whose bytes nothing reads, which write nothing.
-    pub unread_handles: BTreeSet<InstId>,
+    /// The stores of handles, and of pointers no cell encodes, whose bytes nothing reads, which
+    /// write nothing ([`cell`]).
+    pub unread_stores: BTreeSet<InstId>,
     /// The `ptrtoint`s of handles whose every use is one of those stores, which store the handles.
     pub handle_bits: BTreeSet<InstId>,
     /// The argument buffers' textures held as their resource IDs, which such a store writes: every
     /// handle of a group, or none ([`handle`]).
     pub kept_ids: BTreeSet<InstId>,
+    /// The slot groups of thread memory ([`cell`]) that hold such textures, as their IDs too.
+    pub kept_cells: BTreeSet<InstId>,
     /// The groups of handles tried, each with whether it is held so.
     pub kept_groups: BTreeMap<u32, bool>,
     /// The encodings the loads of each pointer-cell slot group read ([`cell`]), by group: planned
@@ -2055,7 +2058,7 @@ pub fn select(
     if let Some(s) = object::select(cx, at, inst, m)? {
         return Ok(AccessStrategy::Object(s));
     }
-    if let Some(s) = cell::select(cx, at, inst)? {
+    if let Some(s) = cell::select(cx, at, inst, m)? {
         return Ok(AccessStrategy::Cell(s));
     }
     if let Some(s) = handle::select(cx, at, inst, m)? {

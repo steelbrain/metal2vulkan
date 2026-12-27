@@ -92,7 +92,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::air::ir::{AddrSpace, CastOp, Inst, InstId, InstKind, Value, ValueId};
+use crate::air::ir::{AddrSpace, Body, CastOp, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
 use crate::error::{AccessCause, ArgumentBufferCause, Error, Feature, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
@@ -687,7 +687,7 @@ fn plan_sides(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
 /// one, and one work unit per instruction.
 fn plan_bits(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     let access = &cx.families.access;
-    if access.data_handles.is_empty() && access.unread_handles.is_empty() {
+    if access.data_handles.is_empty() && access.unread_stores.is_empty() {
         return Ok(());
     }
     let body = cx.body;
@@ -695,7 +695,7 @@ fn plan_bits(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     let mut other: BTreeSet<InstId> = BTreeSet::new();
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
-        let writes = access.data_handles.contains(&id) || access.unread_handles.contains(&id);
+        let writes = access.data_handles.contains(&id) || access.unread_stores.contains(&id);
         let stored = match &inst.kind {
             InstKind::Store { val, .. } if writes => Some(*val),
             _ => None,
@@ -715,6 +715,29 @@ fn plan_bits(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     m.charge(tree_bytes(bits.len(), std::mem::size_of::<InstId>()))?;
     cx.families.access.handle_bits = bits.difference(&other).copied().collect();
     Ok(())
+}
+
+/// What the store `at` of a handle's resource ID (`AccessPlan::data_handles`) reads: the handle, of
+/// which the stored value may be the `ptrtoint` (`memory::handles::stored_handle`), and the address.
+/// `None` for any other instruction.
+pub fn written(body: &Body, plan: &super::AccessPlan, at: InstId) -> Option<(Value, Value)> {
+    if !plan.data_handles.contains(&at) {
+        return None;
+    }
+    let &InstKind::Store { val, ptr, .. } = body.insts.get(at).map(|i| &i.kind)? else {
+        return None;
+    };
+    let handle = match val {
+        Value::Inst(id) => match body.insts.get(id).map(|i| &i.kind) {
+            Some(&InstKind::Cast {
+                op: CastOp::PtrToInt,
+                v,
+            }) => v,
+            _ => val,
+        },
+        _ => val,
+    };
+    Some((handle, ptr))
 }
 
 /// Plan what the heap handle of `v` is made of, when `v` is a static handle of class `class`
@@ -798,7 +821,7 @@ pub(crate) fn heap_value(
 /// slot read heap handles; into thread memory that holds data, and into device memory, the handle's
 /// resource ID is written (`AccessPlan::data_handles`), a texture's into thread memory only where
 /// something may read it (`HeapGroups::placed`); one nothing reads is not written
-/// (`AccessPlan::unread_handles`). An argument buffer's texture keeps its ID for it ([`keep_id`]).
+/// (`AccessPlan::unread_stores`). An argument buffer's texture keeps its ID for it ([`keep_id`]).
 /// The Metal Shading Language copies a sampler into device memory straight from another argument
 /// buffer alone (2.13.1), so the store of a bound or constexpr one stays refused.
 fn stored_side(
@@ -832,7 +855,7 @@ fn stored_side(
         let groups = crate::lower::texture::heap_groups(cx, m)?;
         if groups.unread(at) {
             m.charge(entry)?;
-            cx.families.access.unread_handles.insert(at);
+            cx.families.access.unread_stores.insert(at);
             return Ok(());
         }
         if !groups.placed(at) {
@@ -877,18 +900,18 @@ fn keep_id(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<bool, Error
     // The integers that hold only the handles' IDs, which are loaded as integers once those are
     // held.
     let mut words: Vec<InstId> = Vec::new();
+    // The slot groups of thread memory the handles are loaded from.
+    let mut cells: Vec<InstId> = Vec::new();
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
-        if let InstKind::Store { val, .. } = &inst.kind {
-            let val = cx.memory.cells.bits_of(*val).unwrap_or(*val);
-            let member = matches!(val, Value::Inst(val) if members.contains(&val));
-            kept &= !member || cx.memory.cells.group(id).is_none();
-        }
         if !members.contains(&id) || handles::heap_handle(cx.memory, Value::Inst(id)).is_none() {
             continue;
         }
         kept &= match &inst.kind {
-            InstKind::Load { .. } => cx.memory.cells.group(id).is_none(),
+            InstKind::Load { .. } => {
+                cells.extend(cx.memory.cells.group(id));
+                true
+            }
             InstKind::Phi { .. } | InstKind::Select { .. } | InstKind::Freeze(_) => true,
             InstKind::Cast {
                 op: CastOp::IntToPtr,
@@ -896,8 +919,9 @@ fn keep_id(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<bool, Error
             } => {
                 let word = cx.families.access.handle_words.get(l);
                 words.extend(word.is_some().then_some(*l));
-                !cx.memory.cells.words.contains_key(l)
-                    && handles::member_load(cx.entry, cx.memory, body, inst).is_some()
+                let cell = cx.memory.cells.words.contains_key(l);
+                cells.extend(cx.memory.cells.group(*l).filter(|_| cell));
+                cell || handles::member_load(cx.entry, cx.memory, body, inst).is_some()
             }
             InstKind::Cast { op, .. } => {
                 matches!(op, CastOp::Bitcast | CastOp::AddrSpaceCast)
@@ -907,12 +931,16 @@ fn keep_id(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<bool, Error
     }
     let bytes = tree_bytes(1, std::mem::size_of::<(u32, bool)>())
         + match kept {
-            true => tree_bytes(members.len(), 2 * std::mem::size_of::<InstId>()),
+            true => tree_bytes(
+                members.len() + cells.len(),
+                2 * std::mem::size_of::<InstId>(),
+            ),
             false => 0,
         };
     m.charge(bytes)?;
     cx.families.access.kept_groups.insert(group, kept);
     if kept {
+        cx.families.access.kept_cells.extend(cells);
         for l in words {
             cx.families.access.handle_words.remove(&l);
         }

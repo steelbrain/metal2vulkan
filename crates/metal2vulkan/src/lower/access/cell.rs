@@ -9,7 +9,8 @@
 //!   buffer table) or a handle index (the null handle is 0);
 //! - two `u32` words ([`Encoding::Pair`]): a narrow fat pointer `(root, offset)` (root 0 is null);
 //! - an argument buffer's texture or sampler ([`Encoding::Heap`]): its heap handle, a `u32` for a
-//!   texture and the two words of its resource ID for a sampler. A slot's handle or a constexpr
+//!   texture and the two words of its resource ID for a sampler, and for a texture the function
+//!   stores as data somewhere (`AccessPlan::kept_cells`). A slot's handle or a constexpr
 //!   sampler stored where such loads read it is made a heap handle there, as a merge makes it one
 //!   (`access::handle`).
 //!
@@ -279,7 +280,16 @@ pub(super) fn id_access(
     ptr: Value,
     align: Option<Align>,
 ) -> Result<LocalAccess, Error> {
-    slot(cx, ptr, Encoding::Heap(HandleClass::Sampler), align)
+    slot(cx, ptr, ID, align)
+}
+
+/// The encoding of a handle held as its resource ID: a sampler's, and a texture's in the groups of
+/// `AccessPlan::kept_cells`.
+const ID: Encoding = Encoding::Heap(HandleClass::Sampler);
+
+/// Whether the slot group of cell access `at` holds textures as their resource IDs.
+fn kept(cx: &SelectCx<'_>, at: InstId) -> bool {
+    (cx.memory.cells.group(at)).is_some_and(|group| cx.families.access.kept_cells.contains(&group))
 }
 
 /// The private-arena access of the slot `ptr` addresses.
@@ -461,6 +471,7 @@ pub fn select(
     cx: &mut SelectCx<'_>,
     at: InstId,
     inst: &Inst,
+    m: &mut Meter,
 ) -> Result<Option<CellStrategy>, Error> {
     let access = &cx.families.access;
     if access.cell_bits.contains(&at) || access.handle_bits.contains(&at) {
@@ -502,6 +513,7 @@ pub fn select(
             let Some(enc) = encoding(cx, read)? else {
                 return Ok(None);
             };
+            let enc = if kept(cx, at) { ID } else { enc };
             CellStrategy::Load(CellAccess {
                 access: slot(cx, *ptr, enc, *align)?,
                 value: None,
@@ -540,6 +552,8 @@ pub fn select(
                 Ok((Encoding::Heap(_), _)) | Err(Error::Unsupported(_))
                     if group_reads(cx, at)?.is_none() =>
                 {
+                    m.charge(tree_bytes(1, std::mem::size_of::<InstId>()))?;
+                    cx.families.access.unread_stores.insert(at);
                     return Ok(Some(CellStrategy::Unread));
                 }
                 // A constant table's address beside loaded pointers is a guest address like them.
@@ -551,6 +565,11 @@ pub fn select(
                 own => own?,
             };
             let (enc, value) = agree(cx, at, val, own)?;
+            let (enc, value) = match (enc, value) {
+                (Encoding::Heap(_), CellValue::Side(v)) if kept(cx, at) => (ID, CellValue::Id(v)),
+                (Encoding::Heap(_), value) if kept(cx, at) => (ID, value),
+                own => own,
+            };
             let zeroed = enc == Encoding::Word && pooled(cx, *ptr);
             let enc = if zeroed { Encoding::Pair } else { enc };
             CellStrategy::Store(CellAccess {
@@ -592,7 +611,7 @@ fn data_store(
         return Ok(None);
     };
     let access = &cx.families.access;
-    if access.unread_handles.contains(&at) {
+    if access.unread_stores.contains(&at) {
         return Ok(Some(CellStrategy::Unread));
     }
     let value = match cx.values.id(*val) {
