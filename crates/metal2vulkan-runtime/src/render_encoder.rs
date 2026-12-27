@@ -100,7 +100,7 @@ use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Outside, Reached, Through};
 use crate::pass::{
     layout_barrier, ops, resolving, Behind, LoadAction, Pass, RenderPassDescriptor, Resolve,
-    StandIn, StoreAction, Target, VisibilityResultType, YCbCrTarget,
+    StandIn, StoreAction, Target, VisibilityResultType, YCbCrTarget, MAX_COLOR_ATTACHMENTS,
 };
 use crate::pipeline::{address_word, FieldValue, WordsRun, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
@@ -1579,6 +1579,13 @@ pub struct RenderCommandEncoder {
     /// pass of the own inputs form a colour read waits on the draws that wrote its colour alone
     /// ([`unordered`](Self::unordered)).
     pixel_owed: bool,
+    /// Per colour attachment `c`, the bitmask of all colour attachments in this pass that alias
+    /// `c`'s underlying image or texel bytes (always includes `1 << c`). Precomputed once at
+    /// encoder creation for zero-cost alias expansion on every draw.
+    color_aliases: [u8; MAX_COLOR_ATTACHMENTS],
+    /// Compact per-colour-attachment 2×2-quad-aligned dirty region tracker for feedback-loop
+    /// by-region barriers (`[[color(n)]]` fetches and post-`memory_barrier` own-pixel reads).
+    feedback_dirty: FeedbackDirty,
     /// Bit `c` for each Metal colour `c` the rendering's begin cleared in a pass of the own inputs
     /// form, with no barrier since, by region or around the rendering's end: the next draw that reads one of
     /// them in place records that barrier first too.
@@ -1638,6 +1645,335 @@ pub struct RenderCommandEncoder {
     listed: Option<u64>,
     /// What the encoder drew, as far as its end lists the bytes it read.
     drawn: Drawn,
+}
+
+/// Maximum number of distinct 2×2-quad-aligned dirty rectangles tracked inline in Tier 1 of
+/// [`FeedbackDirty`] before overflowing colour attachments spill to Tier 2 spatial tiles (or
+/// conservatively collapse to full-pass dirty).
+const DIRTY_RECT_CAP: usize = 16;
+
+/// Number of colour attachments (`0..TILE_COLORS`) that spill from Tier 1 exact rectangles into a
+/// conservative 16×8 (`u128`) spatial tile bitmask instead of collapsing to full-pass dirty.
+const TILE_COLORS: usize = 2;
+
+/// Maps a 2×2-quad-aligned pixel rectangle `[x0, x1, y0, y1]` onto a conservative 16×8 (`u128`)
+/// tile bitmask covering `pass_area`: `floor` on `[x0, y0]` and `ceil` on `[x1, y1]` guarantee
+/// every pixel written inside `rect` maps to a set bit (zero false negatives).
+#[inline]
+fn rect_tiles(rect: [u32; 4], pass_area: [u32; 2]) -> u128 {
+    let (w, h) = (u64::from(pass_area[0]), u64::from(pass_area[1]));
+    if w == 0 || h == 0 || rect[0] >= rect[1] || rect[2] >= rect[3] {
+        return 0;
+    }
+    let x0 = ((u64::from(rect[0]) * 16) / w).min(15) as u32;
+    let x1 = ((u64::from(rect[1]) * 16).div_ceil(w)).clamp(u64::from(x0) + 1, 16) as u32;
+    let y0 = ((u64::from(rect[2]) * 8) / h).min(7) as u32;
+    let y1 = ((u64::from(rect[3]) * 8).div_ceil(h)).clamp(u64::from(y0) + 1, 8) as u32;
+    let row_bits: u128 = (((1u32 << (x1 - x0)) - 1) as u128) << x0;
+    let mut mask = 0u128;
+    let mut y = y0;
+    while y < y1 {
+        mask |= row_bits << (y * 16);
+        y += 1;
+    }
+    mask
+}
+
+/// Rounds a pixel rectangle `[[x0, x1], [y0, y1]]` outward to 2×2 pixel quads so fragment helper
+/// invocations (`dFdx`/`dFdy`) near odd scissor edges are always covered. Returns `None` if empty.
+#[inline]
+fn quad_align([[x0, x1], [y0, y1]]: [[u32; 2]; 2]) -> Option<[u32; 4]> {
+    if x0 >= x1 || y0 >= y1 {
+        return None;
+    }
+    Some([
+        x0 & !1,
+        x1.saturating_add(1) & !1,
+        y0 & !1,
+        y1.saturating_add(1) & !1,
+    ])
+}
+
+#[inline]
+fn rects_overlap_u16(a: [u16; 4], b: [u32; 4]) -> bool {
+    u32::from(a[0]) < b[1]
+        && b[0] < u32::from(a[1])
+        && u32::from(a[2]) < b[3]
+        && b[2] < u32::from(a[3])
+}
+
+#[inline]
+fn rect_contains_u16(outer: [u16; 4], inner: [u16; 4]) -> bool {
+    outer[0] <= inner[0] && outer[1] >= inner[1] && outer[2] <= inner[2] && outer[3] >= inner[3]
+}
+
+/// Compact 2-tier inline zero-allocation dirty region tracker across all colour attachments for
+/// feedback-loop by-region barrier elimination: Tier 1 tracks up to [`DIRTY_RECT_CAP`] exact
+/// 2×2-quad-aligned rectangles; on overflow, colours `0..TILE_COLORS` spill into a conservative
+/// 16×8 (`u128`) spatial tile bitmask instead of collapsing to full-pass dirty.
+#[derive(Clone, Copy, Default)]
+struct FeedbackDirty {
+    /// Bit `c` set if colour `c` has any dirty written region (rects, tile mask, or `written_all`).
+    written_mask: u8,
+    /// Bit `c` set if colour `c` is dirty over the full pass area for `[[color(n)]]` fetches.
+    written_all: u8,
+    /// Bit `c` set if colour `c` has any dirty barriered region (from a prior `memory_barrier`).
+    barriered_mask: u8,
+    /// Bit `c` set if colour `c` is dirty over the full pass area for own-pixel sampled reads.
+    barriered_all: u8,
+    /// Bit `c` (`c < TILE_COLORS`) set when colour `c` tracks written regions in `tile_written[c]`.
+    tiled_written: u8,
+    /// Bit `c` (`c < TILE_COLORS`) set when colour `c` tracks barriered regions in
+    /// `tile_barriered[c]`.
+    tiled_barriered: u8,
+    /// Number of active entries in `rects[..len]`.
+    len: u8,
+    /// Colour attachment bitmask written in `rects[i]`.
+    rect_written: [u8; DIRTY_RECT_CAP],
+    /// Colour attachment bitmask snapshotted at `memory_barrier` in `rects[i]`.
+    rect_barriered: [u8; DIRTY_RECT_CAP],
+    /// 2×2-quad-aligned `[x0, x1, y0, y1]` pixel bounds (coordinates past `u16::MAX` collapse to
+    /// `written_all`).
+    rects: [[u16; 4]; DIRTY_RECT_CAP],
+    /// Conservative 16×8 spatial tile bitmasks for overflowing colours `0..TILE_COLORS`.
+    tile_written: [u128; TILE_COLORS],
+    /// Snapshot of `tile_written` at `memory_barrier` for overflowing colours `0..TILE_COLORS`.
+    tile_barriered: [u128; TILE_COLORS],
+}
+
+impl FeedbackDirty {
+    #[inline]
+    fn clear(&mut self) {
+        self.written_mask = 0;
+        self.written_all = 0;
+        self.barriered_mask = 0;
+        self.barriered_all = 0;
+        self.tiled_written = 0;
+        self.tiled_barriered = 0;
+        self.len = 0;
+        self.tile_written = [0; TILE_COLORS];
+        self.tile_barriered = [0; TILE_COLORS];
+    }
+
+    #[inline]
+    fn mark_all_written(&mut self, mask: u8) {
+        self.written_mask |= mask;
+        self.written_all |= mask;
+    }
+
+    #[inline]
+    fn mark_all_both(&mut self, mask: u8) {
+        self.written_mask |= mask;
+        self.written_all |= mask;
+        self.barriered_mask |= mask;
+        self.barriered_all |= mask;
+    }
+
+    /// Promotes colour `c` (`< TILE_COLORS`) from Tier 1 exact rects into Tier 2 16×8 spatial
+    /// tiles, transferring all existing written and barriered rects of `c` and compacting freed
+    /// Tier 1 slots.
+    fn promote_color_to_tiles(&mut self, c: usize, new_rect: [u32; 4], pass_area: [u32; 2]) {
+        let bit = 1u8 << c;
+        let mut wt = self.tile_written[c] | rect_tiles(new_rect, pass_area);
+        let mut bt = self.tile_barriered[c];
+        let mut had_barriered = (self.tiled_barriered & bit) != 0;
+        let len = usize::from(self.len);
+        let mut out = 0usize;
+        for i in 0..len {
+            let rw = self.rect_written[i];
+            let rb = self.rect_barriered[i];
+            if ((rw | rb) & bit) != 0 {
+                let r = self.rects[i];
+                let tiles = rect_tiles(
+                    [
+                        u32::from(r[0]),
+                        u32::from(r[1]),
+                        u32::from(r[2]),
+                        u32::from(r[3]),
+                    ],
+                    pass_area,
+                );
+                if (rw & bit) != 0 {
+                    wt |= tiles;
+                }
+                if (rb & bit) != 0 {
+                    bt |= tiles;
+                    had_barriered = true;
+                }
+            }
+            let nw = rw & !bit;
+            let nb = rb & !bit;
+            if (nw | nb) != 0 {
+                if out != i {
+                    self.rects[out] = self.rects[i];
+                    self.rect_written[out] = nw;
+                    self.rect_barriered[out] = nb;
+                } else {
+                    self.rect_written[i] = nw;
+                    self.rect_barriered[i] = nb;
+                }
+                out += 1;
+            }
+        }
+        self.len = out as u8;
+        self.tiled_written |= bit;
+        self.tile_written[c] = wt;
+        if wt == u128::MAX {
+            self.written_all |= bit;
+        }
+        if had_barriered {
+            self.tiled_barriered |= bit;
+            self.tile_barriered[c] = bt;
+            if bt == u128::MAX {
+                self.barriered_all |= bit;
+            }
+        }
+    }
+
+    #[inline]
+    fn mark_rect(&mut self, mask: u8, rect: [u32; 4], pass_area: [u32; 2]) {
+        let mut mask = mask & !self.written_all;
+        if mask == 0 {
+            return;
+        }
+        if rect[1] > u32::from(u16::MAX)
+            || rect[3] > u32::from(u16::MAX)
+            || pass_area[0] == 0
+            || pass_area[1] == 0
+            || (rect[0] == 0 && rect[2] == 0 && rect[1] >= pass_area[0] && rect[3] >= pass_area[1])
+        {
+            self.mark_all_written(mask);
+            return;
+        }
+        self.written_mask |= mask;
+        // Colours already in Tier 2 update their 16×8 tile mask directly in O(1).
+        let already_tiled = mask & self.tiled_written;
+        if already_tiled != 0 {
+            let tiles = rect_tiles(rect, pass_area);
+            for c in 0..TILE_COLORS {
+                let bit = 1u8 << c;
+                if (already_tiled & bit) != 0 {
+                    self.tile_written[c] |= tiles;
+                    if self.tile_written[c] == u128::MAX {
+                        self.written_all |= bit;
+                    }
+                }
+            }
+            mask &= !already_tiled;
+            if mask == 0 {
+                return;
+            }
+        }
+        let r = [
+            rect[0] as u16,
+            rect[1] as u16,
+            rect[2] as u16,
+            rect[3] as u16,
+        ];
+        let len = usize::from(self.len);
+        for i in 0..len {
+            if self.rects[i] == r {
+                self.rect_written[i] |= mask;
+                return;
+            }
+            if (self.rect_written[i] & mask) == mask && rect_contains_u16(self.rects[i], r) {
+                return;
+            }
+            // Reverse-containment pruning: if the new rect encloses an existing single-mask
+            // unbarriered rect, replace it in place to delay Tier 1 saturation.
+            if self.rect_written[i] == mask
+                && self.rect_barriered[i] == 0
+                && rect_contains_u16(r, self.rects[i])
+            {
+                self.rects[i] = r;
+                return;
+            }
+        }
+        if len < DIRTY_RECT_CAP {
+            self.rects[len] = r;
+            self.rect_written[len] = mask;
+            self.rect_barriered[len] = 0;
+            self.len += 1;
+        } else {
+            // Spill overflowing colours 0..TILE_COLORS into the Tier 2 16×8 spatial tile grid;
+            // higher colour attachments conservatively collapse to `written_all`.
+            for c in 0..TILE_COLORS {
+                let bit = 1u8 << c;
+                if (mask & bit) != 0 {
+                    self.promote_color_to_tiles(c, rect, pass_area);
+                    mask &= !bit;
+                }
+            }
+            if mask != 0 {
+                self.written_all |= mask;
+            }
+        }
+    }
+
+    #[inline]
+    fn on_memory_barrier(&mut self) {
+        self.barriered_mask |= self.written_mask;
+        self.barriered_all |= self.written_all;
+        self.tiled_barriered |= self.tiled_written;
+        for c in 0..TILE_COLORS {
+            if (self.tiled_written & (1u8 << c)) != 0 {
+                self.tile_barriered[c] |= self.tile_written[c];
+            }
+        }
+        for i in 0..usize::from(self.len) {
+            self.rect_barriered[i] |= self.rect_written[i];
+        }
+    }
+
+    #[inline]
+    fn intersects(
+        &self,
+        fetched_mask: u8,
+        sampled_mask: u8,
+        read_rect: Option<[u32; 4]>,
+        read_all: bool,
+        pass_area: [u32; 2],
+    ) -> bool {
+        let f = self.written_mask & fetched_mask;
+        let s = self.barriered_mask & sampled_mask;
+        if (f | s) == 0 {
+            return false;
+        }
+        if read_all {
+            return true;
+        }
+        let Some(rr) = read_rect else {
+            return false;
+        };
+        if (self.written_all & f) != 0 || (self.barriered_all & s) != 0 {
+            return true;
+        }
+        let tiled_f = f & self.tiled_written;
+        let tiled_s = s & self.tiled_barriered;
+        if (tiled_f | tiled_s) != 0 {
+            let rtiles = rect_tiles(rr, pass_area);
+            for c in 0..TILE_COLORS {
+                let bit = 1u8 << c;
+                if ((tiled_f & bit) != 0 && (self.tile_written[c] & rtiles) != 0)
+                    || ((tiled_s & bit) != 0 && (self.tile_barriered[c] & rtiles) != 0)
+                {
+                    return true;
+                }
+            }
+        }
+        let rect_f = f & !self.tiled_written;
+        let rect_s = s & !self.tiled_barriered;
+        if (rect_f | rect_s) != 0 {
+            for i in 0..usize::from(self.len) {
+                if ((self.rect_written[i] & rect_f) != 0 || (self.rect_barriered[i] & rect_s) != 0)
+                    && rects_overlap_u16(self.rects[i], rr)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
 }
 
 /// What a render encoder drew ([`RenderCommandEncoder::drawn`]).
@@ -1749,6 +2085,26 @@ impl CommandBuffer {
             ..Raster::default()
         };
         let early = state.early;
+        let mut color_aliases = [0u8; MAX_COLOR_ATTACHMENTS];
+        for (i, a) in pass.colors.iter().enumerate() {
+            let Some(a) = a else {
+                continue;
+            };
+            let mut bits = 1u8 << i;
+            let a_bytes = a.texture.texel_bytes_in();
+            for (j, b) in pass.colors.iter().enumerate() {
+                if let Some(b) = b {
+                    if b.attachment.image == a.attachment.image || a_bytes.meet(&b.texture) {
+                        bits |= 1u8 << j;
+                    }
+                }
+            }
+            color_aliases[i] = bits;
+        }
+        let mut feedback_dirty = FeedbackDirty::default();
+        if state.pixel_owed {
+            feedback_dirty.mark_all_both(u8::MAX);
+        }
         let tables = Loan::new(building.gpu_kept().tables.take().unwrap_or_default());
         let DrawLists { vertex, push } = building.gpu_kept().draw_lists.take().unwrap_or_default();
         Ok(RenderCommandEncoder {
@@ -1828,6 +2184,8 @@ impl CommandBuffer {
             shadow_slots: Vec::new(),
             in_place: InPlace::default(),
             pixel_owed: state.pixel_owed,
+            color_aliases,
+            feedback_dirty,
             cleared: state.cleared,
             keeps_unordered,
             unordered: state.unordered,
@@ -4670,6 +5028,9 @@ impl RenderCommandEncoder {
                 shadowed.barrier();
             }
             self.pixel_owed = true;
+            if !self.own_inputs() {
+                self.feedback_dirty.on_memory_barrier();
+            }
             let beyond = std::mem::replace(&mut self.read_beyond, 0);
             self.read_alone |= std::mem::take(&mut self.sampled_alone) | beyond;
             self.beyond_owed |= beyond != 0;
@@ -4789,6 +5150,7 @@ impl RenderCommandEncoder {
                 .dst_access_mask(read),
         )?;
         self.pixel_owed = false;
+        self.feedback_dirty.clear();
         self.cleared = 0;
         self.unordered = 0;
         Ok(())
@@ -6311,7 +6673,6 @@ impl RenderCommandEncoder {
         // what the earlier draws left out of date in the shadow. In place, through an input
         // attachment, it pays one where a draw wrote a colour it reads (`unordered`, below).
         if (!draws.fetched.is_empty() || !draws.in_place_colors.is_empty()) && self.drew {
-            self.pixel_owed |= !self.own_inputs();
             self.owed |= !self.fetch_regions();
             if !self.shadowed.is_empty() {
                 for shadowed in &mut self.shadowed {
@@ -6564,7 +6925,7 @@ impl RenderCommandEncoder {
             true => {
                 let [patch_indices, control_points] = patch_buffers;
                 let index = [index_buffer, arguments, patch_indices, control_points];
-                self.draw_reaches(reads, index, overs, commands)?
+                self.draw_reaches(reads, index, overs, commands, hidden || discards)?
             }
             false => {
                 self.clear_attachment_reads();
@@ -6635,6 +6996,17 @@ impl RenderCommandEncoder {
         let flagged = self.core.capabilities.raster_order && inputs && !commands;
         if self.keeps_unordered && !flagged {
             self.unordered |= written;
+        }
+        if !self.own_inputs() {
+            if writes_memory || commands {
+                self.feedback_dirty.mark_all_written(u8::MAX);
+            } else if !discards && !hidden && written != 0 {
+                let drawn = self.scissor_over(self.viewports.len());
+                if let Some(rect) = quad_align(drawn) {
+                    let mask = self.expand_color_aliases(written);
+                    self.feedback_dirty.mark_rect(mask, rect, self.pass.area);
+                }
+            }
         }
         // The draw writes the pass's attachments, where it rasterizes: an execution's commands
         // may each set a pipeline of their own.
@@ -7476,6 +7848,8 @@ impl RenderCommandEncoder {
             shadow_slots: _,
             in_place: _,
             pixel_owed: _,
+            color_aliases: _,
+            feedback_dirty: _,
             cleared: _,
             keeps_unordered: _,
             unordered: _,
@@ -7711,6 +8085,23 @@ impl RenderCommandEncoder {
                 call,
                 ([instance_count, base_instance], index.is_some()),
             );
+        }
+        if !self.own_inputs() {
+            if let Some(state) = &self.pipeline {
+                let compiled = &state.inner.compiled;
+                if compiled.draws.writes_memory {
+                    self.feedback_dirty.mark_all_written(u8::MAX);
+                } else if !compiled.discards() && !self.hidden {
+                    let written = compiled.written_colors();
+                    if written != 0 {
+                        let drawn = self.scissor_over(self.viewports.len());
+                        if let Some(rect) = quad_align(drawn) {
+                            let mask = self.expand_color_aliases(written);
+                            self.feedback_dirty.mark_rect(mask, rect, self.pass.area);
+                        }
+                    }
+                }
+            }
         }
         Ok(true)
     }
@@ -8685,7 +9076,8 @@ impl RenderCommandEncoder {
                 for (color, t) in self.pass.colors.iter().enumerate() {
                     let reached = t.as_ref().is_some_and(|t| {
                         let b = &t.attachment;
-                        b.image == a.image && texture.reaches(b.level, b.layer, b.layers)
+                        (b.image == a.image && texture.reaches(b.level, b.layer, b.layers))
+                            || (b.image != a.image && bytes.meet(&t.texture))
                     });
                     read |= u8::from(reached) << color;
                 }
@@ -8882,6 +9274,20 @@ impl RenderCommandEncoder {
         same.then_some(color as u32)
     }
 
+    /// Expands a bitmask of written Metal colour attachments to include any aliased colour
+    /// attachments sharing the same image or underlying texel bytes in this pass.
+    #[inline]
+    fn expand_color_aliases(&self, written: u8) -> u8 {
+        let mut m = written;
+        let mut out = 0u8;
+        while m != 0 {
+            let c = m.trailing_zeros() as usize;
+            m &= m - 1;
+            out |= self.color_aliases[c];
+        }
+        out
+    }
+
     /// The part of a draw that each draw that reaches an attachment of its pass through a texture,
     /// a Managed buffer's device copy or a texture over one, or, with `overs`, binds a texture
     /// over a buffer in an image of its own, reaches memory outside its resources or reads while
@@ -8902,19 +9308,40 @@ impl RenderCommandEncoder {
         index: [Option<&Buffer>; 4],
         overs: bool,
         commands: bool,
+        no_fragments: bool,
     ) -> Result<(), Error> {
         match reads {
             Some(found) => {
                 // A move orders everything before it. Else a read beyond the fragments' own pixels
                 // pays the barrier a memory barrier owes by ending the rendering, and a read at
-                // them alone pays it by region, which orders no other pixel, so a later read beyond
-                // them still owes it.
+                // them alone pays it by region only when an earlier draw actually wrote a colour
+                // attachment that this draw reads in an overlapping 2×2-quad-aligned pixel region.
                 if !found.moves.is_empty() {
                     self.attachment_moves(found.moves)?;
                 } else if found.reads && found.beyond && self.owed {
                     self.ordered()?;
                 } else if found.reads {
-                    self.pixel_ordered(vk::AccessFlags2::SHADER_SAMPLED_READ)?;
+                    let read_all = commands || found.beyond;
+                    let read_rect = (!read_all && !no_fragments)
+                        .then(|| quad_align(self.scissor_over(self.viewports.len())))
+                        .flatten();
+                    let fetched_mask = found.fetched;
+                    let sampled_mask = if found.fetched | found.sampled == 0 {
+                        u8::MAX
+                    } else {
+                        found.sampled
+                    };
+                    let needs_barrier = self.feedback_dirty.intersects(
+                        fetched_mask,
+                        sampled_mask,
+                        read_rect,
+                        read_all,
+                        self.pass.area,
+                    );
+                    if needs_barrier {
+                        self.pixel_owed = true;
+                        self.pixel_ordered(vk::AccessFlags2::SHADER_SAMPLED_READ)?;
+                    }
                 }
                 if !found.shadow_reads.is_empty() {
                     self.shadow_copies(&found.shadow_reads)?;
@@ -9426,6 +9853,39 @@ impl RenderCommandEncoder {
             })
     }
 
+    /// The bounds of the pixels the first `used` scissors allow, clamped to `self.pass.area`, per
+    /// axis `[first, end)`: unlike [`drawn_over`](Self::drawn_over), this does not intersect with
+    /// `viewport_pixels`, so wide lines or large points whose fragments spill past a smaller
+    /// viewport into the scissor rect remain covered by feedback-loop dirty tracking.
+    fn scissor_over(&self, used: usize) -> [[u32; 2]; 2] {
+        let clamp = |scissor: [[u32; 2]; 2]| {
+            [0, 1].map(|axis| {
+                let first = scissor[axis][0].min(self.pass.area[axis]);
+                let end = scissor[axis][1].min(self.pass.area[axis]);
+                [first, end.max(first)]
+            })
+        };
+        match &self.scissors {
+            Several::One(scissor) if used > 0 => clamp(*scissor),
+            Several::One(_) => [[0, 0], [0, 0]],
+            Several::Many(scissors) => {
+                let mut through =
+                    (0..used).map(|at| scissors.get(at).copied().map_or([[0, 0], [0, 0]], clamp));
+                let first = through.next().unwrap_or([[0, 0], [0, 0]]);
+                through.filter(|[x, y]| x[0] < x[1] && y[0] < y[1]).fold(
+                    first,
+                    |[x, y], [nx, ny]| match x[0] < x[1] && y[0] < y[1] {
+                        true => [
+                            [x[0].min(nx[0]), x[1].max(nx[1])],
+                            [y[0].min(ny[0]), y[1].max(ny[1])],
+                        ],
+                        false => [nx, ny],
+                    },
+                )
+            }
+        }
+    }
+
     /// The pass's first barrier, where it is still to come: every earlier command before the pass,
     /// and each attachment and resolve texture still at home to the layout the pass names. Called
     /// as the rendering begins, and before what the encoder records ahead of the rendering with no
@@ -9743,6 +10203,7 @@ impl RenderCommandEncoder {
         unsafe { self.pass.begin(&core.device, self.command, true) };
         if recorded.is_ok() {
             (self.owed, self.pixel_owed, self.wrote) = (false, false, false);
+            self.feedback_dirty.clear();
             (self.read_alone, self.sampled_alone) = (0, 0);
             (self.read_beyond, self.beyond_owed) = (0, false);
             (self.cleared, self.unordered) = (0, 0);
@@ -11538,4 +11999,462 @@ pub(crate) fn shadow_clear_equivalent(
     let rgba = unsafe { color.float32 };
     rgba[..srgb_channels].iter().all(|&c| c <= 0.0 || c >= 1.0)
         && (srgb_channels < 3 || !rgba[3].is_nan())
+}
+
+#[cfg(test)]
+mod feedback_dirty_tests {
+    use super::{quad_align, FeedbackDirty, DIRTY_RECT_CAP};
+
+    #[test]
+    fn quad_align_rounds_odd_edges_outward_for_2x2_helpers() {
+        assert_eq!(quad_align([[0, 0], [0, 4]]), None);
+        assert_eq!(quad_align([[0, 4], [0, 4]]), Some([0, 4, 0, 4]));
+        assert_eq!(quad_align([[0, 3], [0, 4]]), Some([0, 4, 0, 4]));
+        assert_eq!(quad_align([[3, 6], [1, 5]]), Some([2, 6, 0, 6]));
+    }
+
+    #[test]
+    fn feedback_dirty_tracks_disjoint_colors_quad_edges_and_barriers() {
+        let area = [64, 64];
+        let mut dirty = FeedbackDirty::default();
+        // Even-aligned disjoint tiles on colour 0 do not intersect.
+        dirty.mark_rect(1 << 0, quad_align([[0, 4], [0, 4]]).unwrap(), area);
+        assert!(!dirty.intersects(1 << 0, 0, quad_align([[4, 8], [0, 4]]), false, area));
+        // Disjoint colour 1 does not intersect colour 0.
+        assert!(!dirty.intersects(1 << 1, 0, quad_align([[0, 4], [0, 4]]), false, area));
+        // Overlapping rect on colour 0 DOES intersect.
+        assert!(dirty.intersects(1 << 0, 0, quad_align([[2, 6], [0, 4]]), false, area));
+        // Odd-coordinate edge-adjacent rects share a 2×2 pixel quad and MUST intersect.
+        dirty.clear();
+        dirty.mark_rect(1 << 0, quad_align([[0, 3], [0, 4]]).unwrap(), area);
+        assert!(dirty.intersects(1 << 0, 0, quad_align([[3, 6], [0, 4]]), false, area));
+        // Sampled reads only intersect after `on_memory_barrier()`.
+        assert!(!dirty.intersects(0, 1 << 0, quad_align([[0, 3], [0, 4]]), false, area));
+        dirty.on_memory_barrier();
+        assert!(dirty.intersects(0, 1 << 0, quad_align([[0, 3], [0, 4]]), false, area));
+        assert!(!dirty.intersects(0, 1 << 0, quad_align([[4, 8], [0, 4]]), false, area));
+        dirty.clear();
+        assert!(!dirty.intersects(u8::MAX, u8::MAX, quad_align([[0, 64], [0, 64]]), true, area));
+        // Reverse-containment pruning keeps slot count bounded when larger rects enclose smaller.
+        dirty.mark_rect(1 << 0, [4, 8, 4, 8], area);
+        dirty.mark_rect(1 << 0, [0, 16, 0, 16], area);
+        assert_eq!(dirty.len, 1);
+        assert!(dirty.intersects(1 << 0, 0, Some([12, 14, 12, 14]), false, area));
+        assert!(!dirty.intersects(1 << 0, 0, Some([16, 20, 16, 20]), false, area));
+        // Overflow past DIRTY_RECT_CAP on colour 0 spills to Tier 2 16×8 spatial tile grid
+        // instead of collapsing to full-pass dirty: distant tiles stay clean, same-tile hits!
+        dirty.clear();
+        let big = [256, 256];
+        for i in 0..=(DIRTY_RECT_CAP as u32) {
+            let x = i * 2;
+            dirty.mark_rect(1 << 0, [x, x + 2, 0, 2], big);
+        }
+        assert!(dirty.intersects(1 << 0, 0, Some([0, 2, 0, 2]), false, big));
+        assert!(dirty.intersects(1 << 0, 0, Some([32, 34, 0, 2]), false, big));
+        assert!(!dirty.intersects(1 << 0, 0, Some([200, 202, 200, 202]), false, big));
+        // Sampled reads on spilled colour 0 respect memory barriers too.
+        assert!(!dirty.intersects(0, 1 << 0, Some([0, 2, 0, 2]), false, big));
+        dirty.on_memory_barrier();
+        assert!(dirty.intersects(0, 1 << 0, Some([0, 2, 0, 2]), false, big));
+        assert!(!dirty.intersects(0, 1 << 0, Some([200, 202, 200, 202]), false, big));
+        // Overflow past DIRTY_RECT_CAP on colour >= TILE_COLORS safely collapses to full-pass dirty.
+        dirty.clear();
+        for i in 0..=(DIRTY_RECT_CAP as u32) {
+            let x = i * 2;
+            dirty.mark_rect(1 << 2, [x, x + 2, 0, 2], big);
+        }
+        assert!(dirty.intersects(1 << 2, 0, Some([200, 202, 200, 202]), false, big));
+    }
+}
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+mod feedback_dirty_gpu_tests {
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::{
+        descriptor, examples, floats, library, read, readable, state, SIDE,
+    };
+    use crate::tests::skips::skipped;
+    use crate::{
+        ClearColor, FunctionDescriptor, IndexClass, LoadAction, MemoryClass, PixelFormat,
+        PrimitiveType, RenderPassDescriptor, ScissorRect, StageSource, StoreAction, Viewport,
+    };
+    use metal2vulkan::metal::ColorWriteMask;
+    use metal2vulkan_devtools::engine_dir;
+
+    fn expected_rgba32uint(draws: u32) -> [u8; 16] {
+        let three = 3u32.pow(draws);
+        let mut bytes = [0u8; 16];
+        for (k, c) in [0u32, 0, 0, 1].into_iter().enumerate() {
+            let v = c * three + (k as u32 + 1) * (three - 1) / 2;
+            bytes[k * 4..(k + 1) * 4].copy_from_slice(&v.to_le_bytes());
+        }
+        bytes
+    }
+
+    #[test]
+    fn feedback_loop_skips_disjoint_and_colorless_barriers_and_keeps_overlapping_exact() {
+        let vertex = examples();
+        let engine = library(&engine_dir().join("exf_fetch_count.ll"));
+        let mut fetch_desc = descriptor(&vertex, "colored_fragment", PixelFormat::RGBA32Uint);
+        fetch_desc.fragment = Some(StageSource::Function(FunctionDescriptor::new(
+            engine.function("exf_fetch_count").expect("exf_fetch_count"),
+        )));
+        let mut colorless_desc = fetch_desc.clone();
+        colorless_desc.fragment = None;
+        colorless_desc.color_attachments[0]
+            .as_mut()
+            .expect("color 0")
+            .write_mask = ColorWriteMask::NONE;
+
+        let full_tri = floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+        let tri_colors = floats(&[1.0; 12]);
+        let clear = ClearColor {
+            red: 0.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 1.0,
+        };
+
+        each_device(|name, _, device| {
+            if !device.core().capabilities.feedback_loop
+                || device.core().capabilities.tile_image_color_read
+            {
+                skipped(
+                    name,
+                    "device does not use attachment feedback loop for fetches",
+                );
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            device
+                .grant_indices(IndexClass::Texture, first, 5)
+                .expect("grant");
+            let fetch_state = state(name, &device, &fetch_desc);
+            let colorless_state = state(name, &device, &colorless_desc);
+            let queue = device.new_command_queue(4).expect("queue");
+            let b_pos = device
+                .take_block(MemoryClass::Shared, full_tri.len() as u64)
+                .expect("pos block");
+            let pos = device
+                .new_buffer(b_pos.id, 0, full_tri.len() as u64, None)
+                .expect("pos buf");
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    full_tri.as_ptr(),
+                    pos.contents().expect("ptr").as_ptr(),
+                    full_tri.len(),
+                );
+            }
+            let b_col = device
+                .take_block(MemoryClass::Shared, tri_colors.len() as u64)
+                .expect("col block");
+            let col = device
+                .new_buffer(b_col.id, 0, tri_colors.len() as u64, None)
+                .expect("col buf");
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    tri_colors.as_ptr(),
+                    col.contents().expect("ptr").as_ptr(),
+                    tri_colors.len(),
+                );
+            }
+
+            // 1. Four disjoint 2×2-aligned scissor tiles + one colorless draw before each:
+            //    0 in-pass barriers and bit-exact k=1 pixels everywhere.
+            let target_disjoint = readable(&device, PixelFormat::RGBA32Uint, 1, first);
+            let before = device.counters().metrics();
+            let cb = queue.command_buffer().expect("cb");
+            let mut rp = RenderPassDescriptor::default();
+            rp.color_attachments[0].texture = Some(target_disjoint.clone());
+            rp.color_attachments[0].load_action = LoadAction::Clear;
+            rp.color_attachments[0].store_action = StoreAction::Store;
+            rp.color_attachments[0].clear_color = clear;
+            let mut enc = cb.render_command_encoder(&rp).expect("enc");
+            enc.set_vertex_buffer(Some(&pos), 0, 0).expect("vb0");
+            enc.set_vertex_buffer(Some(&col), 0, 1).expect("vb1");
+            // Colorless write-mask-none draw across whole target writes zero colour.
+            enc.set_render_pipeline_state(&colorless_state)
+                .expect("pso");
+            enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                .expect("colorless draw");
+            enc.set_render_pipeline_state(&fetch_state).expect("pso");
+            let half = u64::from(SIDE / 2);
+            for (sx, sy) in [(0, 0), (half, 0), (0, half), (half, half)] {
+                enc.set_scissor_rect(ScissorRect {
+                    x: sx,
+                    y: sy,
+                    width: half,
+                    height: half,
+                });
+                enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                    .expect("disjoint fetch");
+            }
+            enc.end_encoding();
+            ran(name, &cb);
+            let after = device.counters().metrics();
+            assert_eq!(
+                after.in_pass_barriers - before.in_pass_barriers,
+                0,
+                "{name}: 4 disjoint 2×2-aligned tiles + colorless draw must emit 0 in-pass barriers"
+            );
+            let want_one = expected_rgba32uint(1).repeat((SIDE * SIDE) as usize);
+            assert_eq!(
+                read(&target_disjoint, 16),
+                want_one,
+                "{name}: disjoint pixels"
+            );
+
+            // 2. Two overlapping draws on the same tile emit 1 in-pass barrier and bit-exact k=2.
+            let target_overlap = readable(&device, PixelFormat::RGBA32Uint, 1, first + 1);
+            let before = device.counters().metrics();
+            let cb = queue.command_buffer().expect("cb");
+            let mut rp = RenderPassDescriptor::default();
+            rp.color_attachments[0].texture = Some(target_overlap.clone());
+            rp.color_attachments[0].load_action = LoadAction::Clear;
+            rp.color_attachments[0].store_action = StoreAction::Store;
+            rp.color_attachments[0].clear_color = clear;
+            let mut enc = cb.render_command_encoder(&rp).expect("enc");
+            enc.set_vertex_buffer(Some(&pos), 0, 0).expect("vb0");
+            enc.set_vertex_buffer(Some(&col), 0, 1).expect("vb1");
+            enc.set_render_pipeline_state(&fetch_state).expect("pso");
+            enc.set_scissor_rect(ScissorRect {
+                x: 0,
+                y: 0,
+                width: half,
+                height: half,
+            });
+            enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                .expect("overlap 1");
+            enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                .expect("overlap 2");
+            enc.end_encoding();
+            ran(name, &cb);
+            let after = device.counters().metrics();
+            assert_eq!(
+                after.in_pass_barriers - before.in_pass_barriers,
+                1,
+                "{name}: overlapping scissor fetch must emit 1 in-pass barrier"
+            );
+            let got = read(&target_overlap, 16);
+            let k2 = expected_rgba32uint(2);
+            let k0 = expected_rgba32uint(0);
+            for y in 0..SIDE {
+                for x in 0..SIDE {
+                    let off = ((y * SIDE + x) * 16) as usize;
+                    let expect = if u64::from(x) < half && u64::from(y) < half {
+                        &k2
+                    } else {
+                        &k0
+                    };
+                    assert_eq!(&got[off..off + 16], expect, "{name}: pixel ({x},{y})");
+                }
+            }
+
+            // 3. Two odd-coordinate quad-adjacent scissor tiles ([0,3) and [3,6)) MUST emit
+            //    1 in-pass barrier due to 2×2 quad alignment.
+            let target_odd = readable(&device, PixelFormat::RGBA32Uint, 1, first + 2);
+            let before = device.counters().metrics();
+            let cb = queue.command_buffer().expect("cb");
+            let mut rp = RenderPassDescriptor::default();
+            rp.color_attachments[0].texture = Some(target_odd.clone());
+            rp.color_attachments[0].load_action = LoadAction::Clear;
+            rp.color_attachments[0].store_action = StoreAction::Store;
+            rp.color_attachments[0].clear_color = clear;
+            let mut enc = cb.render_command_encoder(&rp).expect("enc");
+            enc.set_vertex_buffer(Some(&pos), 0, 0).expect("vb0");
+            enc.set_vertex_buffer(Some(&col), 0, 1).expect("vb1");
+            enc.set_render_pipeline_state(&fetch_state).expect("pso");
+            enc.set_scissor_rect(ScissorRect {
+                x: 0,
+                y: 0,
+                width: 3,
+                height: 4,
+            });
+            enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                .expect("odd left");
+            enc.set_scissor_rect(ScissorRect {
+                x: 3,
+                y: 0,
+                width: 3,
+                height: 4,
+            });
+            enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                .expect("odd right");
+            enc.end_encoding();
+            ran(name, &cb);
+            let after = device.counters().metrics();
+            assert_eq!(
+                after.in_pass_barriers - before.in_pass_barriers,
+                1,
+                "{name}: odd-edge 2×2-quad-adjacent tiles must emit 1 in-pass barrier"
+            );
+            let got = read(&target_odd, 16);
+            let k1 = expected_rgba32uint(1);
+            for y in 0..SIDE {
+                for x in 0..SIDE {
+                    let off = ((y * SIDE + x) * 16) as usize;
+                    let expect = if x < 6 && y < 4 { &k1 } else { &k0 };
+                    assert_eq!(&got[off..off + 16], expect, "{name}: odd pixel ({x},{y})");
+                }
+            }
+
+            // 4. Tier 2 spillover: 20 disjoint 4×8 tiles on a 64×64 target (one per 16×8 grid
+            //    cell) overflow Tier 1 (16 rects) into the Tier 2 u128 tile grid and emit 0
+            //    in-pass barriers, then a 21st draw overlapping tile 0 emits 1 barrier with
+            //    bit-exact k=2 pixels on tile 0 and k=1 on tiles 1..19.
+            let mut tiled_desc = crate::TextureDescriptor::new(
+                crate::TextureType::Type2D,
+                PixelFormat::RGBA32Uint,
+                64,
+                64,
+            );
+            tiled_desc.usage =
+                crate::TextureUsage::RENDER_TARGET | crate::TextureUsage::SHADER_READ;
+            let target_tiled = device
+                .new_texture(&tiled_desc, Some(first + 3))
+                .expect("64x64 target");
+            let before = device.counters().metrics();
+            let cb = queue.command_buffer().expect("cb");
+            let mut rp = RenderPassDescriptor::default();
+            rp.color_attachments[0].texture = Some(target_tiled.clone());
+            rp.color_attachments[0].load_action = LoadAction::Clear;
+            rp.color_attachments[0].store_action = StoreAction::Store;
+            rp.color_attachments[0].clear_color = clear;
+            let mut enc = cb.render_command_encoder(&rp).expect("enc");
+            enc.set_vertex_buffer(Some(&pos), 0, 0).expect("vb0");
+            enc.set_vertex_buffer(Some(&col), 0, 1).expect("vb1");
+            enc.set_render_pipeline_state(&fetch_state).expect("pso");
+            for i in 0..20u64 {
+                let tx = i % 16;
+                let ty = i / 16;
+                enc.set_scissor_rect(ScissorRect {
+                    x: tx * 4,
+                    y: ty * 8,
+                    width: 4,
+                    height: 8,
+                });
+                enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                    .expect("tier2 disjoint");
+            }
+            // Overlap tile (0, 0): must emit exactly 1 in-pass barrier.
+            enc.set_scissor_rect(ScissorRect {
+                x: 0,
+                y: 0,
+                width: 4,
+                height: 8,
+            });
+            enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                .expect("tier2 overlap");
+            enc.end_encoding();
+            ran(name, &cb);
+            let after = device.counters().metrics();
+            assert_eq!(
+                after.in_pass_barriers - before.in_pass_barriers,
+                1,
+                "{name}: 20 disjoint Tier-2 tiles + 1 overlap must emit exactly 1 in-pass barrier"
+            );
+            let mut tiled_bytes = vec![0u8; 64 * 64 * 16];
+            target_tiled
+                .get_bytes(
+                    &mut tiled_bytes,
+                    64 * 16,
+                    0,
+                    crate::Region {
+                        origin: [0; 3],
+                        size: [64, 64, 1],
+                    },
+                    0,
+                    0,
+                )
+                .expect("read tiled");
+            for y in 0..64u32 {
+                for x in 0..64u32 {
+                    let off = ((y * 64 + x) * 16) as usize;
+                    let expect = if x < 4 && y < 8 {
+                        &k2
+                    } else if y < 8 || (y < 16 && x < 16) {
+                        &k1
+                    } else {
+                        &k0
+                    };
+                    assert_eq!(
+                        &tiled_bytes[off..off + 16],
+                        expect,
+                        "{name}: tier2 pixel ({x},{y})"
+                    );
+                }
+            }
+
+            // 5. Scissor-only coverage: a draw with a smaller viewport inside a wider scissor
+            //    marks the full scissor dirty (not clipped to the viewport), so wide lines or
+            //    large points spilling past the viewport into the scissor are safely ordered.
+            let target_vp = readable(&device, PixelFormat::RGBA32Uint, 1, first + 4);
+            let before = device.counters().metrics();
+            let cb = queue.command_buffer().expect("cb");
+            let mut rp = RenderPassDescriptor::default();
+            rp.color_attachments[0].texture = Some(target_vp.clone());
+            rp.color_attachments[0].load_action = LoadAction::Clear;
+            rp.color_attachments[0].store_action = StoreAction::Store;
+            rp.color_attachments[0].clear_color = clear;
+            let mut enc = cb.render_command_encoder(&rp).expect("enc");
+            enc.set_vertex_buffer(Some(&pos), 0, 0).expect("vb0");
+            enc.set_vertex_buffer(Some(&col), 0, 1).expect("vb1");
+            enc.set_render_pipeline_state(&fetch_state).expect("pso");
+            enc.set_viewport(Viewport {
+                origin_x: 0.0,
+                origin_y: 0.0,
+                width: half as f64,
+                height: half as f64,
+                znear: 0.0,
+                zfar: 1.0,
+            })
+            .expect("small viewport");
+            enc.set_scissor_rect(ScissorRect {
+                x: 0,
+                y: 0,
+                width: u64::from(SIDE),
+                height: u64::from(SIDE),
+            });
+            enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                .expect("small viewport wide scissor");
+            enc.set_viewport(Viewport {
+                origin_x: 0.0,
+                origin_y: 0.0,
+                width: f64::from(SIDE),
+                height: f64::from(SIDE),
+                znear: 0.0,
+                zfar: 1.0,
+            })
+            .expect("full viewport");
+            enc.set_scissor_rect(ScissorRect {
+                x: half,
+                y: 0,
+                width: half,
+                height: half,
+            });
+            enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                .expect("outside first viewport inside first scissor");
+            enc.end_encoding();
+            ran(name, &cb);
+            let after = device.counters().metrics();
+            assert_eq!(
+                after.in_pass_barriers - before.in_pass_barriers,
+                1,
+                "{name}: scissor-only tracking must cover pixels outside a smaller viewport"
+            );
+
+            drop((
+                target_disjoint,
+                target_overlap,
+                target_odd,
+                target_tiled,
+                target_vp,
+                pos,
+                col,
+                queue,
+            ));
+            device.release_block(b_pos).expect("rel pos");
+            device.release_block(b_col).expect("rel col");
+        });
+    }
 }
