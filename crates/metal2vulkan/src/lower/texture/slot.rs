@@ -411,9 +411,14 @@ fn declare_heap_as(
         ImageDim::Buffer => Dim::Buffer,
         // A cube group that is only sampled and queried is the sampled cube class, its members
         // held through their cube views: a size, array-size, or level-count query is the cube
-        // view's own, as a slot cube's is (an arrayed cube's size counts cubes). A cube read or
-        // written by face is addressed through a 2D-array view, which needs its own class.
-        ImageDim::Cube if !storage && !(h.uses.read || h.uses.write || h.uses.atomic) => {
+        // view's own, as a slot cube's is (an arrayed cube's size counts cubes). A storage cube
+        // group's element is the 2D-array view of its faces, as a storage cube slot's is: its size
+        // is asked there. A cube read or written by face is not built.
+        ImageDim::Cube if h.uses.read || h.uses.write || h.uses.atomic => {
+            return Err(Unsupported::argument_buffer(ArgumentBufferCause::HeapCube).into())
+        }
+        ImageDim::Cube if storage => Dim::D2,
+        ImageDim::Cube => {
             if shape.array && !cx.profile.fields().images.cube_array {
                 return Err(Unsupported::needs(
                     Feature::CubeArray,
@@ -423,10 +428,8 @@ fn declare_heap_as(
             }
             Dim::Cube
         }
-        ImageDim::Cube => {
-            return Err(Unsupported::argument_buffer(ArgumentBufferCause::HeapCube).into())
-        }
     };
+    let cube_as_array = storage && shape.dim == ImageDim::Cube;
     let buffer = shape.dim == ImageDim::Buffer;
     // A depth texture read without comparison is a member of the float class of its shape: the
     // consumer holds a depth texture there through its depth-aspect view, whose texel's first
@@ -548,7 +551,7 @@ fn declare_heap_as(
     }
     let decl = ImageDecl {
         dim,
-        arrayed: shape.array,
+        arrayed: shape.array || cube_as_array,
         multisampled: shape.ms,
         depth: compare,
         usage: if storage {
@@ -558,7 +561,7 @@ fn declare_heap_as(
         },
         format: atomic.map_or(crate::spv::ImageFormat::Unknown, |(f, _)| f),
         texel,
-        cube_as_array: false,
+        cube_as_array,
         class: StorageImageClass::Identity,
         level_views: None,
         extended: None,
@@ -1279,6 +1282,56 @@ fn merged_uses(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             s.observe(shape, h.texel)?;
             s.merged = s.merged.or(h.uses);
         }
+    }
+    held_uses(inputs, t)
+}
+
+/// [`merged_uses`] of the slots whose textures a group's loads of thread memory may read
+/// (`HeapGroups::held`). Such a load may be of another member than the slot's texture lies in: one
+/// of another access, shape or numeric type reads another texture. `StaticAndHeap` where the slot's
+/// own operations do not say which of several it is.
+fn held_uses(
+    inputs: &crate::pipeline::LoweringInputs,
+    t: &mut super::TexturePlan,
+) -> Result<(), Error> {
+    let Some(groups) = &t.heap_groups else {
+        return Ok(());
+    };
+    let refused = || Err(Unsupported::argument_buffer(ArgumentBufferCause::StaticAndHeap).into());
+    let mut taken: std::collections::BTreeMap<u32, (ImageShape, Option<TexelClass>, Uses)> =
+        Default::default();
+    for &(group, index) in groups.held() {
+        let Some(h) = t.heap.get(&group) else {
+            continue;
+        };
+        let (Some(shape), Some(s)) = (h.shape, t.slots.get(&index)) else {
+            continue;
+        };
+        let other =
+            |held: Option<TexelClass>| matches!((held, h.texel), (Some(a), Some(b)) if a != b);
+        if (s.shape.is_some_and(|s| s != shape) || other(s.texel))
+            || s.storage() != (h.access == ImageAccess::Storage)
+        {
+            continue;
+        }
+        let padded = (inputs.extended_range.get(&s.slot))
+            .is_some_and(|form| form.linear_padded_plane())
+            && super::padded_shape(inputs, shape);
+        if aliased(inputs, s) && !padded {
+            return refused();
+        }
+        let (held, texel, uses) = (taken.entry(index)).or_insert((shape, h.texel, Uses::default()));
+        if *held != shape || other(*texel) {
+            return refused();
+        }
+        *texel = texel.or(h.texel);
+        *uses = uses.or(h.uses);
+    }
+    for (index, (shape, texel, uses)) in taken {
+        let s = (t.slots.get_mut(&index))
+            .ok_or_else(|| crate::error::invariant("a merged texture slot is not planned"))?;
+        s.observe(shape, texel)?;
+        s.merged = s.merged.or(uses);
     }
     Ok(())
 }

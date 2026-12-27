@@ -19,6 +19,11 @@ target triple = "air64_v28-apple-macosx26.0.0"
 %struct.Stack = type { [2 x %"struct.metal::texture2d"], %"struct.metal::texture2d" }
 %struct.Sheet = type { %"struct.metal::texture2d", i32, %"struct.metal::texture2d", %"struct.metal::texture2d" }
 %struct.Book = type { [2 x %struct.Sheet] }
+%struct.Shelf = type { %struct.Kind, %"struct.metal::depth2d", [2 x %struct.Kind] }
+%struct.Kind = type { %"struct.metal::texture2d", %"struct.metal::texture2d.1" }
+%"struct.metal::texture2d.1" = type { ptr addrspace(1) }
+%"struct.metal::depth2d" = type { ptr addrspace(1) }
+%struct.Shelves = type { [2 x %struct.Shelf] }
 
 @__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 34901797601017929, i64 0], align 8
 
@@ -78,7 +83,7 @@ define void @one_member_or_another(ptr byval([4 x ptr addrspace(1)]) %0, ptr byv
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %45, ptr align 8 %46, i64 8, i1 false)
   %47 = getelementptr inbounds %"struct.metal::texture2d", ptr %12, i32 0, i32 0
   %48 = load ptr addrspace(1), ptr %47, align 8
-  %49 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %48) #9
+  %49 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %48) #10
   %50 = load ptr addrspace(1), ptr %9, align 8
   %51 = load i32, ptr %10, align 4
   %52 = zext i32 %51 to i64
@@ -176,7 +181,7 @@ define void @a_sampler_by_the_last_key(ptr byval([4 x ptr addrspace(1)]) %0, ptr
   %45 = load i32, ptr %16, align 4
   %46 = add i32 %45, 1
   store i32 %46, ptr %16, align 4
-  br label %26, !llvm.loop !72
+  br label %26, !llvm.loop !91
 
 47:                                               ; preds = %26
   store ptr %19, ptr %8, align 8
@@ -195,7 +200,7 @@ define void @a_sampler_by_the_last_key(ptr byval([4 x ptr addrspace(1)]) %0, ptr
   %57 = load ptr addrspace(1), ptr %56, align 8
   %58 = getelementptr inbounds %"struct.metal::sampler", ptr %18, i32 0, i32 0
   %59 = load ptr addrspace(2), ptr %58, align 8
-  %60 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %57, ptr addrspace(2) %59) #9
+  %60 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %57, ptr addrspace(2) %59) #10
   %61 = load ptr addrspace(1), ptr %12, align 8
   %62 = load i32, ptr %13, align 4
   %63 = zext i32 %62 to i64
@@ -345,7 +350,7 @@ define void @an_array_of_both(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2
   %53 = load i32, ptr %18, align 4
   %54 = add i32 %53, 1
   store i32 %54, ptr %18, align 4
-  br label %39, !llvm.loop !74
+  br label %39, !llvm.loop !93
 
 55:                                               ; preds = %39
   store i32 0, ptr %19, align 4
@@ -376,7 +381,7 @@ define void @an_array_of_both(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2
   %72 = load ptr addrspace(1), ptr %71, align 8
   %73 = getelementptr inbounds %"struct.metal::sampler", ptr %21, i32 0, i32 0
   %74 = load ptr addrspace(2), ptr %73, align 8
-  %75 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %72, ptr addrspace(2) %74) #9
+  %75 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %72, ptr addrspace(2) %74) #10
   %76 = load i32, ptr %16, align 4
   %77 = add i32 %75, %76
   %78 = and i32 %77, 1
@@ -394,7 +399,7 @@ define void @an_array_of_both(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2
   %87 = load %"struct.metal::texture2d", ptr %86, align 8
   %88 = getelementptr inbounds %struct.Pair, ptr %22, i32 0, i32 1
   %89 = load %"struct.metal::texture2d", ptr %88, align 8
-  call void @_ZL3put4PairRN5metal9texture2dIfLNS0_6accessE0ELNS0_16memory_coherenceE0EvEE(%"struct.metal::texture2d" %87, %"struct.metal::texture2d" %89, ptr noundef nonnull align 8 dereferenceable(8) %85) #9
+  call void @_ZL3put4PairRN5metal9texture2dIfLNS0_6accessE0ELNS0_16memory_coherenceE0EvEE(%"struct.metal::texture2d" %87, %"struct.metal::texture2d" %89, ptr noundef nonnull align 8 dereferenceable(8) %85) #10
   br label %90
 
 90:                                               ; preds = %80, %59
@@ -404,7 +409,7 @@ define void @an_array_of_both(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2
   %92 = load i32, ptr %19, align 4
   %93 = add i32 %92, 1
   store i32 %93, ptr %19, align 4
-  br label %56, !llvm.loop !75
+  br label %56, !llvm.loop !94
 
 94:                                               ; preds = %56
   %95 = getelementptr inbounds [4 x %"struct.metal::texture2d"], ptr %17, i64 0, i64 0
@@ -413,7 +418,7 @@ define void @an_array_of_both(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %96, ptr align 8 %97, i64 8, i1 false)
   %98 = getelementptr inbounds %"struct.metal::texture2d", ptr %23, i32 0, i32 0
   %99 = load ptr addrspace(1), ptr %98, align 8
-  %100 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %99) #9
+  %100 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %99) #10
   %101 = mul i32 %100, 32
   %102 = getelementptr inbounds [4 x %"struct.metal::texture2d"], ptr %17, i64 0, i64 1
   %103 = bitcast ptr %24 to ptr
@@ -421,7 +426,7 @@ define void @an_array_of_both(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %103, ptr align 8 %104, i64 8, i1 false)
   %105 = getelementptr inbounds %"struct.metal::texture2d", ptr %24, i32 0, i32 0
   %106 = load ptr addrspace(1), ptr %105, align 8
-  %107 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %106) #9
+  %107 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %106) #10
   %108 = add i32 %101, %107
   %109 = load ptr addrspace(1), ptr %15, align 8
   %110 = load i32, ptr %16, align 4
@@ -473,7 +478,7 @@ define void @structures_never_read(ptr byval([4 x ptr addrspace(1)]) %0, ptr byv
   call void @llvm.memcpy.p0.p2.i64(ptr align 8 %21, ptr addrspace(2) align 8 %22, i64 8, i1 false)
   %23 = getelementptr inbounds %"struct.metal::texture2d", ptr %12, i32 0, i32 0
   %24 = load ptr addrspace(1), ptr %23, align 8
-  %25 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %24) #9
+  %25 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %24) #10
   store i32 %25, ptr %11, align 4
   %26 = getelementptr inbounds [4 x %struct.Surface], ptr %13, i32 0, i32 0
   %27 = getelementptr inbounds %struct.Surface, ptr %26, i64 4
@@ -481,7 +486,7 @@ define void @structures_never_read(ptr byval([4 x ptr addrspace(1)]) %0, ptr byv
 
 28:                                               ; preds = %28, %6
   %29 = phi ptr [ %26, %6 ], [ %30, %28 ]
-  call void @_ZN7SurfaceC1Ev(ptr noundef %29) #9
+  call void @_ZN7SurfaceC1Ev(ptr noundef %29) #10
   %30 = getelementptr inbounds %struct.Surface, ptr %29, i64 1
   %31 = icmp eq ptr %30, %27
   br i1 %31, label %32, label %28
@@ -532,7 +537,7 @@ define void @structures_never_read(ptr byval([4 x ptr addrspace(1)]) %0, ptr byv
   %63 = load i32, ptr %14, align 4
   %64 = add i32 %63, 1
   store i32 %64, ptr %14, align 4
-  br label %33, !llvm.loop !76
+  br label %33, !llvm.loop !95
 
 65:                                               ; preds = %33
   %66 = load i32, ptr %11, align 4
@@ -549,7 +554,7 @@ define linkonce_odr void @_ZN7SurfaceC1Ev(ptr noundef %0) unnamed_addr #3 align 
   %2 = alloca ptr, align 8
   store ptr %0, ptr %2, align 8
   %3 = load ptr, ptr %2, align 8
-  call void @_ZN7SurfaceC2Ev(ptr noundef %3) #9
+  call void @_ZN7SurfaceC2Ev(ptr noundef %3) #10
   ret void
 }
 
@@ -601,7 +606,7 @@ define void @a_structure_made_again(ptr byval([4 x ptr addrspace(1)]) %0, ptr by
   %42 = load %"struct.metal::sampler", ptr %41, align 8
   %43 = getelementptr inbounds %struct.Filtered, ptr %17, i32 0, i32 2
   %44 = load %"struct.metal::texture2d", ptr %43, align 8
-  %45 = call %struct.Filtered @_ZL6remadeN5metal7samplerE8Filtered(ptr addrspace(2) %38, %"struct.metal::sampler" %40, %"struct.metal::sampler" %42, %"struct.metal::texture2d" %44) #9
+  %45 = call %struct.Filtered @_ZL6remadeN5metal7samplerE8Filtered(ptr addrspace(2) %38, %"struct.metal::sampler" %40, %"struct.metal::sampler" %42, %"struct.metal::texture2d" %44) #10
   %46 = getelementptr inbounds %struct.Filtered, ptr %15, i32 0, i32 0
   %47 = extractvalue %struct.Filtered %45, 0
   store %"struct.metal::sampler" %47, ptr %46, align 8
@@ -654,7 +659,7 @@ define void @a_structure_made_again(ptr byval([4 x ptr addrspace(1)]) %0, ptr by
   %83 = load %"struct.metal::sampler", ptr %82, align 8
   %84 = getelementptr inbounds %struct.Filtered, ptr %20, i32 0, i32 2
   %85 = load %"struct.metal::texture2d", ptr %84, align 8
-  %86 = call %struct.Filtered @_ZL6remadeN5metal7samplerE8Filtered(ptr addrspace(2) %79, %"struct.metal::sampler" %81, %"struct.metal::sampler" %83, %"struct.metal::texture2d" %85) #9
+  %86 = call %struct.Filtered @_ZL6remadeN5metal7samplerE8Filtered(ptr addrspace(2) %79, %"struct.metal::sampler" %81, %"struct.metal::sampler" %83, %"struct.metal::texture2d" %85) #10
   %87 = getelementptr inbounds %struct.Filtered, ptr %18, i32 0, i32 0
   %88 = extractvalue %struct.Filtered %86, 0
   store %"struct.metal::sampler" %88, ptr %87, align 8
@@ -676,7 +681,7 @@ define void @a_structure_made_again(ptr byval([4 x ptr addrspace(1)]) %0, ptr by
   %100 = load ptr addrspace(1), ptr %99, align 8
   %101 = getelementptr inbounds %"struct.metal::sampler", ptr %22, i32 0, i32 0
   %102 = load ptr addrspace(2), ptr %101, align 8
-  %103 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %100, ptr addrspace(2) %102) #9
+  %103 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %100, ptr addrspace(2) %102) #10
   %104 = mul i32 %103, 32
   %105 = getelementptr inbounds %struct.Filtered, ptr %18, i32 0, i32 2
   %106 = bitcast ptr %23 to ptr
@@ -690,7 +695,7 @@ define void @a_structure_made_again(ptr byval([4 x ptr addrspace(1)]) %0, ptr by
   %112 = load ptr addrspace(1), ptr %111, align 8
   %113 = getelementptr inbounds %"struct.metal::sampler", ptr %24, i32 0, i32 0
   %114 = load ptr addrspace(2), ptr %113, align 8
-  %115 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %112, ptr addrspace(2) %114) #9
+  %115 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %112, ptr addrspace(2) %114) #10
   %116 = add i32 %104, %115
   %117 = load ptr addrspace(1), ptr %13, align 8
   %118 = load i32, ptr %14, align 4
@@ -727,7 +732,7 @@ define internal %struct.Filtered @_ZL6remadeN5metal7samplerE8Filtered(ptr addrsp
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %20, ptr align 8 %21, i64 8, i1 false)
   %22 = getelementptr inbounds %"struct.metal::texture2d", ptr %10, i32 0, i32 0
   %23 = load ptr addrspace(1), ptr %22, align 8
-  %24 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %23) #9
+  %24 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %23) #10
   %25 = and i32 %24, 1
   %26 = icmp ne i32 %25, 0
   br i1 %26, label %27, label %28
@@ -816,7 +821,7 @@ define void @a_stack_turned_twice(ptr byval([4 x ptr addrspace(1)]) %0, ptr byva
   %48 = load [2 x %"struct.metal::texture2d"], ptr %47, align 8
   %49 = getelementptr inbounds %struct.Stack, ptr %13, i32 0, i32 1
   %50 = load %"struct.metal::texture2d", ptr %49, align 8
-  %51 = call %struct.Stack @_ZL6turned5Stack([2 x %"struct.metal::texture2d"] %48, %"struct.metal::texture2d" %50) #9
+  %51 = call %struct.Stack @_ZL6turned5Stack([2 x %"struct.metal::texture2d"] %48, %"struct.metal::texture2d" %50) #10
   %52 = getelementptr inbounds %struct.Stack, ptr %12, i32 0, i32 0
   %53 = extractvalue %struct.Stack %51, 0
   store [2 x %"struct.metal::texture2d"] %53, ptr %52, align 8
@@ -845,7 +850,7 @@ define void @a_stack_turned_twice(ptr byval([4 x ptr addrspace(1)]) %0, ptr byva
   %72 = load [2 x %"struct.metal::texture2d"], ptr %71, align 8
   %73 = getelementptr inbounds %struct.Stack, ptr %16, i32 0, i32 1
   %74 = load %"struct.metal::texture2d", ptr %73, align 8
-  %75 = call %struct.Stack @_ZL6turned5Stack([2 x %"struct.metal::texture2d"] %72, %"struct.metal::texture2d" %74) #9
+  %75 = call %struct.Stack @_ZL6turned5Stack([2 x %"struct.metal::texture2d"] %72, %"struct.metal::texture2d" %74) #10
   %76 = getelementptr inbounds %struct.Stack, ptr %15, i32 0, i32 0
   %77 = extractvalue %struct.Stack %75, 0
   store [2 x %"struct.metal::texture2d"] %77, ptr %76, align 8
@@ -859,7 +864,7 @@ define void @a_stack_turned_twice(ptr byval([4 x ptr addrspace(1)]) %0, ptr byva
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %82, ptr align 8 %83, i64 8, i1 false)
   %84 = getelementptr inbounds %"struct.metal::texture2d", ptr %14, i32 0, i32 0
   %85 = load ptr addrspace(1), ptr %84, align 8
-  %86 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %85) #9
+  %86 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %85) #10
   %87 = load ptr addrspace(1), ptr %9, align 8
   %88 = load i32, ptr %10, align 4
   %89 = zext i32 %88 to i64
@@ -885,7 +890,7 @@ define internal %struct.Stack @_ZL6turned5Stack([2 x %"struct.metal::texture2d"]
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %11, ptr align 8 %12, i64 8, i1 false)
   %13 = getelementptr inbounds %"struct.metal::texture2d", ptr %5, i32 0, i32 0
   %14 = load ptr addrspace(1), ptr %13, align 8
-  %15 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %14) #9
+  %15 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %14) #10
   %16 = and i32 %15, 1
   %17 = icmp ne i32 %16, 0
   br i1 %17, label %18, label %20
@@ -902,7 +907,7 @@ define internal %struct.Stack @_ZL6turned5Stack([2 x %"struct.metal::texture2d"]
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %23, ptr align 8 %24, i64 8, i1 false)
   %25 = getelementptr inbounds %"struct.metal::texture2d", ptr %6, i32 0, i32 0
   %26 = load ptr addrspace(1), ptr %25, align 8
-  %27 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %26) #9
+  %27 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %26) #10
   %28 = and i32 %27, 2
   %29 = icmp ne i32 %28, 0
   br i1 %29, label %30, label %33
@@ -991,7 +996,7 @@ define void @a_pair_changed_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, ptr 
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %43, ptr align 8 %44, i64 8, i1 false)
   %45 = getelementptr inbounds %"struct.metal::texture2d", ptr %16, i32 0, i32 0
   %46 = load ptr addrspace(1), ptr %45, align 8
-  %47 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %46) #9
+  %47 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %46) #10
   %48 = add i32 %41, %47
   store i32 %48, ptr %14, align 4
   %49 = bitcast ptr %17 to ptr
@@ -1002,14 +1007,14 @@ define void @a_pair_changed_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, ptr 
   %53 = load %"struct.metal::texture2d", ptr %52, align 8
   %54 = getelementptr inbounds %struct.Pair, ptr %17, i32 0, i32 1
   %55 = load %"struct.metal::texture2d", ptr %54, align 8
-  call void @_ZL7changed4PairjRS_(%"struct.metal::texture2d" %53, %"struct.metal::texture2d" %55, i32 noundef %51, ptr noundef nonnull align 8 dereferenceable(16) %13) #9
+  call void @_ZL7changed4PairjRS_(%"struct.metal::texture2d" %53, %"struct.metal::texture2d" %55, i32 noundef %51, ptr noundef nonnull align 8 dereferenceable(16) %13) #10
   br label %56
 
 56:                                               ; preds = %39
   %57 = load i32, ptr %15, align 4
   %58 = add i32 %57, 1
   store i32 %58, ptr %15, align 4
-  br label %36, !llvm.loop !77
+  br label %36, !llvm.loop !96
 
 59:                                               ; preds = %36
   %60 = load i32, ptr %14, align 4
@@ -1099,7 +1104,7 @@ define void @members_of_two(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2 x
 
 21:                                               ; preds = %21, %6
   %22 = phi ptr [ %19, %6 ], [ %23, %21 ]
-  call void @_ZN7SurfaceC1Ev(ptr noundef %22) #9
+  call void @_ZN7SurfaceC1Ev(ptr noundef %22) #10
   %23 = getelementptr inbounds %struct.Surface, ptr %22, i64 1
   %24 = icmp eq ptr %23, %20
   br i1 %24, label %25, label %21
@@ -1129,7 +1134,7 @@ define void @members_of_two(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2 x
   %39 = load i32, ptr %12, align 4
   %40 = add i32 %39, 1
   store i32 %40, ptr %12, align 4
-  br label %26, !llvm.loop !78
+  br label %26, !llvm.loop !97
 
 41:                                               ; preds = %26
   %42 = load i32, ptr %10, align 4
@@ -1149,7 +1154,7 @@ define void @members_of_two(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2 x
   %55 = load i32, ptr %54, align 8
   %56 = getelementptr inbounds %struct.Surface, ptr %13, i32 0, i32 4
   %57 = load [4 x i8], ptr %56, align 4
-  call void @_ZL6mergedj7SurfaceRS_(i32 noundef %42, %"struct.metal::texture2d" %49, %"struct.metal::sampler" %51, %"struct.metal::texture2d" %53, i32 %55, [4 x i8] %57, ptr noundef nonnull align 8 dereferenceable(28) %47) #9
+  call void @_ZL6mergedj7SurfaceRS_(i32 noundef %42, %"struct.metal::texture2d" %49, %"struct.metal::sampler" %51, %"struct.metal::texture2d" %53, i32 %55, [4 x i8] %57, ptr noundef nonnull align 8 dereferenceable(28) %47) #10
   %58 = getelementptr inbounds [2 x %struct.Surface], ptr %11, i64 0, i64 1
   %59 = getelementptr inbounds %struct.Surface, ptr %58, i32 0, i32 0
   %60 = bitcast ptr %14 to ptr
@@ -1164,7 +1169,7 @@ define void @members_of_two(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2 x
   %67 = load ptr addrspace(1), ptr %66, align 8
   %68 = getelementptr inbounds %"struct.metal::sampler", ptr %15, i32 0, i32 0
   %69 = load ptr addrspace(2), ptr %68, align 8
-  %70 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %67, ptr addrspace(2) %69) #9
+  %70 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %67, ptr addrspace(2) %69) #10
   %71 = mul i32 %70, 64
   %72 = getelementptr inbounds [2 x %struct.Surface], ptr %11, i64 0, i64 1
   %73 = getelementptr inbounds %struct.Surface, ptr %72, i32 0, i32 2
@@ -1173,7 +1178,7 @@ define void @members_of_two(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2 x
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %74, ptr align 8 %75, i64 8, i1 false)
   %76 = getelementptr inbounds %"struct.metal::texture2d", ptr %16, i32 0, i32 0
   %77 = load ptr addrspace(1), ptr %76, align 8
-  %78 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %77) #9
+  %78 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %77) #10
   %79 = mul i32 %78, 4
   %80 = add i32 %71, %79
   %81 = getelementptr inbounds [2 x %struct.Surface], ptr %11, i64 0, i64 1
@@ -1274,7 +1279,7 @@ define void @a_bound_one_or_a_copy_s(ptr byval([4 x ptr addrspace(1)]) %0, ptr b
 
 23:                                               ; preds = %23, %6
   %24 = phi ptr [ %21, %6 ], [ %25, %23 ]
-  call void @_ZN4PairC1Ev(ptr noundef %24) #9
+  call void @_ZN4PairC1Ev(ptr noundef %24) #10
   %25 = getelementptr inbounds %struct.Pair, ptr %24, i64 1
   %26 = icmp eq ptr %25, %22
   br i1 %26, label %27, label %23
@@ -1303,7 +1308,7 @@ define void @a_bound_one_or_a_copy_s(ptr byval([4 x ptr addrspace(1)]) %0, ptr b
   %40 = load i32, ptr %14, align 4
   %41 = add i32 %40, 1
   store i32 %41, ptr %14, align 4
-  br label %28, !llvm.loop !79
+  br label %28, !llvm.loop !98
 
 42:                                               ; preds = %28
   %43 = load ptr addrspace(2), ptr %9, align 8
@@ -1356,7 +1361,7 @@ define void @a_bound_one_or_a_copy_s(ptr byval([4 x ptr addrspace(1)]) %0, ptr b
   call void @llvm.memcpy.p0.p2.i64(ptr align 8 %75, ptr addrspace(2) align 8 %76, i64 8, i1 false)
   %77 = getelementptr inbounds %"struct.metal::texture2d", ptr %18, i32 0, i32 0
   %78 = load ptr addrspace(1), ptr %77, align 8
-  %79 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %78) #9
+  %79 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %78) #10
   %80 = load i32, ptr %12, align 4
   %81 = add i32 %79, %80
   %82 = and i32 %81, 1
@@ -1372,7 +1377,7 @@ define void @a_bound_one_or_a_copy_s(ptr byval([4 x ptr addrspace(1)]) %0, ptr b
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %88, ptr align 8 %89, i64 8, i1 false)
   %90 = getelementptr inbounds %"struct.metal::texture2d", ptr %17, i32 0, i32 0
   %91 = load ptr addrspace(1), ptr %90, align 8
-  %92 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %91) #9
+  %92 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %91) #10
   %93 = add i32 %55, %92
   store i32 %93, ptr %15, align 4
   br label %94
@@ -1381,7 +1386,7 @@ define void @a_bound_one_or_a_copy_s(ptr byval([4 x ptr addrspace(1)]) %0, ptr b
   %95 = load i32, ptr %16, align 4
   %96 = add i32 %95, 1
   store i32 %96, ptr %16, align 4
-  br label %50, !llvm.loop !80
+  br label %50, !llvm.loop !99
 
 97:                                               ; preds = %50
   %98 = load i32, ptr %15, align 4
@@ -1398,7 +1403,7 @@ define linkonce_odr void @_ZN4PairC1Ev(ptr noundef %0) unnamed_addr #3 align 2 {
   %2 = alloca ptr, align 8
   store ptr %0, ptr %2, align 8
   %3 = load ptr, ptr %2, align 8
-  call void @_ZN4PairC2Ev(ptr noundef %3) #9
+  call void @_ZN4PairC2Ev(ptr noundef %3) #10
   ret void
 }
 
@@ -1515,7 +1520,7 @@ define void @a_choice_in_a_choice(ptr byval([4 x ptr addrspace(1)]) %0, ptr byva
   %81 = load ptr addrspace(1), ptr %80, align 8
   %82 = getelementptr inbounds %"struct.metal::sampler", ptr %23, i32 0, i32 0
   %83 = load ptr addrspace(2), ptr %82, align 8
-  %84 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %81, ptr addrspace(2) %83) #9
+  %84 = call i32 @_ZL5takenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEENS_7samplerE(ptr addrspace(1) %81, ptr addrspace(2) %83) #10
   %85 = add i32 %71, %84
   store i32 %85, ptr %20, align 4
   br label %86
@@ -1524,7 +1529,7 @@ define void @a_choice_in_a_choice(ptr byval([4 x ptr addrspace(1)]) %0, ptr byva
   %87 = load i32, ptr %21, align 4
   %88 = add i32 %87, 1
   store i32 %88, ptr %21, align 4
-  br label %32, !llvm.loop !81
+  br label %32, !llvm.loop !100
 
 89:                                               ; preds = %32
   %90 = load i32, ptr %20, align 4
@@ -1605,7 +1610,7 @@ define void @a_texture_kept(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2 x
   %60 = load %"struct.metal::texture2d", ptr %59, align 8
   %61 = getelementptr inbounds %struct.Pair, ptr %12, i32 0, i32 1
   %62 = load %"struct.metal::texture2d", ptr %61, align 8
-  call void @_ZL10taken_overR4PairS_(ptr noundef nonnull align 8 dereferenceable(16) %46, %"struct.metal::texture2d" %60, %"struct.metal::texture2d" %62) #9
+  call void @_ZL10taken_overR4PairS_(ptr noundef nonnull align 8 dereferenceable(16) %46, %"struct.metal::texture2d" %60, %"struct.metal::texture2d" %62) #10
   br label %63
 
 63:                                               ; preds = %38, %6
@@ -1616,7 +1621,7 @@ define void @a_texture_kept(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2 x
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %66, ptr align 8 %67, i64 8, i1 false)
   %68 = getelementptr inbounds %"struct.metal::texture2d", ptr %13, i32 0, i32 0
   %69 = load ptr addrspace(1), ptr %68, align 8
-  %70 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %69) #9
+  %70 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %69) #10
   %71 = mul i32 %70, 32
   %72 = getelementptr inbounds [2 x %struct.Pair], ptr %11, i64 0, i64 1
   %73 = getelementptr inbounds %struct.Pair, ptr %72, i32 0, i32 1
@@ -1625,7 +1630,7 @@ define void @a_texture_kept(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2 x
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %74, ptr align 8 %75, i64 8, i1 false)
   %76 = getelementptr inbounds %"struct.metal::texture2d", ptr %14, i32 0, i32 0
   %77 = load ptr addrspace(1), ptr %76, align 8
-  %78 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %77) #9
+  %78 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %77) #10
   %79 = add i32 %71, %78
   %80 = load ptr addrspace(1), ptr %9, align 8
   %81 = load i32, ptr %10, align 4
@@ -1652,7 +1657,7 @@ define internal void @_ZL10taken_overR4PairS_(ptr noundef nonnull align 8 derefe
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %11, ptr align 8 %12, i64 8, i1 false)
   %13 = getelementptr inbounds %"struct.metal::texture2d", ptr %6, i32 0, i32 0
   %14 = load ptr addrspace(1), ptr %13, align 8
-  %15 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %14) #9
+  %15 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %14) #10
   %16 = and i32 %15, 1
   %17 = icmp ne i32 %16, 0
   br i1 %17, label %18, label %20
@@ -1781,7 +1786,7 @@ define void @a_texture_or_none(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %74, ptr align 8 %75, i64 8, i1 false)
   %76 = getelementptr inbounds %"struct.metal::texture2d", ptr %17, i32 0, i32 0
   %77 = load ptr addrspace(1), ptr %76, align 8
-  %78 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %77) #9
+  %78 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %77) #10
   br label %79
 
 79:                                               ; preds = %73, %72
@@ -1871,7 +1876,7 @@ define void @a_choice_decided(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %54, ptr align 8 %55, i64 8, i1 false)
   %56 = getelementptr inbounds %"struct.metal::texture2d", ptr %18, i32 0, i32 0
   %57 = load ptr addrspace(1), ptr %56, align 8
-  %58 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %57) #9
+  %58 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %57) #10
   %59 = load ptr addrspace(1), ptr %13, align 8
   %60 = load i32, ptr %14, align 4
   %61 = zext i32 %60 to i64
@@ -1904,7 +1909,7 @@ define void @a_member_passed_and_kept(ptr byval([4 x ptr addrspace(1)]) %0, ptr 
 
 21:                                               ; preds = %21, %6
   %22 = phi ptr [ %19, %6 ], [ %23, %21 ]
-  call void @_ZN6LayersC1Ev(ptr noundef %22) #9
+  call void @_ZN6LayersC1Ev(ptr noundef %22) #10
   %23 = getelementptr inbounds %struct.Layers, ptr %22, i64 1
   %24 = icmp eq ptr %23, %20
   br i1 %24, label %25, label %21
@@ -1956,7 +1961,7 @@ define void @a_member_passed_and_kept(ptr byval([4 x ptr addrspace(1)]) %0, ptr 
   %58 = load i32, ptr %12, align 4
   %59 = add i32 %58, 1
   store i32 %59, ptr %12, align 4
-  br label %26, !llvm.loop !82
+  br label %26, !llvm.loop !101
 
 60:                                               ; preds = %26
   %61 = load ptr addrspace(2), ptr %7, align 8
@@ -1972,7 +1977,7 @@ define void @a_member_passed_and_kept(ptr byval([4 x ptr addrspace(1)]) %0, ptr 
   %70 = load %struct.Layer, ptr %69, align 8
   %71 = getelementptr inbounds %struct.Layers, ptr %14, i32 0, i32 2
   %72 = load %"struct.metal::texture2d", ptr %71, align 8
-  call void @_ZL8moved_to6LayersRS_(%struct.Layer %68, %struct.Layer %70, %"struct.metal::texture2d" %72, ptr noundef nonnull align 8 dereferenceable(40) %66) #9
+  call void @_ZL8moved_to6LayersRS_(%struct.Layer %68, %struct.Layer %70, %"struct.metal::texture2d" %72, ptr noundef nonnull align 8 dereferenceable(40) %66) #10
   %73 = getelementptr inbounds [4 x %struct.Layers], ptr %11, i64 0, i64 0
   %74 = getelementptr inbounds %struct.Layers, ptr %73, i32 0, i32 2
   %75 = bitcast ptr %15 to ptr
@@ -1980,7 +1985,7 @@ define void @a_member_passed_and_kept(ptr byval([4 x ptr addrspace(1)]) %0, ptr 
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %75, ptr align 8 %76, i64 8, i1 false)
   %77 = getelementptr inbounds %"struct.metal::texture2d", ptr %15, i32 0, i32 0
   %78 = load ptr addrspace(1), ptr %77, align 8
-  %79 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %78) #9
+  %79 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %78) #10
   %80 = mul i32 %79, 32
   %81 = load i32, ptr %10, align 4
   %82 = and i32 %81, 1
@@ -1993,7 +1998,7 @@ define void @a_member_passed_and_kept(ptr byval([4 x ptr addrspace(1)]) %0, ptr 
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %87, ptr align 8 %88, i64 8, i1 false)
   %89 = getelementptr inbounds %"struct.metal::texture2d", ptr %16, i32 0, i32 0
   %90 = load ptr addrspace(1), ptr %89, align 8
-  %91 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %90) #9
+  %91 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %90) #10
   %92 = add i32 %80, %91
   %93 = load ptr addrspace(1), ptr %9, align 8
   %94 = load i32, ptr %10, align 4
@@ -2008,7 +2013,7 @@ define linkonce_odr void @_ZN6LayersC1Ev(ptr noundef %0) unnamed_addr #3 align 2
   %2 = alloca ptr, align 8
   store ptr %0, ptr %2, align 8
   %3 = load ptr, ptr %2, align 8
-  call void @_ZN6LayersC2Ev(ptr noundef %3) #9
+  call void @_ZN6LayersC2Ev(ptr noundef %3) #10
   ret void
 }
 
@@ -2038,7 +2043,7 @@ define internal void @_ZL8moved_to6LayersRS_(%struct.Layer %0, %struct.Layer %1,
 
 20:                                               ; preds = %20, %4
   %21 = phi ptr [ %18, %4 ], [ %22, %20 ]
-  call void @_ZN5LayerC1Ev(ptr noundef %21) #9
+  call void @_ZN5LayerC1Ev(ptr noundef %21) #10
   %22 = getelementptr inbounds %struct.Layer, ptr %21, i64 1
   %23 = icmp eq ptr %22, %19
   br i1 %23, label %24, label %20
@@ -2067,7 +2072,7 @@ define internal void @_ZL8moved_to6LayersRS_(%struct.Layer %0, %struct.Layer %1,
   %37 = load i32, ptr %9, align 4
   %38 = add i32 %37, 1
   store i32 %38, ptr %9, align 4
-  br label %25, !llvm.loop !83
+  br label %25, !llvm.loop !102
 
 39:                                               ; preds = %25
   %40 = getelementptr inbounds %struct.Layers, ptr %10, i32 0, i32 0
@@ -2078,7 +2083,7 @@ define internal void @_ZL8moved_to6LayersRS_(%struct.Layer %0, %struct.Layer %1,
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %43, ptr align 8 %44, i64 8, i1 false)
   %45 = getelementptr inbounds %"struct.metal::texture2d", ptr %11, i32 0, i32 0
   %46 = load ptr addrspace(1), ptr %45, align 8
-  %47 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %46) #9
+  %47 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %46) #10
   %48 = urem i32 %47, 3
   %49 = zext i32 %48 to i64
   %50 = getelementptr inbounds [3 x %struct.Layer], ptr %8, i64 0, i64 %49
@@ -2179,7 +2184,7 @@ define void @a_member_written_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, pt
   %51 = load i32, ptr %15, align 4
   %52 = add i32 %51, 1
   store i32 %52, ptr %15, align 4
-  br label %41, !llvm.loop !84
+  br label %41, !llvm.loop !103
 
 53:                                               ; preds = %41
   %54 = getelementptr inbounds [4 x %struct.Pair], ptr %16, i32 0, i32 0
@@ -2188,7 +2193,7 @@ define void @a_member_written_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, pt
 
 56:                                               ; preds = %56, %53
   %57 = phi ptr [ %54, %53 ], [ %58, %56 ]
-  call void @_ZN4PairC1Ev(ptr noundef %57) #9
+  call void @_ZN4PairC1Ev(ptr noundef %57) #10
   %58 = getelementptr inbounds %struct.Pair, ptr %57, i64 1
   %59 = icmp eq ptr %58, %55
   br i1 %59, label %60, label %56
@@ -2220,7 +2225,7 @@ define void @a_member_written_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, pt
   %75 = load i32, ptr %17, align 4
   %76 = add i32 %75, 1
   store i32 %76, ptr %17, align 4
-  br label %61, !llvm.loop !85
+  br label %61, !llvm.loop !104
 
 77:                                               ; preds = %61
   store i32 0, ptr %19, align 4
@@ -2248,14 +2253,14 @@ define void @a_member_written_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, pt
   %94 = getelementptr inbounds %struct.Pair, ptr %93, i32 0, i32 0
   %95 = getelementptr inbounds %"struct.metal::texture2d", ptr %20, i32 0, i32 0
   %96 = load ptr addrspace(1), ptr %95, align 8
-  call void @_ZL8replacedN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEERS3_(ptr addrspace(1) %96, ptr noundef nonnull align 8 dereferenceable(8) %94) #9
+  call void @_ZL8replacedN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEERS3_(ptr addrspace(1) %96, ptr noundef nonnull align 8 dereferenceable(8) %94) #10
   br label %97
 
 97:                                               ; preds = %81
   %98 = load i32, ptr %19, align 4
   %99 = add i32 %98, 1
   store i32 %99, ptr %19, align 4
-  br label %78, !llvm.loop !86
+  br label %78, !llvm.loop !105
 
 100:                                              ; preds = %78
   %101 = getelementptr inbounds [4 x %struct.Pair], ptr %16, i64 0, i64 0
@@ -2265,7 +2270,7 @@ define void @a_member_written_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, pt
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %103, ptr align 8 %104, i64 8, i1 false)
   %105 = getelementptr inbounds %"struct.metal::texture2d", ptr %21, i32 0, i32 0
   %106 = load ptr addrspace(1), ptr %105, align 8
-  %107 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %106) #9
+  %107 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %106) #10
   %108 = load ptr addrspace(1), ptr %11, align 8
   %109 = load i32, ptr %12, align 4
   %110 = zext i32 %109 to i64
@@ -2320,7 +2325,7 @@ define void @an_array_never_read(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %27, ptr align 8 %28, i64 8, i1 false)
   %29 = getelementptr inbounds %"struct.metal::texture2d", ptr %14, i32 0, i32 0
   %30 = load ptr addrspace(1), ptr %29, align 8
-  %31 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %30) #9
+  %31 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %30) #10
   %32 = load i32, ptr %12, align 4
   %33 = add i32 %31, %32
   %34 = load ptr addrspace(2), ptr %9, align 8
@@ -2340,13 +2345,13 @@ define void @an_array_never_read(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval
   %46 = load %"struct.metal::texture2d", ptr %45, align 8
   %47 = getelementptr inbounds %"struct.metal::texture2d", ptr %16, i32 0, i32 0
   %48 = load ptr addrspace(1), ptr %47, align 8
-  call void @_ZL6one_ofj4PairN5metal9texture2dIfLNS0_6accessE0ELNS0_16memory_coherenceE0EvEERS4_(i32 noundef %33, %"struct.metal::texture2d" %44, %"struct.metal::texture2d" %46, ptr addrspace(1) %48, ptr noundef nonnull align 8 dereferenceable(8) %13) #9
+  call void @_ZL6one_ofj4PairN5metal9texture2dIfLNS0_6accessE0ELNS0_16memory_coherenceE0EvEERS4_(i32 noundef %33, %"struct.metal::texture2d" %44, %"struct.metal::texture2d" %46, ptr addrspace(1) %48, ptr noundef nonnull align 8 dereferenceable(8) %13) #10
   %49 = bitcast ptr %17 to ptr
   %50 = bitcast ptr %13 to ptr
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %49, ptr align 8 %50, i64 8, i1 false)
   %51 = getelementptr inbounds %"struct.metal::texture2d", ptr %17, i32 0, i32 0
   %52 = load ptr addrspace(1), ptr %51, align 8
-  %53 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %52) #9
+  %53 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %52) #10
   %54 = load ptr addrspace(1), ptr %11, align 8
   %55 = load i32, ptr %12, align 4
   %56 = zext i32 %55 to i64
@@ -2392,7 +2397,7 @@ define void @an_array_never_read(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval
   %80 = load i32, ptr %19, align 4
   %81 = add i32 %80, 1
   store i32 %81, ptr %19, align 4
-  br label %70, !llvm.loop !87
+  br label %70, !llvm.loop !106
 
 82:                                               ; preds = %70
   ret void
@@ -2420,7 +2425,7 @@ define internal void @_ZL6one_ofj4PairN5metal9texture2dIfLNS0_6accessE0ELNS0_16m
 
 17:                                               ; preds = %17, %5
   %18 = phi ptr [ %15, %5 ], [ %19, %17 ]
-  call void @_ZN4PairC1Ev(ptr noundef %18) #9
+  call void @_ZN4PairC1Ev(ptr noundef %18) #10
   %19 = getelementptr inbounds %struct.Pair, ptr %18, i64 1
   %20 = icmp eq ptr %19, %16
   br i1 %20, label %21, label %17
@@ -2447,7 +2452,7 @@ define internal void @_ZL6one_ofj4PairN5metal9texture2dIfLNS0_6accessE0ELNS0_16m
   %32 = load i32, ptr %11, align 4
   %33 = add i32 %32, 1
   store i32 %33, ptr %11, align 4
-  br label %22, !llvm.loop !88
+  br label %22, !llvm.loop !107
 
 34:                                               ; preds = %22
   %35 = load i32, ptr %8, align 4
@@ -2497,7 +2502,7 @@ define void @a_sheet_of_the_book_or_not(ptr byval([4 x ptr addrspace(1)]) %0, pt
 
 22:                                               ; preds = %22, %6
   %23 = phi ptr [ %20, %6 ], [ %24, %22 ]
-  call void @_ZN5SheetC1Ev(ptr noundef %23) #9
+  call void @_ZN5SheetC1Ev(ptr noundef %23) #10
   %24 = getelementptr inbounds %struct.Sheet, ptr %23, i64 1
   %25 = icmp eq ptr %24, %21
   br i1 %25, label %26, label %22
@@ -2578,7 +2583,7 @@ define void @a_sheet_of_the_book_or_not(ptr byval([4 x ptr addrspace(1)]) %0, pt
   %78 = load i32, ptr %14, align 4
   %79 = add i32 %78, 1
   store i32 %79, ptr %14, align 4
-  br label %27, !llvm.loop !89
+  br label %27, !llvm.loop !108
 
 80:                                               ; preds = %27
   %81 = getelementptr inbounds [2 x %struct.Sheet], ptr %13, i64 0, i64 0
@@ -2588,7 +2593,7 @@ define void @a_sheet_of_the_book_or_not(ptr byval([4 x ptr addrspace(1)]) %0, pt
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %83, ptr align 8 %84, i64 8, i1 false)
   %85 = getelementptr inbounds %"struct.metal::texture2d", ptr %16, i32 0, i32 0
   %86 = load ptr addrspace(1), ptr %85, align 8
-  %87 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %86) #9
+  %87 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %86) #10
   %88 = mul i32 %87, 32
   %89 = load i32, ptr %12, align 4
   %90 = and i32 %89, 1
@@ -2600,7 +2605,7 @@ define void @a_sheet_of_the_book_or_not(ptr byval([4 x ptr addrspace(1)]) %0, pt
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %94, ptr align 8 %95, i64 8, i1 false)
   %96 = getelementptr inbounds %"struct.metal::texture2d", ptr %17, i32 0, i32 0
   %97 = load ptr addrspace(1), ptr %96, align 8
-  %98 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %97) #9
+  %98 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %97) #10
   %99 = add i32 %88, %98
   %100 = load ptr addrspace(1), ptr %11, align 8
   %101 = load i32, ptr %12, align 4
@@ -2615,7 +2620,7 @@ define linkonce_odr void @_ZN5SheetC1Ev(ptr noundef %0) unnamed_addr #3 align 2 
   %2 = alloca ptr, align 8
   store ptr %0, ptr %2, align 8
   %3 = load ptr, ptr %2, align 8
-  call void @_ZN5SheetC2Ev(ptr noundef %3) #9
+  call void @_ZN5SheetC2Ev(ptr noundef %3) #10
   ret void
 }
 
@@ -2703,7 +2708,7 @@ define void @a_choice_left_with_one_side(ptr byval([4 x ptr addrspace(1)]) %0, p
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %60, ptr align 8 %61, i64 8, i1 false)
   %62 = getelementptr inbounds %"struct.metal::texture2d", ptr %17, i32 0, i32 0
   %63 = load ptr addrspace(1), ptr %62, align 8
-  %64 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %63) #9
+  %64 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %63) #10
   %65 = load ptr addrspace(1), ptr %13, align 8
   %66 = load i32, ptr %14, align 4
   %67 = zext i32 %66 to i64
@@ -2712,17 +2717,462 @@ define void @a_choice_left_with_one_side(ptr byval([4 x ptr addrspace(1)]) %0, p
   ret void
 }
 
+; Function Attrs: convergent mustprogress noinline nounwind
+define void @textures_of_three_kinds(ptr byval([4 x ptr addrspace(1)]) %0, ptr addrspace(2) noundef align 8 dereferenceable(112) "air-buffer-no-alias" %1, ptr addrspace(2) noundef "air-buffer-no-alias" %2, ptr addrspace(1) noundef "air-buffer-no-alias" %3, i32 noundef %4) #1 {
+  %6 = alloca ptr, align 8
+  %7 = alloca <2 x i32>, align 8
+  %8 = alloca i32, align 4
+  %9 = alloca ptr, align 8
+  %10 = alloca ptr, align 8
+  %11 = alloca <4 x float>, align 16
+  %12 = alloca <2 x i32>, align 8
+  %13 = alloca i32, align 4
+  %14 = alloca ptr, align 8
+  %15 = alloca ptr, align 8
+  %16 = alloca i64, align 8
+  %17 = alloca ptr addrspace(2), align 8
+  %18 = alloca ptr addrspace(2), align 8
+  %19 = alloca ptr addrspace(1), align 8
+  %20 = alloca i32, align 4
+  %21 = alloca [2 x %struct.Shelf], align 8
+  %22 = alloca i32, align 4
+  %23 = alloca %struct.Shelf, align 8
+  %24 = alloca %struct.Shelf, align 8
+  %25 = alloca %struct.Kind, align 8
+  %26 = alloca %"struct.metal::texture2d", align 8
+  %27 = alloca %"struct.metal::texture2d", align 8
+  %28 = alloca %"struct.metal::texture2d", align 8
+  %29 = bitcast ptr %0 to ptr
+  store ptr addrspace(2) %1, ptr %17, align 8
+  store ptr addrspace(2) %2, ptr %18, align 8
+  store ptr addrspace(1) %3, ptr %19, align 8
+  store i32 %4, ptr %20, align 4
+  %30 = getelementptr inbounds [2 x %struct.Shelf], ptr %21, i32 0, i32 0
+  %31 = getelementptr inbounds %struct.Shelf, ptr %30, i64 2
+  br label %32
+
+32:                                               ; preds = %32, %5
+  %33 = phi ptr [ %30, %5 ], [ %34, %32 ]
+  call void @_ZN5ShelfC1Ev(ptr noundef %33) #10
+  %34 = getelementptr inbounds %struct.Shelf, ptr %33, i64 1
+  %35 = icmp eq ptr %34, %31
+  br i1 %35, label %36, label %32
+
+36:                                               ; preds = %32
+  store i32 0, ptr %22, align 4
+  br label %37
+
+37:                                               ; preds = %53, %36
+  %38 = load i32, ptr %22, align 4
+  %39 = icmp ult i32 %38, 2
+  br i1 %39, label %40, label %56
+
+40:                                               ; preds = %37
+  %41 = load ptr addrspace(2), ptr %17, align 8
+  %42 = getelementptr inbounds %struct.Shelves, ptr addrspace(2) %41, i32 0, i32 0
+  %43 = load i32, ptr %22, align 4
+  %44 = zext i32 %43 to i64
+  %45 = getelementptr inbounds [2 x %struct.Shelf], ptr addrspace(2) %42, i64 0, i64 %44
+  %46 = bitcast ptr %23 to ptr
+  %47 = bitcast ptr addrspace(2) %45 to ptr addrspace(2)
+  call void @llvm.memcpy.p0.p2.i64(ptr align 8 %46, ptr addrspace(2) align 8 %47, i64 56, i1 false)
+  %48 = load i32, ptr %22, align 4
+  %49 = zext i32 %48 to i64
+  %50 = getelementptr inbounds [2 x %struct.Shelf], ptr %21, i64 0, i64 %49
+  %51 = bitcast ptr %50 to ptr
+  %52 = bitcast ptr %23 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %51, ptr align 8 %52, i64 56, i1 false)
+  br label %53
+
+53:                                               ; preds = %40
+  %54 = load i32, ptr %22, align 4
+  %55 = add i32 %54, 1
+  store i32 %55, ptr %22, align 4
+  br label %37, !llvm.loop !109
+
+56:                                               ; preds = %37
+  %57 = load ptr addrspace(2), ptr %18, align 8
+  %58 = load i32, ptr %20, align 4
+  %59 = zext i32 %58 to i64
+  %60 = getelementptr inbounds i32, ptr addrspace(2) %57, i64 %59
+  %61 = load i32, ptr addrspace(2) %60, align 4
+  %62 = and i32 %61, 1
+  %63 = zext i32 %62 to i64
+  %64 = getelementptr inbounds [2 x %struct.Shelf], ptr %21, i64 0, i64 %63
+  %65 = getelementptr inbounds %struct.Shelf, ptr %64, i32 0, i32 0
+  %66 = load i32, ptr %20, align 4
+  %67 = and i32 %66, 1
+  %68 = zext i32 %67 to i64
+  %69 = getelementptr inbounds [2 x %struct.Shelf], ptr %21, i64 0, i64 %68
+  %70 = getelementptr inbounds %struct.Shelf, ptr %69, i32 0, i32 2
+  %71 = load ptr addrspace(2), ptr %18, align 8
+  %72 = load i32, ptr %20, align 4
+  %73 = zext i32 %72 to i64
+  %74 = getelementptr inbounds i32, ptr addrspace(2) %71, i64 %73
+  %75 = load i32, ptr addrspace(2) %74, align 4
+  %76 = and i32 %75, 1
+  %77 = zext i32 %76 to i64
+  %78 = getelementptr inbounds [2 x %struct.Kind], ptr %70, i64 0, i64 %77
+  %79 = bitcast ptr %78 to ptr
+  %80 = bitcast ptr %65 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %79, ptr align 8 %80, i64 16, i1 false)
+  %81 = load i32, ptr %20, align 4
+  %82 = and i32 %81, 3
+  %83 = zext i32 %82 to i64
+  store ptr %29, ptr %15, align 8
+  store i64 %83, ptr %16, align 8
+  %84 = load ptr, ptr %15, align 8
+  %85 = getelementptr inbounds %"struct.metal::array", ptr %84, i32 0, i32 0
+  %86 = load i64, ptr %16, align 8
+  %87 = getelementptr inbounds [4 x %"struct.metal::texture2d"], ptr %85, i64 0, i64 %86
+  %88 = getelementptr inbounds [2 x %struct.Shelf], ptr %21, i64 0, i64 1
+  %89 = getelementptr inbounds %struct.Shelf, ptr %88, i32 0, i32 2
+  %90 = load i32, ptr %20, align 4
+  %91 = lshr i32 %90, 2
+  %92 = zext i32 %91 to i64
+  %93 = getelementptr inbounds [2 x %struct.Kind], ptr %89, i64 0, i64 %92
+  %94 = getelementptr inbounds %struct.Kind, ptr %93, i32 0, i32 0
+  %95 = bitcast ptr %94 to ptr
+  %96 = bitcast ptr %87 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %95, ptr align 8 %96, i64 8, i1 false)
+  %97 = load i32, ptr %20, align 4
+  %98 = lshr i32 %97, 1
+  %99 = and i32 %98, 1
+  %100 = zext i32 %99 to i64
+  %101 = getelementptr inbounds [2 x %struct.Shelf], ptr %21, i64 0, i64 %100
+  %102 = bitcast ptr %24 to ptr
+  %103 = bitcast ptr %101 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %102, ptr align 8 %103, i64 56, i1 false)
+  %104 = getelementptr inbounds %struct.Shelf, ptr %24, i32 0, i32 2
+  %105 = load i32, ptr %20, align 4
+  %106 = and i32 %105, 1
+  %107 = zext i32 %106 to i64
+  %108 = getelementptr inbounds [2 x %struct.Kind], ptr %104, i64 0, i64 %107
+  %109 = bitcast ptr %25 to ptr
+  %110 = bitcast ptr %108 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %109, ptr align 8 %110, i64 16, i1 false)
+  %111 = getelementptr inbounds %struct.Kind, ptr %25, i32 0, i32 1
+  %112 = bitcast ptr %111 to ptr
+  %113 = getelementptr inbounds %struct.Kind, ptr %25, i32 0, i32 0
+  %114 = bitcast ptr %26 to ptr
+  %115 = bitcast ptr %113 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %114, ptr align 8 %115, i64 8, i1 false)
+  %116 = getelementptr inbounds %"struct.metal::texture2d", ptr %26, i32 0, i32 0
+  %117 = load ptr addrspace(1), ptr %116, align 8
+  %118 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %117) #10
+  %119 = call fast float @air.convert.f.f32.u.i32(i32 %118) #4
+  %120 = insertelement <4 x float> undef, float %119, i32 0
+  %121 = load i32, ptr %20, align 4
+  %122 = call fast float @air.convert.f.f32.u.i32(i32 %121) #4
+  %123 = insertelement <4 x float> %120, float %122, i32 1
+  %124 = call fast float @air.convert.f.f32.s.i32(i32 1) #4
+  %125 = insertelement <4 x float> %123, float %124, i32 2
+  %126 = call fast float @air.convert.f.f32.s.i32(i32 2) #4
+  %127 = insertelement <4 x float> %125, float %126, i32 3
+  %128 = load i32, ptr %20, align 4
+  %129 = and i32 %128, 3
+  %130 = insertelement <2 x i32> undef, i32 %129, i32 0
+  %131 = load i32, ptr %20, align 4
+  %132 = lshr i32 %131, 2
+  %133 = insertelement <2 x i32> %130, i32 %132, i32 1
+  store ptr %112, ptr %10, align 8
+  store <4 x float> %127, ptr %11, align 16
+  store <2 x i32> %133, ptr %12, align 8
+  store i32 0, ptr %13, align 4
+  %134 = load ptr, ptr %10, align 8
+  %135 = bitcast ptr %134 to ptr
+  store ptr %135, ptr %14, align 8
+  %136 = load ptr, ptr %14, align 8
+  %137 = getelementptr inbounds %"struct.metal::texture2d.1", ptr %136, i32 0, i32 0
+  %138 = load ptr addrspace(1), ptr %137, align 8
+  %139 = load <2 x i32>, ptr %12, align 8
+  %140 = load <4 x float>, ptr %11, align 16
+  %141 = load i32, ptr %13, align 4
+  call void @air.write_texture_2d.v4f32(ptr addrspace(1) captures(none) %138, <2 x i32> %139, <4 x float> %140, i32 %141, i32 2) #8
+  %142 = getelementptr inbounds %struct.Shelf, ptr %24, i32 0, i32 0
+  %143 = getelementptr inbounds %struct.Kind, ptr %142, i32 0, i32 0
+  %144 = bitcast ptr %27 to ptr
+  %145 = bitcast ptr %143 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %144, ptr align 8 %145, i64 8, i1 false)
+  %146 = getelementptr inbounds %"struct.metal::texture2d", ptr %27, i32 0, i32 0
+  %147 = load ptr addrspace(1), ptr %146, align 8
+  %148 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %147) #10
+  %149 = mul i32 %148, 4096
+  %150 = getelementptr inbounds %struct.Kind, ptr %25, i32 0, i32 0
+  %151 = bitcast ptr %28 to ptr
+  %152 = bitcast ptr %150 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %151, ptr align 8 %152, i64 8, i1 false)
+  %153 = getelementptr inbounds %"struct.metal::texture2d", ptr %28, i32 0, i32 0
+  %154 = load ptr addrspace(1), ptr %153, align 8
+  %155 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %154) #10
+  %156 = mul i32 %155, 64
+  %157 = add i32 %149, %156
+  %158 = getelementptr inbounds %struct.Shelf, ptr %24, i32 0, i32 1
+  %159 = bitcast ptr %158 to ptr
+  %160 = load i32, ptr %20, align 4
+  %161 = and i32 %160, 1
+  %162 = insertelement <2 x i32> undef, i32 %161, i32 0
+  %163 = insertelement <2 x i32> %162, i32 0, i32 1
+  store ptr %159, ptr %6, align 8
+  store <2 x i32> %163, ptr %7, align 8
+  store i32 0, ptr %8, align 4
+  %164 = load ptr, ptr %6, align 8
+  %165 = bitcast ptr %164 to ptr
+  store ptr %165, ptr %9, align 8
+  %166 = load ptr, ptr %9, align 8
+  %167 = getelementptr inbounds %"struct.metal::depth2d", ptr %166, i32 0, i32 0
+  %168 = load ptr addrspace(1), ptr %167, align 8
+  %169 = call ptr addrspace(2) @air.get_read_sampler() #5
+  %170 = load <2 x i32>, ptr %7, align 8
+  %171 = load i32, ptr %8, align 4
+  %172 = call { float, i8 } @air.read_depth_2d.f32(ptr addrspace(1) readonly captures(none) %168, ptr addrspace(2) %169, i32 1, <2 x i32> %170, <2 x i32> zeroinitializer, i32 %171, i32 0) #6
+  %173 = extractvalue { float, i8 } %172, 0
+  %174 = call fast float @air.convert.f.f32.s.i32(i32 4) #4
+  %175 = fmul fast float %173, %174
+  %176 = call i32 @air.convert.u.i32.f.f32(float %175) #4
+  %177 = add i32 %157, %176
+  %178 = load ptr addrspace(1), ptr %19, align 8
+  %179 = load i32, ptr %20, align 4
+  %180 = zext i32 %179 to i64
+  %181 = getelementptr inbounds i32, ptr addrspace(1) %178, i64 %180
+  store i32 %177, ptr addrspace(1) %181, align 4
+  ret void
+}
+
+; Function Attrs: convergent noinline nounwind
+define linkonce_odr void @_ZN5ShelfC1Ev(ptr noundef %0) unnamed_addr #3 align 2 {
+  %2 = alloca ptr, align 8
+  store ptr %0, ptr %2, align 8
+  %3 = load ptr, ptr %2, align 8
+  call void @_ZN5ShelfC2Ev(ptr noundef %3) #10
+  ret void
+}
+
+; Function Attrs: nounwind willreturn memory(none)
+declare float @air.convert.f.f32.u.i32(i32) #4
+
+; Function Attrs: nounwind willreturn memory(none)
+declare float @air.convert.f.f32.s.i32(i32) #4
+
 ; Function Attrs: nounwind willreturn memory(none)
 declare i32 @air.convert.u.i32.f.f32(float) #4
+
+; Function Attrs: convergent mustprogress noinline nounwind
+define void @sizes_of_textures_copied(ptr addrspace(2) noundef align 8 dereferenceable(112) "air-buffer-no-alias" %0, ptr addrspace(2) noundef "air-buffer-no-alias" %1, ptr addrspace(1) noundef "air-buffer-no-alias" %2, i32 noundef %3) #0 {
+  %5 = alloca ptr, align 8
+  %6 = alloca i32, align 4
+  %7 = alloca ptr, align 8
+  %8 = alloca ptr, align 8
+  %9 = alloca i32, align 4
+  %10 = alloca ptr, align 8
+  %11 = alloca ptr, align 8
+  %12 = alloca i32, align 4
+  %13 = alloca ptr, align 8
+  %14 = alloca ptr, align 8
+  %15 = alloca i32, align 4
+  %16 = alloca ptr, align 8
+  %17 = alloca ptr addrspace(2), align 8
+  %18 = alloca ptr addrspace(2), align 8
+  %19 = alloca ptr addrspace(1), align 8
+  %20 = alloca i32, align 4
+  %21 = alloca %struct.Shelf, align 8
+  %22 = alloca %struct.Kind, align 8
+  %23 = alloca %struct.Kind, align 8
+  store ptr addrspace(2) %0, ptr %17, align 8
+  store ptr addrspace(2) %1, ptr %18, align 8
+  store ptr addrspace(1) %2, ptr %19, align 8
+  store i32 %3, ptr %20, align 4
+  %24 = load ptr addrspace(2), ptr %17, align 8
+  %25 = getelementptr inbounds %struct.Shelves, ptr addrspace(2) %24, i32 0, i32 0
+  %26 = load i32, ptr %20, align 4
+  %27 = and i32 %26, 1
+  %28 = zext i32 %27 to i64
+  %29 = getelementptr inbounds [2 x %struct.Shelf], ptr addrspace(2) %25, i64 0, i64 %28
+  %30 = bitcast ptr %21 to ptr
+  %31 = bitcast ptr addrspace(2) %29 to ptr addrspace(2)
+  call void @llvm.memcpy.p0.p2.i64(ptr align 8 %30, ptr addrspace(2) align 8 %31, i64 56, i1 false)
+  %32 = load ptr addrspace(2), ptr %17, align 8
+  %33 = getelementptr inbounds %struct.Shelves, ptr addrspace(2) %32, i32 0, i32 0
+  %34 = getelementptr inbounds [2 x %struct.Shelf], ptr addrspace(2) %33, i64 0, i64 1
+  %35 = getelementptr inbounds %struct.Shelf, ptr addrspace(2) %34, i32 0, i32 0
+  %36 = bitcast ptr %22 to ptr
+  %37 = bitcast ptr addrspace(2) %35 to ptr addrspace(2)
+  call void @llvm.memcpy.p0.p2.i64(ptr align 8 %36, ptr addrspace(2) align 8 %37, i64 16, i1 false)
+  %38 = getelementptr inbounds %struct.Shelf, ptr %21, i32 0, i32 2
+  %39 = load ptr addrspace(2), ptr %18, align 8
+  %40 = load i32, ptr %20, align 4
+  %41 = zext i32 %40 to i64
+  %42 = getelementptr inbounds i32, ptr addrspace(2) %39, i64 %41
+  %43 = load i32, ptr addrspace(2) %42, align 4
+  %44 = and i32 %43, 1
+  %45 = zext i32 %44 to i64
+  %46 = getelementptr inbounds [2 x %struct.Kind], ptr %38, i64 0, i64 %45
+  %47 = bitcast ptr %46 to ptr
+  %48 = bitcast ptr %22 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %47, ptr align 8 %48, i64 16, i1 false)
+  %49 = getelementptr inbounds %struct.Shelf, ptr %21, i32 0, i32 2
+  %50 = load i32, ptr %20, align 4
+  %51 = lshr i32 %50, 1
+  %52 = and i32 %51, 1
+  %53 = zext i32 %52 to i64
+  %54 = getelementptr inbounds [2 x %struct.Kind], ptr %49, i64 0, i64 %53
+  %55 = bitcast ptr %23 to ptr
+  %56 = bitcast ptr %54 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %55, ptr align 8 %56, i64 16, i1 false)
+  %57 = getelementptr inbounds %struct.Kind, ptr %23, i32 0, i32 1
+  %58 = bitcast ptr %57 to ptr
+  store ptr %58, ptr %14, align 8
+  store i32 0, ptr %15, align 4
+  %59 = load ptr, ptr %14, align 8
+  %60 = bitcast ptr %59 to ptr
+  store ptr %60, ptr %16, align 8
+  %61 = load ptr, ptr %16, align 8
+  %62 = getelementptr inbounds %"struct.metal::texture2d.1", ptr %61, i32 0, i32 0
+  %63 = load ptr addrspace(1), ptr %62, align 8
+  %64 = load i32, ptr %15, align 4
+  %65 = call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %63, i32 %64) #6
+  %66 = mul i32 %65, 1000
+  %67 = getelementptr inbounds %struct.Kind, ptr %23, i32 0, i32 1
+  %68 = bitcast ptr %67 to ptr
+  store ptr %68, ptr %11, align 8
+  store i32 0, ptr %12, align 4
+  %69 = load ptr, ptr %11, align 8
+  %70 = bitcast ptr %69 to ptr
+  store ptr %70, ptr %13, align 8
+  %71 = load ptr, ptr %13, align 8
+  %72 = getelementptr inbounds %"struct.metal::texture2d.1", ptr %71, i32 0, i32 0
+  %73 = load ptr addrspace(1), ptr %72, align 8
+  %74 = load i32, ptr %12, align 4
+  %75 = call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %73, i32 %74) #6
+  %76 = mul i32 %75, 100
+  %77 = add i32 %66, %76
+  %78 = getelementptr inbounds %struct.Kind, ptr %23, i32 0, i32 0
+  %79 = bitcast ptr %78 to ptr
+  store ptr %79, ptr %8, align 8
+  store i32 0, ptr %9, align 4
+  %80 = load ptr, ptr %8, align 8
+  %81 = bitcast ptr %80 to ptr
+  store ptr %81, ptr %10, align 8
+  %82 = load ptr, ptr %10, align 8
+  %83 = getelementptr inbounds %"struct.metal::texture2d", ptr %82, i32 0, i32 0
+  %84 = load ptr addrspace(1), ptr %83, align 8
+  %85 = load i32, ptr %9, align 4
+  %86 = call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %84, i32 %85) #6
+  %87 = mul i32 %86, 10
+  %88 = add i32 %77, %87
+  %89 = getelementptr inbounds %struct.Kind, ptr %23, i32 0, i32 0
+  %90 = bitcast ptr %89 to ptr
+  store ptr %90, ptr %5, align 8
+  store i32 0, ptr %6, align 4
+  %91 = load ptr, ptr %5, align 8
+  %92 = bitcast ptr %91 to ptr
+  store ptr %92, ptr %7, align 8
+  %93 = load ptr, ptr %7, align 8
+  %94 = getelementptr inbounds %"struct.metal::texture2d", ptr %93, i32 0, i32 0
+  %95 = load ptr addrspace(1), ptr %94, align 8
+  %96 = load i32, ptr %6, align 4
+  %97 = call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %95, i32 %96) #6
+  %98 = add i32 %88, %97
+  %99 = load ptr addrspace(1), ptr %19, align 8
+  %100 = load i32, ptr %20, align 4
+  %101 = zext i32 %100 to i64
+  %102 = getelementptr inbounds i32, ptr addrspace(1) %99, i64 %101
+  store i32 %98, ptr addrspace(1) %102, align 4
+  ret void
+}
+
+; Function Attrs: convergent mustprogress noinline nounwind
+define void @a_kind_kept_or_another(ptr addrspace(2) noundef align 8 dereferenceable(112) "air-buffer-no-alias" %0, ptr addrspace(2) noundef "air-buffer-no-alias" %1, ptr addrspace(1) noundef "air-buffer-no-alias" %2, i32 noundef %3) #0 {
+  %5 = alloca ptr, align 8
+  %6 = alloca i32, align 4
+  %7 = alloca ptr, align 8
+  %8 = alloca ptr addrspace(2), align 8
+  %9 = alloca ptr addrspace(2), align 8
+  %10 = alloca ptr addrspace(1), align 8
+  %11 = alloca i32, align 4
+  %12 = alloca %struct.Shelf, align 8
+  %13 = alloca %struct.Kind, align 8
+  %14 = alloca %"struct.metal::texture2d", align 8
+  store ptr addrspace(2) %0, ptr %8, align 8
+  store ptr addrspace(2) %1, ptr %9, align 8
+  store ptr addrspace(1) %2, ptr %10, align 8
+  store i32 %3, ptr %11, align 4
+  %15 = load ptr addrspace(2), ptr %8, align 8
+  %16 = getelementptr inbounds %struct.Shelves, ptr addrspace(2) %15, i32 0, i32 0
+  %17 = getelementptr inbounds [2 x %struct.Shelf], ptr addrspace(2) %16, i64 0, i64 1
+  %18 = bitcast ptr %12 to ptr
+  %19 = bitcast ptr addrspace(2) %17 to ptr addrspace(2)
+  call void @llvm.memcpy.p0.p2.i64(ptr align 8 %18, ptr addrspace(2) align 8 %19, i64 56, i1 false)
+  %20 = load ptr addrspace(2), ptr %8, align 8
+  %21 = getelementptr inbounds %struct.Shelves, ptr addrspace(2) %20, i32 0, i32 0
+  %22 = getelementptr inbounds [2 x %struct.Shelf], ptr addrspace(2) %21, i64 0, i64 0
+  %23 = getelementptr inbounds %struct.Shelf, ptr addrspace(2) %22, i32 0, i32 2
+  %24 = load ptr addrspace(2), ptr %9, align 8
+  %25 = load i32, ptr %11, align 4
+  %26 = zext i32 %25 to i64
+  %27 = getelementptr inbounds i32, ptr addrspace(2) %24, i64 %26
+  %28 = load i32, ptr addrspace(2) %27, align 4
+  %29 = and i32 %28, 1
+  %30 = zext i32 %29 to i64
+  %31 = getelementptr inbounds [2 x %struct.Kind], ptr addrspace(2) %23, i64 0, i64 %30
+  %32 = bitcast ptr %13 to ptr
+  %33 = bitcast ptr addrspace(2) %31 to ptr addrspace(2)
+  call void @llvm.memcpy.p0.p2.i64(ptr align 8 %32, ptr addrspace(2) align 8 %33, i64 16, i1 false)
+  %34 = load i32, ptr %11, align 4
+  %35 = and i32 %34, 2
+  %36 = icmp ne i32 %35, 0
+  br i1 %36, label %37, label %38
+
+37:                                               ; preds = %4
+  br label %40
+
+38:                                               ; preds = %4
+  %39 = getelementptr inbounds %struct.Shelf, ptr %12, i32 0, i32 0
+  br label %40
+
+40:                                               ; preds = %38, %37
+  %41 = phi ptr [ %13, %37 ], [ %39, %38 ]
+  %42 = getelementptr inbounds %struct.Shelf, ptr %12, i32 0, i32 0
+  %43 = bitcast ptr %42 to ptr
+  %44 = bitcast ptr %41 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %43, ptr align 8 %44, i64 16, i1 false)
+  %45 = getelementptr inbounds %struct.Shelf, ptr %12, i32 0, i32 2
+  %46 = getelementptr inbounds [2 x %struct.Kind], ptr %45, i64 0, i64 0
+  %47 = getelementptr inbounds %struct.Kind, ptr %46, i32 0, i32 1
+  %48 = bitcast ptr %47 to ptr
+  store ptr %48, ptr %5, align 8
+  store i32 0, ptr %6, align 4
+  %49 = load ptr, ptr %5, align 8
+  %50 = bitcast ptr %49 to ptr
+  store ptr %50, ptr %7, align 8
+  %51 = load ptr, ptr %7, align 8
+  %52 = getelementptr inbounds %"struct.metal::texture2d.1", ptr %51, i32 0, i32 0
+  %53 = load ptr addrspace(1), ptr %52, align 8
+  %54 = load i32, ptr %6, align 4
+  %55 = call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %53, i32 %54) #6
+  %56 = mul i32 %55, 1000
+  %57 = getelementptr inbounds %struct.Shelf, ptr %12, i32 0, i32 0
+  %58 = getelementptr inbounds %struct.Kind, ptr %57, i32 0, i32 0
+  %59 = bitcast ptr %14 to ptr
+  %60 = bitcast ptr %58 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %59, ptr align 8 %60, i64 8, i1 false)
+  %61 = getelementptr inbounds %"struct.metal::texture2d", ptr %14, i32 0, i32 0
+  %62 = load ptr addrspace(1), ptr %61, align 8
+  %63 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %62) #10
+  %64 = add i32 %56, %63
+  %65 = load ptr addrspace(1), ptr %10, align 8
+  %66 = load i32, ptr %11, align 4
+  %67 = zext i32 %66 to i64
+  %68 = getelementptr inbounds i32, ptr addrspace(1) %65, i64 %67
+  store i32 %64, ptr addrspace(1) %68, align 4
+  ret void
+}
 
 ; Function Attrs: nounwind willreturn memory(inaccessiblemem: read)
 declare ptr addrspace(2) @air.get_read_sampler() #5
 
 ; Function Attrs: nounwind willreturn memory(argmem: read)
 declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1) readonly captures(none), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32) #6
-
-; Function Attrs: nounwind willreturn memory(none)
-declare float @air.convert.f.f32.s.i32(i32) #4
 
 ; Function Attrs: convergent nounwind willreturn memory(argmem: read)
 declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1) readonly captures(none), ptr addrspace(2) readonly captures(none), <2 x float>, i1, <2 x i32>, i1, float, float, i32) #7
@@ -2798,9 +3248,9 @@ define linkonce_odr void @_ZN6LayersC2Ev(ptr noundef %0) unnamed_addr #3 align 2
   store ptr %0, ptr %4, align 8
   %5 = load ptr, ptr %4, align 8
   %6 = getelementptr inbounds %struct.Layers, ptr %5, i32 0, i32 0
-  call void @_ZN5LayerC1Ev(ptr noundef %6) #9
+  call void @_ZN5LayerC1Ev(ptr noundef %6) #10
   %7 = getelementptr inbounds %struct.Layers, ptr %5, i32 0, i32 1
-  call void @_ZN5LayerC1Ev(ptr noundef %7) #9
+  call void @_ZN5LayerC1Ev(ptr noundef %7) #10
   %8 = getelementptr inbounds %struct.Layers, ptr %5, i32 0, i32 2
   store ptr %8, ptr %3, align 8
   %9 = load ptr, ptr %3, align 8
@@ -2818,7 +3268,7 @@ define linkonce_odr void @_ZN5LayerC1Ev(ptr noundef %0) unnamed_addr #3 align 2 
   %2 = alloca ptr, align 8
   store ptr %0, ptr %2, align 8
   %3 = load ptr, ptr %2, align 8
-  call void @_ZN5LayerC2Ev(ptr noundef %3) #9
+  call void @_ZN5LayerC2Ev(ptr noundef %3) #10
   ret void
 }
 
@@ -2882,17 +3332,105 @@ define linkonce_odr void @_ZN5SheetC2Ev(ptr noundef %0) unnamed_addr #3 align 2 
   ret void
 }
 
+; Function Attrs: convergent noinline nounwind
+define linkonce_odr void @_ZN5ShelfC2Ev(ptr noundef %0) unnamed_addr #3 align 2 {
+  %2 = alloca ptr, align 8
+  %3 = alloca ptr, align 8
+  %4 = alloca ptr, align 8
+  store ptr %0, ptr %4, align 8
+  %5 = load ptr, ptr %4, align 8
+  %6 = getelementptr inbounds %struct.Shelf, ptr %5, i32 0, i32 0
+  call void @_ZN4KindC1Ev(ptr noundef %6) #10
+  %7 = getelementptr inbounds %struct.Shelf, ptr %5, i32 0, i32 1
+  store ptr %7, ptr %3, align 8
+  %8 = load ptr, ptr %3, align 8
+  store ptr %8, ptr %2, align 8
+  %9 = load ptr, ptr %2, align 8
+  %10 = bitcast ptr %9 to ptr
+  %11 = getelementptr inbounds %"struct.metal::depth2d", ptr %9, i32 0, i32 0
+  %12 = call ptr addrspace(1) @air.get_null_depth_2d() #5
+  store ptr addrspace(1) %12, ptr %11, align 8
+  %13 = getelementptr inbounds %struct.Shelf, ptr %5, i32 0, i32 2
+  %14 = getelementptr inbounds [2 x %struct.Kind], ptr %13, i32 0, i32 0
+  %15 = getelementptr inbounds %struct.Kind, ptr %14, i64 2
+  br label %16
+
+16:                                               ; preds = %16, %1
+  %17 = phi ptr [ %14, %1 ], [ %18, %16 ]
+  call void @_ZN4KindC1Ev(ptr noundef %17) #10
+  %18 = getelementptr inbounds %struct.Kind, ptr %17, i64 1
+  %19 = icmp eq ptr %18, %15
+  br i1 %19, label %20, label %16
+
+20:                                               ; preds = %16
+  ret void
+}
+
+; Function Attrs: convergent noinline nounwind
+define linkonce_odr void @_ZN4KindC1Ev(ptr noundef %0) unnamed_addr #3 align 2 {
+  %2 = alloca ptr, align 8
+  store ptr %0, ptr %2, align 8
+  %3 = load ptr, ptr %2, align 8
+  call void @_ZN4KindC2Ev(ptr noundef %3) #10
+  ret void
+}
+
+; Function Attrs: convergent noinline nounwind
+define linkonce_odr void @_ZN4KindC2Ev(ptr noundef %0) unnamed_addr #3 align 2 {
+  %2 = alloca ptr, align 8
+  %3 = alloca ptr, align 8
+  %4 = alloca ptr, align 8
+  %5 = alloca ptr, align 8
+  %6 = alloca ptr, align 8
+  store ptr %0, ptr %6, align 8
+  %7 = load ptr, ptr %6, align 8
+  %8 = getelementptr inbounds %struct.Kind, ptr %7, i32 0, i32 0
+  store ptr %8, ptr %5, align 8
+  %9 = load ptr, ptr %5, align 8
+  store ptr %9, ptr %2, align 8
+  %10 = load ptr, ptr %2, align 8
+  %11 = bitcast ptr %10 to ptr
+  %12 = getelementptr inbounds %"struct.metal::texture2d", ptr %10, i32 0, i32 0
+  %13 = call ptr addrspace(1) @air.get_null_texture_2d() #5
+  store ptr addrspace(1) %13, ptr %12, align 8
+  %14 = getelementptr inbounds %struct.Kind, ptr %7, i32 0, i32 1
+  store ptr %14, ptr %4, align 8
+  %15 = load ptr, ptr %4, align 8
+  store ptr %15, ptr %3, align 8
+  %16 = load ptr, ptr %3, align 8
+  %17 = bitcast ptr %16 to ptr
+  %18 = getelementptr inbounds %"struct.metal::texture2d.1", ptr %16, i32 0, i32 0
+  %19 = call ptr addrspace(1) @air.get_null_texture_2d() #5
+  store ptr addrspace(1) %19, ptr %18, align 8
+  ret void
+}
+
 ; Function Attrs: nounwind willreturn memory(inaccessiblemem: read)
 declare ptr addrspace(1) @air.get_null_texture_2d() #5
+
+; Function Attrs: nounwind willreturn memory(inaccessiblemem: read)
+declare ptr addrspace(1) @air.get_null_depth_2d() #5
 
 ; Function Attrs: nounwind willreturn memory(argmem: read)
 declare i1 @air.is_null_texture_2d(ptr addrspace(1) readonly captures(none)) #6
 
-; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p2.i64(ptr noalias writeonly captures(none), ptr addrspace(2) noalias readonly captures(none), i64, i1 immarg) #8
+; Function Attrs: nounwind willreturn memory(argmem: readwrite)
+declare void @air.write_texture_2d.v4f32(ptr addrspace(1) captures(none), <2 x i32>, <4 x float>, i32, i32) #8
+
+; Function Attrs: nounwind willreturn memory(argmem: read)
+declare { float, i8 } @air.read_depth_2d.f32(ptr addrspace(1) readonly captures(none), ptr addrspace(2), i32, <2 x i32>, <2 x i32>, i32, i32) #6
+
+; Function Attrs: nounwind willreturn memory(argmem: read)
+declare i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none), i32) #6
+
+; Function Attrs: nounwind willreturn memory(argmem: read)
+declare i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none), i32) #6
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #8
+declare void @llvm.memcpy.p0.p2.i64(ptr noalias writeonly captures(none), ptr addrspace(2) noalias readonly captures(none), i64, i1 immarg) #9
+
+; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #9
 
 attributes #0 = { convergent mustprogress noinline nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { convergent mustprogress noinline nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
@@ -2902,16 +3440,17 @@ attributes #4 = { nounwind willreturn memory(none) }
 attributes #5 = { nounwind willreturn memory(inaccessiblemem: read) }
 attributes #6 = { nounwind willreturn memory(argmem: read) }
 attributes #7 = { convergent nounwind willreturn memory(argmem: read) }
-attributes #8 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
-attributes #9 = { convergent nobuiltin "no-builtins" }
+attributes #8 = { nounwind willreturn memory(argmem: readwrite) }
+attributes #9 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #10 = { convergent nobuiltin "no-builtins" }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !44, !49, !50, !51, !52, !53, !54, !55, !56, !57, !58, !59, !60, !61, !62, !63, !64}
-!air.compile_options = !{!65, !66, !67}
-!air.sampler_states = !{!68}
-!llvm.ident = !{!69}
-!air.version = !{!70}
-!air.language_version = !{!71}
+!air.kernel = !{!9, !44, !49, !50, !51, !52, !53, !54, !55, !56, !57, !58, !59, !60, !61, !62, !63, !64, !65, !77, !83}
+!air.compile_options = !{!84, !85, !86}
+!air.sampler_states = !{!87}
+!llvm.ident = !{!88}
+!air.version = !{!89}
+!air.language_version = !{!90}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -2978,28 +3517,48 @@ attributes #9 = { convergent nobuiltin "no-builtins" }
 !62 = !{ptr @an_array_never_read, !10, !11}
 !63 = !{ptr @a_sheet_of_the_book_or_not, !10, !11}
 !64 = !{ptr @a_choice_left_with_one_side, !10, !11}
-!65 = !{!"air.compile.denorms_disable"}
-!66 = !{!"air.compile.fast_math_enable"}
-!67 = !{!"air.compile.framebuffer_fetch_enable"}
-!68 = !{!"air.sampler_state", ptr addrspace(2) @__air_sampler_state}
-!69 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!70 = !{i32 2, i32 8, i32 0}
-!71 = !{!"Metal", i32 4, i32 0, i32 0}
-!72 = distinct !{!72, !73}
-!73 = !{!"llvm.loop.mustprogress"}
-!74 = distinct !{!74, !73}
-!75 = distinct !{!75, !73}
-!76 = distinct !{!76, !73}
-!77 = distinct !{!77, !73}
-!78 = distinct !{!78, !73}
-!79 = distinct !{!79, !73}
-!80 = distinct !{!80, !73}
-!81 = distinct !{!81, !73}
-!82 = distinct !{!82, !73}
-!83 = distinct !{!83, !73}
-!84 = distinct !{!84, !73}
-!85 = distinct !{!85, !73}
-!86 = distinct !{!86, !73}
-!87 = distinct !{!87, !73}
-!88 = distinct !{!88, !73}
-!89 = distinct !{!89, !73}
+!65 = !{ptr @textures_of_three_kinds, !10, !66}
+!66 = !{!12, !67, !74, !75, !76}
+!67 = !{i32 1, !"air.indirect_buffer", !"air.buffer_size", i32 112, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !68, !"air.arg_type_size", i32 112, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Shelves", !"air.arg_name", !"all"}
+!68 = !{!"air.struct_type_info", !69, i32 0, i32 56, i32 2, !"Shelf", !"shelves", !"air.indirect_argument", i32 0}
+!69 = !{!"air.struct_type_info", !70, i32 0, i32 16, i32 0, !"Kind", !"one", !"air.indirect_argument", i32 0, i32 16, i32 8, i32 0, !"depth2d<float, sample>", !"deep", !"air.indirect_argument", !73, !"air.struct_type_info", !70, i32 24, i32 16, i32 2, !"Kind", !"more", !"air.indirect_argument", i32 3}
+!70 = !{i32 0, i32 8, i32 0, !"texture2d<float, sample>", !"from", !"air.indirect_argument", !71, i32 8, i32 8, i32 0, !"texture2d<float, write>", !"to", !"air.indirect_argument", !72}
+!71 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"from"}
+!72 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.write", !"air.arg_type_name", !"texture2d<float, write>", !"air.arg_name", !"to"}
+!73 = !{i32 1, !"air.texture", !"air.location_index", i32 2, i32 1, !"air.sample", !"air.arg_type_name", !"depth2d<float, sample>", !"air.arg_name", !"deep"}
+!74 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"keys"}
+!75 = !{i32 3, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!76 = !{i32 4, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+!77 = !{ptr @sizes_of_textures_copied, !10, !78}
+!78 = !{!79, !80, !81, !82}
+!79 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 112, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !68, !"air.arg_type_size", i32 112, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Shelves", !"air.arg_name", !"all"}
+!80 = !{i32 1, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"keys"}
+!81 = !{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!82 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+!83 = !{ptr @a_kind_kept_or_another, !10, !78}
+!84 = !{!"air.compile.denorms_disable"}
+!85 = !{!"air.compile.fast_math_enable"}
+!86 = !{!"air.compile.framebuffer_fetch_enable"}
+!87 = !{!"air.sampler_state", ptr addrspace(2) @__air_sampler_state}
+!88 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!89 = !{i32 2, i32 8, i32 0}
+!90 = !{!"Metal", i32 4, i32 0, i32 0}
+!91 = distinct !{!91, !92}
+!92 = !{!"llvm.loop.mustprogress"}
+!93 = distinct !{!93, !92}
+!94 = distinct !{!94, !92}
+!95 = distinct !{!95, !92}
+!96 = distinct !{!96, !92}
+!97 = distinct !{!97, !92}
+!98 = distinct !{!98, !92}
+!99 = distinct !{!99, !92}
+!100 = distinct !{!100, !92}
+!101 = distinct !{!101, !92}
+!102 = distinct !{!102, !92}
+!103 = distinct !{!103, !92}
+!104 = distinct !{!104, !92}
+!105 = distinct !{!105, !92}
+!106 = distinct !{!106, !92}
+!107 = distinct !{!107, !92}
+!108 = distinct !{!108, !92}
+!109 = distinct !{!109, !92}

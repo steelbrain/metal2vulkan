@@ -881,17 +881,19 @@ fn stored_side(
 /// copies that merge them; whether they are. Each is made the heap handle of its ID where an
 /// operation uses it ([`heap_value`]). A group one of whose handles is made or kept otherwise (of
 /// merged integers, an aggregate's member, or one a pointer cell holds) is not. One work unit per handle
-/// of the function and per instruction, once a group.
+/// of the group, once a group.
 fn keep_id(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<bool, Error> {
     let Value::Inst(at) = v else {
         return Ok(false);
     };
     let groups = crate::lower::texture::heap_groups(cx, m)?;
-    let Some(group) = groups.group(at) else {
+    let Some(group) = groups.group(at).and_then(|g| groups.kept(g)) else {
         return Ok(false);
     };
-    let storage = groups.access(group) == Some(crate::pipeline::sym::ImageAccess::Storage);
-    let members: BTreeSet<InstId> = groups.members(group).collect();
+    let storage = |g| groups.access(g) == Some(crate::pipeline::sym::ImageAccess::Storage);
+    let members: BTreeMap<InstId, bool> = (groups.members(group))
+        .map(|(id, g)| (id, storage(g)))
+        .collect();
     if let Some(kept) = cx.families.access.kept_groups.get(&group) {
         return Ok(*kept);
     }
@@ -902,11 +904,12 @@ fn keep_id(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<bool, Error
     let mut words: Vec<InstId> = Vec::new();
     // The slot groups of thread memory the handles are loaded from.
     let mut cells: Vec<InstId> = Vec::new();
-    for (id, inst) in body.insts.iter() {
+    for &id in members.keys() {
         m.tick(1)?;
-        if !members.contains(&id) || handles::heap_handle(cx.memory, Value::Inst(id)).is_none() {
+        if handles::heap_handle(cx.memory, Value::Inst(id)).is_none() {
             continue;
         }
+        let inst = (body.insts.get(id)).ok_or_else(|| cx.invariant("a handle out of range"))?;
         kept &= match &inst.kind {
             InstKind::Load { .. } => {
                 cells.extend(cx.memory.cells.group(id));
@@ -944,7 +947,7 @@ fn keep_id(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<bool, Error
         for l in words {
             cx.families.access.handle_words.remove(&l);
         }
-        for id in members {
+        for (id, storage) in members {
             if handles::heap_handle(cx.memory, Value::Inst(id)).is_none() {
                 continue;
             }

@@ -413,6 +413,14 @@ pub enum Image {
     StackedLevels,
     /// `R32Uint` of 8 by 8 by 8 and four levels, read and written.
     DeepLevels,
+    /// `R32Uint` of this type, its size alone asked: 16 by 8 by 4, a cube's faces 16 by 16, a
+    /// texture buffer 32 texels, of two levels, and of 3 slices or 2 cubes; half as wide where
+    /// `narrow`. Its usage is shader writes, and shader reads where `read`.
+    Sized {
+        of: TextureType,
+        read: bool,
+        narrow: bool,
+    },
 }
 
 /// The `half` bits of integer `v` of 1 to 1024.
@@ -448,6 +456,7 @@ impl Image {
             Image::StackedSigned => u32s((0..16).chain([1 << 31; 16])),
             Image::Line => u32s(100..132),
             Image::FlatLevels | Image::StackedLevels | Image::DeepLevels => Vec::new(),
+            Image::Sized { .. } => vec![0; 128],
         }
     }
 
@@ -542,6 +551,39 @@ impl Image {
                 side.texture(&levels(TextureType::Type2DArray, [8, 8, 1], 2, 2))
             }
             Image::DeepLevels => side.texture(&levels(TextureType::Type3D, [8, 8, 8], 4, 1)),
+            Image::Sized { of, read, narrow } => {
+                let used = match read {
+                    true => TextureUsage::SHADER_READ.union(TextureUsage::SHADER_WRITE),
+                    false => TextureUsage::SHADER_WRITE,
+                };
+                let wide = if narrow { 8 } else { 16 };
+                let (size, mips, slices) = match of {
+                    TextureType::Type1D => ([wide, 1, 1], 1, 1),
+                    TextureType::Type1DArray => ([wide, 1, 1], 1, 3),
+                    TextureType::Type2DArray => ([wide, 8, 1], 2, 3),
+                    TextureType::Type3D => ([wide, 8, 4], 2, 1),
+                    TextureType::Cube => ([wide, wide, 1], 2, 1),
+                    TextureType::CubeArray => ([wide, wide, 1], 2, 2),
+                    _ => ([wide, 8, 1], 2, 1),
+                };
+                match of {
+                    TextureType::TextureBuffer => {
+                        let buffer = made(sites, &format!("{at}/buffer"), side.buffer(&bytes))?;
+                        let format = PixelFormat::R32Uint.as_raw();
+                        side.texture(
+                            &TextureRequest::texel_buffer(
+                                format,
+                                2 * wide,
+                                buffer,
+                                0,
+                                u64::from(8 * wide),
+                            )
+                            .used(used),
+                        )
+                    }
+                    _ => side.texture(&levels(of, size, mips, slices).used(used)),
+                }
+            }
         };
         made(sites, at, answered)
     }

@@ -268,3 +268,46 @@ kernel void a_choice_left_with_one_side(BOUND) {
     held.second = i & 1 ? held.first : (never & 2 ? held.second : t[i >> 1]);
     out[i] = seen(held.second);
 }
+
+struct Kind {
+    texture2d<float> from;
+    texture2d<float, access::write> to;
+};
+
+struct Shelf {
+    Kind one;
+    depth2d<float> deep;
+    Kind more[2];
+};
+
+struct Shelves {
+    Shelf shelves[2];
+};
+
+// Textures read and written and one of depths in an array of structures, moved and used at places the run decides.
+kernel void textures_of_three_kinds(array<texture2d<float>, 4> t [[texture(0)]], constant Shelves &all [[buffer(1)]], constant uint *keys [[buffer(2)]], device uint *out [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+    Shelf held[2];
+    for (uint k = 0; k < 2; k++) held[k] = Shelf(all.shelves[k]);
+    held[i & 1].more[keys[i] & 1] = held[keys[i] & 1].one;
+    held[1].more[i >> 2].from = t[i & 3];
+    Shelf last = held[i >> 1 & 1];
+    Kind used = last.more[i & 1];
+    used.to.write(float4(seen(used.from), i, 1, 2), uint2(i & 3, i >> 2));
+    out[i] = seen(last.one.from) * 4096 + seen(used.from) * 64 + uint(last.deep.read(uint2(i & 1, 0)) * 4);
+}
+
+// The sizes alone of textures copied with their structures: one a program may only write is asked as it is held.
+kernel void sizes_of_textures_copied(constant Shelves &all [[buffer(1)]], constant uint *keys [[buffer(2)]], device uint *out [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+    Shelf held = Shelf(all.shelves[i & 1]);
+    held.more[keys[i] & 1] = Kind(all.shelves[1].one);
+    Kind used = held.more[i >> 1 & 1];
+    out[i] = used.to.get_width() * 1000 + used.to.get_height() * 100 + used.from.get_width() * 10 + used.from.get_height();
+}
+
+// A structure's member kept, or another in its place, beside a texture whose size alone is asked.
+kernel void a_kind_kept_or_another(constant Shelves &all [[buffer(1)]], constant uint *keys [[buffer(2)]], device uint *out [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+    Shelf held = Shelf(all.shelves[1]);
+    Kind other = Kind(all.shelves[0].more[keys[i] & 1]);
+    held.one = i & 2 ? other : held.one;
+    out[i] = held.more[0].to.get_width() * 1000 + seen(held.one.from);
+}

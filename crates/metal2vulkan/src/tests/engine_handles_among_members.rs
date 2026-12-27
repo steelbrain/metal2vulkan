@@ -6,6 +6,7 @@
 //! it. The conformance cases `handles-among-members` and
 //! `handles-among-members-without-optimization` hold their answers to Metal's.
 
+use crate::pipeline::sym::{HandleClass, ImageAccess, ResourceKind};
 use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_assemble, profile};
 
 /// Kernels `kernels` of the fixture, built both ways, compile and pass L3 on a device of each of
@@ -70,4 +71,61 @@ fn thread_memory_holds_handles_of_both_kinds() {
         "a_member_written_in_rounds",
         "an_array_never_read",
     ]);
+}
+
+/// Structures of textures read, written and of depths, whose places in thread memory the indices of
+/// the run do not tell apart.
+#[test]
+fn structures_in_thread_memory_hold_textures_of_several_kinds() {
+    compiled(&["textures_of_three_kinds"]);
+}
+
+/// The size of a texture a copied structure holds is asked of the image its member declares: a
+/// texture a program may only write need not have a sampled view.
+#[test]
+fn the_size_of_a_copied_texture_is_asked_of_its_declared_image() {
+    let p = profile("amd-780m-radv").expect("profile");
+    for library in ["handles_among_members", "handles_among_members_unoptimized"] {
+        let bc = llvm_assemble(&engine_dir().join(format!("../shader_programs/{library}.ll")));
+        for entry in ["sizes_of_textures_copied", "a_kind_kept_or_another"] {
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{library}: {entry}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{library}: {entry}: L3: {e}"));
+            let held: Vec<ImageAccess> = (a.interface.descriptors.iter())
+                .filter_map(|d| match d.slot.kind {
+                    ResourceKind::Heap(HandleClass::Image(class)) => Some(class.access),
+                    _ => None,
+                })
+                .collect();
+            for access in [ImageAccess::Sampled, ImageAccess::Storage] {
+                assert!(
+                    held.contains(&access),
+                    "{library}: {entry}: {access:?} of {held:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Every size of a texture of each type a kernel may write, at its first level and its second, of an
+/// argument buffer's member and of a copy of it: a texture made for shader writes alone has only its
+/// storage view, so a function whose textures are all `write` declares no sampled image.
+#[test]
+fn the_sizes_of_written_textures_need_no_sampled_view() {
+    let p = profile("amd-780m-radv").expect("profile");
+    for library in ["texture_sizes", "texture_sizes_unoptimized"] {
+        let bc = llvm_assemble(&engine_dir().join(format!("../shader_programs/{library}.ll")));
+        for of in ["members", "copies"] {
+            for (access, sampled) in [("written", false), ("updated", true)] {
+                let entry = format!("sizes_of_{of}_{access}");
+                let a =
+                    compile(&bc, &entry, &p).unwrap_or_else(|e| panic!("{library}: {entry}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{library}: {entry}: L3: {e}"));
+                let held = (a.interface.descriptors.iter()).any(|d| {
+                    matches!(d.slot.kind, ResourceKind::Heap(HandleClass::Image(class))
+                        if class.access == ImageAccess::Sampled)
+                });
+                assert_eq!(held, sampled, "{library}: {entry}");
+            }
+        }
+    }
 }

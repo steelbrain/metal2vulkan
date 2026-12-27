@@ -65,6 +65,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{AbiHandle, AbiInt, Access as AbiAccess, ParamBinding, ParamRole};
+use crate::air::intrinsics::{ImageShape, NumTy, Sign};
 use crate::air::ir::{
     AddrSpace, Body, GlobalId, InstId, InstKind, Type, TypeId, TypeLayouts, Value,
 };
@@ -83,9 +84,10 @@ use super::provenance::{
 use super::union_find::UnionFind;
 use crate::budget::Meter;
 
+mod held;
 mod moves;
 
-use moves::{places_of, units, Moves};
+use moves::{places_of, Closeness, Moves, Place};
 
 /// The bytes of a handle in an argument buffer.
 const HANDLE_BYTES: u64 = 8;
@@ -596,9 +598,6 @@ enum LoadKey {
     /// The 8 bytes at a byte offset of a plain buffer ([`plain_keys`]): its parameter and the
     /// offset.
     Bytes(u32, u64),
-    /// A slot group of thread memory that forwards the handles stored there
-    /// (`provenance::CellFacts::groups`).
-    Cell(InstId),
 }
 
 /// What an argument-buffer handle member holds: a texture, by its heap array access, or a
@@ -904,6 +903,23 @@ struct Within {
     offsets: Offsets,
 }
 
+impl Within {
+    /// The place `bytes` past this one.
+    fn ahead(self, bytes: i64) -> Option<Within> {
+        let offsets = match self.offsets {
+            Offsets::Span { lo, hi } => Offsets::Span {
+                lo: lo.checked_add(bytes)?,
+                hi: hi.checked_add(bytes)?,
+            },
+            Offsets::Strided { base, strides } => Offsets::Strided {
+                base: base.checked_add(bytes)?,
+                strides,
+            },
+        };
+        Some(Within { offsets, ..self })
+    }
+}
+
 /// The offsets a pointer may have from the start of its argument buffer.
 #[derive(Clone, Copy)]
 enum Offsets {
@@ -1128,15 +1144,19 @@ fn ends(
         return Err(refused(Abc::PointerRoots));
     };
     let roots = mp.roots(roots);
-    let named = |all: Vec<End>| -> Result<Vec<End>, Error> {
+    // `all`, each of which names a member, and whether each names one alone and no run of them.
+    let named = |all: Vec<End>| -> Result<(Vec<End>, bool), Error> {
+        let mut one = true;
         for end in &all {
             if let End::Bound(at) = end {
-                located_in(e, mp, *at, HANDLE_BYTES)?;
+                let at = located_in(e, mp, *at, HANDLE_BYTES)?;
+                one &= at.last == at.member.1;
             }
         }
-        Ok(all)
+        Ok((all, one))
     };
     let dynamic = roots.contains(&Root::Dynamic);
+    let mut run = None;
     let mut why = if dynamic {
         refused(match roots.len() {
             1 => Abc::NestedAddress,
@@ -1145,19 +1165,24 @@ fn ends(
     } else {
         let all = bound(e, mp, ptr, roots);
         match all.and_then(|all| named(all.into_iter().map(End::Bound).collect())) {
-            Ok(all) => return Ok(all),
+            Ok((all, true)) => return Ok(all),
+            // The members between two others too, which may hold other textures than theirs.
+            Ok((all, false)) => {
+                run = Some(all);
+                refused(Abc::MemberOffset)
+            }
             Err(why) => why,
         }
     };
     for read in [Read::Index, Read::Values, Read::Strides] {
         let ends = merged_ends(e, mp, body, ptr, read, m)?;
         match ends.filter(|ends| !ends.is_empty()).map(named) {
-            Some(Ok(ends)) => return Ok(ends),
+            Some(Ok((ends, one))) if one || run.is_none() => return Ok(ends),
             Some(Err(unnamed)) if dynamic => why = unnamed,
             _ => {}
         }
     }
-    Err(why)
+    run.ok_or(why)
 }
 
 /// Where a buffer pointer of roots `roots` points, in the argument buffers entry parameters bind
@@ -1620,11 +1645,10 @@ pub fn chosen_by_element(
 /// one states `write` or `read_write`, a sampled one otherwise, and `write` alone where every
 /// stated access is `write`.
 ///
-/// A handle loaded from thread memory that forwards the pointers stored there is joined with every
-/// handle stored at its slot, as a merge of them. One loaded from thread memory that holds its
-/// bytes as data (the frontend copies an argument buffer's member there as an integer, or the
-/// whole argument buffer by `memcpy`) is its own group, whose operations state the access; a
-/// slot's texture stored where such a load may read it is one the group's handles may hold.
+/// A handle loaded from thread memory is its own group, whose operations state the access: at an
+/// index only the run knows, the load may read the places of several members. What is stored where
+/// it may read says the access where they do not ([`held::Held`]), and a slot's texture stored
+/// there is one the group's handles may hold.
 ///
 /// A handle of static candidates that a sample, gather or level query reads as one element
 /// ([`chosen_by_element`]) is a group of its own: those operations reach the texture its handle
@@ -1637,6 +1661,13 @@ pub struct HeapGroups {
     access: Vec<(ImageAccess, bool)>,
     /// The texture slots each group's merges take beside its heap handles, as `(group, slot)`.
     slots: BTreeSet<(u32, u32)>,
+    /// The texture slots whose textures thread memory held as data may give each group's loads, as
+    /// `(group, slot)`.
+    held: BTreeSet<(u32, u32)>,
+    /// The groups whose handles are held alike, as their resource IDs or not, by a number they
+    /// share: those one slot group of thread memory that forwards handles is stored from and loaded
+    /// into.
+    kept: Vec<u32>,
     /// The stores of textures into thread memory held as data whose bytes something may read.
     placed: BTreeSet<InstId>,
     /// Those whose bytes nothing reads.
@@ -1656,14 +1687,22 @@ impl HeapGroups {
         self.unread.contains(&at)
     }
 
-    /// The texture slots whose textures handles of `group` may hold.
+    /// The texture slots whose textures merges give handles of `group`.
     pub fn slots(&self, group: u32) -> impl Iterator<Item = u32> + '_ {
         (self.slots.range((group, 0)..=(group, u32::MAX))).map(|(_, slot)| *slot)
     }
 
+    /// Each `(group, slot)` for which thread memory held as data may give the group's loads the
+    /// slot's texture: it is stored at a place they may read, which may be another member's.
+    pub fn held(&self) -> &BTreeSet<(u32, u32)> {
+        &self.held
+    }
+
     /// Every texture slot some group's handles may hold.
     pub fn every_slot(&self) -> BTreeSet<u32> {
-        self.slots.iter().map(|(_, slot)| *slot).collect()
+        (self.slots.iter().chain(&self.held))
+            .map(|(_, slot)| *slot)
+            .collect()
     }
 
     /// Group the heap texture handles of `body`. A load (or the integer round trip of one,
@@ -1704,11 +1743,16 @@ impl HeapGroups {
         self.group.get(&at).copied()
     }
 
-    /// The heap handles of group `g`.
-    pub fn members(&self, g: u32) -> impl Iterator<Item = InstId> + '_ {
+    /// The number the groups held as group `g`'s handles are share.
+    pub fn kept(&self, g: u32) -> Option<u32> {
+        self.kept.get(g as usize).copied()
+    }
+
+    /// The heap handles of the groups that share number `kept`, each with its group.
+    pub fn members(&self, kept: u32) -> impl Iterator<Item = (InstId, u32)> + '_ {
         (self.group.iter())
-            .filter(move |(_, group)| **group == g)
-            .map(|(id, _)| *id)
+            .filter(move |(_, group)| self.kept(**group) == Some(kept))
+            .map(|(id, group)| (*id, *group))
     }
 
     /// The heap array access of the texture whose resource ID load `at` of `body` reads: as a
@@ -1749,6 +1793,51 @@ impl HeapGroups {
     }
 }
 
+/// What may read a texture stored in thread memory.
+#[derive(Clone, Copy)]
+enum Reader {
+    /// A load, by its index.
+    Load(u32),
+    /// The loads of a slot group that forwards handles, by its number (`Working::cells`).
+    Cell(u32),
+}
+
+/// A texture stored in thread memory: a heap handle, by its index, a slot's, or an argument
+/// buffer's member copied there, by its declared access.
+#[derive(Clone, Copy)]
+enum Texture {
+    Handle(u32),
+    Slot(u32),
+    Member { storage: bool, write_only: bool },
+}
+
+/// The loads of handles from thread memory, and how its bytes move.
+struct Threads {
+    /// Each load of memory held as data, with the places it may read.
+    loads: Vec<(u32, Vec<Place>)>,
+    /// Each load of a slot group, as `(slot group, load, places)`, where places are told apart
+    /// element by element.
+    cell_loads: Vec<(u32, u32, Vec<Place>)>,
+    moves: Moves,
+}
+
+/// Whether eight bytes at one of `a` and at one of `b` may share one.
+fn meet<'p>(
+    a: impl IntoIterator<Item = &'p Place> + Clone,
+    b: &[Place],
+    m: &mut Meter,
+) -> Result<bool, Error> {
+    for b in b {
+        for a in a.clone() {
+            m.tick(1)?;
+            if a.meets(8, *b, Some(8)) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// The working tables of [`HeapGroups::analyze`], charged to the ledger as they grow.
 #[derive(Default)]
 struct Working {
@@ -1763,6 +1852,13 @@ struct Working {
     links: Vec<(u32, u32)>,
     /// The texture slots each merge takes, as `(merge, slot)`.
     sides: Vec<(u32, u32)>,
+    /// The textures stored in thread memory, each with what may read it.
+    held: Vec<(Reader, Texture)>,
+    /// The number of each slot group of thread memory that forwards the handles stored there
+    /// (`provenance::CellFacts::groups`) and that a handle is loaded from.
+    cells: BTreeMap<InstId, u32>,
+    /// The loads of handles from those, as `(slot group, load, address)`.
+    cell_loads: Vec<(u32, u32, Value)>,
     /// The loads of handles from thread memory held as data, each with its address.
     thread_loads: Vec<(u32, Value)>,
     /// [`HeapGroups`]' two sets of the stores of textures into such memory.
@@ -1826,6 +1922,12 @@ impl Working {
                 if let Some(&me) = self.index.get(d) {
                     let seed = self.seed_of(me)?;
                     seed.stated = seed.stated.join(Stated::of(t));
+                    seed.used |= t.op != crate::air::intrinsics::TexOp::IsNull;
+                    seed.spelled = seed.spelled.join(Spelled {
+                        shape: Some(t.image),
+                        texel: t.texel.map(|x| (x.ty, x.sign)),
+                        several: false,
+                    });
                 }
             }
         }
@@ -1852,15 +1954,16 @@ impl Working {
             // A load of a member, or the integer round trip of one.
             match (member_load(e, mp, body, inst), &inst.kind) {
                 (Some((ptr, align)), kind) => {
-                    let mut member = loaded_member(e, mp, body, ptr, align, m)?;
+                    let member = loaded_member(e, mp, body, ptr, align, m)?;
                     let load = match kind {
                         InstKind::Cast {
                             v: Value::Inst(l), ..
                         } => *l,
                         _ => id,
                     };
-                    if let Some(group) = mp.cells.group(load) {
-                        member.keys.push(LoadKey::Cell(group));
+                    if let Some(cell) = mp.cells.group(load) {
+                        let cell = self.cell(cell, m)?;
+                        push_working(&mut self.cell_loads, (cell, me, ptr), &mut self.charged, m)?;
                     } else if matches!(mp.repr(ptr), Some(Repr::PrivPtr(_))) {
                         push_working(&mut self.thread_loads, (me, ptr), &mut self.charged, m)?;
                     }
@@ -1922,7 +2025,6 @@ impl Working {
                 .next()
                 .map(|(k, _)| *k);
         }
-        self.stored(e, body, mp, m)?;
         let mut k = 0;
         while let Some(&(a, b)) = self.links.get(k) {
             m.tick(1)?;
@@ -1962,29 +2064,64 @@ impl Working {
                 .next()
                 .map(|(k, v)| (*k, *v));
         }
-        m.charge(std::mem::size_of::<(ImageAccess, bool)>().saturating_mul(joined.len()))?;
-        let mut access = Vec::with_capacity(joined.len());
-        for seed in joined {
-            m.tick(1)?;
-            access.push(seed.access()?);
+        let groups = joined.len();
+        for _ in 0..self.cells.len() {
+            push_working(&mut joined, Seed::default(), &mut self.charged, m)?;
         }
+        // The groups of loads of thread memory whose operations state no access: queries.
+        let mut asked = BTreeSet::new();
+        for (g, seed) in (0..).zip(&joined) {
+            m.tick(1)?;
+            if seed.used && seed.access.is_none() && seed.stated == Stated::default() {
+                asked.insert(g);
+            }
+        }
+        let mut held = held::Held::default();
+        for close in [Closeness::Steps, Closeness::Elements] {
+            self.held.clear();
+            let mut threads = None;
+            self.stored((e, body, mp), (&mut threads, close), m)?;
+            if !asked.is_empty() {
+                let threads = self.threads((e, body, mp), (&mut threads, close), m)?;
+                self.copied((e, body, mp), (threads, &asked), m)?;
+            }
+            held = self.held(groups, m)?;
+            held.told = close == Closeness::Elements;
+            // A slot whose texture loads of several kinds may read is of the kind its own places
+            // say, as is what a query reads.
+            if !held.vague((&joined, &asked), |slot| slot_access(e, slot), m)? {
+                break;
+            }
+        }
+        m.charge(std::mem::size_of::<(ImageAccess, bool)>().saturating_mul(joined.len()))?;
+        let mut access = held.accesses(&joined, |slot| slot_access(e, slot), m)?;
+        access.truncate(groups);
+        m.charge(std::mem::size_of::<u32>().saturating_mul(joined.len()))?;
+        let mut kept = held.kept(joined.len(), m)?;
+        kept.truncate(groups);
         let mut slots = BTreeSet::new();
         let mut k = 0;
         while let Some(&(me, slot)) = self.sides.get(k) {
             m.tick(1)?;
             k += 1;
-            let root = self.uf.find(me, m)?;
-            let g = *(self.number.get(&root)).ok_or_else(|| invariant("a merge in no group"))?;
+            let g = self.number_of(me, m)?;
             m.charge(crate::budget::tree_bytes(
                 1,
                 std::mem::size_of::<(u32, u32)>(),
             ))?;
             slots.insert((g, slot));
         }
+        let reached = held.reached(m)?;
+        m.charge(crate::budget::tree_bytes(
+            reached.len(),
+            std::mem::size_of::<(u32, u32)>(),
+        ))?;
         Ok(HeapGroups {
             group,
             access,
             slots,
+            held: reached,
+            kept,
             placed: self.placed.clone(),
             unread: self.unread.clone(),
         })
@@ -2053,18 +2190,17 @@ impl Working {
         Ok(())
     }
 
-    /// Join each handle load of thread memory with what is stored where it reads: every handle
-    /// stored in its slot group, where the memory forwards them, and where it holds data the
-    /// textures stored at a place whose bytes the load may read, there or where copies move them
-    /// ([`Moves`]).
+    /// Note what may read each handle stored in thread memory: the loads of its slot group, where the
+    /// memory forwards handles, and where it holds data the loads at a place its bytes may be read
+    /// from, there or where copies move them ([`Moves`]). Under [`Closeness::Elements`] a slot
+    /// group's loads are told apart by their places too.
     fn stored(
         &mut self,
-        e: &Entry,
-        body: &Body,
-        mp: &MemoryPlan,
+        (e, body, mp): (&Entry, &Body, &MemoryPlan),
+        (threads, close): (&mut Option<Threads>, Closeness),
         m: &mut Meter,
     ) -> Result<(), Error> {
-        let mut moves: Option<Moves> = None;
+        let entry = crate::budget::tree_bytes(1, std::mem::size_of::<InstId>());
         for (at, inst) in body.insts.iter() {
             m.tick(1)?;
             let InstKind::Store { val, ptr, .. } = &inst.kind else {
@@ -2072,8 +2208,19 @@ impl Working {
             };
             if let Some(group) = mp.cells.group(at) {
                 let val = mp.cells.bits_of(*val).unwrap_or(*val);
-                if let Some(&me) = self.first_load.get(&LoadKey::Cell(group)) {
-                    self.merge(e, mp, me, val, m)?;
+                let Some(&cell) = self.cells.get(&group) else {
+                    continue;
+                };
+                self.hold(e, mp, Reader::Cell(cell), val, m)?;
+                if close == Closeness::Steps {
+                    continue;
+                }
+                let threads = self.threads((e, body, mp), (threads, close), m)?;
+                let places = places_of(e, body, mp, (*ptr, close), m)?;
+                for (of, me, from) in &threads.cell_loads {
+                    if *of == cell && meet(&places, from, m)? {
+                        self.hold(e, mp, Reader::Load(*me), val, m)?;
+                    }
                 }
                 continue;
             }
@@ -2095,31 +2242,210 @@ impl Working {
             {
                 continue;
             }
-            let moves = match &mut moves {
-                Some(moves) => moves,
-                none => none.insert(Moves::of(e, body, mp, &mut self.charged, m)?),
-            };
-            let (places, mut read) = moves.reached(places_of(mp, *ptr), m)?;
-            let mut k = 0;
-            while let Some(&(me, from)) = self.thread_loads.get(k) {
-                k += 1;
-                let mut met = false;
-                for from in places_of(mp, from) {
-                    m.tick(units(places.len()))?;
-                    met |= (places.iter()).any(|p| p.meets(8, from, Some(8)));
-                }
-                if met {
-                    self.merge(e, mp, me, val, m)?;
+            let threads = self.threads((e, body, mp), (threads, close), m)?;
+            let places = places_of(e, body, mp, (*ptr, close), m)?;
+            let (places, mut read) = threads.moves.reached(places, m)?;
+            for (me, from) in &threads.loads {
+                if meet(&places, from, m)? {
+                    self.hold(e, mp, Reader::Load(*me), val, m)?;
                     read = true;
                 }
             }
-            m.charge(crate::budget::tree_bytes(1, std::mem::size_of::<InstId>()))?;
-            match read {
-                true => self.placed.insert(at),
-                false => self.unread.insert(at),
-            };
+            if close == Closeness::Steps {
+                m.charge(entry)?;
+                match read {
+                    true => self.placed.insert(at),
+                    false => self.unread.insert(at),
+                };
+            }
         }
         Ok(())
+    }
+
+    /// Note the access of each argument buffer's texture whose bytes a copy puts where a load of
+    /// `asked` may read them: the member at that place of what is copied. A copy from memory no
+    /// metadata describes says nothing.
+    fn copied(
+        &mut self,
+        (e, body, mp): (&Entry, &Body, &MemoryPlan),
+        (threads, asked): (&Threads, &BTreeSet<u32>),
+        m: &mut Meter,
+    ) -> Result<(), Error> {
+        for (dst, src, len) in threads.moves.filled() {
+            let from = match within(e, mp, body, *src, m) {
+                Err(Error::Unsupported(_)) => continue,
+                from => from?,
+            };
+            let to = places_of(e, body, mp, (*dst, threads.moves.close()), m)?;
+            for at in (0..*len).step_by(HANDLE_BYTES as usize) {
+                m.tick(1)?;
+                let ahead = i64::try_from(at).map_err(|_| invariant("a copy past i64"))?;
+                let mut held = BTreeSet::new();
+                for from in &from {
+                    let Some(from) = from.ahead(ahead) else {
+                        continue;
+                    };
+                    let Ok(member) = located_in(e, mp, from, HANDLE_BYTES) else {
+                        continue;
+                    };
+                    if let Some(AbiHandle::Texture(access)) = member.mem.handle() {
+                        let storage = image_access(access) == ImageAccess::Storage;
+                        held.insert((storage, access == AbiAccess::Write));
+                    }
+                }
+                if held.is_empty() {
+                    continue;
+                }
+                let to = to.iter().filter_map(|p| p.ahead(ahead)).collect();
+                let (places, _) = threads.moves.reached(to, m)?;
+                for (me, from) in &threads.loads {
+                    if asked.contains(&self.number_of(*me, m)?) && meet(&places, from, m)? {
+                        for (storage, write_only) in &held {
+                            let held = Texture::Member {
+                                storage: *storage,
+                                write_only: *write_only,
+                            };
+                            let entry = (Reader::Load(*me), held);
+                            push_working(&mut self.held, entry, &mut self.charged, m)?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The loads of handles from thread memory, with their places, and how its bytes move, made once
+    /// (`held`).
+    fn threads<'t>(
+        &mut self,
+        (e, body, mp): (&Entry, &Body, &MemoryPlan),
+        (held, close): (&'t mut Option<Threads>, Closeness),
+        m: &mut Meter,
+    ) -> Result<&'t Threads, Error> {
+        if held.is_none() {
+            let mut loads = Vec::with_capacity(self.thread_loads.len());
+            for &(me, from) in &self.thread_loads {
+                loads.push((me, places_of(e, body, mp, (from, close), m)?));
+            }
+            let mut cell_loads = Vec::new();
+            if close == Closeness::Elements {
+                for &(cell, me, from) in &self.cell_loads {
+                    cell_loads.push((cell, me, places_of(e, body, mp, (from, close), m)?));
+                }
+            }
+            *held = Some(Threads {
+                loads,
+                cell_loads,
+                moves: Moves::of(e, body, mp, close, &mut self.charged, m)?,
+            });
+        }
+        (held.as_ref()).ok_or_else(|| invariant("the loads of thread memory"))
+    }
+
+    /// The number of the slot group `group` of thread memory a handle is loaded from.
+    fn cell(&mut self, group: InstId, m: &mut Meter) -> Result<u32, Error> {
+        if let Some(&cell) = self.cells.get(&group) {
+            return Ok(cell);
+        }
+        self.charge(map_entry_bytes::<InstId, u32>(), m)?;
+        let cell = u32::try_from(self.cells.len())
+            .map_err(|_| invariant("more groups of handle cells than u32"))?;
+        self.cells.insert(group, cell);
+        Ok(cell)
+    }
+
+    /// Note texture `v`, stored where `me` may read it.
+    fn hold(
+        &mut self,
+        e: &Entry,
+        mp: &MemoryPlan,
+        me: Reader,
+        v: Value,
+        m: &mut Meter,
+    ) -> Result<(), Error> {
+        m.tick(1)?;
+        if is_static(mp, v) {
+            for c in candidates(e, mp, v, HandleClass::Texture, m)? {
+                match c {
+                    Candidate::Null => {}
+                    Candidate::Texture(slot) => push_working(
+                        &mut self.held,
+                        (me, Texture::Slot(slot)),
+                        &mut self.charged,
+                        m,
+                    )?,
+                    _ => return Err(refused(Abc::StaticAndHeap)),
+                }
+            }
+            return Ok(());
+        }
+        match v {
+            Value::Inst(d) if self.index.contains_key(&d) => {
+                let o =
+                    *(self.index.get(&d)).ok_or_else(|| invariant("a handle without an index"))?;
+                push_working(
+                    &mut self.held,
+                    (me, Texture::Handle(o)),
+                    &mut self.charged,
+                    m,
+                )
+            }
+            _ if is_null_handle(e, mp, v) => Ok(()),
+            _ => Err(refused(Abc::HandleDefinition)),
+        }
+    }
+
+    /// What thread memory may give each group's loads, once each of the `groups` groups has its
+    /// number. A slot group of memory that forwards handles stands between its stores and its loads,
+    /// numbered after the groups.
+    fn held(&mut self, groups: usize, m: &mut Meter) -> Result<held::Held, Error> {
+        let groups =
+            u32::try_from(groups).map_err(|_| invariant("more heap handle groups than u32"))?;
+        let mut out = held::Held::default();
+        let entry = crate::budget::tree_bytes(1, std::mem::size_of::<(u32, u32)>());
+        let mut k = 0;
+        while let Some(&(cell, me, _)) = self.cell_loads.get(k) {
+            m.tick(1)?;
+            k += 1;
+            let to = self.number_of(me, m)?;
+            if out.cells.insert((groups.saturating_add(cell), to)) {
+                self.charge(entry, m)?;
+            }
+        }
+        let mut k = 0;
+        while let Some(&(to, held)) = self.held.get(k) {
+            m.tick(1)?;
+            k += 1;
+            let to = match to {
+                Reader::Load(me) => self.number_of(me, m)?,
+                Reader::Cell(cell) => groups.saturating_add(cell),
+            };
+            let new = match held {
+                Texture::Handle(from) => {
+                    let from = self.number_of(from, m)?;
+                    match to >= groups {
+                        true => out.cells.insert((from, to)),
+                        false => from != to && out.handles.insert((from, to)),
+                    }
+                }
+                Texture::Slot(slot) => out.slots.insert((to, slot)),
+                Texture::Member {
+                    storage,
+                    write_only,
+                } => out.members.insert((to, storage, write_only)),
+            };
+            if new {
+                self.charge(entry, m)?;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The number of the group of handle `me`.
+    fn number_of(&mut self, me: u32, m: &mut Meter) -> Result<u32, Error> {
+        let root = self.uf.find(me, m)?;
+        (self.number.get(&root).copied()).ok_or_else(|| invariant("a handle in no group"))
     }
 
     /// Join heap handle `me` with operand `v` of its `phi` or `select`: the textures of slots,
@@ -2194,6 +2520,9 @@ struct Seed {
     plain: bool,
     /// The accesses the texture operations state.
     stated: Stated,
+    /// Whether a texture operation reaches it, but a test for null.
+    used: bool,
+    spelled: Spelled,
 }
 
 impl Seed {
@@ -2207,6 +2536,8 @@ impl Seed {
             write_only: self.write_only || o.write_only,
             plain: self.plain || o.plain,
             stated: self.stated.join(o.stated),
+            used: self.used || o.used,
+            spelled: self.spelled.join(o.spelled),
         })
     }
 
@@ -2214,7 +2545,8 @@ impl Seed {
     /// loads a plain buffer's bytes takes the access its operations state, which a member it also
     /// loads must share.
     fn access(self) -> Result<(ImageAccess, bool), Error> {
-        if !self.plain {
+        // A plain group whose operations state nothing is of the members it loads too, if any.
+        if !self.plain || (self.access.is_some() && self.stated == Stated::default()) {
             // A group with no load merges only null handles, which the domain calls static.
             let access =
                 (self.access).ok_or_else(|| invariant("a heap handle group without a load"))?;
@@ -2245,11 +2577,44 @@ struct Stated {
     unstated: bool,
 }
 
+/// The shape and the texel the operations on a handle spell, `None` where none does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Spelled {
+    shape: Option<ImageShape>,
+    texel: Option<(NumTy, Option<Sign>)>,
+    /// Whether two spell another.
+    several: bool,
+}
+
+impl Spelled {
+    fn join(self, o: Spelled) -> Spelled {
+        let other = matches!((self.shape, o.shape), (Some(a), Some(b)) if a != b)
+            || matches!((self.texel, o.texel), (Some(a), Some(b)) if a != b);
+        Spelled {
+            shape: self.shape.or(o.shape),
+            texel: self.texel.or(o.texel),
+            several: self.several || o.several || other,
+        }
+    }
+}
+
 impl Stated {
     /// What texture operation `t` states.
     fn of(t: &crate::air::intrinsics::Texture) -> Stated {
         use crate::air::intrinsics::Access;
-        let mut s = Stated::default();
+        use crate::air::intrinsics::TexOp;
+        // Metal samples a texture of `sample` access alone.
+        let sampled = matches!(
+            t.op,
+            TexOp::Sample { .. }
+                | TexOp::SampleGrad { .. }
+                | TexOp::Gather { .. }
+                | TexOp::CalculateLod { .. }
+        );
+        let mut s = Stated {
+            sampled,
+            ..Stated::default()
+        };
         match t.access {
             Some(Access::Sample | Access::Read) => s.sampled = true,
             Some(Access::Write) => s.write = true,

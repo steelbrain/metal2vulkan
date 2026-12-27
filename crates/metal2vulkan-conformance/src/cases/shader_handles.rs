@@ -12,17 +12,18 @@ use crate::shader_programs::{
     answer, f32s, given, u32s, Buffer, Image, Row, ShaderPrograms, State, Word,
 };
 use crate::transcript::Element::{self, F32, U32};
+use metal2vulkan::metal::TextureType;
 use Image::{Colour, Depth, Square, Written};
 use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 20] {
+pub fn all() -> [ShaderPrograms; 22] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 20] = [
+const CASES: [ShaderPrograms; 22] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -116,12 +117,22 @@ const CASES: [ShaderPrograms; 20] = [
     ShaderPrograms {
         name: "handles-among-members",
         rows: || among_members("shader_programs/handles_among_members"),
-        allowances: both_samplers,
+        allowances: depth_and_samplers,
     },
     ShaderPrograms {
         name: "handles-among-members-without-optimization",
         rows: || among_members("shader_programs/handles_among_members_unoptimized"),
-        allowances: both_samplers,
+        allowances: depth_and_samplers,
+    },
+    ShaderPrograms {
+        name: "sizes-of-an-argument-buffer-s-textures",
+        rows: || sizes_of_members("shader_programs/texture_sizes"),
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "sizes-of-an-argument-buffer-s-textures-without-optimization",
+        rows: || sizes_of_members("shader_programs/texture_sizes_unoptimized"),
+        allowances: Vec::new,
     },
 ];
 
@@ -443,6 +454,20 @@ fn among_members(fixture: &'static str) -> Vec<Row> {
             ])
             .samplers([(0, Clamp), (1, Repeat)])
     };
+    let kinds = |entries: &'static [&'static str]| {
+        let kind = |n| [Texture(Colour(32 + n)), Texture(Written(n))];
+        let shelf = |n| {
+            let one = kind(n).into_iter().chain([Texture(Depth)]);
+            one.chain(kind(n + 1)).chain(kind(n + 2))
+        };
+        Row::new(entries[0], fixture, entries, 8)
+            .buffers([
+                answer(0, 8, U32),
+                Buffer::argument(shelf(0).chain(shelf(3)).collect::<Vec<Word>>()).at(1, 0),
+                given(2, [3, 1, 4, 1, 5, 9, 2, 6]),
+            ])
+            .textures((0..4).map(|n| (n, Colour(n))))
+    };
     vec![
         run(&["one_member_or_another"]),
         run(&["a_sampler_by_the_last_key"]),
@@ -462,6 +487,39 @@ fn among_members(fixture: &'static str) -> Vec<Row> {
         run(&["an_array_never_read"]),
         run(&["a_sheet_of_the_book_or_not"]),
         run(&["a_choice_left_with_one_side"]),
+        kinds(&["textures_of_three_kinds"]),
+        kinds(&["sizes_of_textures_copied"]),
+        kinds(&["a_kind_kept_or_another"]),
+    ]
+}
+
+/// The sizes of textures of each type a kernel may write, of write access and of read and write, at
+/// their first level and their second: asked of an argument buffer's members, and of copies of them.
+/// The textures of write access are made for shader writes alone.
+fn sizes_of_members(fixture: &'static str) -> Vec<Row> {
+    let set = |read, narrow| {
+        [
+            TextureType::Type1D,
+            TextureType::Type1DArray,
+            TextureType::Type2D,
+            TextureType::Type2DArray,
+            TextureType::Type3D,
+            TextureType::Cube,
+            TextureType::CubeArray,
+            TextureType::TextureBuffer,
+        ]
+        .map(|of| Texture(Image::Sized { of, read, narrow }))
+    };
+    let run = |entries: &'static [&'static str], read| {
+        let sets = [set(read, false), set(read, true)].concat();
+        Row::new(entries[0], fixture, entries, 4)
+            .buffers([answer(0, 4 * 33, U32), Buffer::argument(sets).at(1, 0)])
+    };
+    vec![
+        run(&["sizes_of_members_written"], false),
+        run(&["sizes_of_members_updated"], true),
+        run(&["sizes_of_copies_written"], false),
+        run(&["sizes_of_copies_updated"], true),
     ]
 }
 

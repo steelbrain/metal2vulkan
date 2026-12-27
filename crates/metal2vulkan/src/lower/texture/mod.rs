@@ -114,18 +114,18 @@
 //! neutral (the out-of-bounds texel, its alpha from the slot's resource ID's word where the
 //! function observes it). `get_num_mip_levels` of a storage texture is the pushed count, 0 for a
 //! neutral; of a 1D texture or 1D texture array, sampled or storage, always 0 (Metal has no
-//! mipmapped 1D textures). Heap storage images take only the constant 0, and a texture atomic on a
-//! slot with level views is not implemented. A `read_write` heap element's level count is the level
-//! count of the sampled view at the same element of the set-1 sampled array (`HeapPlan::levels`):
-//! the group declares that sampled class beside its storage class (a query of a storage image
-//! needs a sampled one, VUID-StandaloneSpirv-OpImageQuerySizeLod-04659). That is a texture made for
-//! shader reads, as Metal requires of `read_write` (Apple's `MTLTextureUsage.shaderWrite`
-//! documentation: a read-write texture also accessed with `read()` sets `shaderRead`); a `write`
-//! member's level count stays refused. A heap texture atomic goes through the `R32ui` / `R32i`
-//! class of the group's shape. The group's reads and writes stay on its formatless class (the
-//! descriptor holds the member's own view, which only a formatless access reads in its format), and
-//! the group is `Unsupported{ArgumentBufferTextures}` (`HeapFeatures`) where the device lacks a
-//! feature they need.
+//! mipmapped 1D textures). Reads and writes of heap storage images take only the constant 0, and a
+//! texture atomic on a slot with level views is not implemented. A `read_write` heap element's
+//! level count is the level count of the sampled view at the same element of the set-1 sampled
+//! array (`HeapPlan::levels`): the group declares that sampled class beside its storage class (a
+//! query of a storage image needs a sampled one, VUID-StandaloneSpirv-OpImageQuerySizeLod-04659).
+//! That is a texture made for shader reads, as Metal requires of `read_write` (Apple's
+//! `MTLTextureUsage.shaderWrite` documentation: a read-write texture also accessed with `read()`
+//! sets `shaderRead`); a `write` member's level count stays refused. A heap texture atomic goes
+//! through the `R32ui` / `R32i` class of the group's shape. The group's reads and writes stay on
+//! its formatless class (the descriptor holds the member's own view, which only a formatless
+//! access reads in its format), and the group is `Unsupported{ArgumentBufferTextures}`
+//! (`HeapFeatures`) where the device lacks a feature they need.
 //!
 //! Why the two classes are safe over one descriptor (Vulkan 1.4.366):
 //!
@@ -173,7 +173,7 @@
 //! that is not the constant 0, of a sampled or storage texture, answers Metal's
 //! `max(1, e >> (l & 255))` of the extent `e` of the texture's first level, at every level `l`,
 //! past its level count too: it queries no other level, so a storage slot needs no level views
-//! for it. A heap storage element's query takes only the constant 0, as its other accesses.
+//! for it, and a heap storage element, its texture's first level, answers it too.
 //!
 //! **Sampling.** Samples, gathers, and LOD queries take a sampler: they are the sampler family's
 //! (`lower::sampler`), selected here once the texture's candidates are known, as
@@ -2676,12 +2676,11 @@ fn select_query(
     };
     // A size query at a level that is not the constant 0 answers from the image's first level
     // (`emit::level_extent`), as Metal does at every level: it queries no level the image may
-    // lack, and a storage slot no level view. A heap storage element takes only the constant 0.
+    // lack, and a storage slot no level view. A heap storage element is that first level.
     let level = match kind {
         QueryKind::Size { .. } if !shape.ms && shape.dim != ImageDim::Buffer => {
             match ops.get(TexRole::Lod) {
                 Some(v) if cx.entry.module.int(v) == Some(0) => None,
-                Some(_) if storage && image.heap() => return Err(refuse()),
                 Some(v) => Some(id(cx, v)?),
                 None if storage => None,
                 None => return Err(cx.invariant("a size query without a level")),
