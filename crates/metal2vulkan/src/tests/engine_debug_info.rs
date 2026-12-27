@@ -444,7 +444,7 @@ fn translated(
 
 /// Each of our Metal sources, compiled with each of [`SETTINGS`], keeps every function that
 /// translates without the setting. Ignored: Apple's compiler runs thousands of times, minutes on
-/// every core of a Mac.
+/// half the cores of a Mac, which leaves the rest to who sits at it.
 ///
 ///   cargo nextest run -p metal2vulkan --all-features --run-ignored only every_compiler_setting
 #[test]
@@ -467,8 +467,9 @@ fn a_function_translates_under_every_compiler_setting() {
     let p = profile("amd-780m-radv").expect("profile");
     let (next, held) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let broken = Mutex::new(Vec::new());
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
     std::thread::scope(|scope| {
-        for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+        for _ in 0..cores.div_ceil(2) {
             scope.spawn(|| {
                 while let Some(source) = sources.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let text = std::fs::read_to_string(source).expect("a source");
