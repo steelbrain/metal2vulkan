@@ -154,8 +154,9 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     /// a resource and an access the encoder holds, and a `setThreadgroupMemoryLength:atIndex:` of
     /// the index's own length leave all three; an offset or a stride of its own, whether
     /// `setBufferOffset:atIndex:` or a `setBuffer:offset:atIndex:` of the slot's buffer sets it,
-    /// drops the parameters alone; another buffer, a declaration or an access new to the encoder
-    /// drops the facts and the parameters, and a length of its own the pipeline. A dispatch follows
+    /// and another buffer of the same memory drop the parameters alone; a buffer of other memory, a
+    /// declaration or an access new to the encoder drops the facts and the parameters, and a length
+    /// of its own the pipeline. A dispatch follows
     /// each setter. An offset off the argument's alignment is refused at its dispatch, as one
     /// bound so with the buffer is, and the offset moved back runs.
     #[test]
@@ -177,8 +178,10 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                 (device.new_buffer(block.id, 2 * k * len, 2 * len, Some(0))).expect("a buffer")
             });
             let read = Resource::Buffer(&buffers[0]);
+            let private = (device.take_block(MemoryClass::Private, len)).expect("a Private block");
+            let private = (device.new_buffer(private.id, 0, len, None)).expect("a buffer");
             type Set<'a> = &'a dyn Fn(Encoder<'_>) -> Result<(), Error>;
-            let steps: [(&str, Set<'_>, [bool; 3]); 16] = [
+            let steps: [(&str, Set<'_>, [bool; 3]); 18] = [
                 ("the offset held", &|e| e.set_buffer_offset(0, 0), [true; 3]),
                 (
                     "nil at an empty slot",
@@ -217,10 +220,20 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                 (
                     "another buffer",
                     &|e| e.set_buffer(Some(&buffers[1]), 8, 0),
-                    [false, false, true],
+                    [true, false, true],
                 ),
                 (
                     "the slot's buffer back",
+                    &|e| e.set_buffer(Some(&buffers[0]), 0, 0),
+                    [true, false, true],
+                ),
+                (
+                    "a buffer of other memory",
+                    &|e| e.set_buffer(Some(&private), 0, 0),
+                    [false, false, true],
+                ),
+                (
+                    "the slot's buffer back from it",
                     &|e| e.set_buffer(Some(&buffers[0]), 0, 0),
                     [false, false, true],
                 ),

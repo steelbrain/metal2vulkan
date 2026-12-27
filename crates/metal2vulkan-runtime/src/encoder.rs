@@ -404,8 +404,8 @@ struct DispatchFacts {
     /// texture over one, bound or declared, or through an address outside the dispatch's
     /// resources.
     host: bool,
-    /// With [`aligned`](Self::aligned) unset, the buffer slot whose offset moved since the facts
-    /// were found, plus one, or [`SEVERAL_MOVED`], where moves are all that changed since; else 0.
+    /// With [`aligned`](Self::aligned) unset, [`MOVED`] where moves of the slots
+    /// [`refill`](Self::refill) holds are all that changed since the facts were found; else 0.
     /// With it set, [`OFF_PLACE`] where a buffer is bound where the state's own module does not
     /// take it, which its variant does (`LoweringInputs::word_bound_buffers`,
     /// `LoweringInputs::storage_constant_buffers`): a move may then need another variant, and the
@@ -447,13 +447,26 @@ struct DispatchFacts {
     /// state and the argument tables as they are: a sampler, a `set_bytes` copy or a stride set
     /// since, which change none of the facts above, clears it alone.
     filled: bool,
-    /// Where they are, the buffer slots (bit `i` slot `i`) that moved to another offset since,
-    /// whose fields the next dispatch writes first ([`Parameters::refill`]).
+    /// The buffer slots (bit `i` slot `i`) that moved since, to another offset or to another
+    /// buffer, whose fields the next dispatch writes first where they are ([`Parameters::refill`]).
     refill: u32,
+    /// Those of them that hold another buffer, of the memory the last was of
+    /// ([`Kind`]), so the facts above are its too.
+    replaced: u32,
 }
 
-/// [`DispatchFacts::moved`] where more than one slot moved.
-const SEVERAL_MOVED: u8 = BUFFER_SLOTS as u8 + 1;
+/// What a dispatch's facts hold of a bound buffer's memory: whether it has a device copy, and
+/// whether the host reads what a kernel writes there ([`DispatchFacts::managed`],
+/// [`DispatchFacts::host`]).
+type Kind = (bool, bool);
+
+/// The [`Kind`] of `buffer`.
+fn kind(buffer: &impl BufferObject) -> Kind {
+    (buffer.held().1.is_some(), buffer.is_shared())
+}
+
+/// [`DispatchFacts::moved`] where slots moved.
+const MOVED: u8 = 1;
 
 /// [`DispatchFacts::moved`] where a buffer is bound off its place.
 const OFF_PLACE: u8 = u8::MAX;
@@ -461,15 +474,19 @@ const OFF_PLACE: u8 = u8::MAX;
 impl DispatchFacts {
     /// The buffer of slot `slot` moved to another offset.
     fn move_slot(&mut self, slot: usize) {
-        let one = slot as u8 + 1;
         self.moved = match (self.aligned, self.moved) {
-            (true, 0) => one,
+            (true, 0) | (false, MOVED) => MOVED,
             // Where the facts are to be found again, every slot is looked at.
-            (true, _) | (false, 0) => 0,
-            (false, moved) if moved == one => one,
-            (false, _) => SEVERAL_MOVED,
+            _ => 0,
         };
         self.aligned = false;
+        self.refill |= 1 << slot;
+    }
+
+    /// Slot `slot` holds another buffer, of the last one's [`Kind`].
+    fn replace_slot(&mut self, slot: usize) {
+        self.move_slot(slot);
+        self.replaced |= 1 << slot;
     }
 
     /// At a dispatch that finds [`aligned`](Self::aligned) unset: takes the slots of `table` that
@@ -478,16 +495,14 @@ impl DispatchFacts {
     /// buffer before, and it and the content that runs take each now. Any other move may change the
     /// variant that runs.
     fn take_moved(&mut self, table: &Tables, interface: &Interface, bases: Bases) -> bool {
-        let moved = match self.moved {
-            0 => return false,
-            SEVERAL_MOVED => u32::MAX,
-            one => 1 << (one - 1),
-        };
+        if self.moved == 0 {
+            return false;
+        }
         self.moved = 0;
+        let moved = self.refill;
         let off = |interface: &Interface| moved_off_place(table, interface, bases, moved);
         self.aligned = !off(interface)
             && !(self.variant.as_ref()).is_some_and(|ran| off(&ran.whole.interface));
-        self.refill |= moved;
         self.aligned
     }
 }
@@ -816,13 +831,23 @@ impl ComputeCommandEncoder {
             return self.bind_buffer_past(buffer, offset, stride, index);
         }
         let slot = index as usize;
+        // Whether the slot held a buffer of the same memory, whose facts are this one's, and stride.
+        let mut same = (false, false);
         let bound = match buffer {
             Some(buffer) => {
-                if matches!(&self.table().buffers[slot], Bound::Buffer { buffer: held, .. }
-                    if held.address() == buffer.address())
+                if let Bound::Buffer {
+                    buffer: held,
+                    stride: kept,
+                    ..
+                } = &self.table().buffers[slot]
                 {
-                    self.move_buffer(slot, offset, stride);
-                    return Ok(());
+                    if held.address() == buffer.address() {
+                        self.move_buffer(slot, offset, stride);
+                        return Ok(());
+                    }
+                    // Where a dispatch looked for no facts since the last change, none are to keep.
+                    let looked = self.facts.looked && kind(&**held) == kind(buffer);
+                    same = (looked, *kept == stride);
                 }
                 let building = self.building();
                 if !buffer.is_of(building.device.core()) {
@@ -844,7 +869,13 @@ impl ComputeCommandEncoder {
             None => Bound::Empty,
         };
         self.tables[0].set_buffer(slot, bound);
-        self.changed();
+        match same {
+            (true, stride) => {
+                self.facts.filled &= stride;
+                self.facts.replace_slot(slot);
+            }
+            _ => self.changed(),
+        }
         Ok(())
     }
 
@@ -2103,7 +2134,12 @@ impl ComputeCommandEncoder {
             }
         }
         if self.facts.refill != 0 {
-            let moved = std::mem::take(&mut self.facts.refill);
+            let moved = (self.facts.refill, self.facts.replaced);
+            (self.facts.refill, self.facts.replaced) = (0, 0);
+            if moved.1 != 0 {
+                recording(&mut self.building).replaced(table, interface, moved.1);
+                self.facts.turn = None;
+            }
             if self.facts.filled {
                 let facts = (table, self.facts.nil, core.bases, self.facts.rows);
                 let kept = self.parameters.refill(interface, facts, moved);
@@ -2965,19 +3001,20 @@ impl Parameters {
     }
 
     /// Writes the fields of the buffer slots `moved` (bit `i` slot `i`) over those the last dispatch
-    /// filled, and the uniform views, which start at their slots' addresses, of those that have one.
-    /// Whether every view is as it was: a storage view of a moved slot is, its bind offset a word.
+    /// filled, and the views of those that hold another buffer, `replaced` among them, with the
+    /// uniform views, which start at their slots' addresses, of the others. Whether every view is as
+    /// it was: a storage view of a slot at another offset is, its bind offset a word.
     #[inline(never)]
     fn refill(
         &mut self,
         interface: &Interface,
         facts: (&Tables, Owns, Bases, u128),
-        moved: u32,
+        (moved, replaced): (u32, u32),
     ) -> bool {
         // A slot past the table has no bit, and may answer another's: nothing is bound at one where
         // buffers moved alone, so its field takes what it holds.
         let has = |slot: u32| moved.wrapping_shr(slot) & 1 == 1;
-        for field in &interface.fields {
+        for field in &interface.other_fields {
             if let FieldValue::BufferAddress { slot, .. }
             | FieldValue::BindOffset { slot, .. }
             | FieldValue::BufferBounds(slot) = field.value
@@ -2996,13 +3033,29 @@ impl Parameters {
         }
         let (table, _, align, _) = facts;
         let mut kept = true;
-        for (held, &(slot, uniform)) in self.views.iter_mut().zip(&interface.views) {
-            if uniform && has(slot) {
-                *held = view(table, slot, align, true).0;
+        let views = interface.views.iter().zip(&interface.view_words);
+        for (held, (&(slot, uniform), word)) in self.views.iter_mut().zip(views) {
+            if !has(slot) {
+                continue;
+            }
+            let (descriptor, offset) = view(table, slot, align, uniform);
+            if uniform || replaced.wrapping_shr(slot) & 1 == 1 {
+                *held = descriptor;
                 kept = false;
                 #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
                 wrote_slot(1, slot);
             }
+            let (bytes, at) = match *word {
+                None => continue,
+                Some(Place::Push(at)) => (&mut self.push, at as usize),
+                Some(Place::Block(at)) => {
+                    self.block_address = Some(interface.block_address);
+                    (&mut self.block, at as usize)
+                }
+            };
+            bytes[at..at + 4].copy_from_slice(&offset.to_le_bytes());
+            #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+            wrote_slot(0, slot);
         }
         kept
     }
@@ -3231,8 +3284,9 @@ impl ComputeCommandEncoder {
     }
 
     /// Whether the encoder holds the facts its last dispatch found for its next one: it does where
-    /// each setter since set the value it replaced or moved a bound buffer's offset, whose slots the
-    /// next dispatch looks at, which `tests::push_window` reads.
+    /// each setter since set the value it replaced, moved a bound buffer's offset or put another
+    /// buffer of the same memory at a slot, whose slots the next dispatch looks at, which
+    /// `tests::push_window` reads.
     pub(crate) fn facts_held(&self) -> bool {
         self.facts.aligned || self.facts.moved != 0
     }
@@ -4005,6 +4059,21 @@ impl Depends {
 }
 
 impl Building {
+    /// A dispatch of a kernel of `interface` finds other buffers at the slots `replaced` of `table`
+    /// than the last one did, of memory the last ones' facts are true of: what it writes of them, and
+    /// it no longer touches what the last dispatch did.
+    #[inline(never)]
+    fn replaced(&mut self, table: &Tables, interface: &Interface, replaced: u32) {
+        for &(slot, access) in &interface.buffers {
+            if replaced.wrapping_shr(slot) & 1 == 1 && access.writes() {
+                if let Some(buffer) = table.buffer(slot) {
+                    self.wrote_buffer(buffer);
+                }
+            }
+        }
+        (self.again.marked, self.again.overs) = (None, None);
+    }
+
     /// Places a dispatch's barrier where it needs one, and adds what it touches to the sets.
     /// True where the dispatch writes.
     ///

@@ -1008,13 +1008,13 @@ entry:
     /// LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up.
     const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_000;
 
-    /// The same of one after another buffer was bound at a slot, the bind and the dispatch together:
-    /// what a kernel that reaches textures finds again of its slots. Lavapipe's 2 985 (4 354 less
-    /// 1 369) in the lavapipe image, plus a tenth, rounded up.
-    const OTHER_BUFFER_INSTRUCTIONS: u64 = 3_284;
+    /// The same of one after another buffer of the same memory was bound at a slot, the bind and the
+    /// dispatch together. Lavapipe's 1 883 (3 259 less 1 376) in the lavapipe image, plus a tenth,
+    /// rounded up.
+    const OTHER_BUFFER_INSTRUCTIONS: u64 = 2_072;
 
-    /// And of one after another texture was: 2 999 there (4 368 less 1 369), plus a tenth, rounded
-    /// up.
+    /// And of one after another texture was, what a kernel that reaches textures finds again of its
+    /// slots: 2 999 there (4 368 less 1 369), plus a tenth, rounded up.
     const OTHER_TEXTURE_INSTRUCTIONS: u64 = 3_299;
 
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in
@@ -1033,9 +1033,10 @@ entry:
     /// past the first count where the device reaches a kernel's buffers at their addresses, and
     /// printed alone where it binds them, whose driver takes the push. And 512 after another buffer
     /// was bound at a slot, and 512 after another texture was, held likewise to
-    /// [`OTHER_BUFFER_INSTRUCTIONS`] and [`OTHER_TEXTURE_INSTRUCTIONS`]: the dispatch asks each
-    /// slot again what the kernel's content depends on, and a texture no more than its ID where
-    /// nothing else depends on it.
+    /// [`OTHER_BUFFER_INSTRUCTIONS`] and [`OTHER_TEXTURE_INSTRUCTIONS`]: after another buffer of the
+    /// same memory the dispatch looks at that slot again, writes its words and its descriptor and
+    /// takes its block, and after another texture it asks each slot again what the kernel's content
+    /// depends on, and a texture no more than its ID where nothing else depends on it.
     /// Printed per dispatch, and held, in an optimised build where the kernel offers the counter
     /// (Linux; `crate::tests::budget`).
     ///

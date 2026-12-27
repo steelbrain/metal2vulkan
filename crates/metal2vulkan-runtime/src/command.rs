@@ -3637,6 +3637,13 @@ impl Building {
         self.host_written
     }
 
+    /// For the device tests: whether a command recorded so far counts block `id` as written
+    /// ([`CommandBuffer::wrote_block`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn wrote_block_for_test(&self, id: BlockId) -> bool {
+        self.gpu.kept.wrote_blocks.contains(id.0)
+    }
+
     /// What it holds of Shared memory, where the device's Shared type is not host-coherent: a
     /// range its commands may write, named there, is settled before the host sees its progress,
     /// widened to the atom it holds (`crate::coherence`). `None` where the type is host-coherent,

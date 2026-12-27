@@ -3,28 +3,32 @@
 //! parameters), under a device cfg on every device of the cfg's kind: random encoder calls,
 //! dispatches among them, on three kernels (two textures and four buffers, two buffers, and one
 //! buffer read and written, whose push also holds two samplers, a texture, a slot's stride and the
-//! stage-in region), with buffers of their own, two of one heap and one under a texture in
-//! an image of its own, bound at offsets, as bytes and to nothing, textures, samplers, resources
+//! stage-in region), with buffers of their own, two of one heap, one Managed and one under a
+//! texture in an image of its own, bound at offsets, as bytes and to nothing, textures, samplers, resources
 //! declared, memory barriers and stage-in regions, whole and partial grids and indirect
-//! dispatches. Each sequence runs twice: as an encoder runs it, and with everything the encoder
+//! dispatches, in the form of a Managed buffer the device has and in the two-copy one. Each
+//! sequence runs twice: as an encoder runs it, and with everything the encoder
 //! kept forgotten before each dispatch, so that each finds its facts, walks its resources and
 //! fills its parameters anew. Both take the same barriers for the same causes and the same copies
-//! over buffers, hold the same push bytes at each dispatch of the third kernel, and leave the same
-//! words. In an unoptimised build each kept state is also checked where it is used, against the
+//! over buffers, hold the same push bytes at each dispatch of the third kernel, count the same
+//! blocks as written ([`crate::CommandBuffer::wrote_block`]) and the host as reached at each
+//! dispatch, and leave the same words. In an unoptimised build each kept state is also checked where it is used, against the
 //! walk or the fill it stands for, in every test that dispatches or draws.
 //!
 //! `llvm-as` assembles two of the kernels.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::buffer::BufferObject;
     use crate::hazard::Access;
     use crate::pipeline::{Field, FieldValue, Place};
-    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::command::on_device::{each_device_in_both_forms, ran, Arena};
     use crate::tests::compute::on_device::{interface, slots_kernel, sources};
     use crate::tests::copy_over::on_device::copied;
     use crate::tests::kernels;
+    use crate::tests::managed::on_device::new_managed;
     use crate::{
-        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
+        BlockId, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
         FunctionDescriptor, HeapRange, IndexClass, Library, MemoryClass, PixelFormat, Region,
         Resource, ResourceUsage, SamplerDescriptor, SamplerState, StageSource, Texture,
         TextureDescriptor, TextureType, TextureUsage,
@@ -55,6 +59,8 @@ mod on_device {
     struct Objects {
         states: [ComputePipelineState; 3],
         buffers: Vec<Buffer>,
+        /// The blocks they lie in.
+        blocks: Vec<BlockId>,
         textures: Vec<Texture>,
         samplers: [SamplerState; 2],
         arguments: Buffer,
@@ -83,12 +89,15 @@ mod on_device {
 
     /// What a sequence did: the dispatches' barriers by source, the copies over buffers and the
     /// push bytes of each dispatch of the third kernel, its stage-in region's address in the ring as
-    /// how many of them came before it, and the bytes each buffer holds at its end.
+    /// how many of them came before it, whether a write of each dispatch or of one before it in its
+    /// segment is one the host may read, with which blocks are written by then, and the bytes each
+    /// buffer holds at its end.
     #[derive(Debug, PartialEq)]
     struct Did {
         barriers: [u64; 9],
         copies: [u64; 2],
         pushed: Vec<Vec<u8>>,
+        written: Vec<(bool, Vec<bool>)>,
         words: Vec<Vec<u8>>,
     }
 
@@ -109,6 +118,9 @@ mod on_device {
                 // SAFETY: the buffer is alive, at least `BYTES` long, and no work uses it.
                 unsafe { contents(buffer).add(at).write((at * 7 + k * 31) as u8) };
             }
+            if buffer.managed() {
+                (buffer.did_modify_range(0, BYTES as u64)).expect("a Managed buffer's range");
+            }
         }
         let ok = |result: Result<(), crate::Error>| {
             result.unwrap_or_else(|error| panic!("{name}, seed {seed}: {error}"));
@@ -123,6 +135,7 @@ mod on_device {
         ok(encoder.set_compute_pipeline_state(&objects.states[0]));
         let (mut kept, mut state, mut pushed) = (0, 0, Vec::new());
         let mut regions: Vec<[u8; 8]> = Vec::new();
+        let mut written = Vec::new();
         // The buffer and offset each slot was last given a stride with.
         let mut strided = [(None, 0); 4];
         for _ in 0..CALLS {
@@ -198,6 +211,12 @@ mod on_device {
                         }
                         _ => ok(encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])),
                     }
+                    let building = encoder.building();
+                    let blocks = objects
+                        .blocks
+                        .iter()
+                        .map(|id| building.wrote_block_for_test(*id));
+                    written.push((building.wrote_host_for_test(), blocks.collect()));
                     if state == 2 {
                         let mut push = encoder.pushed().to_vec();
                         let region: [u8; 8] = push[64..72].try_into().expect("an address");
@@ -231,6 +250,7 @@ mod on_device {
                 after.over_copy_bytes - before.over_copy_bytes,
             ],
             pushed,
+            written,
             words,
         };
         (did, kept)
@@ -243,7 +263,7 @@ mod on_device {
             let bitcode = llvm_assemble_text(&slots_kernel(textures, buffers));
             libraries.push(Library::from_air(&bitcode).expect("the library"));
         }
-        each_device(|name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let state = |library: &Library| {
                 let function = library.function("slots").expect("the kernel");
                 let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -253,7 +273,8 @@ mod on_device {
                     .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                     .unwrap_or_else(|error| panic!("{name}: {error}"))
             };
-            let mut arena = Arena::new(&device);
+            // A block for each buffer, and one for the arguments.
+            let mut arenas: Vec<_> = (0..4).map(|_| Arena::new(&device)).collect();
             let block = (device.take_block(MemoryClass::Shared, 4096))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let heap = HeapRange {
@@ -261,7 +282,7 @@ mod on_device {
                 offset: 0,
                 len: 4096,
             };
-            let mut buffers = vec![arena.buffer(), arena.buffer(), arena.buffer()];
+            let mut buffers: Vec<_> = arenas[1..].iter_mut().map(Arena::buffer).collect();
             for offset in [0, 256] {
                 buffers.push(
                     (device.new_heap_buffer(heap, offset, BYTES as u64))
@@ -270,6 +291,12 @@ mod on_device {
             }
             let (cpu, under, over) = copied(name, &device, TextureUsage::SHADER_READ);
             buffers.push(under);
+            let bytes = (device.take_block(MemoryClass::Shared, 4096))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            buffers.push(
+                new_managed(&device, bytes.id, 0, BYTES as u64, BYTES as u64)
+                    .unwrap_or_else(|error| panic!("{name}: {error}")),
+            );
             let _textures = device
                 .grant_indices(IndexClass::Texture, 1, 1)
                 .expect("a grant");
@@ -283,13 +310,14 @@ mod on_device {
                 (device.new_sampler_state(&SamplerDescriptor::new(), index))
                     .unwrap_or_else(|error| panic!("{name}: {error}"))
             };
-            let arguments = arena.buffer();
+            let arguments = arenas[0].buffer();
             for (at, word) in [1u32; 3].into_iter().enumerate() {
                 // SAFETY: the buffer is alive, 256 bytes long, and no work uses it.
                 unsafe { contents(&arguments).cast::<u32>().add(at).write(word) };
             }
             let objects = Objects {
                 states: [state(&libraries[0]), state(&libraries[1]), stepped(&device)],
+                blocks: buffers.iter().map(|b| b.held().0.memory.id).collect(),
                 buffers,
                 textures: vec![plain, over],
                 samplers: [sampler(1), sampler(2)],
@@ -316,10 +344,113 @@ mod on_device {
                     );
                 }
             }
-            drop((objects, arena));
-            for block in [block, cpu] {
+            drop((objects, arenas));
+            for block in [block, cpu, bytes] {
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
+        });
+    }
+
+    /// Another buffer of the same memory at a slot leaves the encoder the facts its last dispatch
+    /// found, as they say nothing of the one buffer: whether a buffer of the slot's has a device
+    /// copy and whether the host reads what is written there, which is the same of both. What is a
+    /// buffer's own is taken at each dispatch: its block, which counts as written
+    /// ([`crate::CommandBuffer::wrote_block`]) from the dispatch that writes it and not before; its
+    /// identity in the hazard sets, so a write after one of the same buffer takes a barrier, one after
+    /// another buffer's none, and one after a heap's other buffer, which shares the heap's identity,
+    /// none where their bytes lie apart; and its address, so each buffer's words are stepped as often
+    /// as it was bound.
+    #[test]
+    fn every_device_takes_another_buffer_s_own_block_and_hazards_with_the_facts_kept() {
+        each_device_in_both_forms(|name, _, device| {
+            let state = stepped(&device);
+            let mut arenas = [Arena::new(&device), Arena::new(&device)];
+            let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: 4096,
+            };
+            let placed = |at| (device.new_heap_buffer(heap, at, BYTES as u64)).expect("a buffer");
+            let buffers = [
+                arenas[0].buffer(),
+                arenas[1].buffer(),
+                placed(0),
+                placed(256),
+            ];
+            let blocks = buffers.each_ref().map(|b| b.held().0.memory.id);
+            assert_eq!(blocks[2], blocks[3], "a heap's buffers lie in its block");
+            // The buffers bound one after another, a dispatch each, and the barriers they take.
+            let orders: [(&[usize], u64); 7] = [
+                (&[0, 1], 0),
+                (&[0, 1, 0], 1),
+                (&[0, 1, 0, 1], 1),
+                (&[2, 3], 0),
+                (&[2, 3, 2], 1),
+                (&[0, 2, 1, 3], 0),
+                (&[0, 2, 0, 2, 3], 1),
+            ];
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (order, barriers) in orders {
+                for buffer in &buffers {
+                    // SAFETY: the buffer is alive, `BYTES` long, and no work uses it.
+                    unsafe { contents(buffer).write_bytes(0, BYTES) };
+                }
+                let before = device.counters().metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder.set_compute_pipeline_state(&state).expect("a state");
+                let mut written: Vec<BlockId> = Vec::new();
+                for (at, &buffer) in order.iter().enumerate() {
+                    encoder
+                        .set_buffer(Some(&buffers[buffer]), 0, 0)
+                        .expect("a buffer");
+                    assert_eq!(
+                        encoder.facts_held(),
+                        at > 0,
+                        "{name}, {order:?}: the facts at dispatch {at}"
+                    );
+                    let counted = |encoder: &mut crate::ComputeCommandEncoder| {
+                        blocks.map(|id| encoder.building().wrote_block_for_test(id))
+                    };
+                    let want = |written: &[BlockId]| blocks.map(|id| written.contains(&id));
+                    assert_eq!(
+                        counted(&mut encoder),
+                        want(&written),
+                        "{name}, {order:?}: the blocks written before dispatch {at}"
+                    );
+                    encoder
+                        .dispatch_threadgroups([1, 1, 1], [16, 1, 1])
+                        .expect("a dispatch");
+                    written.push(blocks[buffer]);
+                    assert_eq!(
+                        counted(&mut encoder),
+                        want(&written),
+                        "{name}, {order:?}: the blocks written by dispatch {at}"
+                    );
+                }
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                let taken = sources(&device.counters().metrics(), &before);
+                assert_eq!(
+                    taken.iter().sum::<u64>(),
+                    barriers,
+                    "{name}, {order:?}: the barriers, by source {taken:?}"
+                );
+                for (at, buffer) in buffers.iter().enumerate() {
+                    let times = order.iter().filter(|&&bound| bound == at).count();
+                    // SAFETY: the buffer is alive and its work completed.
+                    let word = unsafe { contents(buffer).cast::<u32>().read_volatile() };
+                    assert_eq!(
+                        word,
+                        (1 << times) - 1,
+                        "{name}, {order:?}: buffer {at}'s word"
+                    );
+                }
+            }
+            drop((buffers, arenas, state));
+            device.release_block(block).expect("the block back");
         });
     }
 }
