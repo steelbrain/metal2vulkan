@@ -1790,8 +1790,8 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 /// device address (`access.handle.lookup.psb`, `access.handle.sampler_lookup.psb`) and search the
 /// stage's tables: four texture lookups and one sampler lookup, every module L3-valid. A profile
 /// without the heap or device addresses refuses typed, naming what it lacks; none refuses
-/// `NotImplemented`. A texture loaded through a `select` of two nested buffers' addresses has no
-/// known member and stays `NotImplemented`.
+/// `NotImplemented`. A texture loaded through a `select` of two nested buffers' addresses is looked
+/// up through the address chosen, as each buffer's own is.
 #[test]
 fn nested_argument_buffer_handles_are_heap_lookups() {
     let text = NESTED_HANDLES.replace("@@LEAVES@@", "%el");
@@ -1831,11 +1831,10 @@ fn nested_argument_buffer_handles_are_heap_lookups() {
     );
     assert!(merged.contains("%sel = select"), "{merged}");
     let bc = assemble(&merged);
-    let u = unsupported(compile(&bc, "nested_handles", &moltenvk()).expect_err("refused"));
-    assert_eq!(
-        (u.feature, u.needs),
-        (Feature::ArgumentBufferTextures, Needs::NotImplemented)
-    );
+    let p = moltenvk();
+    let a = compile(&bc, "nested_handles", &p).unwrap_or_else(|e| panic!("chosen: {e}"));
+    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("chosen: L3: {e}"));
+    assert_eq!(uses(&a, "access.handle.lookup.psb"), 4);
 }
 
 /// The owned fixture `reflection_argument_buffers` samples the texture of its nested argument

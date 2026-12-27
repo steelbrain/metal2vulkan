@@ -674,7 +674,7 @@ fn loaded_member(
             write_only: false,
         });
     }
-    let candidates = located(e, mp, body, ptr, align, 0)?;
+    let candidates = located(e, mp, body, ptr, align, m)?;
     let mut access = None;
     let mut write_only = false;
     let mut keys = Vec::with_capacity(candidates.len());
@@ -863,6 +863,7 @@ struct Located<'s> {
 /// Where in an argument buffer a pointer points: the outermost argument buffer's parameter, the
 /// layout of the argument buffer it points into, the size of one such argument buffer (for an
 /// index over an array of them), and the pointer's offsets from that argument buffer's start.
+#[derive(Clone, Copy)]
 struct Within {
     param: u32,
     layout: crate::air::abi::StructRef,
@@ -880,20 +881,20 @@ enum Offsets {
 }
 
 /// The member a load through `ptr` reads ([`Located`]) in each argument buffer it may read
-/// ([`within`]), `depth` argument buffers inside the parameter's. The member is known when every
-/// offset the load may read lies in it, in the one element they reach of an array of argument
-/// buffers, when the offset is a dynamic index over each of some arrays the member lies in
-/// (`strided_member`), or when the offsets span a run of adjacent single-handle members of one
-/// access that the load's alignment keeps it at the start of (`member_run`).
+/// ([`within`]). The member is known when every offset the load may read lies in it, in the one
+/// element they reach of an array of argument buffers, when the offset is a dynamic index over each
+/// of some arrays the member lies in (`strided_member`), or when the offsets span a run of adjacent
+/// single-handle members of one access that the load's alignment keeps it at the start of
+/// (`member_run`).
 fn located<'e>(
     e: &'e Entry,
     mp: &MemoryPlan,
     body: &Body,
     ptr: Value,
     align: u64,
-    depth: u64,
+    m: &mut Meter,
 ) -> Result<Vec<Located<'e>>, Error> {
-    within(e, mp, body, ptr, depth)?
+    within(e, mp, body, ptr, m)?
         .into_iter()
         .map(|w| located_in(e, mp, w, align))
         .collect()
@@ -956,177 +957,388 @@ fn located_in<'e>(
     })
 }
 
-/// Where buffer pointer `ptr` points ([`Within`]), one per argument buffer it may point into,
-/// `depth` argument buffers inside the parameter's:
-/// - into the argument buffers entry parameters bind (static roots: each a parameter, or an
-///   element of its buffer table; a merge of present argument buffers' members has one per
-///   parameter), with or without the null root beside them, at the offsets the memory plan knows.
-///   A load reads the candidate the pointer holds, as every access through static candidate slots
-///   does. A load through the null root beside a single candidate reads that slot at the null
-///   pointer's offset, as every access through one candidate slot and the null root does
-///   (`lower::access::emit`): Metal leaves that dereference undefined, and containment keeps it
-///   inside the slot;
+/// Where buffer pointer `ptr` points ([`Within`]), one per argument buffer it may point into:
+/// - into the argument buffers entry parameters bind ([`bound`]);
 /// - or into a **nested argument buffer**: `ptr` is the address loaded from an argument-buffer
 ///   member whose role is itself an argument buffer with a layout (`constant Sub *sub [[id(n)]]`,
-///   its struct's `air.struct_type_info`), displaced by `getelementptr`s (constant indices and
-///   dynamic ones) and pointer casts. Its member is found in the nested layout as an
-///   entry parameter's is in its own, and a member of a buffer nested in that one by the same step,
-///   at most `LAYOUT_NESTING` deep. A pointer the load reaches any other way (a `phi` or `select`
-///   of addresses, a pointer from memory that no such member holds) has no known member.
+///   its struct's `air.struct_type_info`), displaced by `getelementptr`s and pointer casts;
+/// - or into any of several of both, where a `select` or `phi` merges their addresses (a reference
+///   to an element of one table or of another, a walk along a list): a load reads the one the
+///   pointer holds, whose member [`Located`] is found in each.
+///
+/// The member a nested address is loaded from is found in its own argument buffer by the same
+/// steps ([`ends`]), through at most `LAYOUT_NESTING` such loads. A list's next element is loaded
+/// from the element before it, so the argument buffers each load's address may point into are the
+/// least set that holds what every member it may read points to: it grows by argument buffers the
+/// metadata declares alone. A pointer that comes any other way (from memory that no such member
+/// describes) has no known member.
 fn within(
     e: &Entry,
     mp: &MemoryPlan,
     body: &Body,
     ptr: Value,
-    depth: u64,
+    m: &mut Meter,
 ) -> Result<Vec<Within>, Error> {
     use crate::air::abi::{IndirectArg, MemberKind};
+    let first = ends(e, mp, body, ptr, m)?;
+    // Each load of an address the pointer may come from: its alignment, and where its own pointer
+    // points.
+    let mut loads: BTreeMap<InstId, (u64, Vec<End>)> = BTreeMap::new();
+    let mut pending: Vec<InstId> = first.iter().filter_map(End::load).collect();
+    while let Some(id) = pending.pop() {
+        if loads.contains_key(&id) {
+            continue;
+        }
+        let Some(InstKind::Load { ptr, align, .. }) = body.insts.get(id).map(|i| &i.kind) else {
+            return Err(refused(Abc::NestedAddress));
+        };
+        if loads.len() as u64 >= crate::budget::LAYOUT_NESTING {
+            return Err(refused(Abc::NestedAddress));
+        }
+        let from = ends(e, mp, body, *ptr, m)?;
+        pending.extend(from.iter().filter_map(End::load));
+        loads.insert(id, (align.map_or(1, |a| a.bytes()), from));
+    }
+    let mut held: BTreeMap<InstId, BTreeSet<Pointee>> = BTreeMap::new();
+    loop {
+        let mut grew = false;
+        for (load, (align, from)) in &loads {
+            for place in places(from, &held) {
+                m.tick(1)?;
+                let outer = located_in(e, mp, place, *align)?;
+                let MemberKind::Indirect(IndirectArg {
+                    role: ParamRole::ArgumentBuffer(arg),
+                    ty,
+                    ..
+                }) = &outer.mem.kind
+                else {
+                    return Err(refused(Abc::NotArgumentBuffer));
+                };
+                let layout = arg.layout.ok_or_else(|| refused(Abc::NoLayout))?;
+                if outer.last != outer.member.1 {
+                    return Err(refused(Abc::NestedAddress));
+                }
+                grew |= held
+                    .entry(*load)
+                    .or_default()
+                    .insert((outer.param, layout, ty.size));
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    let all = places(&first, &held);
+    // Null roots alone: provenance makes such a load the null load first.
+    match all.is_empty() {
+        true => Err(refused(Abc::PointerRoots)),
+        false => Ok(all),
+    }
+}
+
+/// An argument buffer an address loaded from memory points to: the outermost argument buffer's
+/// parameter, its layout, and its size.
+type Pointee = (u32, crate::air::abi::StructRef, Option<u32>);
+
+/// One place a buffer pointer may come from.
+enum End {
+    /// An argument buffer an entry parameter binds, at these offsets.
+    Bound(Within),
+    /// The address this load read, displaced by these offsets.
+    Loaded(InstId, Offsets),
+}
+
+impl End {
+    /// The load that read the address, for an address loaded from memory.
+    fn load(&self) -> Option<InstId> {
+        match self {
+            End::Bound(_) => None,
+            End::Loaded(id, _) => Some(*id),
+        }
+    }
+}
+
+/// Where the pointers of `ends` point, given the argument buffers `held` each load's address points
+/// to.
+fn places(ends: &[End], held: &BTreeMap<InstId, BTreeSet<Pointee>>) -> Vec<Within> {
+    let mut all = Vec::with_capacity(ends.len());
+    for end in ends {
+        match end {
+            End::Bound(at) => all.push(*at),
+            End::Loaded(load, offsets) => all.extend(held.get(load).into_iter().flatten().map(
+                |&(param, layout, element)| Within {
+                    param,
+                    layout,
+                    element,
+                    offsets: *offsets,
+                },
+            )),
+        }
+    }
+    all
+}
+
+/// Where buffer pointer `ptr` may come from: [`bound`] when its roots are the argument buffers
+/// entry parameters bind, else each end of its definitions ([`merged_ends`]).
+fn ends(
+    e: &Entry,
+    mp: &MemoryPlan,
+    body: &Body,
+    ptr: Value,
+    m: &mut Meter,
+) -> Result<Vec<End>, Error> {
     let Some(Repr::BufPtr { roots, .. }) = mp.repr(ptr) else {
         return Err(refused(Abc::PointerRoots));
     };
-    match mp.roots(roots) {
-        [Root::Dynamic] if depth < crate::budget::LAYOUT_NESTING => {
-            let (from, from_align, offsets) = nested_address(e, &mp.layouts, body, ptr)
-                .ok_or_else(|| refused(Abc::NestedAddress))?;
-            let outer = one(located(e, mp, body, from, from_align, depth + 1)?)?;
-            let MemberKind::Indirect(IndirectArg {
-                role: ParamRole::ArgumentBuffer(arg),
-                ty,
-                ..
-            }) = &outer.mem.kind
-            else {
-                return Err(refused(Abc::NotArgumentBuffer));
-            };
-            let layout = arg.layout.ok_or_else(|| refused(Abc::NoLayout))?;
-            if outer.last != outer.member.1 {
-                return Err(refused(Abc::NestedAddress));
-            }
-            Ok(vec![Within {
-                param: outer.param,
-                layout,
-                element: ty.size,
-                offsets,
-            }])
-        }
-        // An address loaded from memory beside another root: no member is known.
-        roots if roots.len() > 1 && roots.contains(&Root::Dynamic) => {
-            Err(refused(Abc::PointerRoots))
-        }
-        // Each parameter's slot, with the null root beside them or not (a select of a gated-off
-        // argument buffer's member's address and a present one's, or of two present ones'): the
-        // members of each slot are the members a load may read there.
-        //
-        // A parameter whose address the function merges elsewhere with one loaded from memory (a
-        // `select` of an argument buffer's member's address and one of a buffer that member points
-        // to) is a device address in every pointer (`Repr::BufPtr`'s `wide`): the members are the
-        // same.
-        roots => {
-            let offsets = match (mp.offset(ptr), mp.strided(ptr)) {
-                (Some(OffsetRange::Span { lo, hi }), _) => Offsets::Span { lo, hi },
-                (_, Some((base, strides))) => Offsets::Strided { base, strides },
-                _ => return Err(refused(Abc::MemberOffset)),
-            };
-            let mut candidates = Vec::with_capacity(roots.len());
-            for root in roots {
-                let param = match root {
-                    Root::Null => continue,
-                    Root::Param(param) | Root::BufferElement { param, .. } => *param,
-                    // A nested argument buffer's address past the bound followed above.
-                    Root::Dynamic if roots.len() == 1 => return Err(refused(Abc::NestedAddress)),
-                    _ => return Err(refused(Abc::PointerRoots)),
-                };
-                let binding = mp.abi.binding(e, param);
-                let Some(ParamRole::ArgumentBuffer(arg)) = binding.map(|b| &b.role) else {
-                    return Err(refused(Abc::NotArgumentBuffer));
-                };
-                candidates.push(Within {
-                    param,
-                    layout: arg.layout.ok_or_else(|| refused(Abc::NoLayout))?,
-                    // The size of one argument buffer the parameter points to
-                    // (`air.arg_type_size`).
-                    element: binding.and_then(|b| b.ty.size),
-                    offsets,
-                });
-            }
-            // Null roots alone: provenance makes such a load the null load first.
-            if candidates.is_empty() {
-                return Err(refused(Abc::PointerRoots));
-            }
-            Ok(candidates)
-        }
+    let roots = mp.roots(roots);
+    if !roots.contains(&Root::Dynamic) {
+        return Ok(bound(e, mp, ptr, roots)?
+            .into_iter()
+            .map(End::Bound)
+            .collect());
     }
+    merged_ends(e, mp, body, ptr, m)?.ok_or_else(|| {
+        refused(match roots.len() {
+            1 => Abc::NestedAddress,
+            _ => Abc::PointerRoots,
+        })
+    })
 }
 
-/// The one candidate of `candidates`; a nested argument buffer's address is read from one. Several
-/// are a nested address read through a merge of argument buffers' members; none does not occur
-/// (`located` answers at least one).
-fn one<T>(candidates: Vec<T>) -> Result<T, Error> {
-    let mut candidates = candidates.into_iter();
-    match (candidates.next(), candidates.next()) {
-        (Some(only), None) => Ok(only),
-        _ => Err(refused(Abc::NestedAddress)),
+/// Where a buffer pointer of roots `roots` points, in the argument buffers entry parameters bind
+/// (static roots: each a parameter, or an element of its buffer table; a merge of present argument
+/// buffers' members has one per parameter), with or without the null root beside them (a select of
+/// a gated-off argument buffer's member's address and a present one's), at the offsets the memory
+/// plan knows. A load reads the candidate the pointer holds, as every access through static
+/// candidate slots does. A load through the null root beside a single candidate reads that slot at
+/// the null pointer's offset, as every access through one candidate slot and the null root does
+/// (`lower::access::emit`): Metal leaves that dereference undefined, and containment keeps it
+/// inside the slot.
+///
+/// A parameter whose address the function merges elsewhere with one loaded from memory is a device
+/// address in every pointer (`Repr::BufPtr`'s `wide`): the members are the same.
+fn bound(e: &Entry, mp: &MemoryPlan, ptr: Value, roots: &[Root]) -> Result<Vec<Within>, Error> {
+    let offsets = match (mp.offset(ptr), mp.strided(ptr)) {
+        (Some(OffsetRange::Span { lo, hi }), _) => Offsets::Span { lo, hi },
+        (_, Some((base, strides))) => Offsets::Strided { base, strides },
+        _ => return Err(refused(Abc::MemberOffset)),
+    };
+    let mut candidates = Vec::with_capacity(roots.len());
+    for root in roots {
+        match root {
+            Root::Null => {}
+            Root::Param(param) | Root::BufferElement { param, .. } => {
+                candidates.push(bound_at(e, mp, *param, offsets)?);
+            }
+            _ => return Err(refused(Abc::PointerRoots)),
+        }
     }
+    Ok(candidates)
 }
 
-/// The most `getelementptr`s and casts [`nested_address`] follows back to a load.
+/// `offsets` in the argument buffer parameter `param` binds.
+fn bound_at(e: &Entry, mp: &MemoryPlan, param: u32, offsets: Offsets) -> Result<Within, Error> {
+    let binding = mp.abi.binding(e, param);
+    let Some(ParamRole::ArgumentBuffer(arg)) = binding.map(|b| &b.role) else {
+        return Err(refused(Abc::NotArgumentBuffer));
+    };
+    Ok(Within {
+        param,
+        layout: arg.layout.ok_or_else(|| refused(Abc::NoLayout))?,
+        // The size of one argument buffer the parameter points to (`air.arg_type_size`).
+        element: binding.and_then(|b| b.ty.size),
+        offsets,
+    })
+}
+
+/// The most definitions [`merged_ends`] and [`plain_offsets`] follow back from a pointer.
 const NESTED_ADDRESS_STEPS: usize = 64;
 
-/// The load that read pointer `ptr`'s base address from memory, as `(the load's address, its
-/// alignment in bytes, ptr's offsets from the base)`: `ptr` is that load's result displaced by
-/// `getelementptr`s, whose dynamic indices walk at most
-/// [`MAX_DYNAMIC`](super::alloca::MAX_DYNAMIC) strides, and by pointer casts. `None` for any
-/// other definition, or past [`NESTED_ADDRESS_STEPS`] steps.
-fn nested_address(
+/// A definition [`merged_ends`] is to visit.
+struct Step {
+    at: Value,
+    /// The pointer's constant displacement from `at`'s address.
+    konst: i64,
+    /// The strides of the pointer's dynamic displacements from it.
+    strides: Option<Strides>,
+    /// Each `phi` between the pointer and `at`, with the constant displacement from it.
+    through: Vec<(InstId, i64)>,
+}
+
+/// Every place the address `ptr` holds may come from: an entry parameter's argument buffer or an
+/// address loaded from memory, through `getelementptr`s (constant indices and dynamic ones),
+/// pointer casts, `freeze`, `select`s, `phi`s and `extractvalue`s (each pointer inserted along the
+/// member's path, as provenance resolves the extraction, `provenance::resolve_member`). The null
+/// pointer is no place. A `phi` a loop moves by a constant (a pointer stepped along an array)
+/// displaces the pointer by a multiple of that step, a stride of every end. `None` for any other
+/// definition, more than [`MAX_DYNAMIC`](super::alloca::MAX_DYNAMIC) strides, or past
+/// [`NESTED_ADDRESS_STEPS`] definitions. Metered: one work unit per definition, and an extraction's
+/// walk's own.
+fn merged_ends(
     e: &Entry,
-    layouts: &crate::air::ir::TypeLayouts,
+    mp: &MemoryPlan,
     body: &Body,
     ptr: Value,
-) -> Option<(Value, u64, Offsets)> {
-    use crate::air::ir::CastOp;
-    let mut at = ptr;
-    let mut konst: i64 = 0;
-    let mut strides: Vec<u64> = Vec::new();
-    for _ in 0..NESTED_ADDRESS_STEPS {
-        let Value::Inst(id) = at else { return None };
-        match &body.insts.get(id)?.kind {
+    m: &mut Meter,
+) -> Result<Option<Vec<End>>, Error> {
+    use crate::air::ir::{CastOp, Const};
+    /// An address a pointer may come from, before the loops' strides are known.
+    enum From {
+        Param(u32),
+        Load(InstId),
+    }
+    let mut found: Vec<(From, i64, Option<Strides>)> = Vec::new();
+    let mut steps: Option<Strides> = None;
+    let mut seen: Vec<(Value, i64, Option<Strides>)> = Vec::new();
+    let mut pending = vec![Step {
+        at: ptr,
+        konst: 0,
+        strides: None,
+        through: Vec::new(),
+    }];
+    while let Some(Step {
+        at,
+        konst,
+        strides,
+        mut through,
+    }) = pending.pop()
+    {
+        m.tick(1)?;
+        if let Value::Inst(id) = at {
+            if let Some((_, first)) = through.iter().find(|(phi, _)| *phi == id) {
+                let Some(step) = konst.checked_sub(*first) else {
+                    return Ok(None);
+                };
+                if step != 0 {
+                    let Some(with) = joined(steps, Strides::one(step.unsigned_abs())) else {
+                        return Ok(None);
+                    };
+                    steps = Some(with);
+                    continue;
+                }
+            }
+        }
+        if seen.contains(&(at, konst, strides)) {
+            continue;
+        }
+        if seen.len() >= NESTED_ADDRESS_STEPS {
+            return Ok(None);
+        }
+        seen.push((at, konst, strides));
+        let id = match at {
+            Value::Arg(_) => {
+                let Some(Repr::BufPtr { roots, .. }) = mp.repr(at) else {
+                    return Ok(None);
+                };
+                let [Root::Param(param)] = mp.roots(roots) else {
+                    return Ok(None);
+                };
+                found.push((From::Param(*param), konst, strides));
+                continue;
+            }
+            Value::Const(c) => match e.module.consts().get(c).map(|k| &k.value) {
+                Some(Const::Null | Const::Undef | Const::Poison) => continue,
+                _ => return Ok(None),
+            },
+            Value::Inst(id) => id,
+        };
+        let Some(inst) = body.insts.get(id) else {
+            return Ok(None);
+        };
+        let mut to = |at: Value, konst: i64, strides: Option<Strides>, through| {
+            pending.push(Step {
+                at,
+                konst,
+                strides,
+                through,
+            });
+        };
+        match &inst.kind {
             InstKind::Gep {
                 src_ty,
                 base,
                 indices,
                 ..
             } => {
-                let (delta, more) =
-                    super::provenance::gep_displacement(e, layouts, *src_ty, indices).ok()?;
-                konst = konst.checked_add(delta?)?;
-                strides.extend(more);
-                at = *base;
+                let Ok((Some(delta), more)) =
+                    super::provenance::gep_displacement(e, &mp.layouts, *src_ty, indices)
+                else {
+                    return Ok(None);
+                };
+                let Some(konst) = konst.checked_add(delta) else {
+                    return Ok(None);
+                };
+                let more = Strides::of(
+                    more.into_iter()
+                        .chain(strides.iter().flat_map(|s| s.iter())),
+                );
+                let Some(strides) = more else {
+                    return Ok(None);
+                };
+                to(*base, konst, strides, through);
             }
             InstKind::Cast {
                 op: CastOp::Bitcast | CastOp::AddrSpaceCast,
                 v,
-            } => at = *v,
-            InstKind::Load {
-                ptr: from,
-                align,
-                atomic: None,
-                ..
-            } => {
-                let offsets = match Strides::of(strides)? {
-                    None => Offsets::Span {
-                        lo: konst,
-                        hi: konst,
-                    },
-                    Some(strides) => Offsets::Strided {
-                        base: konst,
-                        strides,
-                    },
-                };
-                return Some((*from, align.map_or(1, |a| a.bytes()), offsets));
             }
-            _ => return None,
+            | InstKind::Freeze(v) => to(*v, konst, strides, through),
+            InstKind::Select { t, f, .. } => {
+                to(*t, konst, strides, through.clone());
+                to(*f, konst, strides, through);
+            }
+            InstKind::Phi { incoming, .. } => {
+                through.push((id, konst));
+                for (v, _) in incoming {
+                    to(*v, konst, strides, through.clone());
+                }
+            }
+            InstKind::ExtractValue { agg, indices } => {
+                let x = super::provenance::resolve_member(e, body, *agg, indices, m)?;
+                if x.dynamic || !x.intersections.is_empty() {
+                    return Ok(None);
+                }
+                for v in &x.sources {
+                    to(*v, konst, strides, through.clone());
+                }
+            }
+            InstKind::Load { atomic: None, .. } => {
+                found.push((From::Load(id), konst, strides));
+            }
+            _ => return Ok(None),
         }
     }
-    None
+    let mut ends = Vec::with_capacity(found.len());
+    for (from, konst, strides) in found {
+        let offsets = match (strides, steps) {
+            (None, None) => Offsets::Span {
+                lo: konst,
+                hi: konst,
+            },
+            (strides, steps) => {
+                let Some(strides) = joined(strides, steps) else {
+                    return Ok(None);
+                };
+                Offsets::Strided {
+                    base: konst,
+                    strides,
+                }
+            }
+        };
+        ends.push(match from {
+            From::Load(id) => End::Loaded(id, offsets),
+            From::Param(param) => End::Bound(bound_at(e, mp, param, offsets)?),
+        });
+    }
+    Ok(Some(ends))
+}
+
+/// The strides of both, or `None` when neither has one or they are more than
+/// [`MAX_DYNAMIC`](super::alloca::MAX_DYNAMIC).
+fn joined(a: Option<Strides>, b: Option<Strides>) -> Option<Strides> {
+    match (a, b) {
+        (Some(a), Some(b)) => a.union(b),
+        (a, b) => a.or(b),
+    }
 }
 
 /// The heap array access of a texture declared `access`.

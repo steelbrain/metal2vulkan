@@ -16,12 +16,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 11] {
+pub fn all() -> [ShaderPrograms; 12] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 11] = [
+const CASES: [ShaderPrograms; 12] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -76,6 +76,11 @@ const CASES: [ShaderPrograms; 11] = [
         name: "handles-passed-by-value-without-optimization",
         rows: by_value,
         allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "textures-of-merged-argument-buffers",
+        rows: merged_buffers,
+        allowances: Vec::new,
     },
 ];
 
@@ -152,6 +157,44 @@ fn by_value() -> Vec<Row> {
         run(&["bindings_of_program_scope"])
             .textures([(0, Square)])
             .samplers([(0, Clamp)]),
+    ]
+}
+
+/// A `float` in the last eight bytes of an argument buffer's struct.
+fn weight(value: f32) -> Word {
+    Plain(u64::from(value.to_bits()))
+}
+
+/// Textures read through a reference to one of two argument buffers, and along a list of them.
+fn merged_buffers() -> Vec<Row> {
+    const FIXTURE: &str = "shader_programs/argument_buffers_merged";
+    let run = |entries: &'static [&'static str]| {
+        Row::new(entries[0], FIXTURE, entries, 8).buffers([answer(0, 8, F32)])
+    };
+    let table = |first: u32| {
+        Buffer::argument([
+            Texture(Colour(first)),
+            weight(1.0),
+            Texture(Colour(first + 1)),
+            weight(2.0),
+        ])
+    };
+    // The scene's near and far tables are the row's buffers 1 and 2, its bound table the third.
+    let scene = |entries| {
+        let scene = Buffer::argument([Address(1, 0), Address(2, 0), Plain(2)]);
+        run(entries).buffers([table(1), table(3), table(5).at(2, 0), scene.at(1, 0)])
+    };
+    // Each node names the one listed before it, and the last to be read none.
+    let node = |next, image, by| Buffer::argument([next, Texture(Colour(image)), weight(by)]);
+    vec![
+        scene(&["nested_or_bound"]),
+        scene(&["either_nested"]),
+        scene(&["stepped_along"]),
+        run(&["walked_along"]).buffers([
+            node(Plain(0), 1, 1.0),
+            node(Address(1, 0), 2, 2.0),
+            node(Address(2, 0), 0, 1.0).at(1, 0),
+        ]),
     ]
 }
 
