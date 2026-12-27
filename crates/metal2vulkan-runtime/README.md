@@ -8278,9 +8278,10 @@ cache is answered compile-required on both.
   RPL-P, an RX 7900 XTX or an RTX 2080.
 - A kernel past 131,072 inlined instructions with a barrier, a simdgroup or quad operation or a call
   through a function pointer keeps every copy of each function that has one, and every copy of the
-  others that no merge of calls takes (Kernels past the stage bound, above): one that inlines past
-  the translator's instruction limit is refused
-  (`Limit::InlinedInstructions`), and one under it can be refused as the kernels above are.
+  others that no merge of calls takes (Kernels past the stage bound, above). A generated kernel
+  with a barrier came to 28 times its program's instructions so. One that inlines past the
+  translator's instruction limit is refused (`Limit::InlinedInstructions`), and one under it can be
+  refused as the kernels above are.
 - On a host whose Vulkan driver is ANV, Mesa's Intel driver, a guest's kernels of entry weight
   186,065 to 424,132 are refused (`Gap::StageSize`) where Metal makes them: their helper's compile
   passes the consumer's 3 GiB cap. On the Iris Xe of RPL-P under the packaged Mesa 26.2.6, the cold
