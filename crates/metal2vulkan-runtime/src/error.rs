@@ -193,6 +193,22 @@ pub enum Refusal {
         /// The heap's bytes.
         heap_len: u64,
     },
+    /// A heap placed in a block the consumer took for buffers alone
+    /// ([`Device::take_buffer_block`](crate::Device::take_buffer_block)): a heap's texture
+    /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture),
+    /// [`Device::new_heap_texture_for_views`](crate::Device::new_heap_texture_for_views)) or buffer
+    /// ([`Device::new_heap_buffer`](crate::Device::new_heap_buffer)). Refused is what names the
+    /// block as a heap's; a buffer placed in the block
+    /// ([`Device::new_buffer`](crate::Device::new_buffer)) and a texture over it, a linear image or
+    /// a texture buffer ([`Buffer::new_texture`](crate::Buffer::new_texture)), are made as in any
+    /// block. On a device whose driver has the fault the word is for, the block's memory takes no
+    /// optimal image, as a heap's textures are; the refusal is the same on every device.
+    ///
+    /// Basis: ours (the consumer said the block holds no heap; Metal's heaps have no such word).
+    BuffersOnlyBlock {
+        /// The block.
+        block: BlockId,
+    },
     /// A Managed buffer whose bytes are in a Private block
     /// ([`Device::new_managed_buffer`](crate::Device::new_managed_buffer)): a Managed buffer's
     /// bytes are the consumer's, which it writes, and a Private block has no pages the consumer
@@ -3938,6 +3954,11 @@ impl fmt::Display for Refusal {
             } => write!(
                 f,
                 "a heap buffer of {length} bytes at offset {offset} leaves its heap of {heap_len} bytes"
+            ),
+            Refusal::BuffersOnlyBlock { block } => write!(
+                f,
+                "block {} was taken for buffers alone, and takes no heap",
+                block.get()
             ),
             Refusal::ManagedBlockPrivate { block } => write!(
                 f,

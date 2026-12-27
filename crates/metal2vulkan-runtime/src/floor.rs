@@ -1691,6 +1691,19 @@ pub enum DriverBug {
     /// neither [`TILE_IMAGE_EXTENSIONS`] nor `shaderTileImageColorReadAccess`, so attachment reads
     /// stay on the feedback loop.
     ShaderTileImageColorRead,
+    /// NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`), from 580: over a large buffer (48 MiB
+    /// where it was reported, and none at 16), a buffer and a linear image of the same device-local
+    /// bytes are not both read as compressed, or both as not, so what is written through one reads
+    /// scrambled through the other. Reported on an RTX 4070 Ti at 620.85.02 and not seen on a card
+    /// of ours with such memory; its sibling, over memory made for capture and replay, is on an RTX
+    /// 2080 ([`CaptureReplay`](Self::CaptureReplay)). There a Private block the consumer takes for
+    /// buffers alone ([`Device::take_buffer_block`](crate::Device::take_buffer_block)), and the
+    /// runtime's own, are of a device-local, host-visible type, which the driver never compresses,
+    /// where that type is of the Private type's own heap. A texture over a buffer in any other
+    /// Private block is made as elsewhere and counted
+    /// ([`Metrics::textures_over_compressible_memory`](crate::Metrics::textures_over_compressible_memory)),
+    /// as its texels may read scrambled.
+    AliasCompression,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.
@@ -2433,6 +2446,22 @@ pub(crate) unsafe fn buffer_requirements(device: &ash::Device) -> vk::MemoryRequ
     // `bufferDeviceAddress`, which the floor requires.
     unsafe { device.get_device_buffer_memory_requirements(&question, &mut answer) };
     answer.memory_requirements
+}
+
+/// The memory type whose memory the driver compresses under no buffer and no image, for Private
+/// memory that buffers alone are placed in, where the row
+/// [`DriverBug::AliasCompression`] applies and the device has one that is as good as the Private
+/// type: the first device-local, host-visible type a buffer takes ([`MemoryTypes::ring`]), where
+/// its heap is the Private type's, as it is on a card whose whole memory the host can reach. `None`
+/// elsewhere, the buffers then in the Private type: such a type on a small heap of its own would
+/// run out.
+pub(crate) fn uncompressed(capabilities: &Capabilities, types: MemoryTypes) -> Option<u32> {
+    let heap = |index: u32| capabilities.memory.memory_types[index as usize].heap_index;
+    (capabilities
+        .driver_bugs
+        .contains(&DriverBug::AliasCompression)
+        && heap(types.ring) == heap(types.private))
+    .then_some(types.ring)
 }
 
 /// For each of [`MemoryTypes`], the first memory type with its flags whose bit is set in `usable`,

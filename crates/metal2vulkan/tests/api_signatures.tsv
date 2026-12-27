@@ -1333,6 +1333,7 @@ field	metal2vulkan-runtime::AllocationInfo.len	pub len: u64
 field	metal2vulkan-runtime::AllocationInfo.make_nanos	pub make_nanos: u64
 field	metal2vulkan-runtime::AllocationInfo.make_start	pub make_start: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.alloc_len	pub alloc_len: u64
+field	metal2vulkan-runtime::BlockCaptureInfo.buffers_only	pub buffers_only: bool
 field	metal2vulkan-runtime::BlockCaptureInfo.class	pub class: MemoryClass
 field	metal2vulkan-runtime::BlockCaptureInfo.gpu_address	pub gpu_address: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.imported	pub imported: bool
@@ -1341,6 +1342,7 @@ field	metal2vulkan-runtime::BlockCaptureInfo.offset	pub offset: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.opaque_buffer_address	pub opaque_buffer_address: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.opaque_memory_address	pub opaque_memory_address: u64
 field	metal2vulkan-runtime::BlockInfo.allocation	pub allocation: AllocationId
+field	metal2vulkan-runtime::BlockInfo.buffers_only	pub buffers_only: bool
 field	metal2vulkan-runtime::BlockInfo.class	pub class: MemoryClass
 field	metal2vulkan-runtime::BlockInfo.contents	pub contents: Option<NonNull<u8>>
 field	metal2vulkan-runtime::BlockInfo.device_local	pub device_local: bool
@@ -3486,6 +3488,9 @@ macro-member	metal2vulkan-runtime::Metrics::texture_clears	texture_clears: u64 =
 macro-member	metal2vulkan-runtime::Metrics::texture_elements	texture_elements: Timed,
 macro-member	metal2vulkan-runtime::Metrics::texture_plans	texture_plans: Timed,
 macro-member	metal2vulkan-runtime::Metrics::textures_in_place_over_imports	textures_in_place_over_imports: u64 = TexturesInPlaceOverImports,
+macro-member	metal2vulkan-runtime::Metrics::textures_over_compressible_block	textures_over_compressible_block: u64 = TexturesOverCompressibleBlock,
+macro-member	metal2vulkan-runtime::Metrics::textures_over_compressible_heap	textures_over_compressible_heap: u64 = TexturesOverCompressibleHeap,
+macro-member	metal2vulkan-runtime::Metrics::textures_over_compressible_no_type	textures_over_compressible_no_type: u64 = TexturesOverCompressibleNoType,
 macro-member	metal2vulkan-runtime::Metrics::tiled_fill_bytes	tiled_fill_bytes: u64 = TiledFillBytes,
 macro-member	metal2vulkan-runtime::Metrics::tiled_fills	tiled_fills: u64 = TiledFills,
 macro-member	metal2vulkan-runtime::Metrics::translation_at_encode_max_nanos	translation_at_encode_max_nanos: u64 = TranslationAtEncodeMaxNanos,
@@ -6484,6 +6489,7 @@ method	metal2vulkan-runtime::Device::supports_texture_sample_count	pub fn suppor
 method	metal2vulkan-runtime::Device::supports_triangle_fill_mode	pub fn supports_triangle_fill_mode(&self, mode: TriangleFillMode) -> bool
 method	metal2vulkan-runtime::Device::take_block	pub fn take_block(&self, class: MemoryClass, len: u64) -> Result<Block, Error>
 method	metal2vulkan-runtime::Device::take_block_replayed	pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo, identity: &[u8]) -> Result<Block, Error>
+method	metal2vulkan-runtime::Device::take_buffer_block	pub fn take_buffer_block(&self, class: MemoryClass, len: u64) -> Result<Block, Error>
 method	metal2vulkan-runtime::Device::texture_copy_cause	pub fn texture_copy_cause(&self, buffer: PlannedBuffer, descriptor: &TextureDescriptor, offset: u64, bytes_per_row: u64) -> Result<Option<OverCause>, Error>
 method	metal2vulkan-runtime::Device::texture_level_info	pub fn texture_level_info(&self, query: &TextureLevelQuery) -> TextureLevelInfo
 method	metal2vulkan-runtime::Device::translator	pub fn translator(&self) -> &metal2vulkan::device::Device
@@ -6575,6 +6581,7 @@ method	metal2vulkan-runtime::MemoryClass::block_len	pub const fn block_len(self)
 method	metal2vulkan-runtime::MeshPipelineDescriptor::new	pub fn new(mesh: StageSource) -> MeshPipelineDescriptor
 method	metal2vulkan-runtime::MeshPipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<RenderPipelineReflection, Error>
 method	metal2vulkan-runtime::Metrics::over	pub const fn over(&self, cause: OverCause) -> OverCopies
+method	metal2vulkan-runtime::Metrics::textures_over_compressible_memory	pub const fn textures_over_compressible_memory(&self) -> u64
 method	metal2vulkan-runtime::ModifiedRange::did_modify	pub fn did_modify(self) -> Result<(), Error>
 method	metal2vulkan-runtime::ModifiedRange::range	pub fn range(&self) -> (u64, u64)
 method	metal2vulkan-runtime::OverCause::index	pub const fn index(self) -> usize
@@ -9453,6 +9460,7 @@ variant	metal2vulkan-runtime::Refusal::BufferPastBlock	BufferPastBlock { offset:
 variant	metal2vulkan-runtime::Refusal::BufferTextureFormat	BufferTextureFormat { pixel_format: PixelFormat, class: BufferTextureClass }
 variant	metal2vulkan-runtime::Refusal::BufferTextureLayout	BufferTextureLayout { offset: u64, bytes_per_row: u64, len: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferTooLong	BufferTooLong { length: u64, max: u64 }
+variant	metal2vulkan-runtime::Refusal::BuffersOnlyBlock	BuffersOnlyBlock { block: BlockId }
 variant	metal2vulkan-runtime::Refusal::ChromaPairs	ChromaPairs { pixel_format: PixelFormat, rule: ChromaPairsRule }
 variant	metal2vulkan-runtime::Refusal::CommandAttributeStride	CommandAttributeStride
 variant	metal2vulkan-runtime::Refusal::CommandKind	CommandKind
@@ -9736,6 +9744,7 @@ variant	metal2vulkan-runtime::YCbCrRange::Full	Full
 variant	metal2vulkan-runtime::YCbCrRange::Video	Video
 variant	metal2vulkan-runtime::ZerosRefused::Capture	Capture
 variant	metal2vulkan-runtime::ZerosRefused::Made	Made
+variant	metal2vulkan-runtime::floor::DriverBug::AliasCompression	AliasCompression
 variant	metal2vulkan-runtime::floor::DriverBug::CaptureReplay	CaptureReplay
 variant	metal2vulkan-runtime::floor::DriverBug::DrawlessResolve	DrawlessResolve
 variant	metal2vulkan-runtime::floor::DriverBug::IndirectPatchInstances	IndirectPatchInstances

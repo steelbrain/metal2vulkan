@@ -712,8 +712,9 @@ mod on_device {
     /// six of each, each counted quiet, and keeps one: each class holds its held block's
     /// allocation and one wholly free unit, a unit of idle and of reserve bytes. The held blocks
     /// given back in the quiet, the device frees both allocations of each class, the reserve among
-    /// them, each counted quiet, and the allocation gauges read 0. At the device's drop every
-    /// gauge reads 0.
+    /// them, each counted quiet, and the allocation gauges read 0. A store the pool keeps beside a
+    /// class's first holds no block here, so its unit is among those the first quiet frees. At the
+    /// device's drop every gauge reads 0.
     #[test]
     fn every_device_quiet_keeps_one_unit_per_class_that_holds_a_block_and_none_once_it_holds_none()
     {
@@ -746,6 +747,7 @@ mod on_device {
                     .count()
             };
             let kept = CLASSES.map(|class| (pool.allocations(class).len(), whole(class)));
+            let beside = (pool.stores().count() - CLASSES.len()) as u64;
             let gauges = counters.gauges();
             assert_eq!(
                 (
@@ -754,7 +756,7 @@ mod on_device {
                     (gauges.shared_idle_bytes, gauges.private_idle_bytes),
                     (gauges.shared_reserve_bytes, gauges.private_reserve_bytes),
                 ),
-                ([(2, 1); 2], 12, (unit, unit), (unit, unit)),
+                ([(2, 1); 2], 12 + beside, (unit, unit), (unit, unit)),
                 "{name}: once quiet with a block of each class held, each class's allocations and \
                  wholly free units, the allocations freed quiet, and the idle and reserve bytes"
             );
@@ -769,7 +771,7 @@ mod on_device {
                     ),
                     quiet_frees() - before,
                 ),
-                ((0, 0), 16),
+                ((0, 0), 16 + beside),
                 "{name}: quiet with no block held: the allocation bytes and the allocations freed \
                  quiet"
             );

@@ -387,6 +387,7 @@ pub(crate) mod on_device {
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::{fixture, put};
     use crate::tests::export::on_device::buffers_answer;
+    use crate::tests::memory::on_device::blocks_at_rest;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -403,10 +404,6 @@ pub(crate) mod on_device {
     use std::sync::Arc;
     use std::thread;
     use std::time::{Duration, Instant};
-
-    /// The runtime's own allocations besides the pool's, which the block-maker thread makes as
-    /// its first work: the zero source and the parameter ring's first block.
-    const INTERNALS: u32 = 2;
 
     /// Waits up to 120 s for `done` on `device`. A timeout's message says what the device did
     /// during the wait: its submissions, the command buffers that completed with GPU times,
@@ -1183,13 +1180,13 @@ pub(crate) mod on_device {
     /// release dropped unrun.
     #[test]
     fn every_device_counts_imports_against_its_allocations() {
-        const MAX: u32 = INTERNALS + 3;
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
+            let count = blocks_at_rest(name, physical) + 1;
             let device = Device::open(physical, idle_clock_held(), |limits| {
-                limits.max_memory_allocation_count = MAX;
+                limits.max_memory_allocation_count = count;
             })
             .unwrap_or_else(|error| panic!("{name}: {error}"));
             let counters = device.counters();
@@ -1201,7 +1198,7 @@ pub(crate) mod on_device {
             device.core().pool.await_internals();
             assert_eq!(
                 counters.gauges().blocks,
-                u64::from(MAX - 1),
+                u64::from(count - 1),
                 "{name}: the first allocation of each class and the internals"
             );
             let len = (64u64 << 10).next_multiple_of(alignment);
@@ -1211,14 +1208,14 @@ pub(crate) mod on_device {
             // SAFETY: the memory is the test's, mapped until it unmaps it after the release.
             let (block, _) = unsafe { device.import_host_memory(first, len, release) }
                 .unwrap_or_else(|error| panic!("{name}: the first import: {error}"));
-            assert_eq!(counters.gauges().blocks, u64::from(MAX), "{name}");
+            assert_eq!(counters.gauges().blocks, u64::from(count), "{name}");
             let (release, second_released) = releasing();
             // SAFETY: as above.
             match unsafe { device.import_host_memory(second, len, release) } {
-                Err(Error::Limit(Limit::MemoryAllocations { max: MAX })) => {}
+                Err(Error::Limit(Limit::MemoryAllocations { max })) if max == count => {}
                 other => panic!("{name}: an import past the count: {other:?}"),
             }
-            assert_eq!(counters.gauges().blocks, u64::from(MAX), "{name}");
+            assert_eq!(counters.gauges().blocks, u64::from(count), "{name}");
             drop(block);
             wait_until(&device, "the release", || {
                 first_released.load(Ordering::SeqCst)

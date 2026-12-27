@@ -276,6 +276,21 @@ in its memory.
   address, and the allocation it is a range of with its offset there). One `VkBuffer` spans each
   of the pool's allocations, with every buffer usage and a device address; a block is a range of
   it. Nothing in a block is exportable.
+- `Device::take_buffer_block(class, len)` gives a block as `take_block` does, of which the consumer
+  says that it places buffers alone in it, Managed buffers' device copies among them, and no heap
+  (`BlockInfo::buffers_only`). Textures over those buffers are made as over any buffer. A heap in
+  such a block, that is a `HeapRange` that names it, for a heap's texture, texture buffer or buffer,
+  is refused on every device (`Refusal::BuffersOnlyBlock`), so a wrong word shows on every device
+  and not on some. The word costs nothing and changes nothing but on the drivers of the driver-bug
+  row `floor::DriverBug::AliasCompression` (NVIDIA's, from 580): there, where the device's
+  host-visible device memory is of the Private type's heap, as it is where the host reaches the
+  card's whole memory (resizable BAR), a Private block taken with it is of that host-visible type,
+  whose memory the driver never compresses, and the pool keeps those blocks' allocations apart, with
+  a unit made ahead and a reserve of their own, freed by the same rules. No optimal image takes that
+  type: on an RTX 5080 Laptop GPU the 21 kinds of optimal image asked list the first two memory
+  types alone, so a block a heap may lie in stays in the Private type. Known gaps of memory blocks
+  says what the word is for. A consumer that knows what a block will hold says it; the runtime's own
+  buffers are in such blocks too.
 - A block is a range of one of the device's allocations of its class: the length asked rounded up
   to 64 KiB (to `bufferImageGranularity` where that is larger), at an offset that is a multiple of
   that length rounded up to a power of two, up to 2 MiB. A take is the first free range of the
@@ -302,12 +317,13 @@ in its memory.
   allocation the device places off 16 is freed and none of its blocks goes out: a take that made
   it returns `Limit::AllocationAddress`, and one made ahead of need (in `Device::new` or on the
   block-maker thread) is not kept, so the next take that no free range fits makes its own.
-- `Device::new` makes one allocation of each class before it returns. After that the block-maker
-  thread makes a class's next allocation of 16 MiB, off every caller's path, while the class holds
-  no wholly free unit (an allocation of 16 MiB that no block holds), and at no other time. So a
-  take of up to 16 MiB lands in memory made ahead once the block-maker thread has made it, and the
-  trade is that a small take that breaks a class's last whole unit sets off an allocation beside
-  the consumer's next calls. A take of up to 16 MiB that comes while that thread makes the next
+- `Device::new` makes one allocation of each class before it returns, and one more on a device that
+  keeps the blocks for buffers alone apart (above), a class of their own in what follows. After that
+  the block-maker thread makes a class's next allocation of 16 MiB, off every caller's path, while
+  the class holds no wholly free unit (an allocation of 16 MiB that no block holds), and at no other
+  time. So a take of up to 16 MiB lands in memory made ahead once the block-maker thread has made it,
+  and the trade is that a small take that breaks a class's last whole unit sets off an allocation
+  beside the consumer's next calls. A take of up to 16 MiB that comes while that thread makes the next
   unit waits for it: an allocation of the take's own beside it would take longer, as a driver may
   hold one for the other. The thread makes a unit a take waits for before its other
   work and beside any submit call, and a class's next unit before it frees any memory: on an RTX
@@ -851,7 +867,9 @@ enables it (Chosen by a query, "Capture and replay"):
   import of host memory, is made as on a device without the feature.
 - `Block::capture_info` reads a block's `BlockCaptureInfo`: its class, its allocation's length,
   its offset there, its length, its device address, its allocation's two opaque capture
-  addresses, and whether it is an import, whose memory has no such address. It is plain data, which
+  addresses, whether it is an import, whose memory has no such address, and whether it was taken for
+  buffers alone, which the block taken again is too. A capture kept by a build before that word has
+  none and reads false: a block for anything, as that build's were. It is plain data, which
   the consumer keeps across the process's end. A block whose address is not taken again is refused
   naming why (`Refusal::Unreplayable`): an exported block (`Unreplayable::Exported`), a dma-buf's
   import off the granule (`Unreplayable::ImportLength`), one that found the device's sparse address
@@ -2731,6 +2749,33 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   `bufferDeviceAddressCaptureReplay` enabled and no flag on any allocation, in 4 of 6 with the
   memory's flag on every allocation of the pool, and in 4 of 6 with
   `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` on their buffers as well.
+- A texture over a buffer in Private memory may read scrambled texels on NVIDIA's driver from 580
+  (the driver-bug row `floor::DriverBug::AliasCompression`, `src/driver_bugs.rs`), where the buffer's
+  block was taken without the word for buffers alone. Reported by a user, not reproduced by us: on
+  an RTX 4070 Ti at 620.85.02, over buffers of 48 MiB, a slow gradient written through the buffer
+  reads scrambled through the texture and the other way round, noise reads right, and so does every
+  picture in Shared memory or of 2048x2048 texels and fewer. That the driver keeps such memory
+  compressed under one of the two and not under the other is inferred, from an RTX 2080 at 620.85.02:
+  there memory made for capture and replay, which the runtime makes none of on that driver, reads
+  wrong in the same pictures, and is so mapped. An RTX 2080's ordinary memory and an RTX 5080 Laptop
+  GPU's (615.71.09) read right. A buffer in a block taken with the word is kept from it. What is not,
+  each texture counted at its making under the first cause that holds
+  (`Metrics::textures_over_compressible_memory()` their sum, 0 on every other driver):
+  - `Metrics::textures_over_compressible_no_type`: the card's host-visible device memory is a small
+    heap of its own (an RTX 2080's is 246 MiB; a card or a system without resizable BAR), so no type
+    fits the guest's buffers. Turning resizable BAR on closes it where the card has it. A form for
+    such a card is known and not built: on the RTX 2080, in memory for capture and replay,
+    exported memory imported again as a dma-buf read right with its textures in place, but there
+    exported memory's fills took 5.5 % longer and a kernel's writes of a gradient 8.9 %, and no Vulkan
+    answer tells a card that needs it from one that does not.
+  - `Metrics::textures_over_compressible_heap`: the buffer was placed in a heap, whose block may hold
+    optimal images and so stays in the Private type. A consumer that gives a heap's buffers and its
+    textures blocks of their own closes it for the buffers.
+  - `Metrics::textures_over_compressible_block`: the consumer took the block without the word.
+
+  The memory's price was measured on the RTX 5080 Laptop GPU, over 128 MiB by turns: fills, copies,
+  kernels' reads and writes and vertex fetches took the same time in either type within 2.1 %,
+  inside the runs' own spread.
 - An exported block is not taken again at its device address on any device, nor an import of host
   memory, nor any import on a device whose external buffer query offers no sparse buffer with the
   capture-replay flag for a dma-buf (`Refusal::Unreplayable`). On the Iris Xe Mesa's Intel driver
@@ -11982,6 +12027,10 @@ the device lists.
 | Private | `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT` | Private storage, which only the GPU reads and writes |
 | Shared | `VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT`, `VK_MEMORY_PROPERTY_HOST_CACHED_BIT` | Shared storage, which the host maps and reads |
 | ring | `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT`, `VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT`, `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` | the parameter ring and the zero source, which the host writes with no flush and the GPU reads |
+
+The Private blocks taken for buffers alone are of the ring's type on the drivers of the driver-bug
+row `floor::DriverBug::AliasCompression`, where that type is of the Private type's heap (Memory
+blocks and buffers), and the host maps none of them.
 
 Where the device also lists a memory type carrying `VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`
 without `HOST_VISIBLE` or `PROTECTED`, eligible standalone `Memoryless` render-target attachments

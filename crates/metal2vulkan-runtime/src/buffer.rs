@@ -386,6 +386,9 @@ impl Device {
     ) -> Result<Buffer, Error> {
         check_length(length)?;
         let block = self.core().placed(block, offset, length)?;
+        if heap.is_some() {
+            block.memory.check_heap()?;
+        }
         let end = offset + length;
         let contents = contents_at(&block, offset);
         if let Some(from) = zero_from.filter(|&from| from < length) {

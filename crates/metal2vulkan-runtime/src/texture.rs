@@ -3380,7 +3380,7 @@ impl Device {
         heap: HeapRange,
         offset: u64,
     ) -> Result<Source<'static>, Error> {
-        let block = self.block(heap.block)?;
+        let block = self.heap_block(heap.block)?;
         // A memoryless texture takes none of its heap: plain Metal makes one at any offset of a
         // placement heap, past its end too (probe `memoryless_load_heap.m`).
         if descriptor.storage_mode == StorageMode::Memoryless {
@@ -3860,6 +3860,9 @@ impl Device {
             }
         };
         let (mut named, mut first, mut home) = (named, first, home);
+        let compressible = (found.as_ref())
+            .filter(|_| laid.is_some())
+            .and_then(|ground| ground.compressible);
         // A texture the runtime places reads zero until written ([`Zero`]): not one in a heap's
         // memory or over a buffer's bytes, nor one of its own that samples pass through, whose
         // every texel its first use writes.
@@ -4334,6 +4337,9 @@ impl Device {
         }
         if texture.inner.imaged().imported.is_some() {
             core.counters.count(Metric::TexturesInPlaceOverImports);
+        }
+        if let Some(cause) = compressible {
+            core.counters.count(cause);
         }
         // The wait for the restore, counted with the submissions not yet seen complete as it began
         // and whether the restore went ahead of a group's command buffers with uploads that use
@@ -5241,6 +5247,9 @@ struct Ground {
     kind: Result<Laid, OverCause>,
     /// Whether the bytes shaders reach are a block that spilled.
     spilled: bool,
+    /// Where the driver may keep them compressed under the image and not under the buffer, the
+    /// metric that counts the texture ([`Core::compresses_under`]).
+    compressible: Option<Metric>,
     /// The allocation of the bytes shaders reach, null for a planned buffer, and the first of the
     /// texture's block's bytes there, with the buffer's in the block.
     memory: vk::DeviceMemory,
@@ -5272,7 +5281,8 @@ impl Ground {
         let own = block.memory.own.filter(|_| copy.is_none());
         let memory_type = match own {
             Some(Own::Import { memory_type, .. }) => memory_type,
-            _ => core.memory_type(class),
+            Some(_) => core.memory_type(class),
+            None => core.store_type(core.pool.store_of(memory)),
         };
         let range = memory.range(at);
         // In a dma-buf's import beneath the block, its first byte is wherever the block lies there.
@@ -5291,6 +5301,7 @@ impl Ground {
             length: buffer.length(),
             kind: own.map_or(Ok(Laid::Own), |own| own_laid(core, own)),
             spilled: copy.is_none() && memory.spilled(),
+            compressible: core.compresses_under(memory, buffer.object().heap().is_some()),
             memory: allocated,
             base,
             at: within + at,
@@ -5317,6 +5328,7 @@ impl Ground {
             length: planned.length,
             kind: import_laid(core, ImportHandle::HostMemory),
             spilled: false,
+            compressible: None,
             memory: vk::DeviceMemory::null(),
             base: 0,
             at: planned.offset,
@@ -14503,7 +14515,7 @@ impl Device {
         offset: u64,
     ) -> Result<Texture, Error> {
         let fit = self.heap_texels_fit(descriptor)?;
-        let block = self.block(heap.block)?;
+        let block = self.heap_block(heap.block)?;
         let at = heap.offset.checked_add(offset);
         let fits = (heap.offset.checked_add(heap.len)).is_some_and(|end| end <= block.memory.len)
             && offset

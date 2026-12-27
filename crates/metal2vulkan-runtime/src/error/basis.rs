@@ -15,6 +15,7 @@ impl Refusal {
             Refusal::PlacedAlignment { .. } => RefusalBasis::Ours,
             Refusal::IndirectCommandZeros { .. } => RefusalBasis::Ours,
             Refusal::HeapBufferPlace { .. } => RefusalBasis::MetalMeasured,
+            Refusal::BuffersOnlyBlock { .. } => RefusalBasis::Ours,
             Refusal::ManagedBlockPrivate { .. } => RefusalBasis::MetalDocumented,
             Refusal::ManagedCopyMissing => RefusalBasis::Ours,
             Refusal::ManagedCopyOnUnified => RefusalBasis::Ours,

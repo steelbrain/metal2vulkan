@@ -29,6 +29,7 @@ mod border;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod budget;
 mod buffer_accesses;
+mod buffer_blocks;
 mod buffer_makes;
 mod cache;
 mod capture_replay;
@@ -157,6 +158,7 @@ mod kernel_variants;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod kernels;
 mod large;
+mod large_overs;
 mod last_used;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod late_ends;

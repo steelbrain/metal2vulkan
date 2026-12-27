@@ -94,6 +94,7 @@ rt:Refusal	BufferTooLong	consumer
 rt:Refusal	PlacedBlock	consumer
 rt:Refusal	PlacedAlignment	consumer
 rt:Refusal	IndirectCommandZeros	consumer
+rt:Refusal	BuffersOnlyBlock	consumer
 rt:Refusal	ManagedCopyMissing	consumer
 rt:Refusal	ManagedCopyOnUnified	consumer
 rt:Refusal	ManagedCopyNotPrivate	consumer

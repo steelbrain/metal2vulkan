@@ -5,9 +5,9 @@
 //! floor's choice over the view finds its types and is refused with that choice's refusal where not.
 
 use crate::floor::{
-    choose, creation_extensions, decide, flag_names, limits, vulkan_name, BelowFloor, DriverBug,
-    Features, Group, IndirectCommandForm, IndirectCommandLimits, MemoryTypes, Missing, Queried,
-    ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS,
+    choose, creation_extensions, decide, flag_names, limits, uncompressed, vulkan_name, BelowFloor,
+    DriverBug, Features, Group, IndirectCommandForm, IndirectCommandLimits, MemoryTypes, Missing,
+    Queried, ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS,
     BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, DEPTH_CLIP_CONTROL,
     DEPTH_CLIP_CONTROL_EXTENSIONS, DEVICE_EXTENSIONS, GROUPS, INDIRECT_COMMANDS, INDIRECT_DRAWS,
     INSTANCE_EXTENSIONS, LIST_RESTART, LIST_RESTART_EXTENSIONS, MEMORY_FLAG_NAMES, MESH_EXTENSIONS,
@@ -37,6 +37,44 @@ pub(super) fn memory(types: &[vk::MemoryPropertyFlags]) -> vk::PhysicalDeviceMem
 }
 
 const DEVICE_LOCAL: vk::MemoryPropertyFlags = vk::MemoryPropertyFlags::DEVICE_LOCAL;
+
+/// Under the driver-bug row `AliasCompression` the blocks for buffers alone take the device-local,
+/// host-visible type where it is on the Private type's heap, as on a card whose whole memory the
+/// host reaches, and the Private type where it is on a small heap of its own; without the row, the
+/// Private type on both.
+#[test]
+fn the_buffers_type_is_the_host_visible_one_of_the_private_heap_under_its_row_alone() {
+    use vk::MemoryPropertyFlags as Flags;
+    let ring = Flags::DEVICE_LOCAL | Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
+    let cached = Flags::HOST_VISIBLE | Flags::HOST_COHERENT | Flags::HOST_CACHED;
+    let mut one = memory(&[Flags::empty(), Flags::DEVICE_LOCAL, cached, cached, ring]);
+    one.memory_heap_count = 2;
+    for host in [0, 2, 3] {
+        one.memory_types[host].heap_index = 1;
+    }
+    let mut small = one;
+    small.memory_heap_count = 3;
+    small.memory_types[4].heap_index = 2;
+    for (memory, bugs, want) in [
+        (one, vec![DriverBug::AliasCompression], Some(4)),
+        (small, vec![DriverBug::AliasCompression], None),
+        (one, vec![], None),
+        (one, vec![DriverBug::CaptureReplay], None),
+    ] {
+        let mut device = at_the_floor();
+        device.memory = memory;
+        device.driver_bugs = bugs;
+        let capabilities = decide(&device).expect("the floor");
+        let types = choose(&memory, u32::MAX).expect("every type");
+        assert_eq!(types.private, 1);
+        assert_eq!(
+            uncompressed(&capabilities, types),
+            want,
+            "{:?}",
+            device.driver_bugs
+        );
+    }
+}
 
 /// A device with exactly the floor: Vulkan 1.3.0, the floor's extensions, every required feature,
 /// every limit at its minimum, one queue family with graphics, compute and 36-bit timestamps, the

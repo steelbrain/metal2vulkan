@@ -147,6 +147,7 @@ fn a_capture_s_version_moves_with_what_it_means() {
         opaque_buffer_address: 5,
         opaque_memory_address: 6,
         imported: true,
+        buffers_only: false,
     };
     // The rule that chooses each class's memory type, on a device with one type of each kind and
     // on one whose first cached type is not coherent.
@@ -208,8 +209,15 @@ fn a_capture_s_version_moves_with_what_it_means() {
     );
     let ring = Flags::DEVICE_LOCAL | Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
     let cached = Flags::HOST_VISIBLE | Flags::HOST_CACHED;
+    // The word for buffers alone, which a capture kept before it does not hold, needs no version
+    // of its own while a capture without it means what it did.
+    let fields = format!("{fields:?}");
+    let fields = (fields
+        .strip_suffix(", buffers_only: false }")
+        .map(|kept| format!("{kept} }}")))
+    .unwrap_or(fields);
     let meant = format!(
-        "{fields:?}; unit {ALLOCATION_LEN:#x}, granule {GRANULE:#x}; pool buffer {usage:#x} flags \
+        "{fields}; unit {ALLOCATION_LEN:#x}, granule {GRANULE:#x}; pool buffer {usage:#x} flags \
          {:#x}, memory flags {:#x}; import buffer {usage:#x} flags {:#x}; types {}, {}; \
          {written}",
         POOL_BUFFER.as_raw(),
@@ -314,6 +322,7 @@ pub(crate) mod on_device {
                 opaque_buffer_address: 0,
                 opaque_memory_address: 0,
                 imported: false,
+                buffers_only: false,
             };
             let replayed = replay(&device, capture);
             println!(
@@ -400,6 +409,7 @@ pub(crate) mod on_device {
                     opaque_buffer_address: 0,
                     opaque_memory_address: 0,
                     imported: false,
+                    buffers_only: false,
                 };
                 match replay(&device, capture) {
                     Err(Error::Refused(Refusal::ReplayRange { .. })) => {}
@@ -473,6 +483,7 @@ pub(crate) mod on_device {
                         opaque_buffer_address: 0,
                         opaque_memory_address: 0,
                         imported: false,
+                        buffers_only: false,
                     };
                     let row = (physical.check())
                         .unwrap_or_else(|below| panic!("{name}: {below}"))
@@ -579,6 +590,7 @@ pub(crate) mod on_device {
                 opaque_buffer_address: 0,
                 opaque_memory_address: 0,
                 imported: false,
+                buffers_only: false,
             };
             let replayed = replay(&device, capture);
             println!(
@@ -877,9 +889,11 @@ pub(crate) mod on_device {
                 // Never quiet by the clock, so what the thread does not make is the replays' doing.
                 let clock = core.pool.hold_idle_clock();
                 core.pool.await_internals();
+                // One wholly free unit in each of the pool's stores.
+                let units = core.pool.stores().count();
                 assert_eq!(
                     own_memory(name, &device, &[]),
-                    (2, 1),
+                    (units, 1),
                     "{name}: at the making"
                 );
                 let live = core.spans.live();
@@ -899,6 +913,7 @@ pub(crate) mod on_device {
                     opaque_buffer_address: target.address,
                     opaque_memory_address: target.address,
                     imported: false,
+                    buffers_only: false,
                 };
                 let capture = match core.capture_replay {
                     Ok(()) => capture,
@@ -1009,7 +1024,7 @@ pub(crate) mod on_device {
     const REPLAY_CHILD: &str = "M2V_CAPTURE_REPLAY_CHILD";
 
     /// A capture as its numbers: what a consumer keeps of one across a process's end.
-    pub(crate) fn numbers_of(capture: &BlockCaptureInfo) -> [u64; 8] {
+    pub(crate) fn numbers_of(capture: &BlockCaptureInfo) -> [u64; 9] {
         [
             (capture.class == MemoryClass::Shared).into(),
             capture.alloc_len,
@@ -1019,6 +1034,7 @@ pub(crate) mod on_device {
             capture.opaque_buffer_address,
             capture.opaque_memory_address,
             capture.imported.into(),
+            capture.buffers_only.into(),
         ]
     }
 
@@ -1036,6 +1052,7 @@ pub(crate) mod on_device {
             opaque_buffer_address: next(),
             opaque_memory_address: next(),
             imported: next() == 1,
+            buffers_only: next() == 1,
         }
     }
 

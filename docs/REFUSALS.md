@@ -33,7 +33,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 126 | 126 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 127 | 127 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 28 | 28 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 25 | 25 | 0 | 0 | 0 | 0 | 0 |
 
@@ -46,7 +46,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 41 | 31 | 0 | 0 | 54 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 41 | 31 | 0 | 0 | 55 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 20 | 8 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 23 | 0 | 0 | 0 |
 
@@ -213,6 +213,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `PlacedAlignment` | An indirect command buffer or a visible function table placed at an offset that is not a multiple of the alignment its size call answers... | every device (a public call's own check of its arguments) | `ours`: the runtime's placement rule, a heap buffer's | 1: `crates/metal2vulkan-runtime/src/buffer.rs (object_place)` | `-` |
 | `IndirectCommandZeros` | The zeros of a device's indirect command buffers taken again where they cannot be (`Device::replay_indirect_command_zeros`) | every device (a public call's own check of its arguments) | `ours`: every indirect command buffer of a device names the same zeros, a Private block of 64 KiB | 1: `crates/metal2vulkan-runtime/src/indirect.rs (replay_indirect_command_zeros)` | `-` |
 | `HeapBufferPlace` | A heap buffer whose range leaves its heap (`Device::new_heap_buffer`) | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: a placement heap of 1 MiB answers nil for a 4096-byte buffer at offset 1,047,552 | 1: `crates/metal2vulkan-runtime/src/buffer.rs (new_heap_buffer)` | `-` |
+| `BuffersOnlyBlock` | A heap placed in a block the consumer took for buffers alone (`Device::take_buffer_block`) | every device (a public call's own check of its arguments) | `ours`: the consumer said the block holds no heap; Metal's heaps have no such word | 1: `crates/metal2vulkan-runtime/src/memory.rs (check_heap)` | `-` |
 | `ManagedBlockPrivate` | A Managed buffer whose bytes are in a Private block (`Device::new_managed_buffer`) | every device (a public call's own check of its arguments) | `metal-documented`: a Managed buffer has a CPU-side copy: `MTLBuffer.h` gives its `contents` as "the data pointer of this buffer's shared copy", and `didModifyRange:` names the ranges "the CPU has modified" | 1: `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)` | `-` |
 | `ManagedCopyMissing` | A Managed buffer given no place for its device copy on a device that keeps one, where `Device::has_unified_memory` is false... | every device (a public call's own check of its arguments) | `ours`: Metal keeps a Managed buffer's second copy on a Mac with a discrete GPU; the consumer places it, as it places every buffer | 1: `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)` | `-` |
 | `ManagedCopyOnUnified` | A Managed buffer given a place for a device copy on a device that keeps none, where `Device::has_unified_memory` is true... | every device (a public call's own check of its arguments) | `ours`: on unified memory a Managed buffer is its bytes, as Metal keeps one copy of a Managed buffer on Apple silicon | 1: `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)` | `-` |
@@ -534,6 +535,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::PlacedAlignment`: `crates/metal2vulkan-runtime/src/buffer.rs (object_place)`
 - `rt:Refusal::IndirectCommandZeros`: `crates/metal2vulkan-runtime/src/indirect.rs (replay_indirect_command_zeros)`
 - `rt:Refusal::HeapBufferPlace`: `crates/metal2vulkan-runtime/src/buffer.rs (new_heap_buffer)`
+- `rt:Refusal::BuffersOnlyBlock`: `crates/metal2vulkan-runtime/src/memory.rs (check_heap)`
 - `rt:Refusal::ManagedBlockPrivate`: `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)`
 - `rt:Refusal::ManagedCopyMissing`: `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)`
 - `rt:Refusal::ManagedCopyOnUnified`: `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)`

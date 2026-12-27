@@ -125,7 +125,7 @@ fn ranges_under_load_never_overlap_and_end_whole() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::counters::{Counters, Site};
-    use crate::memory::{GateAt, Memory, Pool, IDLE_AGE_NANOS, IDLE_EVENTS};
+    use crate::memory::{GateAt, Holds, Memory, Pool, IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::places::{Fits, Place, Places, IMAGE_UNIT};
     use crate::tests::blit::on_device::pattern;
     use crate::tests::command::on_device::{
@@ -961,8 +961,11 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let core = device.core();
             let _stocked = stocked(core);
-            // The one wholly free unit, so that each thread's take makes an allocation.
-            let taken = (core.take_memory(MemoryClass::Private, unit, Site::PrivateTake))
+            // The one wholly free unit a texture block can be of, so that each thread's take makes
+            // an allocation.
+            let (class, site) = (MemoryClass::Private, Site::PrivateTake);
+            let taken = (core.pool)
+                .take(core, class, unit, unit, site, Holds::Anything)
                 .unwrap_or_else(|error| panic!("{name}: the free unit: {error}"));
             let place = || {
                 (core.places.place(core, color(unit / 16)))

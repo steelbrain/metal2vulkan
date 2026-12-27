@@ -374,6 +374,34 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "https://github.com/steelbrain/metal2vulkan/issues/105",
     },
+    // NVIDIA's driver: over a large device-local allocation, what is written through a buffer reads
+    // scrambled through a linear image bound over the same bytes, and the other way round. Reported
+    // by a user, not reproduced by us: on an RTX 4070 Ti at 620.85.02, on Linux, over 48 MiB of
+    // ordinary Private memory, a gradient in both directions, one colour from the texture to the
+    // buffer alone, noise never, nor any picture from the buffer to itself, from the texture to
+    // itself, in memory of the host, or of 2048x2048 texels and fewer. On an RTX 2080 at 620.85.02
+    // and an RTX 5080 Laptop GPU at 615.71.09 the repro reads the same pictures right in ordinary
+    // memory. On the RTX 2080 a program of the repro's copies and of shaders reads them wrong, 12.6
+    // million texels in two reads of 12.2 million, in memory made with
+    // `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` (the row `CaptureReplay`): there the
+    // driver's calls to the kernel, read as it makes them, map the memory compressed for the buffer
+    // and not for the image, and every pattern a card's compression takes reads wrong while noise,
+    // which it does not, reads right. That the RTX 4070 Ti's ordinary memory is so mapped is
+    // inferred from its table. Memory of a device-local, host-visible type is never compressed: the
+    // driver allocates it uncompressed, and the open kernel module (580.196.07, 615.71.09 and
+    // 620.85.02, src/nvidia/src/kernel/mem_mgr/virtual_mem.c) maps memory allocated so uncompressed
+    // whatever the mapping asks. On the RTX 2080 the same memory with the capture-replay flag reads
+    // every picture right in it. No property of Vulkan's tells an affected card, so the row covers
+    // every card of the driver from 580, the oldest branch a report of such compression names (the
+    // row above), and is open at the end. There the blocks taken for buffers alone are of that type
+    // where it is on the Private type's heap (`floor::uncompressed`): on the RTX 5080 Laptop GPU
+    // its fills, copies, kernels and vertex reads took the same time within 2.1 % over 128 MiB.
+    DriverBug {
+        bug: DriverBug::AliasCompression,
+        driver: vk::DriverId::NVIDIA_PROPRIETARY,
+        versions: 0x9100_0000..,
+        repro: "crates/metal2vulkan-devtools/examples/alias_compression_repro.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

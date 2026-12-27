@@ -63,7 +63,7 @@
 //! - (o) The end of the last command buffer in flight wakes no thread that sleeps to the quiet time
 //!   already (`Pool::ended`), and the device is quiet at the quiet time from the last end.
 
-use crate::memory::{GateAt, Internal, Loose, Pool, IDLE_AGE_NANOS, QUIET_NANOS};
+use crate::memory::{GateAt, Holds, Internal, Loose, Pool, IDLE_AGE_NANOS, QUIET_NANOS};
 use crate::own_buffer::{OwnBuffer, OwnKind};
 use crate::places::Fits;
 use crate::submit_calls::SubmitCalls;
@@ -1161,7 +1161,8 @@ fn at_miss(class: MemoryClass, site: crate::counters::Site, len: u64, stop: bool
             align: 1 << 16,
             depth_stencil: false,
         });
-        let take = || pool.take(core, class, len, u64::MAX, site, image);
+        let holds = image.map_or(Holds::Anything, Holds::Images);
+        let take = || pool.take(core, class, len, u64::MAX, site, holds);
         let first = take().expect("the block to give back");
         let before = device.counters().metrics();
         let (arrived, at_gate) = mpsc::channel();

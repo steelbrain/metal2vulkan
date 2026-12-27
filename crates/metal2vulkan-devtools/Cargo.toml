@@ -29,6 +29,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 # (`examples/pipeline_library_repro/`, `examples/linear_pitch_repro/`,
 # `examples/capture_replay_repro/`, `examples/multisample_stencil_copy_repro.rs`,
 # `examples/multisample_format_copy_repro.rs`, `examples/plane_resolve_repro.rs`,
+# `examples/alias_compression_repro.rs`,
 # `examples/wrong_pages_repro/`,
 # `examples/input_attachment_layer_repro.rs`, `examples/raster_order_repro.rs`, on Android too, `examples/indirect_patch_instances_repro.rs`,
 # on macOS too, and `examples/drawless_resolve_repro.rs` on all four platforms) use Vulkan's types
@@ -137,3 +138,10 @@ name = "indirect_patch_instances_repro"
 # with a separate image resolve for comparison.
 [[example]]
 name = "drawless_resolve_repro"
+
+# A program, for the driver-bug table's row of buffers and linear images over one memory
+# (`metal2vulkan-runtime/src/driver_bugs.rs`, its `repro`): a minimal repro of a driver that reads one
+# of the two as compressed and the other not, with no shader and no part of this repository in it.
+# Linux and Windows; elsewhere it says so and exits.
+[[example]]
+name = "alias_compression_repro"

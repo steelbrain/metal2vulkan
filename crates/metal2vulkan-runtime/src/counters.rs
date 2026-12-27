@@ -3483,6 +3483,20 @@ counted! {
     /// copies in [`over`](Self::over) of [`OverCause::HostMemoryRestore`]. No
     /// Metal counterpart: Metal's texture over a no-copy buffer is its bytes, with no move.
     textures_in_place_over_imports: u64 = TexturesInPlaceOverImports,
+    /// Of [`textures_over_compressible_memory`](Self::textures_over_compressible_memory), those on
+    /// a device with no memory type for buffers alone: its device-local, host-visible type is of a
+    /// small heap of its own (a card or a system without resizable BAR), so no Private block of the
+    /// device is kept from the fault. No Metal counterpart.
+    textures_over_compressible_no_type: u64 = TexturesOverCompressibleNoType,
+    /// Of [`textures_over_compressible_memory`](Self::textures_over_compressible_memory), and not of
+    /// [`textures_over_compressible_no_type`](Self::textures_over_compressible_no_type), those over
+    /// a buffer placed in a heap ([`Device::new_heap_buffer`](crate::Device::new_heap_buffer)),
+    /// whose block may hold optimal images and so takes the Private type. No Metal counterpart.
+    textures_over_compressible_heap: u64 = TexturesOverCompressibleHeap,
+    /// Of [`textures_over_compressible_memory`](Self::textures_over_compressible_memory), the rest:
+    /// over a buffer in a Private block taken without the word for buffers alone
+    /// ([`Device::take_block`](crate::Device::take_block)). No Metal counterpart.
+    textures_over_compressible_block: u64 = TexturesOverCompressibleBlock,
     /// Contents lowered for a 4:2:2 texture (`GBGR422`, `BGRG422`): a compute or render state's
     /// content made at the first dispatch or draw that binds one at a slot its functions read, or
     /// that may reach one through a handle while one lives on the device
@@ -4050,6 +4064,21 @@ impl Metrics {
     /// [`over_by_cause`](Self::over_by_cause).
     pub const fn over(&self, cause: OverCause) -> OverCopies {
         self.over_by_cause[cause.index()]
+    }
+
+    /// Textures over a buffer made in place in Private memory that the device's driver may keep
+    /// compressed under the image and not under the buffer, or the other way, each counted at its
+    /// making: their texels may read scrambled. Counted only where the driver-bug row
+    /// [`DriverBug::AliasCompression`](crate::floor::DriverBug::AliasCompression) applies, 0 on every other
+    /// device, each under one cause, the first that holds, in this order:
+    /// [`textures_over_compressible_no_type`](Self::textures_over_compressible_no_type),
+    /// [`textures_over_compressible_heap`](Self::textures_over_compressible_heap) and
+    /// [`textures_over_compressible_block`](Self::textures_over_compressible_block), whose sum it
+    /// is.
+    pub const fn textures_over_compressible_memory(&self) -> u64 {
+        self.textures_over_compressible_no_type
+            + self.textures_over_compressible_heap
+            + self.textures_over_compressible_block
     }
 }
 

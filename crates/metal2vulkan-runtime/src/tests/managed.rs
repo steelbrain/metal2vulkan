@@ -274,7 +274,8 @@ pub(crate) mod on_device {
 
     /// [`Device::new_managed_buffer`] of `length` bytes at `offset` in Shared block `bytes`, placed
     /// as a consumer places it: its device copy, where the device keeps one, at the start of a
-    /// Private block taken for it, which the buffer holds once the handle here is gone.
+    /// Private block taken for it, one for buffers alone, which the buffer holds once the handle
+    /// here is gone.
     pub(crate) fn new_managed(
         device: &Device,
         bytes: BlockId,
@@ -285,7 +286,7 @@ pub(crate) mod on_device {
         if device.has_unified_memory() {
             return device.new_managed_buffer((bytes, offset), None, length, copied);
         }
-        let copy = device.take_block(MemoryClass::Private, length)?;
+        let copy = device.take_buffer_block(MemoryClass::Private, length)?;
         device.new_managed_buffer((bytes, offset), Some((copy.id, 0)), length, copied)
     }
 
