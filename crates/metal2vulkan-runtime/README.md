@@ -12059,13 +12059,21 @@ read after earlier draws alone (Known gaps of render encoders).
 
 On a device with the feedback loop that lists `VK_EXT_shader_tile_image`, reports its colour read
 feature and reports `shaderTileImageCoherentReadAccelerated` (that device's preference for
-coherent tile-image reads), device creation enables the extension and the feature
+coherent tile-image reads), and whose driver is not one of the driver-bug row
+`floor::DriverBug::ShaderTileImageColorRead`, device creation enables the extension and the feature
 (`floor::Capabilities::tile_image_color_read`), and a fragment function's colour read takes the
 attachment's tile image (Render encoders, "In place through tile images"); a device without one
-of them, or without the loop, enables neither and reads as above. Neither
+of them, without the loop, or matching that row enables neither and reads as above. Neither
 `shaderTileImageReadFromHelperInvocation` nor `shaderTileImageReadSampleFromPixelRateInvocation`
 chooses anything: every such read notes its helper invocations alike, and a multisampled read is
 per sample.
+
+The row (`src/driver_bugs.rs`) holds ARM's proprietary Mali driver (`VK_DRIVER_ID_ARM_PROPRIETARY`)
+at every version. Measured on a Mali-G720 MC7 (MediaTek Dimensity 8400-Ultra, Android 17) at
+v1.r49p1 (`0x0c401000`), `OpColorAttachmentReadEXT` silently corrupted colour reads across multiple
+attachment formats both with a shared `VkPipelineCache` and with `VK_NULL_HANDLE` once earlier
+pipelines and images were destroyed. Other versions are unmeasured and no fixed driver is known;
+Mesa's PanVK has an ID of its own and no row. `floor::Capabilities::driver_bugs` names the row.
 
 | Tile-image query | Structure | Used for |
 |---|---|---|

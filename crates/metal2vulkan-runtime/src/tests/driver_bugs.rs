@@ -46,6 +46,10 @@ const MESA_KOSMICKRISP: vk::DriverId = vk::DriverId::from_raw(28);
 /// there, measured at 580.196.07), and at 615.71.09, the first version measured right, where it ends.
 const NVIDIA_COMPRESSED: std::ops::Range<u32> = nvidia(580, 178, 4)..nvidia(615, 71, 9);
 
+/// ARM Mali's proprietary driver v1.r49p1 (`0x0c401000`), where the shader tile-image colour read
+/// corruption was measured on a Mali-G720 MC7.
+const ARM_MALI_R49P1: u32 = 0x0c40_1000;
+
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
 /// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
@@ -54,8 +58,9 @@ const NVIDIA_COMPRESSED: std::ops::Range<u32> = nvidia(580, 178, 4)..nvidia(615,
 /// [`INTEL_101_2140`] on, and the wrong pages row in [`INTEL_LEGACY`] alone; the raster-order
 /// writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each at every
 /// version, and the input attachment reads row on Qualcomm's from [`QUALCOMM_512_800_64`] and the
-/// drawless resolve row from [`QUALCOMM_512_842_3`]; and the layered input reads row on lavapipe at
-/// every version.
+/// drawless resolve row from [`QUALCOMM_512_842_3`]; the layered input reads row on lavapipe at
+/// every version; and the shader tile-image colour read row on ARM's proprietary driver at every
+/// version.
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     match driver {
         vk::DriverId::NVIDIA_PROPRIETARY if NVIDIA_COMPRESSED.contains(&version) => &[
@@ -97,6 +102,7 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
         vk::DriverId::QUALCOMM_PROPRIETARY => &[DriverBug::RasterOrderWrites],
         MESA_KOSMICKRISP => &[DriverBug::IndirectPatchInstances],
         vk::DriverId::MESA_LLVMPIPE => &[DriverBug::LayeredInputReads],
+        vk::DriverId::ARM_PROPRIETARY => &[DriverBug::ShaderTileImageColorRead],
         _ => &[],
     }
 }
@@ -129,6 +135,9 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// it was reported, and at 580.196.07, where it was measured, and not at 615.71.09, 620.70.06 or
 /// 620.85.02 or past them, the first and the last of which read right, nor below 580.178.04; and
 /// to no other driver ID.
+/// The shader tile-image colour read row applies to ARM's proprietary driver at v1.r49p1
+/// (`0x0c401000`), where cross-format tile reads corrupted output, and at every version below and
+/// past it, and not to PanVK's ID, which drives the same GPUs.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -171,6 +180,9 @@ fn each_row_applies_to_its_own_driver_alone() {
         QUALCOMM_512_842_3 - 1,
         QUALCOMM_512_842_3,
         QUALCOMM_512_842_3 + 1,
+        ARM_MALI_R49P1 - 1,
+        ARM_MALI_R49P1,
+        ARM_MALI_R49P1 + 1,
         u32::MAX,
     ];
     let named = [
@@ -178,6 +190,7 @@ fn each_row_applies_to_its_own_driver_alone() {
         vk::DriverId::MESA_RADV,
         vk::DriverId::AMD_PROPRIETARY,
         vk::DriverId::NVIDIA_PROPRIETARY,
+        vk::DriverId::ARM_PROPRIETARY,
     ];
     for version in versions {
         for driver in named
@@ -264,7 +277,9 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// compression row on NVIDIA's from 580.178.04 to below 615.71.09, the raster-order writes row where it names Qualcomm's, the input attachment reads row there from 512.800.64,
 /// the drawless resolve row there from 512.842.3, the indirect
 /// patch instances row where it names KosmicKrisp, the layered input reads row where it names
-/// lavapipe, and no row elsewhere. Its capabilities line is printed, for the leg's log.
+/// lavapipe, the shader tile-image colour read row and no tile-image colour reads where it names
+/// ARM's proprietary driver, and no row elsewhere. Its capabilities line is printed, for the leg's
+/// log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
@@ -304,6 +319,13 @@ fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
             !(capabilities.driver_bugs.contains(&DriverBug::CaptureReplay)
                 && capabilities.buffer_device_address_capture_replay),
             "{name}: memory made for capture and replay on a driver of its row"
+        );
+        assert!(
+            !(capabilities
+                .driver_bugs
+                .contains(&DriverBug::ShaderTileImageColorRead)
+                && capabilities.tile_image_color_read),
+            "{name}: tile-image colour reads enabled on a driver of its row"
         );
     }
 }
