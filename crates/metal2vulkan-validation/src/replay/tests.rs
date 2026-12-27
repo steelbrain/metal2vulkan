@@ -1452,31 +1452,46 @@ fn word_at(
     w.call("m2v.write", target, 0, &[Value::Uint(offset), data], &[])
 }
 
-/// Command buffer `made` of queue #2, whose compute encoder `made + 1` binds `buffers` at slots 0
-/// on, at offset 12, and dispatches `state`; committed.
+/// Command buffer `made` of queue #2, whose compute encoder `made + 1` runs each of `turns`: binds
+/// its buffers at slots 0 on, at offset 12, and dispatches its pipeline state; committed.
+fn dispatched_in_turn(
+    w: &mut StreamWriter<File>,
+    made: u64,
+    turns: &[(u64, &[u64])],
+) -> std::io::Result<()> {
+    w.call("commandBuffer", 2, made, &[], &[])?;
+    w.call("computeCommandEncoder", made, made + 1, &[], &[])?;
+    let one = map(&[
+        ("width", Value::Uint(1)),
+        ("height", Value::Uint(1)),
+        ("depth", Value::Uint(1)),
+    ]);
+    let mut set = 0;
+    for &(state, buffers) in turns {
+        if state != set {
+            let state = [Value::Object(state)];
+            w.call("setComputePipelineState:", made + 1, 0, &state, &[])?;
+        }
+        set = state;
+        for (index, &buffer) in (0..).zip(buffers) {
+            let bind = [Value::Object(buffer), Value::Uint(12), Value::Uint(index)];
+            w.call("setBuffer:offset:atIndex:", made + 1, 0, &bind, &[])?;
+        }
+        let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
+        w.call(dispatch, made + 1, 0, &[one.clone(), one.clone()], &[])?;
+    }
+    w.call("endEncoding", made + 1, 0, &[], &[])?;
+    w.call("commit", made, 0, &[], &[])
+}
+
+/// [`dispatched_in_turn`] of one turn.
 fn dispatched(
     w: &mut StreamWriter<File>,
     made: u64,
     state: u64,
     buffers: &[u64],
 ) -> std::io::Result<()> {
-    w.call("commandBuffer", 2, made, &[], &[])?;
-    w.call("computeCommandEncoder", made, made + 1, &[], &[])?;
-    let state = [Value::Object(state)];
-    w.call("setComputePipelineState:", made + 1, 0, &state, &[])?;
-    for (index, &buffer) in (0..).zip(buffers) {
-        let bind = [Value::Object(buffer), Value::Uint(12), Value::Uint(index)];
-        w.call("setBuffer:offset:atIndex:", made + 1, 0, &bind, &[])?;
-    }
-    let one = map(&[
-        ("width", Value::Uint(1)),
-        ("height", Value::Uint(1)),
-        ("depth", Value::Uint(1)),
-    ]);
-    let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
-    w.call(dispatch, made + 1, 0, &[one.clone(), one], &[])?;
-    w.call("endEncoding", made + 1, 0, &[], &[])?;
-    w.call("commit", made, 0, &[], &[])
+    dispatched_in_turn(w, made, &[(state, buffers)])
 }
 
 /// What a play of `inside` ([`with_a_noted_buffer`]) wrote: each word's target, offset and value.
@@ -1632,6 +1647,15 @@ fn a_word_moves_before_a_command_may_hand_it_on() {
         let expected = [first, moved];
         let expected = &expected[..1 + usize::from(moves)];
         assert_eq!(writes, expected, "state #{state} over {buffers:?}");
+    }
+    // Two turns of one encoder: a state that writes a buffer after one that does not, and the same
+    // state again over another buffer.
+    for before in [(7, &[4][..]), (8, &[5])] {
+        let (writes, _) = words_written(&[20], |w| {
+            word_at(w, 4, 16, BLOCK + 0x10)?;
+            dispatched_in_turn(w, 20, &[before, (8, &[4])])
+        });
+        assert_eq!(writes, [first, moved], "after {before:?}");
     }
     // Bound at 12: word 8 lies half before it, word 0 whole.
     for (at, moves) in [(0, false), (8, true)] {

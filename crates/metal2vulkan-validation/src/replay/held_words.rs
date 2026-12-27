@@ -50,8 +50,7 @@ pub(super) struct HeldWords {
     words: BTreeMap<u64, Word>,
     /// The recorded range of each object a word was remembered in.
     targets: HashMap<u64, Range<u64>>,
-    /// Each open encoder's command buffer and pipeline state (0 for none).
-    encoders: HashMap<u64, (u64, u64)>,
+    encoders: HashMap<u64, Encoder>,
     /// What each live pipeline state drawn or dispatched may write (`Backend::writer`).
     writers: HashMap<u64, Option<Windows>>,
     /// For each command buffer not yet committed, the recorded ranges whose words move before it.
@@ -60,26 +59,35 @@ pub(super) struct HeldWords {
     at_once: BTreeMap<u64, u64>,
 }
 
+/// An open encoder.
+#[derive(Clone, Copy, Default)]
+struct Encoder {
+    command_buffer: u64,
+    /// Its pipeline state, 0 for none.
+    state: u64,
+    /// Whether that state is known to write no buffer: its draws and dispatches ask no further.
+    reads_alone: bool,
+}
+
 /// The whole address space, for a command whose reach nothing says.
 const EVERYWHERE: Range<u64> = 0..u64::MAX;
 
 /// Whether the buffers `selector` names keep their remembered words: what it does reads none as an
-/// address and writes none, or a draw or dispatch that follows says what it does.
+/// address and writes none, or a draw or dispatch that follows says what it does. A draw or
+/// dispatch itself is asked before.
 fn leaves_words(selector: &str) -> bool {
-    const STARTS: [&str; 10] = [
+    const STARTS: [&str; 8] = [
         "setBuffer",
         "setVertexBuffer",
         "setFragmentBuffer",
         "setTessellationFactorBuffer:",
-        "draw",
-        "dispatch",
         "use",
         "memoryBarrier",
         "synchronizeResource:",
         "m2v.newBufferInBlock:",
     ];
-    let to_texture = selector.starts_with("copyFromBuffer:") && selector.contains("toTexture:");
-    to_texture || STARTS.iter().any(|start| selector.starts_with(start))
+    STARTS.iter().any(|start| selector.starts_with(start))
+        || selector.starts_with("copyFromBuffer:") && selector.contains("toTexture:")
 }
 
 impl HeldWords {
@@ -173,25 +181,27 @@ impl HeldWords {
             let range = addresses.range(call.receiver);
             return range.map_or(Vec::new(), |range| self.at_once_from_now(range));
         }
-        if call.result != 0 && selector.contains("ommandEncoder") {
-            // A parallel encoder's are its command buffer's.
-            let parent = self.encoders.get(&call.receiver);
-            let command_buffer = parent.map_or(call.receiver, |&(of, _)| of);
-            self.encoders.insert(call.result, (command_buffer, 0));
+        if let "setRenderPipelineState:" | "setComputePipelineState:" = selector {
+            if let Some(encoder) = self.encoders.get_mut(&call.receiver) {
+                encoder.state = call.args.first().and_then(Value::as_object).unwrap_or(0);
+                encoder.reads_alone = false;
+                return Vec::new();
+            }
         }
-        let encoder = self.encoders.get_mut(&call.receiver);
-        if let (Some((_, state)), "setRenderPipelineState:" | "setComputePipelineState:") =
-            (encoder, selector)
-        {
-            *state = call.args.first().and_then(Value::as_object).unwrap_or(0);
-            return Vec::new();
-        }
-        let encoder = self.encoders.get(&call.receiver).copied();
-        if let (Some((command_buffer, state)), true) = (
-            encoder,
-            selector.starts_with("draw") || selector.starts_with("dispatch"),
-        ) {
+        if selector.starts_with("draw") || selector.starts_with("dispatch") {
+            let Some(encoder) = self.encoders.get_mut(&call.receiver) else {
+                return Vec::new();
+            };
+            if encoder.reads_alone {
+                return Vec::new();
+            }
+            let Encoder {
+                command_buffer,
+                state,
+                ..
+            } = *encoder;
             let writer = self.writers.entry(state).or_insert_with(|| writer(state));
+            encoder.reads_alone = writer.is_none();
             if let Some(windows) = writer {
                 let bound = binds.buffers(call.receiver);
                 let bound = bound.filter_map(|(slot, buffer, offset)| {
@@ -214,21 +224,30 @@ impl HeldWords {
             }
             return Vec::new();
         }
-        if selector == "endEncoding" {
-            self.encoders.remove(&call.receiver);
-        }
         if leaves_words(selector) {
             return Vec::new();
+        }
+        if selector == "endEncoding" {
+            self.encoders.remove(&call.receiver);
+            return Vec::new();
+        }
+        if call.result != 0 && selector.contains("ommandEncoder") {
+            // A parallel encoder's are its command buffer's.
+            let parent = self.encoders.get(&call.receiver);
+            let encoder = Encoder {
+                command_buffer: parent.map_or(call.receiver, |parent| parent.command_buffer),
+                ..Encoder::default()
+            };
+            self.encoders.insert(call.result, encoder);
         }
         let mut named = Vec::new();
         super::covers::named(&call.args, &mut named);
         let ranges = named.iter().filter_map(|&object| addresses.range(object));
-        match encoder {
-            Some((command_buffer, _))
-                if selector.starts_with("copy") || selector.starts_with("fill") =>
-            {
+        let copies = selector.starts_with("copy") || selector.starts_with("fill");
+        match self.encoders.get(&call.receiver).filter(|_| copies) {
+            Some(encoder) => {
                 self.reached
-                    .entry(command_buffer)
+                    .entry(encoder.command_buffer)
                     .or_default()
                     .extend(ranges);
                 Vec::new()
