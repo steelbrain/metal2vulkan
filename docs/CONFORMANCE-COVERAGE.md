@@ -29,16 +29,16 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 764 |
+| implemented Metal items | 772 |
 | of those, unreachable: `objc2-metal` binds no name for them | 0 |
-| so reachable by some case | 764 |
-| of the reachable, exercised by the suite's Metal leg | 764 |
+| so reachable by some case | 772 |
+| of the reachable, exercised by the suite's Metal leg | 772 |
 | of the reachable, not exercised | 0 |
 | share of the reachable exercised | 100% |
-| of those exercised, compared: our side answers some case of a family that reaches it | 762 |
+| of those exercised, compared: our side answers some case of a family that reaches it | 770 |
 | of those exercised, recorded and refused by our side in every such case | 2 |
-| of those exercised, no case reaching it loosens anything | 326 |
-| of those exercised, a case reaching it loosens some site | 438 |
+| of those exercised, no case reaching it loosens anything | 328 |
+| of those exercised, a case reaching it loosens some site | 444 |
 | case modules | 455 |
 | committed recordings | 3633 |
 | of those, our side answers nothing of the case on any venue | 150 |
@@ -265,9 +265,9 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLFunctionReflection` | 3 | 0 | 3 | 0 | `api_probes`, `metadata_answers`, `program_scope_answers`, `reflection_answers` |
 | `MTLHeap` | 2 | 0 | 2 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_slices`, `argument_turns`… |
 | `MTLIndirectCommandBuffer` | 6 | 0 | 6 | 0 | `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectCommandBufferDescriptor` | 9 | 0 | 9 | 0 | `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
+| `MTLIndirectCommandBufferDescriptor` | 12 | 0 | 12 | 0 | `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
 | `MTLIndirectComputeCommand` | 12 | 0 | 12 | 0 | `asked_again`, `bindings_by_lot`, `blit_indirect_commands`, `encoded_command_forms`… |
-| `MTLIndirectRenderCommand` | 12 | 0 | 12 | 0 | `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `command_frames`… |
+| `MTLIndirectRenderCommand` | 17 | 0 | 17 | 0 | `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `command_frames`… |
 | `MTLLibrary` | 10 | 0 | 10 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
 | `MTLLinkedFunctions` | 6 | 0 | 6 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `asked_again`… |
 | `MTLMeshRenderPipelineDescriptor` | 25 | 0 | 25 | 0 | `binary_archives`, `command_pipelines`, `counted_limits`, `device_counts`… |
@@ -346,8 +346,8 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | `MTLFunctionDescriptor.h` | 4 | 4 | 0 |
 | `MTLFunctionHandle.h` | 1 | 1 | 0 |
 | `MTLHeap.h` | 2 | 2 | 0 |
-| `MTLIndirectCommandBuffer.h` | 15 | 15 | 0 |
-| `MTLIndirectCommandEncoder.h` | 24 | 24 | 0 |
+| `MTLIndirectCommandBuffer.h` | 18 | 18 | 0 |
+| `MTLIndirectCommandEncoder.h` | 29 | 29 | 0 |
 | `MTLLibrary.h` | 40 | 40 | 0 |
 | `MTLLinkedFunctions.h` | 6 | 6 | 0 |
 | `MTLPipeline.h` | 5 | 5 | 0 |
@@ -416,7 +416,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `argument_encoders` | 5 | 5 | 0 | every field | 65 |
 | `argument_slices` | 1 | 1 | 0 | every field | 118 |
 | `argument_turns` | 7 | 7 | 0 | every field | 200 |
-| `asked_again` | 5 | 5 | 1 | every field | 223 |
+| `asked_again` | 5 | 5 | 1 | every field | 226 |
 | `asked_more` | 1 | 1 | 0 | every field | 166 |
 | `asked_once` | 6 | 6 | 0 | every field | 183 |
 | `astc_textures` | 42 | 42 | 0 | 1 tolerance(s): `Degradation` | 53 |
@@ -430,12 +430,12 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `bicubic_samples` | 4 | 4 | 0 | every field | 233 |
 | `bicubic_texel_classes` | 1 | 1 | 0 | every field | 40 |
 | `binary_archives` | 6 | 6 | 6 | nothing | 98 |
-| `bindings_by_lot` | 4 | 4 | 0 | every field | 340 |
+| `bindings_by_lot` | 4 | 4 | 0 | every field | 343 |
 | `blend_interactions` | 4 | 4 | 0 | every field | 211 |
 | `blend_sweeps` | 12 | 12 | 0 | every field | 211 |
-| `blit_draw_commands` | 1 | 1 | 0 | every field | 229 |
+| `blit_draw_commands` | 1 | 1 | 0 | every field | 232 |
 | `blit_encoder_commands` | 16 | 16 | 0 | every field | 127 |
-| `blit_indirect_commands` | 3 | 3 | 0 | every field | 142 |
+| `blit_indirect_commands` | 3 | 3 | 0 | every field | 145 |
 | `block_writes_only` | 1 | 1 | 0 | every field | 48 |
 | `border_swizzles` | 8 | 8 | 0 | every field | 71 |
 | `buffer_bind_off_alignment` | 1 | 1 | 0 | every field | 102 |
@@ -457,7 +457,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `color_write_masks` | 5 | 5 | 0 | every field | 208 |
 | `command_buffer_errors` | 2 | 2 | 0 | every field | 114 |
 | `command_buffer_facts` | 1 | 1 | 0 | every field | 27 |
-| `command_frames` | 6 | 6 | 0 | every field | 107 |
+| `command_frames` | 6 | 6 | 0 | every field | 110 |
 | `command_pipelines` | 2 | 2 | 0 | every field | 105 |
 | `command_queues` | 1 | 1 | 0 | every field | 7 |
 | `compositor_frames` | 6 | 6 | 0 | every field | 205 |
@@ -495,10 +495,10 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `depth_stencil_space` | 8 | 8 | 0 | every field | 229 |
 | `depth_texel_reads` | 1 | 1 | 0 | every field | 58 |
 | `descriptor_array_writes` | 1 | 1 | 0 | every field | 210 |
-| `device_counts` | 9 | 9 | 0 | every field | 281 |
+| `device_counts` | 9 | 9 | 0 | every field | 284 |
 | `device_queries` | 6 | 6 | 3 | every field | 6 |
 | `discard_hoist` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 230 |
-| `draw_facts` | 14 | 14 | 0 | every field | 260 |
+| `draw_facts` | 14 | 14 | 0 | every field | 263 |
 | `draw_offsets` | 1 | 1 | 0 | every field | 166 |
 | `draw_state_changes` | 1 | 1 | 0 | every field | 232 |
 | `drawn_by_lot` | 5 | 5 | 0 | every field | 128 |
@@ -510,7 +510,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `dynamic_libraries` | 3 | 3 | 0 | every field | 78 |
 | `edge_functions` | 5 | 5 | 0 | every field | 38 |
 | `empty_command_buffers` | 1 | 1 | 0 | every field | 25 |
-| `encoded_command_forms` | 4 | 4 | 1 | every field | 273 |
+| `encoded_command_forms` | 4 | 4 | 1 | every field | 276 |
 | `encoder_defaults` | 1 | 1 | 0 | every field | 230 |
 | `encoders_by_lot` | 1 | 1 | 0 | every field | 241 |
 | `etc_textures` | 10 | 10 | 0 | every field | 53 |
@@ -530,14 +530,14 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `extended_swizzles` | 15 | 15 | 0 | every field | 68 |
 | `failed_stencil_tests` | 2 | 2 | 0 | 1 tolerance(s): `AcceptedDifference` | 223 |
 | `fence_orders` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 33 |
-| `fetch_commands` | 1 | 1 | 0 | every field | 227 |
+| `fetch_commands` | 1 | 1 | 0 | every field | 230 |
 | `fetch_ordered` | 6 | 6 | 0 | every field | 210 |
 | `fixture_draws` | 188 | 188 | 0 | 1 tolerance(s): `Degradation` | 328 |
 | `fixture_programs` | 165 | 165 | 0 | every field | 191 |
 | `fold_frames` | 5 | 5 | 0 | every field | 89 |
 | `format_copies` | 16 | 16 | 14 | every field | 110 |
 | `format_footprints` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 20 |
-| `forms_some_devices_refuse` | 9 | 9 | 1 | every field | 243 |
+| `forms_some_devices_refuse` | 9 | 9 | 1 | every field | 246 |
 | `fragment_imageblock_reflection` | 1 | 1 | 0 | every field | 81 |
 | `frame_chains` | 1 | 1 | 0 | every field | 237 |
 | `frame_queues` | 8 | 8 | 0 | every field | 208 |
@@ -575,17 +575,17 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `imageblock_sizes` | 1 | 1 | 0 | every field | 101 |
 | `imageblock_slice_past_grid` | 1 | 1 | 0 | every field | 107 |
 | `imageblock_slices` | 1 | 1 | 0 | every field | 116 |
-| `indirect_command_changes` | 10 | 10 | 0 | every field | 269 |
-| `indirect_command_depth` | 6 | 6 | 0 | every field | 267 |
-| `indirect_command_states` | 3 | 3 | 0 | every field | 250 |
-| `indirect_commands` | 9 | 9 | 0 | every field | 281 |
+| `indirect_command_changes` | 10 | 10 | 0 | every field | 272 |
+| `indirect_command_depth` | 6 | 6 | 0 | every field | 270 |
+| `indirect_command_states` | 3 | 3 | 0 | every field | 253 |
+| `indirect_commands` | 9 | 9 | 0 | every field | 287 |
 | `indirect_private_types` | 1 | 0 | 0 | every field | 0 |
 | `indirect_ranges` | 28 | 28 | 0 | every field | 115 |
 | `int_attributes` | 1 | 1 | 0 | every field | 198 |
 | `integer_color_outputs` | 2 | 2 | 0 | every field | 209 |
 | `integer_storage_writes` | 2 | 2 | 0 | every field | 40 |
-| `kernel_encoded_commands` | 18 | 18 | 4 | every field | 319 |
-| `kernel_encoded_dispatches` | 3 | 3 | 0 | every field | 144 |
+| `kernel_encoded_commands` | 18 | 18 | 4 | every field | 322 |
+| `kernel_encoded_dispatches` | 3 | 3 | 0 | every field | 147 |
 | `kernel_words` | 19 | 19 | 0 | every field | 55 |
 | `late_aspect_stores` | 1 | 1 | 0 | every field | 229 |
 | `layered_attachment_reads` | 4 | 4 | 0 | every field | 214 |
@@ -610,7 +610,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `memory_probes` | 10 | 10 | 0 | every field | 145 |
 | `mesh_barriers` | 2 | 2 | 0 | every field | 70 |
 | `mesh_clip_distances` | 1 | 1 | 0 | every field | 134 |
-| `mesh_commands` | 2 | 2 | 0 | 1 tolerance(s): `AcceptedDifference` | 77 |
+| `mesh_commands` | 2 | 2 | 0 | 1 tolerance(s): `AcceptedDifference` | 83 |
 | `mesh_depth_bias` | 1 | 1 | 0 | every field | 157 |
 | `mesh_draws` | 6 | 6 | 0 | every field | 68 |
 | `mesh_frames` | 4 | 4 | 0 | every field | 101 |
@@ -644,10 +644,10 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `opencl_functions` | 24 | 24 | 0 | 1 tolerance(s): `AcceptedDifference` | 108 |
 | `opencl_kernels` | 4 | 4 | 0 | every field | 142 |
 | `opencl_types` | 3 | 3 | 0 | every field | 79 |
-| `option_pairs` | 20 | 20 | 0 | every field | 331 |
+| `option_pairs` | 20 | 20 | 0 | every field | 334 |
 | `order_probes` | 12 | 12 | 0 | every field | 164 |
 | `own_color_types` | 1 | 1 | 0 | every field | 205 |
-| `own_target_reads` | 4 | 4 | 0 | every field | 241 |
+| `own_target_reads` | 4 | 4 | 0 | every field | 244 |
 | `padded_blends` | 17 | 17 | 0 | every field | 210 |
 | `padded_plane_handles` | 3 | 3 | 0 | every field | 250 |
 | `pass_attachment_pairs` | 2 | 2 | 0 | every field | 210 |
@@ -676,7 +676,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `plane_textures` | 3 | 3 | 0 | every field | 219 |
 | `primitive_places` | 2 | 2 | 0 | every field | 210 |
 | `primitive_type_crossings` | 1 | 1 | 0 | every field | 209 |
-| `private_render_state` | 13 | 13 | 0 | every field | 278 |
+| `private_render_state` | 13 | 13 | 0 | every field | 281 |
 | `program_probes` | 11 | 11 | 0 | every field | 199 |
 | `program_scope_answers` | 4 | 4 | 0 | every field | 168 |
 | `programs` | 370 | 370 | 0 | 1 tolerance(s): `any_notice` | 337 |
@@ -740,7 +740,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `seldom_words` | 3 | 3 | 0 | every field | 223 |
 | `self_pointing_structs` | 9 | 9 | 0 | every field | 109 |
 | `shader_calls` | 2 | 2 | 0 | every field | 128 |
-| `shader_command_encoders` | 5 | 5 | 2 | every field | 283 |
+| `shader_command_encoders` | 5 | 5 | 2 | every field | 286 |
 | `shader_handles` | 18 | 18 | 0 | every field | 128 |
 | `shader_linked` | 4 | 4 | 0 | every field | 128 |
 | `shader_meshes` | 7 | 7 | 0 | every field | 174 |
@@ -760,7 +760,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `sparse_read_through` | 1 | 1 | 0 | every field | 50 |
 | `sparse_status` | 1 | 1 | 0 | every field | 50 |
 | `sparse_tiles` | 4 | 4 | 4 | nothing | 2 |
-| `split_passes` | 1 | 1 | 0 | every field | 231 |
+| `split_passes` | 1 | 1 | 0 | every field | 234 |
 | `srgb_fetch` | 2 | 2 | 0 | every field | 225 |
 | `srgb_storage_fragment_writes` | 1 | 1 | 0 | every field | 215 |
 | `srgb_storage_writes` | 1 | 1 | 0 | every field | 48 |
@@ -1343,6 +1343,9 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `maxFragmentBufferBindCount` | yes | 23: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… | 188 |
 | `maxKernelBufferBindCount` | yes | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… | 148 |
 | `maxKernelThreadgroupMemoryBindCount` | yes | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… | 148 |
+| `maxObjectBufferBindCount` | yes | 22: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… | 150 |
+| `maxMeshBufferBindCount` | yes | 22: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… | 150 |
+| `maxObjectThreadgroupMemoryBindCount` | yes | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… | 148 |
 | `supportDynamicAttributeStride` | yes | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… | 148 |
 
 ### `MTLIndirectComputeCommand`
@@ -1375,6 +1378,11 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:` | yes | `indirect_command_depth`, `indirect_ranges` | 34 |
 | `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` | yes | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `command_frames`… | 162 |
 | `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:` | yes | `bindings_by_lot`, `draw_facts`, `indirect_commands`, `indirect_ranges`, `kernel_encoded_commands`, `private_render_state`, `shader_command_encoders` | 91 |
+| `setObjectThreadgroupMemoryLength:atIndex:` | yes | `indirect_commands` | 9 |
+| `setObjectBuffer:offset:atIndex:` | yes | `indirect_commands`, `mesh_commands` | 11 |
+| `setMeshBuffer:offset:atIndex:` | yes | `mesh_commands` | 2 |
+| `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | yes | `indirect_commands`, `mesh_commands` | 11 |
+| `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | yes | `mesh_commands` | 2 |
 | `setBarrier` | yes | `indirect_commands` | 9 |
 | `clearBarrier` | yes | `indirect_commands` | 9 |
 | `reset` | yes | `bindings_by_lot`, `indirect_command_changes`, `indirect_commands`, `indirect_ranges`, `order_probes` | 63 |
@@ -2120,8 +2128,8 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLArgumentEncoder` `setComputePipelineState:atIndex:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setComputePipelineStates:withRange:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setDepthStencilState:atIndex:` | missing | a depth/stencil state in an argument buffer, which indirect render commands read | `consumers_calls` |
-| `MTLArgumentEncoder` `setIndirectCommandBuffer:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
-| `MTLArgumentEncoder` `setIndirectCommandBuffers:withRange:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
+| `MTLArgumentEncoder` `setIndirectCommandBuffer:atIndex:` | missing | indirect command buffers past plain, indexed, patch and mesh draws (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
+| `MTLArgumentEncoder` `setIndirectCommandBuffers:withRange:` | missing | indirect command buffers past plain, indexed, patch and mesh draws (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
 | `MTLArgumentEncoder` `setRenderPipelineState:atIndex:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setRenderPipelineStates:withRange:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setSamplerState:atIndex:` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders` |
@@ -2286,21 +2294,13 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLHeapDescriptor` `sparsePageSize` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `programs`, `render_residency`, `sparse_heaps`, `sparse_mappings` |
 | `MTLHeapDescriptor` `storageMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 32: `argument_turns`, `chain_probes`, `compute_heap_residency`, `compute_orders`… |
 | `MTLHeapDescriptor` `type` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 297: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_slices`… |
-| `MTLIndirectCommandBufferDescriptor` `inheritCullMode` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectCommandBufferDescriptor` `inheritDepthBias` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectCommandBufferDescriptor` `inheritDepthClipMode` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectCommandBufferDescriptor` `inheritDepthStencilState` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectCommandBufferDescriptor` `inheritFrontFacingWinding` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectCommandBufferDescriptor` `inheritTriangleFillMode` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectCommandBufferDescriptor` `maxMeshBufferBindCount` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | 22: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectCommandBufferDescriptor` `maxObjectBufferBindCount` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | 22: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectCommandBufferDescriptor` `maxObjectThreadgroupMemoryBindCount` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectCommandBufferDescriptor` `supportColorAttachmentMapping` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
-| `MTLIndirectRenderCommand` `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands`, `mesh_commands` |
-| `MTLIndirectRenderCommand` `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `mesh_commands` |
-| `MTLIndirectRenderCommand` `setMeshBuffer:offset:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `mesh_commands` |
-| `MTLIndirectRenderCommand` `setObjectBuffer:offset:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands`, `mesh_commands` |
-| `MTLIndirectRenderCommand` `setObjectThreadgroupMemoryLength:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritCullMode` | missing | indirect command buffers past plain, indexed, patch and mesh draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
+| `MTLIndirectCommandBufferDescriptor` `inheritDepthBias` | missing | indirect command buffers past plain, indexed, patch and mesh draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
+| `MTLIndirectCommandBufferDescriptor` `inheritDepthClipMode` | missing | indirect command buffers past plain, indexed, patch and mesh draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
+| `MTLIndirectCommandBufferDescriptor` `inheritDepthStencilState` | missing | indirect command buffers past plain, indexed, patch and mesh draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
+| `MTLIndirectCommandBufferDescriptor` `inheritFrontFacingWinding` | missing | indirect command buffers past plain, indexed, patch and mesh draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
+| `MTLIndirectCommandBufferDescriptor` `inheritTriangleFillMode` | missing | indirect command buffers past plain, indexed, patch and mesh draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
+| `MTLIndirectCommandBufferDescriptor` `supportColorAttachmentMapping` | missing | indirect command buffers past plain, indexed, patch and mesh draws (`Gap::IndirectCommandBuffers`) | 21: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
 | `MTLInstanceAccelerationStructureDescriptor` `descriptor` | out of scope | ray tracing | `programs` |
 | `MTLInstanceAccelerationStructureDescriptor` `instanceCount` | out of scope | ray tracing | `programs` |
 | `MTLInstanceAccelerationStructureDescriptor` `instanceDescriptorBuffer` | out of scope | ray tracing | `programs` |

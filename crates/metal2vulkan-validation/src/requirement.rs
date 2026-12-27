@@ -255,10 +255,10 @@ requirements! {
     /// candidate maps no case's indirect command buffer ([`Limit::Candidate`]).
     IndirectComputeCommands = "indirect_compute_commands", ENGINE, Candidate;
     /// An indirect command buffer of render commands whose descriptor allows mesh draws, of
-    /// threadgroups or threads (`executor_contract::case_requirements`). The runtime makes none
-    /// (`metal2vulkan_runtime::Gap::IndirectCommandBuffers` of
-    /// `IndirectCommandsKind::CommandTypes`), a known gap its README states, which is its guard.
-    IndirectMeshDraws = "indirect_mesh_draws", ENGINE, Runtime;
+    /// threadgroups or threads (`executor_contract::case_requirements`), encoded by a function or
+    /// by the host. The runtime makes it on a device with the mesh stages; the engine's candidate
+    /// maps no case's indirect command buffer ([`Limit::Candidate`]).
+    IndirectMeshDraws = "indirect_mesh_draws", ENGINE, Candidate;
     /// An indirect command buffer of render commands whose descriptor allows no mesh draw
     /// (`executor_contract::case_requirements`): plain, indexed, patch or indexed patch draws, with
     /// their own pipeline state and buffers or the encoder's, encoded by a function or by the

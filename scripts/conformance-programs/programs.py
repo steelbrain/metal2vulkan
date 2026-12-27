@@ -66,7 +66,7 @@ DRAWS = {
     "render_pass_rate_map", "output", "compare",
 }
 LATER = {
-    "command_buffers": "draws a kernel encodes",
+    "command_buffers": "commands a kernel encodes",
     "device_buffer_arrays": "an array of buffers",
     "render_pass_rate_map": "a rasterization rate map",
 }
@@ -84,12 +84,6 @@ def refused(case):
     for field, what in REFUSED.items():
         if case.get(field):
             return what
-    for commands in case.get("command_buffers", []):
-        draws = commands["descriptor"].get("draws", {})
-        if commands["descriptor"]["kind"] == "compute":
-            return "compute commands a kernel encodes"
-        if draws.get("mesh_threadgroups") or draws.get("mesh_threads"):
-            return "mesh draws a kernel encodes"
     return None
 
 

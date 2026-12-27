@@ -3148,9 +3148,9 @@ entry:
             &disabled,
             ToolingRequirement::RasterizationDisabledRenderTarget,
         );
-        // An indirect command buffer of compute commands or of mesh draws is the runtime's limit;
-        // one of other render commands, whatever they inherit and whoever encodes them, is the
-        // candidate's; and a pipeline state an argument buffer holds is the runtime's.
+        // An indirect command buffer, of compute commands, of mesh draws or of other render
+        // commands, whatever they inherit and whoever encodes them, is the candidate's limit; and a
+        // pipeline state an argument buffer holds is the runtime's.
         use crate::case::indirect_commands::RenderDraws;
         let mut encoding = kernel.clone();
         encoding.command_buffers = vec![command_buffer(None)];

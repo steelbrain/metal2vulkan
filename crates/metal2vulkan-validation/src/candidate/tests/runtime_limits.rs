@@ -26,8 +26,7 @@ fn held(requirement: ToolingRequirement) -> Option<Held> {
         | R::SeparateDepthStencil
         | R::KernelImageblock
         | R::FragmentImageblock
-        | R::KernelAccelerationStructure
-        | R::IndirectMeshDraws => Held::Asked,
+        | R::KernelAccelerationStructure => Held::Asked,
         R::SparseTexture => Held::Unpublished("sparse"),
         R::RasterizationRateMap => Held::Unpublished("ratemap"),
         R::LinkedIntersectionFunction => Held::Unpublished("intersectionfunction"),
@@ -88,8 +87,8 @@ fn the_runtime_offers_no_call_for_what_it_is_said_not_to_build() {
     }
 }
 
-/// Each shape the runtime has a call for gets its typed refusal on the test device, and a state and
-/// an indirect command buffer without one are made.
+/// Each shape the runtime has a call for gets its typed refusal on the test device, and a state
+/// without one is made.
 #[cfg(all(any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
 #[test]
 fn the_runtime_refuses_each_shape_it_is_said_not_to_build() {
@@ -113,7 +112,7 @@ mod asked {
     use metal2vulkan::pipeline::{
         ComputePipelineDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
     };
-    use metal2vulkan_runtime::{Device, IndirectCommandBufferDescriptor, IndirectCommandType};
+    use metal2vulkan_runtime::Device;
 
     /// `entry` of the public fixture `file`.
     fn function(file: &str, entry: &str) -> StageSource {
@@ -140,14 +139,6 @@ mod asked {
         descriptor.depth_format = Some(PixelFormat::Depth32Float);
         descriptor.stencil_format = stencil.then_some(PixelFormat::Stencil8);
         let made = device.new_render_pipeline_state(&descriptor, |_| Ok(Vec::new()));
-        made.err().map(|error| format!("{error:?}"))
-    }
-
-    /// What `device` answers an indirect command buffer of one command of `types`.
-    fn commands(device: &Device, types: IndirectCommandType) -> Option<String> {
-        let mut descriptor = IndirectCommandBufferDescriptor::new();
-        descriptor.command_types = types;
-        let made = device.new_indirect_command_buffer(&descriptor, 1);
         made.err().map(|error| format!("{error:?}"))
     }
 
@@ -182,10 +173,6 @@ mod asked {
                 (render(device, Some(fragment), false), "Imageblocks")
             }
             R::SeparateDepthStencil => (render(device, None, true), "DepthStencilFormats"),
-            R::IndirectMeshDraws => (
-                commands(device, IndirectCommandType::DRAW_MESH_THREADS),
-                "CommandTypes",
-            ),
             other => panic!("{other}: no call asks for it"),
         };
         match answered {
@@ -200,6 +187,5 @@ mod asked {
     /// Hold `device` to making what [`refused`] asks for without the refused shape.
     pub(super) fn made(device: &Device) {
         assert_eq!(render(device, None, false), None);
-        assert_eq!(commands(device, IndirectCommandType::DRAW), None);
     }
 }
