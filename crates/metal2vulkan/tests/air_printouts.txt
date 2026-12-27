@@ -124,6 +124,7 @@ con_fetch_coverage.ll 500131645335df7b
 coverage_loop.ll cc6aad1d64c0d68e
 coverage_natural.ll 0efa488013b90d3a
 coverage_outputs.ll e4b6349e1201a1b7
+coverage_passes.ll a2a4bcb0725d63f9
 cube_face_reads.ll baea3447699aabe4
 cube_face_writes.ll 4bc0509788b68541
 dcs_dont_care_split.ll e84a9546dfc7dbaf
