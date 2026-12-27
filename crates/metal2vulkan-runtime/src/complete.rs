@@ -911,15 +911,18 @@ impl Done {
     /// The calling thread, counted, joins the completion side. One that found no slot of
     /// `Gauges::threads` free takes that of the next of the side's threads that ends
     /// ([`leaves`](Self::leaves)), so the threads that stay are the ones listed.
-    fn joins(&self, counters: &Counters) {
+    pub(crate) fn joins(&self, counters: &Counters) {
         let id = os_thread_id();
-        if !counters.has_slot(id) {
-            self.lock().slotless.push(id);
+        // Under the lock a thread that leaves frees its slot under: one freed since this thread
+        // started is found here.
+        let mut state = self.lock();
+        if !counters.has_slot(id) && !counters.slot_of(0, id) {
+            state.slotless.push(id);
         }
     }
 
     /// The calling thread leaves the completion side as it ends.
-    fn leaves(&self, counters: &Counters) {
+    pub(crate) fn leaves(&self, counters: &Counters) {
         let id = os_thread_id();
         let mut state = self.lock();
         match state.slotless.iter().position(|&other| other == id) {
@@ -927,9 +930,7 @@ impl Done {
                 state.slotless.swap_remove(at);
             }
             None => {
-                if let Some(next) = state.slotless.pop() {
-                    counters.slot_of(id, next);
-                }
+                counters.slot_of(id, state.slotless.pop().unwrap_or(0));
             }
         }
         drop(state);

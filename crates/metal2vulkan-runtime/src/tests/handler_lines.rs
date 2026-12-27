@@ -11,6 +11,7 @@
 //! retires what completed is inside the driver.
 
 use crate::complete::COMPLETION_THREADS;
+use crate::counters::os_thread_id;
 use crate::memory::GateAt;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, word, Arena, PATIENCE,
@@ -353,6 +354,53 @@ fn as_many_handlers_stay_as_there_are_threads_but_one() {
                 );
             }
         }
+    });
+}
+
+/// A thread of the completion side that found every slot of `Gauges::threads` held as it started,
+/// and joins the side only once a thread with a slot has left it, takes that slot.
+#[test]
+fn a_thread_that_joins_behind_one_that_left_is_listed() {
+    each_device(|name, _, device| {
+        let (core, counters) = (device.core(), device.counters());
+        let listed = || counters.gauges().threads;
+        let full = listed();
+        if full.contains(&0) {
+            // An OS whose thread ids the runtime does not read.
+            return assert_eq!(full, [0; 6], "{name}: a slot free as the device is made");
+        }
+        // Counted as the side's, as every thread of it is ahead of its start.
+        let start = |body: Box<dyn FnOnce() + Send>| {
+            assert!(core.done.one_more(&counters), "{name}: one more");
+            crate::device::start(std::thread::Builder::new(), &counters, body).expect("a thread")
+        };
+        let ((joins, joined), (go, goes)) = (mpsc::channel(), mpsc::channel::<()>());
+        let (side, counts) = (Arc::clone(core), counters.clone());
+        let late = start(Box::new(move || {
+            let _ = goes.recv_timeout(PATIENCE);
+            side.done.joins(&counts);
+            let _ = joins.send(os_thread_id());
+            let _ = goes.recv_timeout(PATIENCE);
+            side.done.leaves(&counts);
+        }));
+        // The one that leaves has the slot of a thread of the device's, which takes it again below.
+        let (side, counts) = (Arc::clone(core), counters.clone());
+        let leaver = start(Box::new(move || {
+            counts.slot_of(full[0], os_thread_id());
+            side.done.leaves(&counts);
+        }));
+        leaver.join().expect("the thread that leaves");
+        go.send(()).expect("the late thread waits");
+        let id = joined.recv_timeout(PATIENCE).expect("it joined");
+        let after = listed();
+        go.send(()).expect("the late thread waits");
+        late.join().expect("the late thread");
+        counters.slot_of(0, full[0]);
+        assert!(
+            after.contains(&id),
+            "{name}: {after:?} leaves out {id}, which stays"
+        );
+        assert_eq!(listed(), full, "{name}: the device's own again");
     });
 }
 

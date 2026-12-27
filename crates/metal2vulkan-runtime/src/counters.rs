@@ -2005,10 +2005,10 @@ impl Counters {
     }
 
     /// Gives the first slot of [`Gauges::threads`] that holds `from`, 0 for a free one, to the thread
-    /// `to`, where there is one.
-    pub(crate) fn slot_of(&self, from: u64, to: u64) {
+    /// `to`; false where none does.
+    pub(crate) fn slot_of(&self, from: u64, to: u64) -> bool {
         (self.atomics.threads.iter())
-            .any(|slot| (slot.compare_exchange(from, to, Relaxed, Relaxed)).is_ok());
+            .any(|slot| (slot.compare_exchange(from, to, Relaxed, Relaxed)).is_ok())
     }
 
     /// No Metal counterpart: the live count of each kind of resource.
