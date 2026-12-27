@@ -58,7 +58,9 @@ impl Instance {
     /// offers: the window system's (such as `VK_KHR_xlib_surface` or `VK_KHR_win32_surface`) and
     /// any other the consumer uses. A name the floor already lists, or listed twice, is enabled
     /// once. [`Instance::extensions`] says which were enabled; the consumer names an extension's
-    /// dependencies too. The loader loads the drivers the system installed;
+    /// dependencies too. The instance is created with every one of them at once. Only where that is
+    /// refused for an extension the loader does not offer are the offered ones listed, and the
+    /// instance is created with those. The loader loads the drivers the system installed;
     /// [`Instance::with_drivers`] gives it the consumer's own instead.
     ///
     /// The loader is the first of the platform's standard names that the system's library search
@@ -86,8 +88,9 @@ impl Instance {
     /// for one the loader implements itself (`VK_KHR_portability_enumeration`: "This extension is
     /// implemented in the loader"), where the loader lists it. The loader's own list also holds
     /// the extensions of the drivers its manifests name, which the exclusive mode does not load,
-    /// so no other extension counts for being on it. With no loader and no driver, it is
-    /// [`Instance::new`].
+    /// so no other extension counts for being on it. With drivers the extensions are therefore listed
+    /// ahead of the creation, once of the loader and once of each driver. With no loader and no
+    /// driver, it is [`Instance::new`].
     ///
     /// Err: as [`Instance::new`], [`Error::Loader`] where the library at `loader` does not load;
     /// [`Error::NoDirectDriverLoading`] where a driver is given and the loader does not offer
@@ -111,6 +114,11 @@ impl Instance {
 
     /// [`Instance::with_drivers`] with the loader of `entry`.
     ///
+    /// Without drivers it creates first and lists the extensions only after
+    /// `VK_ERROR_EXTENSION_NOT_PRESENT`: the loader goes through every installed driver at the
+    /// listing and again at the creation, which takes a name only where a driver, an enabled layer or
+    /// the loader itself lists it, so one that succeeds says that each name is offered.
+    ///
     /// # Safety
     ///
     /// As [`Instance::with_drivers`]'s, for `entry`'s loader, which stays loaded while `entry` lives.
@@ -120,49 +128,35 @@ impl Instance {
         drivers: &[vk::PFN_vkGetInstanceProcAddr],
     ) -> Result<Instance, Error> {
         let loading = lock(&LOADING);
-        // SAFETY: the loader is loaded.
-        let loader = unsafe { listed(&entry, EXTENSIONS) }?;
-        let mut offered = Vec::new();
-        for &driver in drivers {
-            // SAFETY: by the caller, a driver's `vkGetInstanceProcAddr`, which answers the global
-            // commands for no instance.
-            let own = unsafe {
-                ash::Entry::from_static_fn(ash::StaticFn {
-                    get_instance_proc_addr: driver,
-                })
-            };
-            // SAFETY: the driver is loaded, by the caller.
-            offered.extend(unsafe { listed(&own, EXTENSIONS) }?);
-        }
-        let names = enabled(&loader, &offered, extensions, !drivers.is_empty())?;
-        let pointers: Vec<*const c_char> = names.iter().map(|name| name.as_ptr()).collect();
-        let application = vk::ApplicationInfo::default().api_version(floor::VERSION);
-        // Where the loader offers the listing of portability devices, they are listed too.
-        let portability = ash::khr::portability_enumeration::NAME;
-        let flags = match names.iter().any(|name| name.as_c_str() == portability) {
-            true => vk::InstanceCreateFlags::ENUMERATE_PORTABILITY_KHR,
-            false => vk::InstanceCreateFlags::empty(),
+        let mut names = each_once(extensions, |_, _| true);
+        // Which names the given drivers offer, and whether the loader takes drivers at all, the lists
+        // alone say.
+        let first = (drivers.is_empty())
+            // SAFETY: the loader is loaded, and no driver is given.
+            .then(|| unsafe { create(&entry, &names, &[]) });
+        let made = match first {
+            None | Some(Err(vk::Result::ERROR_EXTENSION_NOT_PRESENT)) => {
+                // SAFETY: the loader is loaded.
+                let loader = unsafe { listed(&entry, EXTENSIONS) }?;
+                let mut offered = Vec::new();
+                for &driver in drivers {
+                    // SAFETY: by the caller, a driver's `vkGetInstanceProcAddr`, which answers the
+                    // global commands for no instance.
+                    let own = unsafe {
+                        ash::Entry::from_static_fn(ash::StaticFn {
+                            get_instance_proc_addr: driver,
+                        })
+                    };
+                    // SAFETY: the driver is loaded, by the caller.
+                    offered.extend(unsafe { listed(&own, EXTENSIONS) }?);
+                }
+                names = enabled(&loader, &offered, extensions, !drivers.is_empty())?;
+                // SAFETY: the loader is loaded, and each driver, by the caller.
+                unsafe { create(&entry, &names, drivers) }
+            }
+            Some(made) => made,
         };
-        let infos: Vec<vk::DirectDriverLoadingInfoLUNARG> = (drivers.iter())
-            .map(|&driver| {
-                vk::DirectDriverLoadingInfoLUNARG::default()
-                    .pfn_get_instance_proc_addr(Some(driver))
-            })
-            .collect();
-        let mut list = vk::DirectDriverLoadingListLUNARG::default()
-            .mode(vk::DirectDriverLoadingModeLUNARG::EXCLUSIVE)
-            .drivers(&infos);
-        let mut info = vk::InstanceCreateInfo::default()
-            .flags(flags)
-            .application_info(&application)
-            .enabled_extension_names(&pointers);
-        if !drivers.is_empty() {
-            info = info.push_next(&mut list);
-        }
-        // SAFETY: `info` and everything it points to live through the call; each driver is
-        // loaded, by the caller.
-        let instance = unsafe { entry.create_instance(&info, None) }
-            .map_err(Error::vulkan("vkCreateInstance"))?;
+        let instance = made.map_err(Error::vulkan("vkCreateInstance"))?;
         drop(loading);
         Ok(Instance {
             shared: Arc::new(Shared {
@@ -268,6 +262,46 @@ unsafe fn load(path: Option<&Path>) -> Result<ash::Entry, ash::LoadingError> {
     }
 }
 
+/// `vkCreateInstance` at the floor's version with the extensions `names`, through `drivers` alone
+/// where any is given ([`Instance::with_drivers`]). Where `VK_KHR_portability_enumeration` is among
+/// the names, portability devices are listed too.
+///
+/// # Safety
+///
+/// `entry` is a loader's, and each of `drivers` a driver's, which stay loaded while the instance
+/// lives.
+unsafe fn create(
+    entry: &ash::Entry,
+    names: &[CString],
+    drivers: &[vk::PFN_vkGetInstanceProcAddr],
+) -> Result<ash::Instance, vk::Result> {
+    let pointers: Vec<*const c_char> = names.iter().map(|name| name.as_ptr()).collect();
+    let application = vk::ApplicationInfo::default().api_version(floor::VERSION);
+    let portability = ash::khr::portability_enumeration::NAME;
+    let flags = match names.iter().any(|name| name.as_c_str() == portability) {
+        true => vk::InstanceCreateFlags::ENUMERATE_PORTABILITY_KHR,
+        false => vk::InstanceCreateFlags::empty(),
+    };
+    let infos: Vec<vk::DirectDriverLoadingInfoLUNARG> = (drivers.iter())
+        .map(|&driver| {
+            vk::DirectDriverLoadingInfoLUNARG::default().pfn_get_instance_proc_addr(Some(driver))
+        })
+        .collect();
+    let mut list = vk::DirectDriverLoadingListLUNARG::default()
+        .mode(vk::DirectDriverLoadingModeLUNARG::EXCLUSIVE)
+        .drivers(&infos);
+    let mut info = vk::InstanceCreateInfo::default()
+        .flags(flags)
+        .application_info(&application)
+        .enabled_extension_names(&pointers);
+    if !drivers.is_empty() {
+        info = info.push_next(&mut list);
+    }
+    // SAFETY: `info` and everything it points to live through the call; the loader and each driver
+    // are loaded, by the caller.
+    unsafe { entry.create_instance(&info, None) }
+}
+
 /// The entries of the first buffer the instance extensions are listed into: more than a loader and
 /// its drivers list, so the listing is one call.
 const EXTENSIONS: usize = 256;
@@ -302,9 +336,8 @@ pub(crate) unsafe fn listed(entry: &ash::Entry, room: usize) -> Result<Vec<CStri
 /// The whole list `list` writes, a Vulkan enumeration given a buffer's count and its entries: one
 /// call where a buffer of `room` entries holds it, and another with twice the room after each that
 /// answers `VK_INCOMPLETE`. The count is not asked first, as that is a call of its own, and the
-/// loader goes through every installed driver at each: it opens and closes them all to list the
-/// instance extensions, half a second for two calls where NVIDIA's driver is installed without its
-/// card.
+/// loader goes through every installed driver at each: a listing of the instance extensions takes
+/// about a second where NVIDIA's driver is installed without its card.
 fn whole<T: Clone + Default>(
     room: usize,
     mut list: impl FnMut(&mut u32, *mut T) -> vk::Result,
@@ -337,19 +370,11 @@ pub(crate) fn enabled(
     extensions: &[&CStr],
     direct: bool,
 ) -> Result<Vec<CString>, Error> {
-    let mut names: Vec<CString> = (floor::INSTANCE_EXTENSIONS.iter())
-        .map(|&name| name.to_owned())
-        .collect();
     let lists =
         |list: &[CString], name: &CStr| list.iter().any(|offered| offered.as_c_str() == name);
-    let optional = (floor::OPTIONAL_INSTANCE_EXTENSIONS.iter()).map(|&name| (name, true));
-    let asked = extensions.iter().map(|&name| (name, false));
-    for (name, in_the_loader) in optional.chain(asked) {
-        let offered = lists(drivers, name) || ((!direct || in_the_loader) && lists(loader, name));
-        if offered && !names.iter().any(|enabled| enabled.as_c_str() == name) {
-            names.push(name.to_owned());
-        }
-    }
+    let mut names = each_once(extensions, |name, in_the_loader| {
+        lists(drivers, name) || ((!direct || in_the_loader) && lists(loader, name))
+    });
     if direct {
         let direct = ash::lunarg::direct_driver_loading::NAME;
         if !loader.iter().any(|offered| offered.as_c_str() == direct) {
@@ -360,6 +385,23 @@ pub(crate) fn enabled(
         }
     }
     Ok(names)
+}
+
+/// The floor's instance extensions, then each of the optional ones and of `extensions` that `offered`
+/// says yes to, given its name and whether the loader implements it itself (the optional ones), once
+/// each.
+fn each_once(extensions: &[&CStr], offered: impl Fn(&CStr, bool) -> bool) -> Vec<CString> {
+    let mut names: Vec<CString> = (floor::INSTANCE_EXTENSIONS.iter())
+        .map(|&name| name.to_owned())
+        .collect();
+    let optional = (floor::OPTIONAL_INSTANCE_EXTENSIONS.iter()).map(|&name| (name, true));
+    let asked = extensions.iter().map(|&name| (name, false));
+    for (name, in_the_loader) in optional.chain(asked) {
+        if offered(name, in_the_loader) && !names.iter().any(|named| named.as_c_str() == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
 }
 
 impl Drop for Shared {

@@ -96,7 +96,9 @@ them over this crate's items:
   instance at the floor's version, with the floor's instance extensions and each extension the
   consumer names that the loader offers: the window system's, and any other it uses. Where the
   loader offers `VK_KHR_portability_enumeration`, it is enabled and portability devices are listed
-  too, each checked against the floor as any other. `Instance::extensions` lists those enabled.
+  too, each checked against the floor as any other. `Instance::extensions` lists those enabled. The
+  instance is created with all of them at once; only where the loader refuses one it does not offer
+  (`VK_ERROR_EXTENSION_NOT_PRESENT`) are the offered ones listed and the instance created with those.
   `Instance::physical_devices` lists the physical devices in the loader's order. Instances may be made
   and dropped on any threads: the calls in which the loader loads and unloads drivers (the listing of
   the instance extensions, `vkCreateInstance` and `vkDestroyInstance`) run one at a time among the
