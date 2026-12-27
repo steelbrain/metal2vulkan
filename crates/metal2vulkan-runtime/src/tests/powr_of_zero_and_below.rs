@@ -1,8 +1,9 @@
 //! `powr` compiled with fast math under a device cfg on every device of the cfg's kind, at the bases
 //! colour code meets: a zero of either sign, whose power is `+0`, and one below zero, where a
-//! rounding left it. MSL leaves the second undefined under fast math; an Apple M3 Max under macOS
-//! 27.0.1 answers a NaN at each of the 753 such operands of the validation crate's five cases of a
-//! fast `powr` (`float` and `half`), and so does every device this test holds for.
+//! rounding left it. MSL defines no power of the second (`powr` takes a base of 0 or more, and fast
+//! `log2` is undefined below 0), so any answer holds there, and the numbers beside it are right.
+//! Most devices answer a NaN, as an Apple M3 Max does under macOS 27.0.1; Mesa's KosmicKrisp answers
+//! the base itself where the exponent is 1.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -107,12 +108,12 @@ mod on_device {
     }
 
     /// Whether `answer` is what `powr(x, y)` is, a number within `near` of the power's own value or
-    /// the smallest `half` from it.
+    /// the smallest `half` from it. Below zero it is anything.
     fn holds((x, y): (f32, f32), answer: f32, near: f32) -> bool {
         if x == 0.0 {
             answer == 0.0
         } else if x < 0.0 {
-            answer.is_nan()
+            true
         } else {
             let power = x.powf(y);
             (answer - power).abs() <= near * power + 2f32.powi(-24)
