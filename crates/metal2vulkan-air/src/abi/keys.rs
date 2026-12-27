@@ -150,6 +150,11 @@ keys! {
     /// `air.interpolation_function`: a fragment input that is an `interpolant`, read only through
     /// Metal's interpolation functions.
     InterpolationFunction = b"air.interpolation_function",
+    /// `air.vertex_value`: a fragment input that is a `vertex_value`, read at a vertex of its
+    /// triangle, which no function here takes ([`Feature::PerVertexValues`]).
+    ///
+    /// [`Feature::PerVertexValues`]: crate::error::Feature::PerVertexValues
+    VertexValue = b"air.vertex_value",
     ImageblockDataSize = b"air.imageblock_data_size",
     ImageblockMaster = b"air.imageblock_master",
     AliasImplicitImageblock = b"air.alias_implicit_imageblock",

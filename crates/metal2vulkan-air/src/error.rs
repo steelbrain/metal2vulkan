@@ -822,6 +822,12 @@ pub enum Feature {
     DualSourceBlending,
     /// Barycentric coordinates.
     Barycentrics,
+    /// A fragment input read at each of its triangle's vertices (Metal 4's `vertex_value<T>`,
+    /// `air.vertex_value`). Metal's feature set tables give "Access to pre-raster per-vertex
+    /// values" from the Apple10 family on; below it Metal defines no answer, and an M3 Max under
+    /// macOS 27.0.1, of the Apple9 family, compiles the function and reads other words. The
+    /// translation refuses it on every device (`Needs::NotImplemented`).
+    PerVertexValues,
     /// Stencil export.
     StencilExport,
     /// Per-sample shading.

@@ -54,6 +54,7 @@ feature	LayeredRendering	rare	layered rendering on a device without its features
 feature	ClipDistance	rare	clip distances on a device without them
 feature	DualSourceBlending	rare	dual-source blending on a device without it
 feature	Barycentrics	rare	barycentric coordinates
+feature	PerVertexValues	rare	fragment inputs read at each vertex (Metal: Apple10 GPUs and later)
 feature	StencilExport	rare	stencil from the shader
 feature	SampleRateShading	rare	per-sample shading
 feature	PullModelInterpolation	rare	interpolant inputs read at the centroid, a sample or an offset

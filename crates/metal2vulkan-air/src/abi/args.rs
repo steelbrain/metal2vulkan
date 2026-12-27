@@ -628,6 +628,11 @@ impl<'m> Cx<'m, '_> {
                 Key::NoPerspective => set(&mut a.perspective, false, ops, k)?,
                 Key::Flat => a.flat = true,
                 Key::InterpolationFunction => a.interpolant = true,
+                Key::VertexValue => {
+                    return Err(Unsupported::not_implemented(Feature::PerVertexValues)
+                        .at(ops.site.at(name))
+                        .into())
+                }
                 Key::ImageblockDataSize => a.data_size = Some(ops.u32(name)?),
                 Key::ImageblockMaster => {
                     a.master = Some(ops.child(name)?);

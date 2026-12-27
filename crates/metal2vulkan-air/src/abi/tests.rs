@@ -2149,6 +2149,34 @@ fn interpolation_must_be_complete() {
     }
 }
 
+/// A `vertex_value` fragment input (`air.vertex_value`) is refused by its feature, at its argument:
+/// Metal gives per-vertex values from the Apple10 family on.
+#[test]
+fn a_vertex_value_is_refused_by_its_feature() {
+    for keys in [
+        &["air.vertex_value"][..],
+        &["air.vertex_value", "air.arg_unused"],
+    ] {
+        let mut b = ModuleBuilder::new();
+        let handle = b.ptr(AddrSpace::Device);
+        let void = b.void();
+        let fs = entry_fn(&mut b, "fs", void, &[handle]);
+        let mut ops = vec![I(0), S("air.fragment_input"), S("generated(2idj)")];
+        ops.extend(keys.iter().map(|&k| S(k)));
+        let arg = node(&mut b, &ops);
+        let ins = node(&mut b, &[N(arg)]);
+        let outs = node(&mut b, &[]);
+        let e = node(&mut b, &[F(fs), N(outs), N(ins)]);
+        b.named_md("air.fragment", &[e]);
+        let m = b.finish().unwrap();
+        let Err(Error::Unsupported(u)) = decode(&m, &PointeeTable::default(), &mut meter()) else {
+            panic!("{keys:?}: a refusal")
+        };
+        assert_eq!(u.feature, Feature::PerVertexValues, "{keys:?}");
+        assert!(u.location.is_some(), "{keys:?}");
+    }
+}
+
 /// An `interpolant` fragment input (`air.interpolation_function` with its perspective key) is an
 /// opaque device-space handle, sampled where each interpolation function says: no sampling key
 /// and no `air.flat` beside it, and a pointer parameter, as no other fragment input is.

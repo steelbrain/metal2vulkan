@@ -8166,6 +8166,7 @@ variant	metal2vulkan-air::error::Feature::MeshShading	MeshShading
 variant	metal2vulkan-air::error::Feature::MinLodClamp	MinLodClamp
 variant	metal2vulkan-air::error::Feature::ModuleRecord	ModuleRecord { code: u32 }
 variant	metal2vulkan-air::error::Feature::PartialThreadgroups	PartialThreadgroups
+variant	metal2vulkan-air::error::Feature::PerVertexValues	PerVertexValues
 variant	metal2vulkan-air::error::Feature::PixelCoverageAtSampleRate	PixelCoverageAtSampleRate
 variant	metal2vulkan-air::error::Feature::PixelSamplerCompare	PixelSamplerCompare
 variant	metal2vulkan-air::error::Feature::PostDepthCoverage	PostDepthCoverage
@@ -10349,6 +10350,7 @@ variant	metal2vulkan::error::Feature::MeshShading	MeshShading
 variant	metal2vulkan::error::Feature::MinLodClamp	MinLodClamp
 variant	metal2vulkan::error::Feature::ModuleRecord	ModuleRecord { code: u32 }
 variant	metal2vulkan::error::Feature::PartialThreadgroups	PartialThreadgroups
+variant	metal2vulkan::error::Feature::PerVertexValues	PerVertexValues
 variant	metal2vulkan::error::Feature::PixelCoverageAtSampleRate	PixelCoverageAtSampleRate
 variant	metal2vulkan::error::Feature::PixelSamplerCompare	PixelSamplerCompare
 variant	metal2vulkan::error::Feature::PostDepthCoverage	PostDepthCoverage

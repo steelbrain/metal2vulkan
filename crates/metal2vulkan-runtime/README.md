@@ -8038,6 +8038,9 @@ cache is answered compile-required on both.
 - An atomic of a `texturecube` or `texturecube_array`, which Metal's feature set tables give from the
   Apple10 family alone, is refused on every device, as `Error::Translation` of
   `Unsupported{UnknownIntrinsic}`, not implemented.
+- A fragment function with a `vertex_value<T>` input, which Metal's feature set tables give from the
+  Apple10 family ("Access to pre-raster per-vertex values"), is refused on every device, as
+  `Error::Translation` of `Unsupported{PerVertexValues}`, not implemented.
 - A kernel that calls `mpp::tensor_ops::matmul2d` and was compiled for a deployment target of macOS
   27.3 is refused (`Tensors`, not implemented): that target's header calls the `_v3` forms of
   the functions, which the translator does not read. Of the forms of 27.0 and before it takes a

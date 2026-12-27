@@ -28,7 +28,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | Variants | With a site | Reach system | Reach app | Reach rare | Reach none | Unassessed |
 |---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 99 | 99 | 7 | 17 | 53 | 22 | 0 |
+| Translator and front-end refusals | 100 | 100 | 7 | 17 | 54 | 22 | 0 |
 | Translation caps | 13 | 13 | 0 | 0 | 6 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -41,7 +41,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | `metal-measured` | `metal-documented` | `metal-takes` | `device` | `ours` | `unknown` | `delegated` | `-` |
 |---|---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 0 | 0 | 1 | 39 | 59 | 0 | 0 | 0 |
+| Translator and front-end refusals | 0 | 0 | 1 | 39 | 60 | 0 | 0 | 0 |
 | Translation caps | 0 | 0 | 0 | 0 | 13 | 0 | 0 | 0 |
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
@@ -105,6 +105,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `ClipDistance` | Clip or cull distances | devices without VkFeature::ShaderClipDistance | `device` | 1: `crates/metal2vulkan/src/lower/mesh/mod.rs (select)` | `rare`: clip distances on a device without them |
 | `DualSourceBlending` | Dual-source blending | devices without VkFeature::DualSrcBlend | `device` | 2: `crates/metal2vulkan/src/metal/state.rs (blend_factor)`, `crates/metal2vulkan/src/pipeline/rotated_blend.rs (solve)` | `rare`: dual-source blending on a device without it |
 | `Barycentrics` | Barycentric coordinates | devices without VkFeature::FragmentShaderBarycentric | `device` | 2: `crates/metal2vulkan/src/device/metal.rs (unsupported_features)`, `crates/metal2vulkan/src/lower/stage_io/plan.rs (param)` | `rare`: barycentric coordinates |
+| `PerVertexValues` | A fragment input read at each of its triangle's vertices (Metal 4's `vertex_value<T>`, `air.vertex_value`) | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/abi/args.rs (attrs)` | `rare`: fragment inputs read at each vertex (Metal: Apple10 GPUs and later) |
 | `StencilExport` | Stencil export | devices without VkExtension::ExtShaderStencilExport | `device` | 1: `crates/metal2vulkan/src/lower/stage_io/plan.rs (stencil_export_refused)` | `rare`: stencil from the shader |
 | `SampleRateShading` | Per-sample shading | devices without VkFeature::SampleRateShading; devices without a capability the site computes (`needs`); every device (not implemented) | `ours` | 3: `crates/metal2vulkan/src/pipeline/link/graphics.rs (sample_invocations, 3 sites)` | `rare`: per-sample shading |
 | `PullModelInterpolation` | Metal's pull-model interpolation (`interpolant` fragment inputs and their `interpolate_at_center`, `_centroid`, `_sample` and `_offset` functions)... | devices short of a Vulkan property the site names; devices without VkProperty::InterpolateAtOffsetCentered; devices without a capability the site computes (`lacks`); every device (not implemented) | `ours` | 5: `crates/metal2vulkan/src/lower/fragment/interpolate.rs (select, 2 sites)`, `crates/metal2vulkan/src/lower/stage_io/plan.rs (interpolant)` (+2) | `rare`: interpolant inputs read at the centroid, a sample or an offset |
@@ -449,6 +450,7 @@ Each refusal's sites, with the function that builds it.
 - `feature::ClipDistance`: `crates/metal2vulkan/src/lower/mesh/mod.rs (select)`
 - `feature::DualSourceBlending`: `crates/metal2vulkan/src/metal/state.rs (blend_factor)`; `crates/metal2vulkan/src/pipeline/rotated_blend.rs (solve)`
 - `feature::Barycentrics`: `crates/metal2vulkan/src/device/metal.rs (unsupported_features)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (param)`
+- `feature::PerVertexValues`: `crates/metal2vulkan-air/src/abi/args.rs (attrs)`
 - `feature::StencilExport`: `crates/metal2vulkan/src/lower/stage_io/plan.rs (stencil_export_refused)`
 - `feature::SampleRateShading`: `crates/metal2vulkan/src/pipeline/link/graphics.rs (sample_invocations, 3 sites)`
 - `feature::PullModelInterpolation`: `crates/metal2vulkan/src/lower/fragment/interpolate.rs (select, 2 sites)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (interpolant)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (interpolant_reads)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (reads_at_a_sample)`

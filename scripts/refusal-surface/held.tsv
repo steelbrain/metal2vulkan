@@ -10,6 +10,7 @@ feature	PartialThreadgroups	none	The runtime answers it at the dispatch as its o
 feature	QuadOperations	host	Every test device's subgroups hold 4 lanes or more and have the quad operations in each stage
 feature	SimdgroupMatrix	case matrices-multiplied-by-an-object-function
 feature	SimdgroupMatrix16x16x16	host
+feature	PerVertexValues	host	Metal gives per-vertex values from the Apple10 family on, and the Mac the cases are recorded on is of the Apple9 family
 feature	ArgumentBufferTextures	case fixture-argument-buffer-or-bound
 feature	DereferenceLoadedPointer	no-oracle	All that is refused is a threadgroup address made of an integer literal which lies outside the static objects, or which an index moves: the language says nothing of what is there
 feature	HandleAsPointer	no-oracle
