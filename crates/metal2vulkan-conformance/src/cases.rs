@@ -170,6 +170,7 @@ pub mod frame_queues;
 pub mod frame_rounds;
 pub mod frame_steps;
 pub mod frame_targets;
+pub mod freed_targets;
 pub mod fresh_contents;
 pub mod fresh_pipelines;
 pub mod function_bindings;
@@ -719,6 +720,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(handler_probes::all()),
         boxed(resource_probes::all()),
         boxed(failed_stencil_tests::all()),
+        boxed(freed_targets::all()),
         boxed(option_pairs::all()),
         boxed(order_probes::all()),
         boxed(program_probes::all()),
