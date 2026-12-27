@@ -402,8 +402,8 @@ fn sync_in_loop(cx: &SelectCx<'_>, p: &Predication, m: &mut Meter) -> Result<boo
 /// guards a uniform block wherever it cannot tell statically that every invocation is live (an
 /// arm of a `Dispatch`, or the rest of an iteration after a divergent `break`), since the block
 /// may be one that no invocation executes. A use is what `FamilyPlans::reads` and
-/// `FamilyPlans::incoming_reads` say an instruction or a copy reads (the value a forwarding
-/// `extractvalue` forwards; a member-wise phi's members), the hooks the walk reloads through.
+/// `FamilyPlans::incoming_read` say an instruction or a copy reads (the value a forwarding
+/// `extractvalue` forwards), the hooks the walk reloads through.
 fn demotions(
     cx: &SelectCx<'_>,
     strategy: &[Option<Strategy>],
@@ -440,15 +440,13 @@ fn demotions(
         }
         // The parallel copies into the successors' phis, after the block's last instruction.
         for s in body.successors(b) {
-            for (sid, inst) in body.block_insts(s) {
+            for (_, inst) in body.block_insts(s) {
                 let InstKind::Phi { incoming, .. } = &inst.kind else {
                     continue;
                 };
                 for (v, from) in incoming.iter() {
                     if *from == b {
-                        families.incoming_reads(body, values, (sid, *v, b), |r| {
-                            uses.push((r, end, false))
-                        });
+                        uses.push((families.incoming_read(body, *v), end, false));
                     }
                 }
             }

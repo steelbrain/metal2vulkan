@@ -91,13 +91,13 @@ use crate::air::intrinsics::{
 };
 use crate::air::intrinsics::{Elem, Math};
 use crate::air::ir::{
-    BinOp as AirBin, BlockId, CastOp, Const, FastMath, FloatPredicate, Inst, InstId, InstKind,
-    IntFlags, IntPredicate, Type, TypeId as AirTypeId, Value, ValueId,
+    BinOp as AirBin, CastOp, Const, FastMath, FloatPredicate, Inst, InstId, InstKind, IntFlags,
+    IntPredicate, Type, TypeId as AirTypeId, Value, ValueId,
 };
 use crate::air::Entry;
 use crate::budget::Meter;
 use crate::device::{DeviceProfile, FloatWidth};
-use crate::error::{Error, Unsupported};
+use crate::error::Error;
 use crate::lower::access;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
@@ -403,15 +403,6 @@ pub enum ArithStrategy {
     /// An `extractvalue` of a pointer member that a constant's or threadgroup global's address, or
     /// a place in one, supplied: its offset there ([`aggregate`]).
     Place(u32),
-    /// An `extractvalue` of member `path` of the member-wise phi `of` ([`aggregate::phi_type`]): a
-    /// composite extract from the phi's value.
-    Member {
-        of: ValueId,
-        path: Box<[u32]>,
-        /// The lanes of a `bool` vector member, held as `u32` lanes (`legal::as_member`): the
-        /// extract is compared with 0.
-        bools: Option<u8>,
-    },
 }
 
 impl FamilyStrategy for ArithStrategy {
@@ -518,7 +509,6 @@ impl FamilyStrategy for ArithStrategy {
             S::Forward(_) => "arith.aggregate.forward",
             S::Null(_) => "arith.aggregate.null",
             S::Place(_) => "arith.aggregate.place",
-            S::Member { .. } => "arith.aggregate.member",
         })
     }
 
@@ -529,9 +519,6 @@ impl FamilyStrategy for ArithStrategy {
         match self {
             S::IndexExtension | S::PointerAggregate => 0,
             S::Handle(_) | S::Forward(_) | S::Place(_) => 4,
-            S::Member { path, .. } => {
-                6u32.saturating_add(u32::try_from(path.len()).unwrap_or(u32::MAX))
-            }
             // Two operand conversions (a shift pair or a select each) and the operation.
             S::IndexWord(_) => 32,
             S::Copy => 4,
@@ -710,22 +697,11 @@ pub struct ArithPlan {
     /// The widths whose `SignedZeroInfNanPreserve` execution mode the entry declares: those of
     /// `preserve` the profile supports.
     pub modes: BTreeSet<u8>,
-    /// The value each forwarding `extractvalue` reads ([`aggregate::forwarded`]), and the
-    /// member-wise phi each member extraction reads.
+    /// The value each forwarding `extractvalue` reads ([`aggregate::forwarded`]).
     pub forwards: BTreeMap<InstId, Value>,
     /// What each instruction that holds 64-bit lanes at the end of their type computes
     /// ([`ArithStrategy::Saturate`]), whose values it reads instead of its operands.
     pub saturations: BTreeMap<InstId, saturate::Saturation>,
-    /// The composite representation of each member-wise phi: a `phi` of an aggregate that holds
-    /// a pointer ([`aggregate::phi_type`]).
-    pub phis: BTreeMap<InstId, DemoteTy>,
-    /// The refusal each member-wise phi that has no composite type met while it was planned,
-    /// which the phi's selection, its extractions and the phis it feeds return
-    /// ([`aggregate::phi_refusal`]).
-    pub unplanned: BTreeMap<InstId, Unsupported>,
-    /// How each member-wise phi's value on the edge from a block is assembled from its incoming
-    /// aggregate's members ([`aggregate::incoming`]).
-    pub incoming: BTreeMap<(InstId, BlockId), aggregate::Build>,
     /// The `half` additions, subtractions and products held at `float` precision, unrounded,
     /// between a chain's roundings on a device without `shaderFloat16` ([`half_chain`]).
     pub held_at_float: BTreeSet<InstId>,
@@ -2694,14 +2670,6 @@ pub fn emit(
         S::Forward(v) => cx.operand(fb, *v)?,
         S::Saturate { s, form } => saturate::emit(cx, fb, *s, *form)?,
         S::Null(d) => aggregate::null_value(cx, fb, d)?,
-        S::Member { of, path, bools } => {
-            let x = cx.operand(fb, *of)?;
-            let x = fb.composite_extract(x, path)?;
-            match bools {
-                Some(lanes) => ops::member_to_bools(fb, x, *lanes)?,
-                None => x,
-            }
-        }
         S::IndexWord(w) => access::index::emit_word(cx, fb, w)?,
         S::SinCos { shape, store } => {
             let p = nth(cx, &xs, 0)?;
@@ -2753,8 +2721,7 @@ fn arity(s: &ArithStrategy) -> Option<usize> {
         | S::Forward(_)
         | S::Saturate { .. }
         | S::Null(_)
-        | S::Place(_)
-        | S::Member { .. } => Some(0),
+        | S::Place(_) => Some(0),
         S::Chunked { parts, .. } => parts.first().and_then(|(_, p)| arity(p)),
         _ => None,
     }
@@ -2779,8 +2746,7 @@ fn value(
         | S::Forward(_)
         | S::Saturate { .. }
         | S::Null(_)
-        | S::Place(_)
-        | S::Member { .. } => return Err(cx.fail("a strategy with no value of its own")),
+        | S::Place(_) => return Err(cx.fail("a strategy with no value of its own")),
         S::Chunked {
             lanes,
             parts,

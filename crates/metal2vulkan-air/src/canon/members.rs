@@ -7,10 +7,11 @@
 //! the pointer the caller calls through is an `extractvalue` of that chain. Devirtualization
 //! ([`super::devirt`]) carries such a pointer as a word or a table's resource id, which no struct
 //! holds. So before each of its rounds, [`read`] reads every scalar, vector and pointer member of a
-//! struct or array that holds a pointer as the value it is:
+//! struct or array that holds a pointer, and every struct or array in it that holds none, as the value
+//! it is:
 //!
 //! - of an `insertvalue`, the value inserted at the member, or the member of the value it was
-//!   inserted into;
+//!   inserted into; where it is inserted into the member, an `insertvalue` into that member;
 //! - of a constant, the constant's member;
 //! - of a `phi`, `select` or `freeze` of structs, a `phi`, `select` or `freeze` of their members,
 //!   made beside it, one per member read. A `phi` whose members are all one value is that value,
@@ -71,6 +72,8 @@ enum MadeKind {
         fmf: FastMath,
     },
     Freeze(Source),
+    /// The member with a value inserted into it at these indices.
+    Insert(Source, Value, Box<[u32]>),
     /// The member at these indices of the struct value it follows.
     Extract(Box<[u32]>),
     /// Not computed yet.
@@ -129,6 +132,26 @@ pub(super) fn read_all(
         }
         None => body,
     })
+}
+
+/// [`read_all`], where `body` chooses between struct values that hold a pointer: a function that
+/// returns one of two structs of textures leaves a `select` or `phi` of them, and lowering follows a
+/// pointer through a choice of pointers.
+pub(super) fn chosen(
+    body: Body,
+    parts: &mut ModuleParts,
+    params: &[TypeId],
+    m: &mut Meter,
+) -> Result<Body, Error> {
+    let choice = |i: &Inst| {
+        matches!(i.kind, InstKind::Select { .. } | InstKind::Phi { .. })
+            && parts.types.get(i.ty).is_some_and(Type::is_aggregate)
+            && parts.types.holds_pointer(i.ty)
+    };
+    match body.insts.values().any(choice) {
+        true => read_all(body, parts, params, m),
+        false => Ok(body),
+    }
 }
 
 /// The pointers of a body's own uses and structs, as [`concerned`] reads them.
@@ -380,7 +403,8 @@ fn plan(
             }
             _ => continue,
         };
-        if is_struct(&parts.types, inst.ty) {
+        // A struct that holds a pointer is read by its members' reads.
+        if holds_pointer(&parts.types, inst.ty) {
             continue;
         }
         let ty = (body.value_ty(&parts.consts, params, *agg))
@@ -436,6 +460,17 @@ fn plan(
                     Some(s) => MadeKind::Freeze(s),
                     None => return Ok(None),
                 },
+                InstKind::InsertValue { agg, val, indices } => {
+                    let Some(rest) = indices.strip_prefix(&*path) else {
+                        return Err(invariant("an insertion beside the member read"));
+                    };
+                    charge::<u32>(rest.len(), m, held)?;
+                    let (val, rest) = (*val, rest.into());
+                    match of(*agg, m, held)? {
+                        Some(s) => MadeKind::Insert(s, val, rest),
+                        None => return Ok(None),
+                    }
+                }
                 _ => MadeKind::Extract(path),
             };
             if let Some(made) = p.made.get_mut(k) {
@@ -531,8 +566,8 @@ impl Plan {
         Ok(())
     }
 
-    /// The member of `v` at `path`, of type `ty`, a scalar, vector or pointer. A struct value an
-    /// instruction is made for goes to `work`.
+    /// The member of `v` at `path`, of type `ty`, a scalar, vector or pointer, or a struct that holds
+    /// no pointer. A struct value an instruction is made for goes to `work`.
     fn member(
         &mut self,
         body: &Body,
@@ -561,7 +596,9 @@ impl Plan {
                 .get(i)
                 .ok_or_else(|| invariant("a struct value out of range"))?;
             match &inst.kind {
-                InstKind::InsertValue { agg, val, indices } => {
+                InstKind::InsertValue { agg, val, indices }
+                    if path.starts_with(indices) || !indices.starts_with(&path) =>
+                {
                     match path.strip_prefix(&**indices) {
                         Some([]) => return Ok(Some(Source::Old(*val))),
                         Some(rest) => {
@@ -622,7 +659,7 @@ fn unread(
     let mut dead = filled(m, held, body.insts.len(), false)?;
     for (slot, inst) in dead.iter_mut().zip(body.insts.values()) {
         m.tick(1)?;
-        *slot = carries(&inst.kind) && is_struct(types, inst.ty);
+        *slot = carries(&inst.kind) && holds_pointer(types, inst.ty);
     }
     // What an instruction made for a struct value reads is a value the old body holds, but for the
     // struct itself, which an `extractvalue` made beside it reads; that struct is no carrier.
@@ -714,6 +751,11 @@ fn rebuild(
                         fmf: *fmf,
                     },
                     MadeKind::Freeze(s) => InstKind::Freeze(read(*s, m)?),
+                    MadeKind::Insert(agg, val, indices) => InstKind::InsertValue {
+                        agg: read(*agg, m)?,
+                        val: read(Source::Old(*val), m)?,
+                        indices: indices.clone(),
+                    },
                     MadeKind::Extract(indices) => InstKind::ExtractValue {
                         agg: read(Source::Old(Value::Inst(i)), m)?,
                         indices: indices.clone(),

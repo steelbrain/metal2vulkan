@@ -933,8 +933,8 @@ type BlockValues = BTreeMap<u32, Vec<ValueId>>;
 /// every demoted value an instruction of the block uses, and every demoted incoming value of a
 /// successor's phi on the edge from the block (the parallel copy reads it there), except values
 /// the block defines itself. Each import is listed once per block. What an instruction or a copy
-/// reads is `FamilyPlans::reads` and `FamilyPlans::incoming_reads` (an index extension's narrow
-/// operand; the value a forwarding `extractvalue` forwards; a member-wise phi's members): the hooks
+/// reads is `FamilyPlans::reads` and `FamilyPlans::incoming_read` (an index extension's narrow
+/// operand; the value a forwarding `extractvalue` forwards): the hooks
 /// `select` computes the block-crossing values with.
 fn block_values(
     body: &Body,
@@ -987,8 +987,7 @@ fn block_values(
                     phis.entry(b.raw()).or_default().push(v);
                 }
                 for (v, from) in incoming.iter() {
-                    families
-                        .incoming_reads(body, values, (id, *v, *from), |r| import(from.raw(), r));
+                    import(from.raw(), families.incoming_read(body, *v));
                 }
                 continue;
             }
@@ -1161,26 +1160,10 @@ impl<'a> Emitter<'a> {
                     continue;
                 };
                 if reload {
-                    let mut reads: Vec<ValueId> = Vec::new();
-                    self.cx
-                        .plan
-                        .families
-                        .incoming_reads(body, values, (sid, *val, b), |r| {
-                            if let (Value::Inst(_), Some(id)) = (r, values.id(r)) {
-                                reads.push(id);
-                            }
-                        });
-                    for r in reads {
-                        self.ensure(fb, r)?;
+                    let read = self.cx.plan.families.incoming_read(body, *val);
+                    if let (Value::Inst(_), Some(id)) = (read, values.id(read)) {
+                        self.ensure(fb, id)?;
                     }
-                }
-                // A member-wise phi's value is assembled from its incoming aggregate's members.
-                if arith::aggregate::incoming(&self.cx.plan.families.arith, sid, b).is_some() {
-                    let Some(x) = arith::aggregate::emit_incoming(&mut self.cx, fb, sid, b)? else {
-                        return Err(self.cx.fail("a member-wise phi without its assembly"));
-                    };
-                    copies.insert(var, x);
-                    continue;
                 }
                 let Some(src) = values.id(*val) else {
                     return Err(self.cx.fail("a phi operand out of range"));

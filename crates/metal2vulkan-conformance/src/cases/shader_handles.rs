@@ -1,7 +1,7 @@
 //! Rows that find a texture, a sampler or a pointer at run time: in an array of argument buffers,
 //! in a local array or struct, by a choice between an argument buffer's and a bound one, and in
-//! the members of two argument buffers merged. And rows whose argument buffer holds them in structs
-//! of one member each.
+//! the members of two argument buffers merged. Rows whose argument buffer holds them in structs of
+//! one member each. And rows of structures that hold them, chosen whole.
 
 use crate::allowance::Allowance;
 use crate::degradation::Degradation;
@@ -11,17 +11,17 @@ use crate::shader_programs::{
     answer, f32s, given, u32s, Buffer, Image, Row, ShaderPrograms, State, Word,
 };
 use crate::transcript::Element::{self, F32, U32};
-use Image::{Colour, Written};
+use Image::{Colour, Depth, Square, Written};
 use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 9] {
+pub fn all() -> [ShaderPrograms; 10] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 9] = [
+const CASES: [ShaderPrograms; 10] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -67,6 +67,11 @@ const CASES: [ShaderPrograms; 9] = [
         rows: offsets,
         allowances: Vec::new,
     },
+    ShaderPrograms {
+        name: "structures-of-handles-chosen",
+        rows: whole_choices,
+        allowances: depth_and_samplers,
+    },
 ];
 
 /// The notice of a sample through an argument buffer's sampler, whose state is not known where
@@ -82,6 +87,45 @@ fn both_samplers() -> Vec<Allowance> {
     let mut notices = argument_samplers();
     notices.push(pixel_sampler_scaling_notice());
     notices
+}
+
+/// The same, and that of a `Depth32Float` texture loaded with values, here of 0 to 1, which every
+/// device keeps.
+fn depth_and_samplers() -> Vec<Allowance> {
+    let mut notices = both_samplers();
+    notices.push(notice_allowance(Degradation::RestrictedDepthUpload.code()));
+    notices
+}
+
+/// One of two or three structures of textures, samplers and pointers, returned by a function whole.
+fn whole_choices() -> Vec<Row> {
+    const FIXTURE: &str = "shader_programs/chosen_structs";
+    const SAMPLED: [&[&str]; 4] = [
+        &["chosen_by_a_switch"],
+        &["chosen_by_their_width"],
+        &["chosen_with_an_array_of_structures"],
+        &["chosen_with_an_array_of_textures"],
+    ];
+    let run = |entries: &'static [&'static str]| Row::new(entries[0], FIXTURE, entries, 8);
+    let edges = [(0, Clamp), (1, Repeat)];
+    let mut rows: Vec<Row> = (SAMPLED.into_iter())
+        .map(|entries| {
+            run(entries)
+                .buffers([answer(0, 8, F32)])
+                .textures([(0, Square), (1, Colour(5))])
+                .samplers(edges)
+        })
+        .collect();
+    rows.push(
+        run(&["chosen_depths"])
+            .buffers([answer(0, 8, F32)])
+            .textures([(0, Depth)])
+            .samplers(edges),
+    );
+    rows.push(run(&["chosen_textures_written"]).textures([(0, Written(0)), (1, Written(1))]));
+    let answers = [answer(0, 8, F32), answer(1, 8, F32), given(2, 0..16)];
+    rows.push(run(&["chosen_pointers"]).buffers(answers));
+    rows
 }
 
 /// Two `float`s as eight bytes of an argument buffer.

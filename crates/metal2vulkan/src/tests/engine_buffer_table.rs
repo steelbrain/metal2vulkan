@@ -459,19 +459,14 @@ fn inout_phi(carry: &str) -> String {
     kernel("inout_phi", &body)
 }
 
-/// Compile `inout_phi` with `carry` on `profiles`, check its member extractions (`members`),
-/// and run it: `(k, element, length)` for each input `k`.
-fn check_inout_phi(
-    carry: &str,
-    profiles: &[(String, DeviceProfile)],
-    members: u32,
-    runs: &[(u32, u32, u32)],
-) {
+/// Compile `inout_phi` with `carry` on `profiles`, check that no struct is left to read a member
+/// of, and run it: `(k, element, length)` for each input `k`.
+fn check_inout_phi(carry: &str, profiles: &[(String, DeviceProfile)], runs: &[(u32, u32, u32)]) {
     let bc = llvm_assemble_text(&inout_phi(carry));
     for (what, p) in profiles {
         let a = compile(&bc, "inout_phi", p).unwrap_or_else(|e| panic!("{what}: {e}"));
-        let uses = |name: &str| a.strategies.entries.get(name).map_or(0, |u| u.uses);
-        assert_eq!(uses("arith.aggregate.member"), members, "{what}");
+        let aggregates = |name: &&String| name.starts_with("arith.aggregate");
+        assert_eq!(a.strategies.entries.keys().find(aggregates), None, "{what}");
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
         let (plan, m) = typed_module(&bc, "inout_phi", p).expect("module");
         for &(input, element, length) in runs {
@@ -491,14 +486,12 @@ fn check_inout_phi(
 }
 
 /// A phi of pointer aggregates (MPS's `_MPSKernelInOut` rebuilt in two branches and merged,
-/// `ndArrayPooling_1dpass`) is a member-wise composite: each edge assembles the incoming insertion
-/// chain member by member, and each extraction is a composite extract of the phi's value. A second
-/// phi merges the first with a copy whose length an insertion rewrote (that edge's assembly
-/// extracts the pointer members from the first phi), and the extractions read it through an
+/// `ndArrayPooling_1dpass`) is one phi of each member read (`canon::members`). A second phi merges
+/// the first with a copy whose length an insertion rewrote, and the extractions read it through an
 /// insertion chain whose base is that phi. An odd `k` takes `tab[k]` (clamped into the table) with
 /// length 3, an even one `tab[0]` with length 7, and `k = 0` adds 2.
 #[test]
-fn a_phi_of_pointer_aggregates_is_member_wise() {
+fn a_phi_of_pointer_aggregates_is_one_of_each_member() {
     let carry = format!(
         "  %zero = icmp eq i32 %k, 0\n  br i1 %zero, label %bump, label %join\n\
          bump:\n  %len = extractvalue {INOUT} %s, 0, 1\n  %len1 = add i64 %len, 2\n  %s2 = insertvalue {INOUT} %s, i64 %len1, 0, 1\n  br label %join\n\
@@ -507,16 +500,14 @@ fn a_phi_of_pointer_aggregates_is_member_wise() {
     check_inout_phi(
         &carry,
         &profiles(),
-        3,
         &[(0, 0, 9), (1, 1, 3), (2, 0, 7), (9, 2, 3)],
     );
 }
 
 /// The same aggregate carried around a loop whose phi takes the merge's value and its own copy with
-/// the length rewritten: the back edge's assembly extracts the pointer members from the loop's phi
-/// itself. The loop adds 1 twice.
+/// the length rewritten, whose pointer members are the loop's phis themselves. The loop adds 1 twice.
 #[test]
-fn a_loop_carried_phi_of_pointer_aggregates_is_member_wise() {
+fn a_loop_carried_phi_of_pointer_aggregates_is_one_of_each_member() {
     let carry = format!(
         "  br label %loop\n\
          loop:\n  %i = phi i32 [ 0, %m ], [ %i1, %loop ]\n  %c = phi {INOUT} [ %s, %m ], [ %c1, %loop ]\n  %len = extractvalue {INOUT} %c, 0, 1\n  %len1 = add i64 %len, 1\n  %c1 = insertvalue {INOUT} %c, i64 %len1, 0, 1\n  %i1 = add i32 %i, 1\n  %done = icmp eq i32 %i1, 2\n  br i1 %done, label %exit, label %loop\n\
@@ -525,16 +516,14 @@ fn a_loop_carried_phi_of_pointer_aggregates_is_member_wise() {
     check_inout_phi(
         &carry,
         &profiles(),
-        2,
         &[(0, 0, 9), (1, 1, 5), (2, 0, 9), (9, 2, 5)],
     );
 }
 
-/// A phi member that is a null private pointer on one edge has no representation (an arena offset
-/// has no null value), so the phi is refused as not implemented, never guessed; with the member
-/// undefined instead (a `poison` base), the same kernel compiles.
+/// A phi whose private pointer member nothing reads is a phi of the length alone, whatever the
+/// pointer is on one edge: null, or undefined (a `poison` base).
 #[test]
-fn a_phi_member_with_a_null_private_pointer_is_refused() {
+fn a_phi_member_nothing_reads_is_not_held() {
     let kernel_with = |name: &str, other: &str| {
         let body = format!(
             "  %cell = alloca i32, align 4\n  store i32 7, ptr %cell, align 4\n  %k = load i32, ptr addrspace(1) %0, align 4\n  %odd = trunc i32 %k to i1\n  br i1 %odd, label %a, label %b\n\
@@ -544,31 +533,23 @@ fn a_phi_member_with_a_null_private_pointer_is_refused() {
         );
         llvm_assemble_text(&kernel(name, &body))
     };
-    let (null, undef) = (
-        kernel_with("member_null", "null"),
-        kernel_with("member_undef", "poison"),
-    );
-    for (what, p) in profiles() {
-        match compile(&null, "member_null", &p) {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(u.feature, Feature::Lowering(LowerFamily::Arith), "{what}");
-                assert_eq!(u.needs, Needs::NotImplemented, "{what}");
+    for (name, other) in [("member_null", "null"), ("member_undef", "poison")] {
+        let bc = kernel_with(name, other);
+        for (what, p) in profiles() {
+            let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name} {what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{name} {what}: L3: {e}"));
+            let (plan, m) = typed_module(&bc, name, &p).expect("module");
+            for (input, n) in [(1u32, 3u32), (2, 5)] {
+                let res = Resources {
+                    buffers: buffers(input),
+                    push: push_bytes(&plan),
+                    spec: Default::default(),
+                };
+                let res = super::identity_harness::bind(&m, res, &Default::default());
+                let out = run(&m, &Config::default(), res)
+                    .unwrap_or_else(|e| panic!("{what} {input}: {e:?}"));
+                assert_eq!(word(&out.buffers[0], 4), n, "{what} {input}");
             }
-            other => panic!("{what}: expected a refusal, got {other:?}"),
-        }
-        let a = compile(&undef, "member_undef", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-        let (plan, m) = typed_module(&undef, "member_undef", &p).expect("module");
-        for (input, n) in [(1u32, 3u32), (2, 5)] {
-            let res = Resources {
-                buffers: buffers(input),
-                push: push_bytes(&plan),
-                spec: Default::default(),
-            };
-            let res = super::identity_harness::bind(&m, res, &Default::default());
-            let out = run(&m, &Config::default(), res)
-                .unwrap_or_else(|e| panic!("{what} {input}: {e:?}"));
-            assert_eq!(word(&out.buffers[0], 4), n, "{what} {input}");
         }
     }
 }

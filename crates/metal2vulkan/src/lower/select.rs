@@ -222,7 +222,7 @@ impl FamilyPlans {
     /// (`arith::saturate`), instead of its operands; and otherwise each operand, a use of an index
     /// extension reading the extension's narrow operand. A typed access whose chain takes its `getelementptr`'s index operands reads those
     /// too. A phi reads nothing where it stands: its copies read at the end of each incoming block
-    /// ([`FamilyPlans::incoming_reads`]).
+    /// ([`FamilyPlans::incoming_read`]).
     ///
     /// This is the one hook for what an instruction reads: the block-crossing values (`select`),
     /// each block's imports and the predicated walk's reloads (`lower::emit`), and the predicated
@@ -310,28 +310,11 @@ impl FamilyPlans {
         }
     }
 
-    /// Call `f` with each value the parallel copy on the edge from block `from` into phi `phi`
-    /// reads at the end of `from`, `v` being the phi's incoming value on that edge: the values a
-    /// member-wise phi's assembly reads, or else `v`, a use of an index extension reading the
-    /// extension's narrow operand. The phi counterpart of [`FamilyPlans::reads`].
-    pub fn incoming_reads(
-        &self,
-        body: &Body,
-        values: ValueIndex,
-        (phi, v, from): (InstId, Value, crate::air::ir::BlockId),
-        mut f: impl FnMut(Value),
-    ) {
-        let read = |v: Value| access::index::read_value(body, &self.access, v);
-        match arith::aggregate::incoming(&self.arith, phi, from) {
-            Some(build) => {
-                let mut reads = Vec::new();
-                build.reads(&mut reads);
-                for r in reads.into_iter().filter_map(|r| values.value(r)) {
-                    f(read(r));
-                }
-            }
-            None => f(read(v)),
-        }
+    /// The value the parallel copy into a phi reads at the end of an incoming block, `v` being the
+    /// phi's incoming value on that edge: `v`, or for an index extension its narrow operand. The phi
+    /// counterpart of [`FamilyPlans::reads`].
+    pub fn incoming_read(&self, body: &Body, v: Value) -> Value {
+        access::index::read_value(body, &self.access, v)
     }
 }
 
@@ -566,14 +549,6 @@ impl<'a> SelectCx<'a> {
     /// family's, every other value's the arith family's. Both families own their legality, so
     /// this routing never changes when they grow.
     pub fn lowered_repr(&self, v: Value, ty: TypeId) -> Result<DemoteTy, Error> {
-        // A member-wise phi is the composite of its members' representations, or, with none,
-        // refused as its planning was.
-        if let Some(d) = arith::aggregate::phi_repr(&self.families.arith, v) {
-            return Ok(d.clone());
-        }
-        if let Some(e) = arith::aggregate::phi_refusal(&self.families.arith, v) {
-            return Err(e);
-        }
         // An intersect result is the ray tracing family's record.
         if let Some(record) = raytracing::result_repr(self, v) {
             return record;
@@ -1399,8 +1374,6 @@ fn select_body(
     // The primitive-data stores nothing reads back, before any store.
     raytracing::plan_unread_stores(cx, m)?;
     select_params(cx)?;
-    // The member-wise phis' representations, before any use of one is selected.
-    arith::aggregate::plan_phis(cx, m)?;
     // The `half` chains' operations held at `float` precision, before any of them is selected.
     cx.families.arith.held_at_float = arith::half_chain::plan(cx, m)?;
 
@@ -1424,8 +1397,8 @@ fn select_body(
                         }
                     }),
                 Route::Control => match &inst.kind {
-                    InstKind::Phi { .. } => cx
-                        .lowered_repr(Value::Inst(id), inst.ty)
+                    InstKind::Phi { .. } => arith::aggregate::refuse_supplier(cx, inst)
+                        .and_then(|()| cx.lowered_repr(Value::Inst(id), inst.ty))
                         .map(|t| phis.push((vid, t))),
                     InstKind::Ret(v) => stage_io::select_return(cx, id, *v),
                     InstKind::Switch { v, cases, .. } => {
@@ -1445,20 +1418,6 @@ fn select_body(
     // Four word stores of one block at consecutive words of one slot, once each is selected.
     access::quad::plan(cx, body, &mut strategy, m)?;
 
-    // Each member-wise phi's value on each edge, assembled from values emission produces.
-    {
-        let located_phi = |(e, phi): (Error, InstId)| match body
-            .blocks
-            .iter()
-            .find(|(_, blk)| blk.inst_ids().any(|i| i == phi))
-        {
-            Some((b, _)) => located(e, cx, b.raw(), phi),
-            None => e,
-        };
-        let produced = |v: Value| produced(cx, &strategy, v);
-        let incoming = arith::aggregate::plan_incoming(cx, &produced, m).map_err(located_phi)?;
-        cx.families.arith.incoming = incoming;
-    }
     // Operands of terminators must be values emission can produce, in their lowered
     // representation. A parameter reaching here was planned by its family (`select_params`
     // refuses every used parameter its family cannot produce).
@@ -1504,9 +1463,8 @@ fn select_body(
 
     // Block-crossing values: an instruction result used outside its block; a phi's incoming
     // value is used at the end of its incoming block (the parallel copy). What an instruction or a
-    // copy reads is `FamilyPlans::reads` and `FamilyPlans::incoming_reads` (an index extension's
-    // narrow operand; the value a forwarding `extractvalue` forwards; a member-wise phi's members),
-    // the hooks `lower::emit` imports and the predicated walk demotes and reloads through. A result
+    // copy reads is `FamilyPlans::reads` and `FamilyPlans::incoming_read` (an index extension's
+    // narrow operand; the value a forwarding `extractvalue` forwards), the hooks `lower::emit` imports and the predicated walk demotes and reloads through. A result
     // whose strategy yields no value (the read sampler; an aggregate that holds a pointer) has
     // nothing to carry: each of its users was selected above, and either ignores it (a texture
     // read, an `extractvalue` that the memory analysis resolves) or was refused.
@@ -1524,10 +1482,7 @@ fn select_body(
             match &inst.kind {
                 InstKind::Phi { incoming, .. } => {
                     for (v, from) in incoming.iter() {
-                        cx.families
-                            .incoming_reads(body, values, (id, *v, *from), |r| {
-                                uses.push((r, from.raw()))
-                            });
+                        uses.push((cx.families.incoming_read(body, *v), from.raw()));
                     }
                 }
                 _ => cx

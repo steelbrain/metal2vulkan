@@ -49,10 +49,10 @@
 //! grammar: the local name after the operand's type, outside any group, so a named type and a
 //! constant expression's contents (types and globals) are no local value. It reads a handle, and
 //! the address a handle is loaded through, out of an aggregate member by member, through
-//! insertions, extractions, `phi`s, a defined callee's `ret`s and a parameter's call sites, as the
-//! translator resolves a pointer read out of one; a member of an aggregate made by a `select`, a
-//! `freeze` or a load, which the translator's arith family refuses to read, is untraced
-//! (`aggregate:select`, `aggregate:freeze`, `aggregate:load`). It errs toward raising,
+//! insertions, extractions, `select`s, `phi`s, a defined callee's `ret`s and a parameter's call sites,
+//! as the translator resolves a pointer read out of one; a member of an aggregate made by a `freeze`
+//! or a load, which the translator's arith family refuses to read, is untraced
+//! (`aggregate:freeze`, `aggregate:load`). It errs toward raising,
 //! and stops at 4096 steps per question (`TRACE_STEPS`), after which the value may be anything.
 //! Each raise names its reason ([`Unplaced`]), which the focused audit counts.
 
@@ -957,7 +957,7 @@ impl<'a> Text<'a> {
     /// value), for a member apart from it with its base aggregate, and for a member that holds it
     /// with both ([`inserted`]). The member asked for goes through `phi`s, a defined callee's
     /// `ret`s and a parameter's call sites (the translator inlines every function the module
-    /// defines). A member of an aggregate made by a `select`, a `freeze` or a load is
+    /// defines). A member of an aggregate made by a `freeze` or a load is
     /// [`Source::Unknown`] ([`GaveUp::Aggregate`]): the arith family refuses to read one. Anywhere
     /// else (a vector, a definition the trace does not follow) the whole value is asked for, as a
     /// value without members is.
@@ -1028,12 +1028,12 @@ impl<'a> Text<'a> {
             };
             let (opcode, rest) = text.split_once(' ').unwrap_or((text, ""));
             match opcode {
-                // A member of an aggregate made by a `select`, a `freeze` or a load: the arith
+                // A member of an aggregate made by a `freeze` or a load: the arith
                 // family has no model for such an aggregate's members and refuses the extraction
                 // (`lower::arith::aggregate`), so the member walk gives up. Every aggregate it
                 // walks with a member asked for holds a pointer: each walk starts at a pointer
                 // and asks for the member that holds it.
-                "select" | "freeze" | "load" if members && !member.is_empty() => {
+                "freeze" | "load" if members && !member.is_empty() => {
                     self.gave_up(GaveUp::Aggregate(opcode));
                     out.insert(Source::Unknown);
                 }
@@ -1888,17 +1888,17 @@ mod tests {
     /// - `a4_query_dynamic_level`'s texture parameter, extracted and queried: nothing raised,
     ///   compiled. Read whole, the extraction took in the buffer pointer and the multiply;
     /// - `ubh_sampled`'s texture handle read out of the plain buffer at a constant offset, in that
-    ///   pack, in a pack of one member, or in one of two packs a helper returns from two branches
-    ///   (two handles of the buffer, at offsets 0 and 16): nothing raised, compiled (the translator
-    ///   resolves the handle along its member's path, through the inlined return's `phi`);
+    ///   pack, in a pack of one member, or in one of two packs that a helper returns from two branches
+    ///   or a `select` chooses (two handles of the buffer, at offsets 0 and 16): nothing raised,
+    ///   compiled (the translator resolves the handle along its member's path, through the inlined
+    ///   return's `phi` and a choice between each member);
     /// - the buffer pointer extracted and used as `ubh_sampled`'s sampler, at once or through its
     ///   nested struct: buffer_as_handle, and the translator refuses it (`HandleAsPointer`);
-    /// - the texture handle extracted from an aggregate loaded out of the plain buffer, or from a
-    ///   `select` of two packs: untraced (`aggregate:load`, `aggregate:select`), and the translator
-    ///   refuses the aggregate's load or `select` (`Lowering(Arith)`, `PointerAggregateLoad` or
-    ///   `PointerAggregateSelect`).
+    /// - the texture handle extracted from an aggregate loaded out of the plain buffer: untraced
+    ///   (`aggregate:load`), and the translator refuses the aggregate's load (`Lowering(Arith)`,
+    ///   `PointerAggregateLoad`).
     ///
-    /// No shape the translator refuses goes unraised. The authored compile census names neither
+    /// No shape the translator refuses goes unraised. The authored compile census does not name that
     /// refusal's cause as the trace's to predict (`worker::compile::handle_cause`).
     #[test]
     fn an_aggregate_s_member_is_traced_alone() {
@@ -1965,7 +1965,6 @@ mod tests {
             &format!("{pack}  %inner = extractvalue {PACK} %pack, 1\n  %5 = extractvalue {{ ptr addrspace(2) }} %inner, 0\n"),
         );
         let arith_load = "refused Lowering(Arith) Some(Arith(PointerAggregateLoad)) None";
-        let arith_select = "refused Lowering(Arith) Some(Arith(PointerAggregateSelect)) None";
         let handle_as_pointer = "refused HandleAsPointer None None";
         let buffer = vec![Unplaced::BufferAsHandle];
         let untraced = vec![Unplaced::Untraced];
@@ -2023,7 +2022,7 @@ mod tests {
                 "the handle in a loaded aggregate",
                 "ubh_sampled",
                 loaded,
-                untraced.clone(),
+                untraced,
                 step("aggregate:load"),
                 arith_load,
             ),
@@ -2031,9 +2030,9 @@ mod tests {
                 "the handle in a select of two packs",
                 "ubh_sampled",
                 selected,
-                untraced,
-                step("aggregate:select"),
-                arith_select,
+                vec![],
+                BTreeSet::new(),
+                "compiled",
             ),
         ];
         let profiles = ["gate-lavapipe", "amd-780m-radv"];

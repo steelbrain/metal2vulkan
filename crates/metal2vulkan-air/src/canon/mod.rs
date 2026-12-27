@@ -726,6 +726,11 @@ pub fn specialize_dynamic(
         body
     };
 
+    // A choice between two structs of handles, as a function that returns one of two leaves, is one
+    // between each member of theirs.
+    let params = entry_params(&parts, func)?.to_vec();
+    let body = members::chosen(body, &mut parts, &params, m)?;
+
     // SCCP. The body it read is freed as soon as it has run.
     let mut body = solve(body, &mut parts, (&fcs, &name), &mut undefined_reads, m)?;
     // The constant tables that hold samplers, whose addresses have no bytes.
@@ -863,6 +868,8 @@ pub fn specialize_dynamic(
     // Aggregate loads and stores of buffer, threadgroup and stack memory as their members'
     // accesses.
     let body = aggregates::expand(body, &mut parts, func, m)?;
+    // The choices between structs that thread memory read as a value leaves, as above.
+    let body = members::chosen(body, &mut parts, &params, m)?;
     // Threadgroup pointers kept in memory threads share, held there as integers.
     let body = shared_pointers::expand(body, &mut parts, &params, m)?;
     // The address of a program-scope object that a constant expression makes an integer.

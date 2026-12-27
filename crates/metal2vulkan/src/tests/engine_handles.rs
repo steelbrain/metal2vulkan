@@ -3714,8 +3714,7 @@ sample:
 
 /// A heap texture (loaded from an argument buffer) inside a struct is forwarded: the `extractvalue`
 /// in the inlined callee's block reads the lookup's element, carried there like any operand. A
-/// merge of a handle struct with itself is a member-wise phi whose extraction still resolves to the
-/// one texture.
+/// merge of a handle struct with itself is that struct, whose texture the extraction names.
 #[test]
 fn a_heap_handle_aggregate_forwards_its_element_and_a_merged_one_resolves() {
     let body = r#"%tex = type { ptr addrspace(1) }
@@ -3801,8 +3800,8 @@ y:
     );
     let bc = assemble(&merged);
     let a = compiled(&bc, "agg_merged", &moltenvk());
-    assert_eq!(uses(&a, "arith.aggregate.handle"), 1);
-    assert_eq!(uses(&a, "arith.aggregate.member"), 0);
+    let aggregates = |name: &&String| name.starts_with("arith.aggregate");
+    assert_eq!(a.strategies.entries.keys().find(aggregates), None);
     assert_eq!(texture_slots(&a), vec![0]);
 }
 

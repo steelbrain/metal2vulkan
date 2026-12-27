@@ -18,8 +18,8 @@
 //! from the geometry's primitive-data buffer; no Vulkan structure holds such data. Memory gives it
 //! the call's opaque root ([`primitive_data_root`]), and this family owns it: its `extractvalue`,
 //! from the result or from an aggregate it was inserted into, has no value
-//! ([`RayTracingStrategy::PrimitiveData`]). It may be moved (inserted into an aggregate,
-//! extracted again, carried as a member of a member-wise phi, which holds zeros for it) and stored
+//! ([`RayTracingStrategy::PrimitiveData`]). It may be moved (inserted into an aggregate and
+//! extracted again) and stored
 //! into thread memory whose stored bytes nothing reads ([`plan_unread_stores`]): such a store
 //! writes nothing ([`RayTracingStrategy::UnreadStore`]). Every other reader (a load or store
 //! through it, a compare, a conversion, a merge, any other store) reads the data or its address,

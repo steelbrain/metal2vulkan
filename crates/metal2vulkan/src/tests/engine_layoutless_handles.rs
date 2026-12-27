@@ -212,8 +212,9 @@ fn an_untyped_buffer_s_handles_lower_as_its_typed_twin_s() {
 /// every committed identity profile and form ([`runs`]):
 /// - the handle in a three-member pack beside the buffer's own pointer and a float, or in a pack
 ///   of one member: compiles, passes L3, and lowers every access as the direct load does;
-/// - the handle in one of two packs a helper returns from two branches (the buffer's handles at
-///   offsets 0 and 16): compiles, passes L3, and lowers every access as the direct load does;
+/// - the handle in one of two packs a helper returns from two branches or a `select` chooses (the
+///   buffer's handles at offsets 0 and 16): compiles, passes L3, and lowers every access as the
+///   direct load does;
 /// - `engine/ubh_returned_pack` (Metal's own form: the pack returned by value, its sampler loaded
 ///   through the packed pointer at offset 8): compiles and passes L3;
 /// - its typed twin, `engine/ubh_typed_returned_pack` (the same pack over an argument buffer whose
@@ -221,9 +222,8 @@ fn an_untyped_buffer_s_handles_lower_as_its_typed_twin_s() {
 ///   and passes L3.
 ///
 /// The kept refusals:
-/// - the handle read out of an aggregate loaded from the buffer, or out of a `select` of two
-///   packs: `Lowering(Arith)`, refused at the load (`PointerAggregateLoad`) or at the `select`
-///   (`PointerAggregateSelect`), which the arith family follows no member of
+/// - the handle read out of an aggregate loaded from the buffer: `Lowering(Arith)`, refused at the
+///   load (`PointerAggregateLoad`), which the arith family follows no member of
 ///   (`lower::arith::aggregate`);
 /// - the handle in one of two packs whose other texture is made from an integer, merged by a
 ///   `select` or by a helper's two returns: `Lowering(Access)`, `HandleUse`.
@@ -257,7 +257,6 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
     let as_load = "lowers as the load";
     let compiled = "compiled";
     let arith_load = "refused Lowering(Arith) Some(Arith(PointerAggregateLoad))";
-    let arith_select = "refused Lowering(Arith) Some(Arith(PointerAggregateSelect))";
     let handle_use = "refused Lowering(Access) Some(Access(HandleUse))";
     let forms = [
         (
@@ -298,7 +297,7 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
                 &pack_fn,
                 &format!("{word}{second}{packs}  %pp = select i1 %which, {PACK} %p1, {PACK} %p2\n  %7 = extractvalue {PACK} %pp, 0\n"),
             ),
-            arith_select,
+            as_load,
         ),
         (
             "a select of a pack and a pack holding an integer's texture",

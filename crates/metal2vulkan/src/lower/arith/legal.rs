@@ -768,7 +768,7 @@ pub fn spirv_type(mb: &mut ModuleBuilder, d: &DemoteTy) -> BResult<Option<TypeId
                 layout: None,
             })?
         }
-        // A pointer member of a member-wise phi's composite is the access family's.
+        // A pointer's type is the access family's.
         DemoteTy::FatPtr | DemoteTy::Address | DemoteTy::ArenaOffset | DemoteTy::HandleIndex => {
             return crate::lower::access::spirv_type(mb, d)
         }
