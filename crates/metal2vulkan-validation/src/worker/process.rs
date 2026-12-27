@@ -428,7 +428,7 @@ fn status_charged_bytes(status: &str) -> Option<u64> {
 /// and the read, which the kernel reports as `ESRCH`. A worker reaps its own children (a tool it
 /// ran), so either can happen while the group is sampled; the member no longer counts.
 #[cfg(any(target_os = "linux", all(test, unix)))]
-fn process_gone(error: &std::io::Error) -> bool {
+pub(super) fn process_gone(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::NotFound || error.raw_os_error() == Some(libc::ESRCH)
 }
 

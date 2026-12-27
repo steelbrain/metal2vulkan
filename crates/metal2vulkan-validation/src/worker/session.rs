@@ -91,7 +91,7 @@ fn members(session: u32) -> Result<Vec<libc::pid_t>, String> {
         .filter(|&pid| pid > 0 && pid != own)
         // SAFETY: plain syscall; an exited pid or one not visible returns -1.
         .filter(|&pid| unsafe { libc::getsid(pid) } == session as libc::pid_t)
-        .filter(|&pid| !is_zombie(pid))
+        .filter(|&pid| !has_ended(pid))
         .collect())
 }
 
@@ -105,13 +105,16 @@ fn all_pids() -> Result<Vec<libc::pid_t>, String> {
         .collect())
 }
 
-/// A zombie waits for its parent (the container's init for an orphan) and holds nothing.
+/// Whether a listed process has ended. A zombie waits for its parent (the container's init for an
+/// orphan) and holds nothing, and one its parent reaped since the listing has no state to read.
 #[cfg(target_os = "linux")]
-fn is_zombie(pid: libc::pid_t) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-        stat.rsplit_once(')')
-            .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
-    })
+fn has_ended(pid: libc::pid_t) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => stat
+            .rsplit_once(')')
+            .is_some_and(|(_, rest)| rest.trim_start().starts_with(['Z', 'X'])),
+        Err(error) => super::process::process_gone(&error),
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -132,7 +135,7 @@ fn all_pids() -> Result<Vec<libc::pid_t>, String> {
 
 /// macOS: an orphan is reaped by launchd as soon as it dies.
 #[cfg(target_os = "macos")]
-fn is_zombie(_pid: libc::pid_t) -> bool {
+fn has_ended(_pid: libc::pid_t) -> bool {
     false
 }
 
@@ -142,13 +145,29 @@ fn all_pids() -> Result<Vec<libc::pid_t>, String> {
 }
 
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
-fn is_zombie(_pid: libc::pid_t) -> bool {
+fn has_ended(_pid: libc::pid_t) -> bool {
     false
 }
 
-/// Whether process `pid` runs: a zombie does not.
+/// Whether process `pid` runs: one that [`has_ended`] does not.
 #[cfg(all(test, unix))]
 pub fn runs(pid: u32) -> bool {
     let pid = pid as libc::pid_t;
-    all_pids().is_ok_and(|pids| pids.contains(&pid)) && !is_zombie(pid)
+    all_pids().is_ok_and(|pids| pids.contains(&pid)) && !has_ended(pid)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// The bug class: a process reaped between the listing and the reading of its state was
+    /// taken for a running one, since only a state that reads as a zombie's counted as ended.
+    #[test]
+    fn a_process_reaped_since_the_listing_has_ended() {
+        let mut child = Command::new("true").spawn().unwrap();
+        let pid = child.id() as libc::pid_t;
+        child.wait().unwrap();
+        assert!(has_ended(pid));
+        assert!(!has_ended(std::process::id() as libc::pid_t));
+    }
 }
