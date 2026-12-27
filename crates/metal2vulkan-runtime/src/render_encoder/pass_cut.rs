@@ -229,6 +229,8 @@ impl RenderCommandEncoder {
             planes_late: _,
             contents_ordered: _,
             pixel_owed: _,
+            color_aliases: _,
+            feedback_dirty: _,
             cleared: _,
             unordered: _,
             read_alone: _,
