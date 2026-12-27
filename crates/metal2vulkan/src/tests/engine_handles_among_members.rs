@@ -191,6 +191,22 @@ fn handles_behind_a_chosen_address_are_kept_beside_bound_ones() {
     }
 }
 
+/// An argument buffer's address read as an integer, as the compiler copies an array of one: the member
+/// read through it is the one that a load of the address names.
+#[test]
+fn an_address_read_as_an_integer_names_its_argument_buffer() {
+    let p = profile("amd-780m-radv").expect("profile");
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/layer_references.ll"));
+    for entry in [
+        "a_reference_copied",
+        "a_reference_the_run_chooses",
+        "one_reference_or_another",
+    ] {
+        let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{entry}: L3: {e}"));
+    }
+}
+
 /// The addresses of argument buffers that thread memory keeps, in a copy of one that holds them, in
 /// what the kernel stores beside it, or in an array: one read back at an index of the run names the
 /// textures of each it may be.

@@ -18,12 +18,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 30] {
+pub fn all() -> [ShaderPrograms; 31] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 30] = [
+const CASES: [ShaderPrograms; 31] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -162,6 +162,11 @@ const CASES: [ShaderPrograms; 30] = [
     ShaderPrograms {
         name: "structures-of-three-argument-buffers-kept",
         rows: pages_kept,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "one-address-copied-out-of-an-argument-buffer",
+        rows: layer_references,
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -662,6 +667,27 @@ fn pages_kept() -> Vec<Row> {
             .samplers([(0, Clamp), (1, Repeat)])
     };
     vec![run(&["a_page_kept"]), run(&["a_page_of_four"])]
+}
+
+/// Arrays of one address each, copied out of an argument buffer in device memory: the number and the tag
+/// of the layer the address names.
+fn layer_references() -> Vec<Row> {
+    let run = |entries: &'static [&'static str]| {
+        let layers = (0..4).flat_map(|n| [Texture(Colour(n + 1)), Plain(u64::from(n) + 11)]);
+        let layer = |n: u64| Address(1, 16 * n);
+        let scene = [layer(3), layer(1), layer(0), layer(2), Texture(Colour(6))];
+        Row::new(entries[0], "shader_programs/layer_references", entries, 8).buffers([
+            answer(0, 8, U32),
+            Buffer::argument(layers.collect::<Vec<Word>>()),
+            Buffer::argument(scene).at(1, 0),
+            given(2, [3, 1, 4, 1, 5, 9, 2, 6]),
+        ])
+    };
+    vec![
+        run(&["a_reference_copied"]),
+        run(&["a_reference_the_run_chooses"]),
+        run(&["one_reference_or_another"]),
+    ]
 }
 
 /// Two scenes, one naming the other, each of three layers' addresses; copied into thread memory, or

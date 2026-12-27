@@ -650,7 +650,8 @@ pub fn member_access(
 /// instruction `inst` of `body`: a load of the handle, or an `inttoptr` of a plain integer load
 /// as wide as the handle (`provenance::round_trip`), whose integer is the member's resource id,
 /// so that the `inttoptr` is the handle a load of the member reads (the frontend's form of a
-/// `select` between two members). `None` for any other instruction.
+/// `select` between two members), or the address of another argument buffer (its form of a copy of
+/// one address). `None` for any other instruction.
 pub fn member_load(
     e: &Entry,
     mp: &MemoryPlan,
@@ -1115,7 +1116,8 @@ fn within_read(
         if loads.contains_key(&id) {
             continue;
         }
-        let Some(InstKind::Load { ptr, align, .. }) = body.insts.get(id).map(|i| &i.kind) else {
+        let load = body.insts.get(id);
+        let Some((ptr, align)) = load.and_then(|load| member_load(e, mp, body, load)) else {
             return Err(refused(Abc::NestedAddress).into());
         };
         if loads.len() as u64 >= crate::budget::LAYOUT_NESTING {
@@ -1123,8 +1125,8 @@ fn within_read(
         }
         let read = read(Some(id));
         let mut from = Vec::new();
-        if matches!(mp.repr(*ptr), Some(Repr::PrivPtr(_))) {
-            let sources = kept::sources(e, body, mp, *ptr, m)?;
+        if matches!(mp.repr(ptr), Some(Repr::PrivPtr(_))) {
+            let sources = kept::sources(e, body, mp, ptr, m)?;
             for source in sources.ok_or_else(|| refused(Abc::PointerRoots))? {
                 from.push(match source {
                     kept::Source::Address(v) => Given {
@@ -1139,8 +1141,8 @@ fn within_read(
             }
         } else {
             from.push(Given {
-                at: ends(e, mp, body, *ptr, read, m)?,
-                member: Some((0, align.map_or(1, |a| a.bytes()))),
+                at: ends(e, mp, body, ptr, read, m)?,
+                member: Some((0, align)),
             });
         }
         pending.extend(
@@ -1592,6 +1594,13 @@ fn merged_ends(
                 }
             }
             InstKind::Load { atomic: None, .. } => {
+                found.push((From::Load(id), konst, strides));
+            }
+            // An address read as an integer: the copy of a member that holds one address alone.
+            InstKind::Cast {
+                op: CastOp::IntToPtr,
+                ..
+            } if member_load(e, mp, body, inst).is_some() => {
                 found.push((From::Load(id), konst, strides));
             }
             _ => return Ok(None),
