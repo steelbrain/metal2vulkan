@@ -297,9 +297,10 @@ icb_merged_draws.ll 478598f8022912b3
 icb_merged_indexed.ll d943e7564dd7eb03
 icb_merged_ipatches.ll fb67e4e12104f5c9
 icb_merged_patches.ll cdd0621349081dc1
+icb_mesh_buffers.ll 044f2db9a342a714
 icb_mesh_encode.ll 9072cc18f0d6a7d4
 icb_mesh_template.ll c00b98f59cbb32d5
-icb_object_threadgroup.ll d46bff38ee9a816a
+icb_object_threadgroup.ll af61345fdfd867b5
 icb_render_indexed_encode.ll c2586c14519ddf3f
 icb_render_ipatch_encode.ll d8fad35540a9e381
 icb_render_patch_encode.ll dc76f3e722294a40
@@ -643,6 +644,7 @@ tess_primitive_ids.ll f59d42924f0b1521
 tess_rendered_patches.ll b9b88c01395078ea
 tessellation.ll c958a78d77e3a066
 tessellation_literal.ll 5d80a732ce0a5922
+texel_swizzle_stages.ll b115c50cc6a05235
 texel_words.ll 1e90a2e19dd9a823
 texture_fence_turns.ll 83368f36460007e4
 texture_ops.ll 620d94e346277073
