@@ -72,7 +72,9 @@
 # Every container is held to the share of the job that runs it, since the container runtime runs
 # it outside that job's processes: LAVAPIPE_IMAGE_MEMORY (docker's form, such as 24g) bounds its
 # memory, swap included, else the host's memory does; CARGO_BUILD_JOBS bounds its CPUs, else the
-# host's count does.
+# host's count does. Each program in it may open 65536 files, on every host alike: a case of the
+# conformance suite binds 901 buffers, each in a dma-buf of its own where its blocks move, and one
+# host's docker left a container at 2048.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
@@ -101,7 +103,8 @@ else
 fi
 udmabuf=${LAVAPIPE_IMAGE_UDMABUF-/dev/udmabuf}
 memory=${LAVAPIPE_IMAGE_MEMORY:-$(sed -n 's/^MemTotal: *\([0-9]*\) kB$/\1k/p' /proc/meminfo)}
-limits=(--memory "$memory" --memory-swap "$memory" --cpus "${CARGO_BUILD_JOBS:-$(nproc)}")
+limits=(--memory "$memory" --memory-swap "$memory" --cpus "${CARGO_BUILD_JOBS:-$(nproc)}"
+    --ulimit nofile=65536:65536)
 
 # The image's tag follows the pin and this script, so a change to either builds a new image.
 tag=$(cat "$here/pin" "$here/lavapipe-image" "$here/bootstrap_root.py" | sha256sum | cut -c1-16)
