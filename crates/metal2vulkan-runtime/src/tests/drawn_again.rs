@@ -237,10 +237,12 @@ struct Made {
 }
 
 /// A texture over a buffer in an image of its own that passes render into, another over the same
-/// bytes, and the buffer with its block.
+/// bytes, one there in place where the device's linear image holds them, and the buffer with its
+/// block.
 struct Into {
     target: Texture,
     second: Texture,
+    placed: Texture,
     buffer: Buffer,
     _block: Block,
 }
@@ -329,7 +331,7 @@ impl Scene {
             .expect("the kind")
             .1
             .clone();
-        (device.grant_indices(IndexClass::Texture, MADE, 12)).unwrap_or_else(|e| ok(e));
+        (device.grant_indices(IndexClass::Texture, MADE, 13)).unwrap_or_else(|e| ok(e));
         let formats = [PixelFormat::Depth32FloatStencil8, PixelFormat::Depth32Float];
         let depths = formats.map(|format| {
             let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
@@ -1250,7 +1252,13 @@ impl Scene {
             INTO => {
                 // Draws that owe the buffer the target's bytes, or a texture over it, and draws
                 // that do not.
-                let Some(Into { second, buffer, .. }) = &made.into else {
+                let Some(Into {
+                    second,
+                    placed,
+                    buffer,
+                    ..
+                }) = &made.into
+                else {
                     return Ok("nothing");
                 };
                 let draws = |e: &mut RenderCommandEncoder| {
@@ -1295,9 +1303,15 @@ impl Scene {
                 e.set_fragment_buffer(Some(&self.words), 0, 1)?;
                 e.set_render_pipeline_state(state(SMALL))?;
                 draws(e)?;
-                for texture in [second, &self.kinds.textures[0].1] {
+                for texture in [second, placed, &self.kinds.textures[0].1] {
                     e.set_fragment_texture(Some(texture), 0)?;
                     draws(e)?;
+                    // Behind draws that sample alone, the target's bytes sampled through the other
+                    // image, which stands as the target does, or in place, which owes them back.
+                    for which in [SAMPLES_ALONE, SMALL] {
+                        e.set_render_pipeline_state(state(which))?;
+                        draws(e)?;
+                    }
                 }
                 if at + 3 > SCRIPTED {
                     e.use_resource(Resource::Buffer(buffer), ResourceUsage::READ)?;
@@ -1358,13 +1372,14 @@ impl Scene {
         lock(&self.taken).0.push(block.clone());
         let len = copies::LEN;
         let buffer = (self.device.new_buffer(block.id, 0, len, Some(0))).unwrap_or_else(|e| ok(e));
-        let over = |index| {
+        let over = |index, pitch| {
             let format = PixelFormat::RGBA8Unorm;
             let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
             d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
-            let pitch = copies::pitch(&self.device);
-            let texture =
-                (buffer.new_texture(&d, Some(MADE + index), 0, pitch)).unwrap_or_else(|e| ok(e));
+            (buffer.new_texture(&d, Some(MADE + index), 0, pitch)).unwrap_or_else(|e| ok(e))
+        };
+        let copied = |index| {
+            let texture = over(index, copies::pitch(&self.device));
             assert!(
                 texture.copied_over().is_some(),
                 "{name}: an image of its own"
@@ -1372,8 +1387,9 @@ impl Scene {
             texture
         };
         Into {
-            target: over(10),
-            second: over(11),
+            target: copied(10),
+            second: copied(11),
+            placed: over(12, copies::own_pitch(&self.device)),
             buffer: buffer.clone(),
             _block: block,
         }

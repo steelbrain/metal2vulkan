@@ -7274,11 +7274,13 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`draw`](Self::draw).
     fn facts_again(&mut self) -> Result<bool, Error> {
-        // An odd texture at a slot that no function of the state names asks nothing.
+        // An odd texture at a slot that no function of the state names asks nothing. Of one over a
+        // buffer the facts say whether an attachment of the pass lies over the same bytes, and the
+        // copies between the two are asked for after.
         let odd = (self.base.as_ref()).is_some_and(|base| {
-            (odd_slots(&base.inner.compiled.draws, &self.tables))
-                .next()
-                .is_some()
+            odd_slots(&base.inner.compiled.draws, &self.tables).any(|(table, slot, _)| {
+                !(self.tables[table].texture(slot)).is_some_and(|t| t.plain() || t.plain_over())
+            })
         });
         if self.primitives.0 == vk::PrimitiveTopology::POINT_LIST || odd {
             return Ok(false);
@@ -7298,7 +7300,9 @@ impl RenderCommandEncoder {
             return Ok(false);
         }
         self.find_facts()?;
-        debug_assert!(!self.facts.attachments, "an attachment read as a plain one");
+        if self.facts.attachments {
+            return Ok(false);
+        }
         self.check_facts(false)?;
         self.facts.held = true;
         if self.facts.host {

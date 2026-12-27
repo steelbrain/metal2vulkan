@@ -182,12 +182,15 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 
     /// `reading` reads its texture as `access::read_write` and `fetching` as `access::read`. A
     /// draw of either answers the texel through the swizzle of the view bound, behind a draw with
-    /// another texture at the slot, and behind one of the other's state, with nothing bound since.
+    /// another texture at the slot, and behind one of the other's state, with nothing bound since;
+    /// so of a texture over a buffer in an image of its own.
     #[test]
     fn every_device_reads_through_a_view_s_swizzle_in_a_fragment_function() {
+        use crate::tests::copy_over::on_device::copied_at;
         use crate::tests::draw::on_device::{
             examples, pass, put, state, target, texels_of, vertices, Buffers,
         };
+        use crate::tests::surface::on_device::fill;
         use crate::{ColorAttachmentDescriptor, FunctionDescriptor, PrimitiveType};
         use crate::{Library, RenderPipelineDescriptor, StageSource};
         let examples = examples();
@@ -208,7 +211,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         });
         each_device(|name, _, device| {
             let [reading, fetching] = [&reading, &fetching].map(|d| state(name, &device, d));
-            let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut t = TextureDescriptor::new(TextureType::Type2D, format, 2, 2);
             t.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
@@ -223,55 +226,59 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 blue: Red,
                 alpha: One,
             };
-            let view = (texture.new_texture_view_with_swizzle(
-                format,
-                TextureType::Type2D,
-                0..1,
-                0..1,
-                swizzle,
-                Some(2),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: the view: {error}"));
+            let view = |texture: &Texture, index| {
+                let (kind, index) = (TextureType::Type2D, Some(index));
+                (texture.new_texture_view_with_swizzle(format, kind, 0..1, 0..1, swizzle, index))
+                    .unwrap_or_else(|error| panic!("{name}: the view: {error}"))
+            };
+            let (_cpu, under, over) = copied_at(name, &device, (t.usage, false), 3);
+            fill(&under, |bytes| bytes.as_chunks_mut().0.fill(TEXEL));
+            let views = [view(&texture, 2), view(&over, 4)];
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
             let color = target(&device, format, TextureUsage::RENDER_TARGET);
             let queue = device.new_command_queue(1).expect("a queue");
             let swizzled = [30, 20, 10, 255];
-            let rebound: [(&[(_, _)], _); 9] = [
-                (&[(&reading, &texture)], TEXEL),
-                (&[(&reading, &view)], swizzled),
-                (&[(&reading, &texture), (&reading, &view)], swizzled),
-                (&[(&reading, &view), (&reading, &texture)], TEXEL),
-                (&[(&fetching, &view)], swizzled),
-                (&[(&fetching, &view), (&reading, &view)], swizzled),
-                (
-                    &[(&fetching, &view), (&fetching, &view), (&reading, &view)],
-                    swizzled,
-                ),
-                (&[(&reading, &view), (&fetching, &view)], swizzled),
-                (&[(&fetching, &texture), (&reading, &view)], swizzled),
-            ];
-            for (bound, reads) in rebound {
-                let what = format!("{name}: {} draws, the last of {reads:?}", bound.len());
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-                    .unwrap_or_else(|error| panic!("{what}: {error}"));
-                let mut draws = || -> Result<(), Error> {
-                    encoder.set_vertex_buffer(Some(&positions), 0, 0)?;
-                    encoder.set_vertex_buffer(Some(&colors), 0, 1)?;
-                    for &(state, texture) in bound {
-                        encoder.set_render_pipeline_state(state)?;
-                        encoder.set_fragment_texture(Some(texture), 0)?;
-                        encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)?;
-                    }
-                    Ok(())
-                };
-                draws().unwrap_or_else(|error| panic!("{what}: {error}"));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
-                let side = color.descriptor().width as usize;
-                let texels = texels_of(&color, 0, 0, 4 * side * side);
-                assert_eq!(texels[..4], reads, "{what}");
+            for (texture, view, of) in [
+                (&texture, &views[0], ""),
+                (&over, &views[1], " of a texture over a buffer"),
+            ] {
+                let rebound: [(&[(_, _)], _); 9] = [
+                    (&[(&reading, texture)], TEXEL),
+                    (&[(&reading, view)], swizzled),
+                    (&[(&reading, texture), (&reading, view)], swizzled),
+                    (&[(&reading, view), (&reading, texture)], TEXEL),
+                    (&[(&fetching, view)], swizzled),
+                    (&[(&fetching, view), (&reading, view)], swizzled),
+                    (
+                        &[(&fetching, view), (&fetching, view), (&reading, view)],
+                        swizzled,
+                    ),
+                    (&[(&reading, view), (&fetching, view)], swizzled),
+                    (&[(&fetching, texture), (&reading, view)], swizzled),
+                ];
+                for (bound, reads) in rebound {
+                    let what = format!("{name}: {} draws{of}, the last of {reads:?}", bound.len());
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    let mut draws = || -> Result<(), Error> {
+                        encoder.set_vertex_buffer(Some(&positions), 0, 0)?;
+                        encoder.set_vertex_buffer(Some(&colors), 0, 1)?;
+                        for &(state, texture) in bound {
+                            encoder.set_render_pipeline_state(state)?;
+                            encoder.set_fragment_texture(Some(texture), 0)?;
+                            encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)?;
+                        }
+                        Ok(())
+                    };
+                    draws().unwrap_or_else(|error| panic!("{what}: {error}"));
+                    encoder.end_encoding();
+                    ran(name, &command_buffer);
+                    let side = color.descriptor().width as usize;
+                    let texels = texels_of(&color, 0, 0, 4 * side * side);
+                    assert_eq!(texels[..4], reads, "{what}");
+                }
             }
         });
     }

@@ -23,7 +23,7 @@ pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, on_each_device, open_each_device,
     };
-    use crate::tests::copy_over::on_device::{copied, copied_at};
+    use crate::tests::copy_over::on_device::{copied, copied_at, over_at, own_pitch};
     use crate::tests::draw::on_device::{
         floats, library, pass, put, read, readable, state, target, Buffers, SIDE,
     };
@@ -901,6 +901,13 @@ pub(crate) mod on_device {
         Repeated,
         /// The scissor rectangle, one of two in turn.
         Scissor,
+        /// The render pipeline state, one of two in turn.
+        State,
+        /// The same, while the fragment function samples a texture over a buffer in an image of its
+        /// own.
+        StateOver,
+        /// The same, while it samples one in place.
+        StateInPlace,
     }
 
     /// Each change, with the most instructions a draw after it may retire, its calls included, in
@@ -911,7 +918,7 @@ pub(crate) mod on_device {
     /// addresses, and one whose place another took costs a longer look at every use
     /// ([`Change::DeclaredWrite`] retired 643 to 707). A change that adds more than 50 to a draw
     /// goes over its bar.
-    const CHANGES: [(Change, [u64; 2]); 15] = [
+    const CHANGES: [(Change, [u64; 2]); 18] = [
         (Change::Nothing, [401, 401]),
         (Change::Upload, [899, 899]),
         (Change::Aliased, [972, 972]),
@@ -927,6 +934,9 @@ pub(crate) mod on_device {
         (Change::Empty, [404, 404]),
         (Change::Repeated, [510, 510]),
         (Change::Scissor, [780, 780]),
+        (Change::State, [2_533, 2_533]),
+        (Change::StateOver, [3_920, 3_920]),
+        (Change::StateInPlace, [3_454, 3_454]),
     ];
 
     /// The changes before an indexed draw whose own arguments are in a buffer, with their bars, as
@@ -943,7 +953,7 @@ pub(crate) mod on_device {
         fn record(
             self,
             encoder: &mut RenderCommandEncoder,
-            resources: &Resources,
+            (states, resources): (&[RenderPipelineState; 2], &Resources),
             at: u64,
         ) -> Result<(), Error> {
             let turn = (at % 2) as usize;
@@ -1000,6 +1010,9 @@ pub(crate) mod on_device {
                 Change::Scissor => {
                     encoder.set_scissor_rect(scissor(u64::from(SIDE) - at % 2));
                     Ok(())
+                }
+                Change::State | Change::StateOver | Change::StateInPlace => {
+                    encoder.set_render_pipeline_state(&states[turn])
                 }
             }
         }
@@ -1145,7 +1158,7 @@ pub(crate) mod on_device {
             "{name}: two copies"
         );
         let resources = Resources::new(name, &device, managed, 16);
-        let state = state(name, &device, &d);
+        let states = [(); 2].map(|()| state(name, &device, &d));
         let color = target(
             &device,
             PixelFormat::RGBA8Unorm,
@@ -1154,8 +1167,9 @@ pub(crate) mod on_device {
         let queue = device.new_command_queue(4).expect("a queue");
         let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut counts = Vec::new();
-        // The index of the texture over a buffer ([`Change::OffsetsOver`]), once for the device.
-        (device.grant_indices(IndexClass::Texture, 4101, 1)).expect("a grant");
+        // The indices of the textures over a buffer ([`Change::OffsetsOver`], [`Change::StateOver`],
+        // [`Change::StateInPlace`]), once for the device.
+        (device.grant_indices(IndexClass::Texture, 4101, 2)).expect("a grant");
         for ((change, _), indirect) in rows() {
             let draw = |encoder: &mut RenderCommandEncoder| match indirect {
                 true => resources.draw_indirect(encoder),
@@ -1166,17 +1180,28 @@ pub(crate) mod on_device {
             let over = matches!(change, Change::OffsetsOver)
                 .then(|| copied_at(name, &device, (TextureUsage::RENDER_TARGET, false), 4101));
             let color = over.as_ref().map_or(&color, |(.., texture)| texture);
+            let read = (TextureUsage::SHADER_READ, false);
+            let sampled = match change {
+                Change::StateOver => Some(copied_at(name, &device, read, 4102)),
+                Change::StateInPlace => {
+                    Some(over_at(name, &device, read, 4102, own_pitch(&device)))
+                }
+                _ => None,
+            };
             let mut count = 0;
             for _ in 0..2 {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = (command_buffer.render_command_encoder(&pass(color, None)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                ok(encoder.set_render_pipeline_state(&state));
+                ok(encoder.set_render_pipeline_state(&states[0]));
                 ok(resources.bind(&mut encoder));
+                if let Some((.., texture)) = &sampled {
+                    ok(encoder.set_fragment_texture(Some(texture), 0));
+                }
                 ok(draw(&mut encoder));
                 let ((), counted) = (counter.measure(|| {
                     for at in 1..=DRAWS {
-                        ok(change.record(&mut encoder, &resources, at));
+                        ok(change.record(&mut encoder, (&states, &resources), at));
                         ok(draw(&mut encoder));
                     }
                 }))

@@ -342,6 +342,10 @@ pub(crate) struct TextureInner {
     /// making: another such texture in its place at a slot a function only reads changes the slot's
     /// eight bytes and nothing else (`crate::render_encoder`).
     plain: bool,
+    /// It would be [`plain`](Self::plain) but that it lies over a buffer, in place or in an image of
+    /// its own: a draw that samples it asks its ID, and what the bytes under it ask
+    /// (`crate::over`).
+    plain_over: bool,
     /// Its view as unsigned integers of a texel's bytes, of a multisample colour texture, and the
     /// fetch tail's element that names it: made at the first copy that reads its samples through
     /// it ([`TextureObject::units_element`]), and freed with the texture.
@@ -3615,6 +3619,7 @@ impl Device {
             two_plane: false,
             clear_converted,
             plain: false,
+            plain_over: false,
             planes: None,
             rows: None,
             transient_fetch: None,
@@ -4221,6 +4226,7 @@ impl Device {
             two_plane,
             clear_converted,
             plain: false,
+            plain_over: false,
             planes,
             rows,
             stencil: Made::default(),
@@ -4235,7 +4241,7 @@ impl Device {
                 None => None,
             },
         };
-        inner.plain = inner.reads_plain();
+        (inner.plain, inner.plain_over) = inner.reads_plain();
         inner.note_extended();
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
@@ -8932,25 +8938,31 @@ impl TextureInner {
     /// one only a function lowered for it reads (4:2:2 pairs, two planes, an extended-range
     /// format's codes), one with a storage alias, a texture buffer, one over a buffer or a
     /// surface's memory, one in a Shared heap, a `Memoryless` one, and one whose element names
-    /// another layout than its home.
-    fn reads_plain(&self) -> bool {
+    /// another layout than its home. And whether it would be but that it lies over a buffer, not a
+    /// tiled one, whose memory is no device copy ([`plain_over`](Self::plain_over)).
+    fn reads_plain(&self) -> (bool, bool) {
         let own = |image: &Image| match &image._under {
             Some(Under::Heap { block, .. }) => block.memory.class != MemoryClass::Shared,
             _ => image.aliases().is_none(),
         };
-        self.index.is_some()
+        let read = self.index.is_some()
             && usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ)
             && self.emulation == FormatEmulation::Direct
             && self.descriptor.storage_mode != StorageMode::Memoryless
             && self.image_of().is_some_and(|image| own(image))
             && self.alias.is_none()
             && self.unasked.is_none()
-            && self.named.is_none()
             && self.fed.is_none()
-            && self.rows.is_none()
             && !self.two_plane
             && self.surface_plane().is_none()
-            && self.transient_fetch.is_none()
+            && self.transient_fetch.is_none();
+        let over = |named: &Named| {
+            matches!(named.form, Form::InPlace | Form::Copied(_)) && named.buffer.held().1.is_none()
+        };
+        match &self.named {
+            None => (read, false),
+            Some(named) => (false, read && over(named)),
+        }
     }
 
     /// Whether it is an image of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` that shaders may read through
@@ -10362,6 +10374,7 @@ impl Texture {
                 two_plane,
                 clear_converted,
                 plain: false,
+                plain_over: false,
                 planes: None,
                 rows: None,
                 transient_fetch: None,
@@ -10370,7 +10383,7 @@ impl Texture {
                 resolved: PlacedView::default(),
                 parts: PartFetches::new(plan.natural.into()),
             };
-            view.plain = view.reads_plain();
+            (view.plain, view.plain_over) = view.reads_plain();
             view.note_extended();
             Texture {
                 inner: Arc::new(view),
@@ -10484,6 +10497,7 @@ impl Texture {
             two_plane,
             clear_converted: inner.clear_converted,
             plain: false,
+            plain_over: false,
             planes: None,
             rows: None,
             transient_fetch: None,
@@ -10493,7 +10507,7 @@ impl Texture {
             parts: PartFetches::new(vk::ComponentMapping::default()),
             core,
         };
-        made.plain = made.reads_plain();
+        (made.plain, made.plain_over) = made.reads_plain();
         made.note_extended();
         Ok(Texture {
             inner: Arc::new(made),
@@ -12854,6 +12868,12 @@ pub(crate) trait TextureObject {
         self.object().plain
     }
 
+    /// Whether it would be [`plain`](Self::plain) but that it lies over a buffer, in place or in an
+    /// image of its own.
+    fn plain_over(&self) -> bool {
+        self.object().plain_over
+    }
+
     /// The usage a function's use of it at a texture slot asks of it
     /// (`crate::pipeline::slot_usage`, [`Refusal::TextureUsageAtSlot`]): its descriptor's, Metal's
     /// unknown usage as the four uses Metal answers for it, and `BlockWritesOnly` with
@@ -14572,6 +14592,7 @@ impl Device {
             two_plane: false,
             clear_converted,
             plain: false,
+            plain_over: false,
             planes: None,
             rows: None,
             transient_fetch: None,
@@ -14879,6 +14900,7 @@ impl Device {
             two_plane: false,
             clear_converted,
             plain: false,
+            plain_over: false,
             planes: None,
             rows: None,
             transient_fetch: None,
@@ -14887,7 +14909,7 @@ impl Device {
             resolved: PlacedView::default(),
             parts: PartFetches::new(plan.natural.into()),
         };
-        inner.plain = inner.reads_plain();
+        (inner.plain, inner.plain_over) = inner.reads_plain();
         inner.note_extended();
         let texture = Texture {
             inner: Arc::new(inner),
