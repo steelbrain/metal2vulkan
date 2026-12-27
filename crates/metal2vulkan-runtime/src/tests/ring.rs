@@ -322,8 +322,9 @@ mod on_device {
         each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
-            core.pool.await_internals();
-            let clock = core.pool.hold_idle_clock();
+            // A device quiet before the hold gave back a unit of the pool, which the block-maker
+            // thread makes again at whatever time it runs: the blocks gauge would count it.
+            let held = stocked(core);
             let nil = core.ring.nil(core).expect("the nil buffer");
             let burst = taken(core, 4 * SPARE);
             let (peak, _) = settled(core);
@@ -332,7 +333,7 @@ mod on_device {
             assert_eq!(ring_blocks(), peak as u64, "{name}: the ring blocks gauge");
             let gauge = counters.gauges().blocks;
             burst.give_back(core);
-            clock.advance(2 * IDLE_AGE_NANOS);
+            held.clock.advance(2 * IDLE_AGE_NANOS);
             assert_eq!(
                 settled(core).0,
                 peak,
@@ -343,7 +344,7 @@ mod on_device {
                 core.ring.chunks().is_some_and(|(blocks, _)| blocks == 2)
             });
             // Both again: no block more goes.
-            clock.advance(2 * IDLE_AGE_NANOS);
+            held.clock.advance(2 * IDLE_AGE_NANOS);
             pass_events(&device, IDLE_EVENTS);
             core.pool.await_pass();
             assert_eq!(
@@ -372,7 +373,7 @@ mod on_device {
             assert_eq!(counters.metrics().blocks_made, made, "{name}: a block made");
             next.give_back(core);
             // Quiet: the one ahead goes, the first stays.
-            clock.advance(QUIET_NANOS);
+            held.clock.advance(QUIET_NANOS);
             assert_eq!(
                 (settled(core).0, core.ring.nil(core).ok()),
                 (1, Some(nil)),
@@ -380,7 +381,7 @@ mod on_device {
             );
             core.pool.await_pass();
             assert_eq!(ring_blocks(), 1, "{name}: the ring blocks gauge once quiet");
-            drop(clock);
+            drop(held);
             println!(
                 "ring idle free: {name}: {peak} blocks after the burst, 2 once passed over, 1 once \
                  quiet; the next take made none"
