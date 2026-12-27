@@ -4589,6 +4589,23 @@ impl Building {
         self.last().overs.before(reached, outside)
     }
 
+    /// Whether a command that reaches `reached`, and memory outside its resources as `outside`
+    /// says, owes none of the copies [`overs_owed`](Self::overs_owed) answers ([`Overs::stands`]).
+    pub(crate) fn overs_stand<'a>(
+        &self,
+        reached: impl Iterator<Item = (Reached<'a>, Access)>,
+        outside: Outside,
+    ) -> bool {
+        (self.gpu.segments.last()).is_some_and(|segment| segment.overs.stands(reached, outside))
+    }
+
+    /// While it is the same, a command that owed no copy of textures over buffers owes none: the
+    /// current segment, and what its commands did to them ([`Overs::changes`]).
+    pub(crate) fn overs_turn(&self) -> Option<(usize, u64)> {
+        let segments = &self.gpu.segments;
+        (segments.last()).map(|segment| (segments.len(), segment.overs.changes()))
+    }
+
     /// Whether a texture over a buffer in an image of its own that the current segment used has
     /// its image ahead of its buffer ([`Overs::ahead`]): while none has, a command's reads of
     /// buffers owe no copy.

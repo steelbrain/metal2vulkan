@@ -387,6 +387,11 @@ struct Facts {
     /// a draw: a placement that begins to take part later asks nothing of a read of what was there
     /// before it. None where a binding or a declaration changed since.
     placed: Option<u64>,
+    /// Where the segment's textures over buffers in images of their own stood
+    /// (`Building::overs_turn`) as a draw looked at those the encoder binds and declares, and owed
+    /// no copy: while they stand there, another of the same resources owes none. None where a
+    /// binding or a declaration that may owe one changed since.
+    apart: Option<(usize, u64)>,
 }
 
 /// The room of the lists an encoder's draws fill, its [`Facts::vertex`] and its push bytes, which
@@ -430,7 +435,7 @@ impl Facts {
                 "a texture at slot {slot} not marked as one a draw asks more of"
             );
         }
-        self.placed = None;
+        (self.placed, self.apart) = (None, None);
         let mut managed = declared.all.managed;
         self.vertex.clear();
         for &DrawBinding {
@@ -1122,6 +1127,15 @@ fn slots<'a>(
             }),
         )
         .chain(declared::overs(declared, buffers, (written, storage)))
+}
+
+/// What a draw of `draws`, or an execution of `commands`, reaches of memory outside its resources.
+fn outside(draws: &Draws, commands: bool) -> Outside {
+    match draws.reads_unbound {
+        _ if draws.writes_unbound || commands => Outside::Anything,
+        true => Outside::DrawReads,
+        false => Outside::Nothing,
+    }
 }
 
 /// What a draw draws.
@@ -3144,6 +3158,17 @@ impl RenderCommandEncoder {
         true
     }
 
+    /// Forgets that a draw owed no copy ([`Facts::apart`]) where `buffer`, bound since, owes one: of
+    /// a buffer's bytes, only an image ahead of them does (`Overs::before`).
+    #[inline(never)]
+    fn bound_apart(&mut self, buffer: &Arc<BufferInner>) {
+        let read = (Reached::Buffer(buffer.span()), Access::Read);
+        let building = recording(&mut self.building);
+        if !building.overs_stand(std::iter::once(read), Outside::Nothing) {
+            self.facts.apart = None;
+        }
+    }
+
     /// Binds `bound` at buffer slot `slot` of `table`. In place of another buffer or copy of bytes
     /// bound with the same stride, it changes what the slot's address, bounds and vertex range
     /// are, which the next draw patches as it patches a moved offset, and whether a buffer the
@@ -3161,6 +3186,9 @@ impl RenderCommandEncoder {
         let patched = stride(&bound).is_some() && stride(held) == stride(&bound);
         if let Bound::Buffer { buffer, .. } = &bound {
             self.facts.managed |= buffer.held().1.is_some();
+            if self.facts.apart.is_some() {
+                self.bound_apart(buffer);
+            }
         }
         self.tables[table].set_buffer(slot, bound);
         self.facts.placed = None;
@@ -5459,6 +5487,9 @@ impl RenderCommandEncoder {
         declared.held |=
             access.reads() && (self.pass.held()).any(|attachment| attachment.hazard_id() == id);
         self.facts.placed = None;
+        if added.changed {
+            self.facts.apart = None;
+        }
         // The facts a draw holds take the declared writes and what reaches a Managed buffer's device
         // copy (`Facts::find`, `overs_after`), and one that adds nothing to those made leaves them
         // as they are; each draw looks at the other declared reads itself.
@@ -5504,6 +5535,7 @@ impl RenderCommandEncoder {
         // SAFETY: as in `use_resource`.
         let (changed, managed) = unsafe { self.declared.all.add_heap(building, heap) };
         if changed {
+            self.facts.apart = None;
             // An attachment over a buffer of the heap that the pass holds out of its home layout.
             let held = (self.pass.held()).any(|attachment| self.declared.reads(attachment));
             self.declared.held |= held;
@@ -6472,15 +6504,14 @@ impl RenderCommandEncoder {
                 },),
             "a texture over a buffer the draw's encoder did not mark"
         );
-        let each = reads.is_some()
+        let asks = reads.is_some()
             || looks_managed(building, &self.facts, || {
                 index_buffer.is_some_and(|buffer| buffer.managed_overs().is_some())
                     || arguments.is_some_and(|buffer| buffer.managed_overs().is_some())
                     || factors.is_some_and(|(buffer, _)| buffer.managed_overs().is_some())
                     || (patch_buffers.iter().flatten())
                         .any(|buffer| buffer.managed_overs().is_some())
-            })
-            || overs;
+            });
         // The colours the draw writes, where a draw that wrote none read them before it. An
         // execution's commands may each set a pipeline of their own: it may write every colour,
         // and may write none.
@@ -6526,7 +6557,7 @@ impl RenderCommandEncoder {
         {
             self.building().count(Metric::ColorlessAttachmentReads);
         }
-        match each {
+        match asks || overs {
             true => {
                 let [patch_indices, control_points] = patch_buffers;
                 let index = [index_buffer, arguments, patch_indices, control_points];
@@ -7073,7 +7104,7 @@ impl RenderCommandEncoder {
         debug_assert!(!(self.follows || self.read_before) || !writes_memory);
         // A draw through a content made for the kind of a texture has the next ask all it asks too,
         // whatever state is set between: a look at the short path first would be work done twice.
-        if PLAIN && lasts && !each && run == WordsRun::Plain && !of_kinds {
+        if PLAIN && lasts && !asks && run == WordsRun::Plain && !of_kinds {
             self.settled = Settled::Asks;
         }
         Ok(())
@@ -7596,15 +7627,19 @@ impl RenderCommandEncoder {
             self.building().overs_untracked();
         } else {
             let building = &*recording(&mut self.building);
-            if looks_over(building, &self.tables, &self.declared)
-                || looks_managed(building, &self.facts, || {
-                    (index.is_some_and(|(buffer, _)| buffer.managed_overs().is_some()))
-                        || arguments.is_some_and(|buffer| buffer.managed_overs().is_some())
-                })
-                || self.core.heap_ids.any_linked()
-                    && !self.placed_apart([index.map(|(buffer, _)| buffer), arguments])
-            {
+            let overs = looks_over(building, &self.tables, &self.declared);
+            if looks_managed(building, &self.facts, || {
+                (index.is_some_and(|(buffer, _)| buffer.managed_overs().is_some()))
+                    || arguments.is_some_and(|buffer| buffer.managed_overs().is_some())
+            }) {
                 return Ok(false);
+            }
+            let linked = self.core.heap_ids.any_linked();
+            if overs || linked {
+                let named = [index.map(|(buffer, _)| buffer), arguments];
+                if overs && !self.overs_stand(named) || linked && !self.placed_apart(named) {
+                    return Ok(false);
+                }
             }
             self.overs_after(false);
         }
@@ -8903,11 +8938,7 @@ impl RenderCommandEncoder {
             true => {
                 // The buffers it reads owe copies back only where it reaches memory outside its
                 // resources or such an image is ahead of its buffer.
-                let outside = match draws.reads_unbound {
-                    _ if draws.writes_unbound || commands => Outside::Anything,
-                    true => Outside::DrawReads,
-                    false => Outside::Nothing,
-                };
+                let outside = outside(draws, commands);
                 let buffers = outside != Outside::Nothing || building.overs_ahead();
                 let vertex = (vertex_reads.clone())
                     .filter(|_| buffers)
@@ -9047,6 +9078,44 @@ impl RenderCommandEncoder {
             }
         }
         true
+    }
+
+    /// Whether a draw that reads the buffers `named` beside what is bound and declared owes no
+    /// copy of a texture over a buffer in an image of its own (`crate::over`): asked of what is
+    /// bound and declared once, while neither it nor what the segment did to such textures changes.
+    #[inline(never)]
+    fn overs_stand(&mut self, named: [Option<&Buffer>; 2]) -> bool {
+        let building = &*recording(&mut self.building);
+        let read = |buffer: &Arc<BufferInner>| (Reached::Buffer(buffer.span()), Access::Read);
+        let ahead = building.overs_ahead();
+        if ahead {
+            let named =
+                (named.into_iter().flatten()).map(|buffer| read(BufferObject::object(buffer)));
+            if !building.overs_stand(named, Outside::Nothing) {
+                return false;
+            }
+        }
+        let turn = building.overs_turn();
+        if turn.is_some() && self.facts.apart == turn {
+            return true;
+        }
+        let Some(state) = &self.pipeline else {
+            return false;
+        };
+        let (draws, tables) = (&state.inner.compiled.draws, &self.tables);
+        let outside = outside(draws, false);
+        let buffers = outside != Outside::Nothing || ahead;
+        let vertex = (draws.bindings.iter())
+            .filter(|_| buffers)
+            .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
+            .map(read);
+        let declared = &self.declared.all.each;
+        let reached = slots(draws, tables, declared, buffers, (false, true));
+        let stands = building.overs_stand(reached.chain(vertex), outside);
+        if stands {
+            self.facts.apart = turn;
+        }
+        stands
     }
 
     /// A draw's uses of heap placements with links (`crate::alias`): its marks, the segment ended

@@ -23,7 +23,7 @@ pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, on_each_device, open_each_device,
     };
-    use crate::tests::copy_over::on_device::copied;
+    use crate::tests::copy_over::on_device::{copied, copied_at};
     use crate::tests::draw::on_device::{
         floats, library, pass, put, read, readable, state, target, Buffers, SIDE,
     };
@@ -870,6 +870,9 @@ pub(crate) mod on_device {
         Aliased,
         /// Both functions' blocks, each by its slot's offset.
         Offsets,
+        /// The same, in a pass that renders into a texture over a buffer in an image of its own
+        /// (`crate::over`).
+        OffsetsOver,
         /// The vertex function's block, by [`BLOCK_BYTES`] of `set_vertex_bytes`.
         Bytes,
         /// The vertex function's block, by `set_vertex_buffer` of another buffer at each draw.
@@ -901,11 +904,12 @@ pub(crate) mod on_device {
     /// addresses, and one whose place another took costs a longer look at every use
     /// ([`Change::DeclaredWrite`] retired 643 to 707). A change that adds more than 50 to a draw
     /// goes over its bar.
-    const CHANGES: [(Change, [u64; 2]); 14] = [
+    const CHANGES: [(Change, [u64; 2]); 15] = [
         (Change::Nothing, [401, 401]),
         (Change::Upload, [899, 899]),
         (Change::Aliased, [972, 972]),
         (Change::Offsets, [1_014, 1_014]),
+        (Change::OffsetsOver, [1_137, 1_137]),
         (Change::Bytes, [950, 950]),
         (Change::Buffer, [923, 923]),
         (Change::Streams, [1_435, 1_435]),
@@ -943,7 +947,7 @@ pub(crate) mod on_device {
                     let upload = (at * STEP / UPLOAD) as usize % resources.uploads.len();
                     encoder.set_vertex_buffer(Some(&resources.uploads[upload]), offset, PLACEMENT)
                 }
-                Change::Offsets => {
+                Change::Offsets | Change::OffsetsOver => {
                     encoder.set_vertex_buffer_offset(offset, PLACEMENT)?;
                     encoder.set_fragment_buffer_offset(offset, LIGHT)
                 }
@@ -1143,6 +1147,8 @@ pub(crate) mod on_device {
         let queue = device.new_command_queue(4).expect("a queue");
         let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut counts = Vec::new();
+        // The index of the texture over a buffer ([`Change::OffsetsOver`]), once for the device.
+        (device.grant_indices(IndexClass::Texture, 4101, 1)).expect("a grant");
         for ((change, _), indirect) in rows() {
             let draw = |encoder: &mut RenderCommandEncoder| match indirect {
                 true => resources.draw_indirect(encoder),
@@ -1150,10 +1156,13 @@ pub(crate) mod on_device {
             };
             let _pair = matches!(change, Change::Aliased)
                 .then(|| aliased(&device).unwrap_or_else(|error| panic!("{name}: {error}")));
+            let over = matches!(change, Change::OffsetsOver)
+                .then(|| copied_at(name, &device, (TextureUsage::RENDER_TARGET, false), 4101));
+            let color = over.as_ref().map_or(&color, |(.., texture)| texture);
             let mut count = 0;
             for _ in 0..2 {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                let mut encoder = (command_buffer.render_command_encoder(&pass(color, None)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 ok(encoder.set_render_pipeline_state(&state));
                 ok(resources.bind(&mut encoder));

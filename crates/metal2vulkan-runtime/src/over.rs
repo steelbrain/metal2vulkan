@@ -287,8 +287,9 @@ pub(crate) struct Overs {
     /// The textures used whose images a command wrote since their bytes last went back
     /// (`Used::buffer_stale`).
     ahead: usize,
-    /// The commands that looked at it or changed it: while it stays the same, so does what a
-    /// command's writes left ([`changes`](Self::changes())).
+    /// The commands and barriers that looked at it or changed it: while it stays the same, so does
+    /// what a command's writes left ([`changes`](Self::changes())), and what one owes
+    /// ([`stands`](Self::stands)).
     changes: u64,
 }
 
@@ -434,6 +435,44 @@ impl Overs {
         copies
     }
 
+    /// Whether [`before`](Self::before) of `reached` and `outside` owes no copy and marks nothing:
+    /// the segment used each texture over a buffer in an image of its own that is reached, each
+    /// such image is up to date, and no other image ahead of its buffer lies over memory reached.
+    pub(crate) fn stands<'a>(
+        &self,
+        mut reached: impl Iterator<Item = (Reached<'a>, Access)>,
+        outside: Outside,
+    ) -> bool {
+        let ahead = |owes: &dyn Fn(&Used) -> bool| {
+            self.ahead > 0 && (self.used.iter()).any(|used| used.buffer_stale && owes(used))
+        };
+        let clear = |span| !ahead(&|used| used.copy.memory.meets(span));
+        let unbound = match outside {
+            Outside::Nothing => false,
+            Outside::DrawReads => ahead(&|used| !used.attached),
+            Outside::Anything => ahead(&|_| true),
+        };
+        !unbound
+            && reached.all(|(reached, _)| {
+                let planes = match reached {
+                    Reached::Buffer(span) => return clear(span),
+                    Reached::Whole(_) => return false,
+                    Reached::Texture(texture) => [Some(texture), texture.plane_texture()],
+                };
+                planes.into_iter().flatten().all(|plane| {
+                    if !plane.copied_shared() {
+                        return plane.in_place_span().is_none_or(clear);
+                    }
+                    let id = plane.id();
+                    (self.used.iter().rfind(|used| used.texture == id)).is_some_and(|held| {
+                        let memory = held.copy.memory;
+                        !held.image_stale
+                            && !ahead(&|used| used.texture != id && used.copy.memory.meets(memory))
+                    })
+                })
+            })
+    }
+
     /// A command uses `texture`: where it is a texture over a buffer in an image of its own, first
     /// the copy back of each other such texture whose image over bytes this one holds a command
     /// wrote since they last went back, then its copy in where its image is stale, or, at its
@@ -540,6 +579,7 @@ impl Overs {
     /// A memory barrier of the open pass, or its end: every later read of memory comes after what
     /// it wrote so far.
     pub(crate) fn attachments_ordered(&mut self) {
+        self.changes += 1;
         for used in &mut self.used {
             used.attached = false;
         }
@@ -629,9 +669,10 @@ impl Overs {
         (self.untracked, self.unbound, self.ahead)
     }
 
-    /// The commands that looked at it or changed it. What [`after`](Self::after) leaves of a
-    /// command's writes, the same command's again leaves as it is: each mark it makes is made and
-    /// each span it keeps is kept, where nothing came between.
+    /// The commands and barriers that looked at it or changed it. What [`after`](Self::after)
+    /// leaves of a command's writes, the same command's again leaves as it is: each mark it makes
+    /// is made and each span it keeps is kept, where nothing came between. And a command that owed
+    /// no copy owes none ([`stands`](Self::stands)).
     pub(crate) fn changes(&self) -> u64 {
         self.changes
     }
