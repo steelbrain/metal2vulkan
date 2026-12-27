@@ -15,8 +15,11 @@
 //! ([`Demand`]): the rest of a function costs a look at each of its live instructions. The branches
 //! stay as they were, with their conditions, so SCCP over the inlined body decides each one again,
 //! refuses what it refused, and records what it recorded of the unsupplied constants it read. The
-//! blocks cut here are ones it finds dead there too. It refuses a branch on `undef` that can run, so
-//! were one of them ever to run after all, the entry would be refused, not translated without it.
+//! blocks cut here are ones it finds dead there too, but where the condition lies in memory by then
+//! (a large kernel's merged or shared calls, or a recursion, came between it and its branch): there
+//! the lone branch itself says that its block never runs ([`lone`]). SCCP refuses a branch on
+//! `undef` that can run and one it decides for such a block, so were one of them ever to run after
+//! all by what the constants say, the entry would be refused, not translated without it.
 
 use std::collections::HashMap;
 
@@ -184,6 +187,18 @@ enum Way {
     Any,
     /// This one only.
     To(BlockId),
+}
+
+/// Whether block `b` of `body` is one [`narrow`] leaves of a block no run takes: a lone branch on
+/// `undef` to itself.
+pub(super) fn lone(body: &Body, b: BlockId, consts: &ConstTable) -> bool {
+    let Some(InstKind::CondBr { c, t, f, .. }) = body.terminator(b).map(|i| &i.kind) else {
+        return false;
+    };
+    let undef = |c| matches!(consts.get(c).map(|c| &c.value), Some(Const::Undef));
+    (*t, *f) == (b, b)
+        && body.blocks.get(b).is_some_and(|block| block.len() == 1)
+        && matches!(*c, Value::Const(c) if undef(c))
 }
 
 /// Which blocks of a function run.

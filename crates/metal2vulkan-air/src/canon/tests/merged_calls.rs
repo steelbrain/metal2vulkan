@@ -21,6 +21,8 @@ struct Kernel<'a> {
     dev: TypeId,
     /// Words of the thread's own.
     own: [Value; 4],
+    /// The address of a function constant of value 3.
+    three: Value,
     /// The block the builder is in.
     at: BlockId,
 }
@@ -112,6 +114,9 @@ fn kernel_of(barrier: bool, body: impl FnOnce(&mut Kernel<'_>, Value) -> Value) 
     }
     h.ret(Some(v));
     let helper = h.finish();
+    let three = fc_global(&mut m, "three", i32t);
+    let constants = vec![fc_decl(0, three, i32t)];
+    let three = m.global_addr(three);
     let fty = m.fn_ty(void, &[dev]);
     let mut f = m.define("k", fty);
     let one = f.module().const_int(i32t, 1);
@@ -123,6 +128,7 @@ fn kernel_of(barrier: bool, body: impl FnOnce(&mut Kernel<'_>, Value) -> Value) 
         i32t,
         dev,
         own,
+        three,
         at: BlockId::new(0),
     };
     let v = body(&mut k, x);
@@ -136,8 +142,9 @@ fn kernel_of(barrier: bool, body: impl FnOnce(&mut Kernel<'_>, Value) -> Value) 
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let abi = abi(vec![kernel(k, vec![buffer(0, 0)])], Vec::new());
-    specialize(module, &abi, &request(&[]), &mut meter()).unwrap()
+    let abi = abi(vec![kernel(k, vec![buffer(0, 0)])], constants);
+    let request = request(&[(0, int(3))]);
+    specialize(module, &abi, &request, &mut meter()).unwrap()
 }
 
 /// How many copies of the helper the entry's body has.
@@ -370,6 +377,45 @@ fn a_loop_s_calls_in_a_row_go_round_to_one_copy() {
         next
     });
     assert_eq!(copies(&e), 1);
+}
+
+/// A constant read between two calls that merge comes to its branch behind them through a variable,
+/// and what the constant leaves dead there goes all the same.
+#[test]
+fn a_block_a_constant_leaves_dead_goes_though_calls_come_before_its_branch() {
+    for switched in [false, true] {
+        let e = kernel_of(false, |k, x| {
+            let half = |k: &mut Kernel<'_>, v| (0..ARMS / 2 + 1).fold(v, |v, _| k.help(0, v));
+            let v = half(k, x);
+            let three = k.three;
+            let gate = load(&mut k.f, k.i32t, three);
+            let v = half(k, v);
+            let (live, gone) = match switched {
+                true => {
+                    let ways = k.switch(gate, 5);
+                    (ways[3], vec![ways[0], ways[1], ways[2], ways[4]])
+                }
+                false => {
+                    let (live, gone) = (k.f.block(), k.f.block());
+                    let (i1, two) = (k.f.module().int(1), k.word(2));
+                    let c = k.f.push(i1, InstKind::icmp(IntPredicate::Ult, gate, two));
+                    k.f.cond_br(c, gone, live);
+                    (live, vec![gone])
+                }
+            };
+            for gone in gone {
+                k.enter(gone);
+                let (gone, number) = (k.help(0, v), k.word(4321));
+                store(&mut k.f, gone, arg(0));
+                store(&mut k.f, number, arg(0));
+                k.f.br(live);
+            }
+            k.enter(live);
+            v
+        });
+        assert_eq!(copies(&e), 1, "{switched}");
+        assert!(!body_text(&e).contains("4321"), "{switched}");
+    }
 }
 
 #[test]

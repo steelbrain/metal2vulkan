@@ -6,6 +6,9 @@
 //! - `functions-that-call-twice-unoptimized`: a kernel compiled without optimization whose eight
 //!   threads each make a chain's 16,384 calls of the last function, which adds to one of four
 //!   atomics.
+//! - `functions-that-call-twice-between-tests-of-a-constant`: a kernel whose chain of functions tests
+//!   a function constant around its calls, made with a value that takes the tested code out and
+//!   with one that leaves it.
 //! - `fragment-function-of-a-million-calls`: the kernel's chain, in a fragment function whose pixels
 //!   make none of the calls.
 //! - `short-threadgroups-beside-full-memory`: threadgroups that are no whole number of SIMD groups,
@@ -25,6 +28,7 @@
 
 use crate::case::{Abort, Handle, SamplerSpec};
 use crate::degradation::Degradation;
+use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::render::{
     AttachmentPlace, ColorState, Dispatch, LodClamp, MeshPipelineSpec, PassColor, Plane, ReadAt,
     RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction, TargetShape,
@@ -32,13 +36,17 @@ use crate::render::{
 };
 use crate::scene::{draw, Bench, Scene};
 use crate::transcript::Element;
-use metal2vulkan::metal::{PixelFormat, PrimitiveType, SamplerMipFilter};
+use metal2vulkan::metal::{DataType, PixelFormat, PrimitiveType, SamplerMipFilter};
 
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("functions-that-call-twice", doubled),
         Scene::new("functions-that-call-twice-unoptimized", tallied),
+        Scene::new(
+            "functions-that-call-twice-between-tests-of-a-constant",
+            gated,
+        ),
         Scene::new("fragment-function-of-a-million-calls", doubled_more),
         Scene::new("short-threadgroups-beside-full-memory", short_groups),
         Scene::new("samplers-bound-with-as-many-clamps", clamps)
@@ -88,6 +96,24 @@ fn tallied(b: &mut Bench<'_>) {
         b.shows("tallies", sums, Element::U32, 4);
         Ok(())
     });
+}
+
+fn gated(b: &mut Bench<'_>) {
+    for (name, added) in [("without", 0u32), ("with", 5)] {
+        b.row(name, |b| {
+            let added = ConstantValue {
+                at: ConstantAt::Index(0),
+                data_type: DataType::UInt,
+                bytes: added.to_le_bytes().to_vec(),
+            };
+            let pipeline = b.kernel_with("shader_programs/calls_gated", "cg_gated", &[added])?;
+            let out = b.words(&[1, 2, 3, 40, 500, 6_000, 70_000, 800_000])?;
+            b.render(&[dispatched(pipeline, vec![out], 8, 8)])?;
+            let words = b.read(out, 32)?;
+            b.shows("words", words, Element::U32, 8);
+            Ok(())
+        });
+    }
 }
 
 fn doubled_more(b: &mut Bench<'_>) {
