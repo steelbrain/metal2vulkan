@@ -3032,6 +3032,76 @@ fn half_rounding_follows_the_operation() {
     }
 }
 
+/// Without `shaderFloat16` each rounding of a kernel that reads the sign of a `half`, by its bits or
+/// by `copysign`, keeps the sign of the value it rounds, by one `OpBitwiseOr`, the roundings before
+/// the one read among them; a kernel that reads none rounds by `OpQuantizeToF16` alone. With
+/// `shaderFloat16` no rounding of the three holds one.
+#[test]
+fn the_sign_read_of_a_half_is_that_of_the_value_rounded() {
+    let halves = format!(
+        "{}{}  %h = bitcast i16 %t to half\n  %g = bitcast i16 %s to half\n  %x = fdiv half %h, %g\n  %y = fdiv half %x, %g\n",
+        on("t", 16, 0x8000),
+        on("s", 16, 0x4100),
+    );
+    // (name, the read of `%y`, whether it reads a sign, its own `OpBitwiseOr`s)
+    let cases: [(&'static str, &str, bool, usize); 3] = [
+        ("half_value", "  %r = fpext half %y to float\n", false, 0),
+        (
+            "half_bits",
+            "  %b = bitcast half %y to i16\n  %w = zext i16 %b to i32\n  %r = bitcast i32 %w to float\n",
+            true,
+            0,
+        ),
+        (
+            "half_copysign",
+            "  %c = call half @llvm.copysign.f16(half %g, half %y)\n  %r = fpext half %c to float\n",
+            true,
+            1,
+        ),
+    ];
+    let ks: Vec<Kernel> = cases
+        .iter()
+        .map(|&(name, read, ..)| Kernel {
+            name,
+            body: format!("{halves}{read}"),
+            float: true,
+            want: None,
+            needs: &[],
+            note: None,
+        })
+        .collect();
+    let text = module(&ks).replace(
+        DECLS,
+        &format!("{DECLS}declare half @llvm.copysign.f16(half, half)\n"),
+    );
+    let bitcode = llvm_assemble_text(&text);
+    let mut quantizing = 0;
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        let quantizes = crate::lower::arith::narrow::quantize_form(&p)
+            == crate::spirv::builder::QuantizeForm::Device;
+        quantizing += usize::from(quantizes);
+        let counts = |name: &str| {
+            let what = format!("{name} on {stem}");
+            let a = compile(&bitcode, name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let (_, words) =
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            [crate::spv::Op::QuantizeToF16, crate::spv::Op::BitwiseOr]
+                .map(|op| count_ops(&words, |w| w[0] & 0xFFFF == op as u32))
+        };
+        let [_, plain] = counts("half_value");
+        for (name, _, reads, own) in cases {
+            let signs = if quantizes && reads { 2 } else { 0 };
+            assert_eq!(
+                counts(name),
+                [if quantizes { 2 } else { 0 }, plain + own + signs],
+                "{name} on {stem}: OpQuantizeToF16, OpBitwiseOr"
+            );
+        }
+    }
+    assert!(quantizing > 0, "a profile without shaderFloat16");
+}
+
 /// Without `shaderFloat16` every `half` rounding is the device's `OpQuantizeToF16` alone, with no
 /// denormal arithmetic (no `RoundEven`) whatever the operation: a transcendental, `ldexp`, a
 /// quotient, a square root, `fract`'s difference and the one rounding of a fused sum (`fmuladd`

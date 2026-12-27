@@ -97,9 +97,9 @@ pub fn round_words(f: Form) -> u32 {
 }
 
 /// An upper estimate of the SPIR-V words of one [`round`] on form `f` in quantize form `q`: for
-/// `half`, the device's quantize or its conversion and widening, at most two instructions with
-/// their types and decorations, within the bound of 64 words and 4 per lane, in every form; a
-/// dozen instructions for `bfloat`.
+/// `half`, the device's quantize with the sign of its operand or its conversion and widening, at
+/// most six instructions with their types, constant and decorations, within the bound of 64 words
+/// and 4 per lane, in every form; a dozen instructions for `bfloat`.
 pub fn round_words_in(q: QuantizeForm, f: Form) -> u32 {
     let lanes = u32::from(f.lanes);
     match (f.float_fmt(), q) {
@@ -120,7 +120,9 @@ pub fn round_words_in(q: QuantizeForm, f: Form) -> u32 {
 /// the quantize answer a zero for a magnitude too small for a normal half, and a device may (NIR's
 /// `fquantize2f16` flushes every one), where Metal answers the half denormal; Vulkan leaves its
 /// rounding mode to the device. The module records `PrecisionNote::NativeHalfQuantize`
-/// ([`HalfUse::quantizes`]).
+/// ([`HalfUse::quantizes`]). That zero may be of either sign, and one card answers `+0` for `-0`: in
+/// a module that reads the sign of a `half` (`ModuleBuilder::half_signs`) each such rounding takes
+/// the sign of `x` ([`with_sign`]), so the sign holds through every step from a value to its reader.
 /// [`QuantizeForm::Converted`]: [`converted`]'s alone, the device's conversion.
 /// [`QuantizeForm::Controlled`]: [`converted`]'s alone, Metal's value by the Vulkan spec.
 pub fn round(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
@@ -129,7 +131,13 @@ pub fn round(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> 
             let wide = f.with(Held::Float(FloatFmt::F32));
             match fb.module().quantize_form() {
                 QuantizeForm::Converted | QuantizeForm::Controlled => converted(fb, wide, x),
-                QuantizeForm::Device => fb.unary(UnOp::QuantizeToF16, x),
+                QuantizeForm::Device => {
+                    let y = fb.unary(UnOp::QuantizeToF16, x)?;
+                    match fb.module().half_signs() {
+                        true => with_sign(fb, wide, y, x),
+                        false => Ok(y),
+                    }
+                }
             }
         }
         Held::Float(FloatFmt::BFloat) => {
@@ -142,6 +150,20 @@ pub fn round(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> 
         }
         _ => Ok(x),
     }
+}
+
+/// `y` with its sign bit set where that of `x` is: `y` is `x` rounded, so its sign is that of `x`
+/// but where it is a zero the device gave no sign (`f32` lanes of form `wide`).
+fn with_sign(fb: &mut FunctionBuilder<'_>, wide: Form, y: Value, x: Value) -> BResult<Value> {
+    let u = u32_form(wide);
+    let ut = ty(fb, u)?;
+    let yb = fb.convert(ConvOp::Bitcast, y, ut)?;
+    let xb = fb.convert(ConvOp::Bitcast, x, ut)?;
+    let sign = splat(fb, u, 0x8000_0000)?;
+    let sign = bin(fb, BinOp::BitwiseAnd, xb, sign)?;
+    let r = bin(fb, BinOp::BitwiseOr, yb, sign)?;
+    let ft = ty(fb, wide)?;
+    fb.convert(ConvOp::Bitcast, r, ft)
 }
 
 /// How profile `p`'s modules round an `f32` to `half` ([`QuantizeForm`]): the device's conversion

@@ -281,6 +281,7 @@ pub fn select(
             if !word_movable(from) || !word_movable(to) {
                 return Err(not_lowered());
             }
+            cx.families.arith.reads_half(from.held);
             Ok(S::WordBitcast { from, to })
         }
         _ => {

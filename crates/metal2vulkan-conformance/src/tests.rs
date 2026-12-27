@@ -4028,9 +4028,9 @@ const RDNA3: [&str; 2] = ["780M", "RX 7900 XTX"];
 
 /// The cases that an RX 550 answers otherwise than Metal and both cards of [`RDNA3`] answer as
 /// Metal: jobs 137842 (RX 7900 XTX) and 137867 (Radeon 780M), for the authored programs
-/// (`program-*`) 144445 and 144395, for the cases of `RGB9E5Float` targets, which an RX 550 does not
-/// offer, 146728 and 146727, and for `expressions-compilers-match` 153207 and 154286.
-const RX_550_ALONE: [&str; 29] = [
+/// (`program-*`) 144445 and 144395, and for the cases of `RGB9E5Float` targets, which an RX 550 does
+/// not offer, 146728 and 146727.
+const RX_550_ALONE: [&str; 28] = [
     "border-swizzles-a8unorm",
     "border-swizzles-bgra8unorm",
     "border-swizzles-r16float",
@@ -4040,7 +4040,6 @@ const RX_550_ALONE: [&str; 29] = [
     "border-swizzles-rgba16float",
     "border-swizzles-rgba8unorm",
     "edge-functions-half",
-    "expressions-compilers-match",
     "failed-stencil-tests-beside-a-fetch-of-rgb9e5",
     "half-texel-nans-rgb9e5f",
     "half-write-nans-r16f",

@@ -1396,6 +1396,74 @@ fn device_half_rounding_is_the_quantize_alone() {
     }
 }
 
+/// A `half` rounded by `OpQuantizeToF16` keeps the sign of the value rounded in a module that reads
+/// one, on a device whose quantize answers `+0` for each zero, as SPIR-V lets it: through two
+/// roundings with a product between them, the first of which made the zero, on a scalar and a
+/// vector. Without the sign kept the device's `+0` is what the program reads.
+#[test]
+fn a_half_rounding_keeps_its_sign_where_the_device_drops_it() {
+    use crate::spirv::builder::QuantizeForm;
+    let values = [
+        -0.0f32,
+        0.0,
+        -1.0e-9,
+        1.0e-9,
+        -1.0e-4,
+        1.0e-4,
+        -1.5,
+        1.5,
+        f32::NEG_INFINITY,
+    ];
+    // As the interpreter's quantize answers, with the sign of the value.
+    let quantized = |b: u32| {
+        let h = half_bits_of_f32(b);
+        f32_of_half_bits(if h & 0x7C00 == 0 { h & 0x8000 } else { h })
+    };
+    let want = |b: u32| {
+        let halved = f32::from_bits(quantized(b)) * 0.5;
+        u64::from(half_bits_of_f32(quantized(halved.to_bits())))
+    };
+    let device = Config {
+        quantize_drops_sign: true,
+        ..Config::default()
+    };
+    for lanes in [1u8, 2] {
+        let (input, out) = match lanes {
+            1 => (float(32), half()),
+            n => (vec(float(32), n), vec(half(), n)),
+        };
+        let cases: Vec<Case> = (0..values.len())
+            .map(|i| {
+                let lane = |k: usize| u64::from(values[(i + 3 * k) % values.len()].to_bits());
+                vec![(0..usize::from(lanes)).map(lane).collect()]
+            })
+            .collect();
+        for kept in [true, false] {
+            let what = format!("{lanes} lanes, signs kept: {kept}");
+            let body = |fb: &mut FunctionBuilder<'_>, x: &[Value]| {
+                fb.module().set_quantize_form(QuantizeForm::Device);
+                fb.module().set_half_signs(kept);
+                let y = crate::lower::arith::narrow::round(fb, out, x[0])?;
+                let by = crate::lower::arith::ops::fsplat(fb, input, 0.5)?;
+                let z = fb.binary(BinOp::FMul, y, by)?;
+                crate::lower::arith::narrow::round(fb, out, z)
+            };
+            let m = kernel_with(&[input], out, &body, true, false)
+                .unwrap_or_else(|e| panic!("{what}: build: {e:?}"));
+            assert_valid(m.clone(), &wide_profile());
+            let got = dispatch_module_as(&what, &m, &[input], out, &cases, device);
+            for (c, got) in cases.iter().zip(&got) {
+                for (b, got) in c[0].iter().zip(got) {
+                    let whole = want(*b as u32);
+                    let zero = whole & 0x7FFF == 0;
+                    let expected = if kept || !zero { whole } else { 0 };
+                    assert_eq!(*got, expected, "{what}: {:?}", f32v(*b));
+                }
+            }
+        }
+    }
+}
+
 /// A `half` sum or difference takes the device's rounding (`narrow::round`): over
 /// every eleventh half pattern below `2^-13` and its negation, the patterns around the smallest
 /// normal half, and normal, infinite, and NaN operands, on scalars and vectors, every sum and

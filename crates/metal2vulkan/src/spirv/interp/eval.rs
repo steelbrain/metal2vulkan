@@ -625,8 +625,9 @@ fn unary(p: &Prog<'_>, op: UnOp, a: Value, va: &Val) -> IResult<Val> {
             let h = float::f64_to_f16(float::to_f64(x, 32)?);
             // A value too small for a normal half becomes a zero. SPIR-V allows either `+0` or
             // `-0` whatever the input's sign; the interpreter models the stricter same-sign
-            // choice.
-            let h = if h & 0x7c00 == 0 { h & 0x8000 } else { h };
+            // choice unless the run asks for the other.
+            let sign = if p.quantize_drops_sign { 0 } else { 0x8000 };
+            let h = if h & 0x7c00 == 0 { h & sign } else { h };
             float::from_f64(float::f16_to_f64(h), 32)
         }),
     }

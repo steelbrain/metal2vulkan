@@ -240,6 +240,7 @@ impl Execute for CpuInterp {
                     step_limit: STEP_LIMIT,
                     barriers: BarrierRule::Q3,
                     first: [0, 0],
+                    quantize_drops_sign: false,
                 };
                 let outcome = run(&module, &config, resources.clone()).map_err(|error| {
                     format!("interpreter ({subgroup:?}, {order:?} order): {error}")

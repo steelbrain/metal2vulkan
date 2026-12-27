@@ -108,6 +108,7 @@ fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Declared> {
     mb.set_quantize_form(plan.families.arith.quantize);
     mb.set_native_half(plan.families.arith.native_half);
     mb.set_native_half_nans(plan.families.arith.native_half_nans);
+    mb.set_half_signs(plan.families.arith.half_signs);
     mb.set_sixteen_bit_half(plan.families.arith.sixteen_bit_half);
     // An object or mesh entry calls the walked body: the body reads each builtin input through
     // the copy the entry stores (`mesh::wrap_entry`).

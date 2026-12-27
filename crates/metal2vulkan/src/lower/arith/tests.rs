@@ -518,6 +518,18 @@ fn dispatch_module(
     out: Form,
     cases: &[Case],
 ) -> Vec<Vec<u64>> {
+    dispatch_module_as(what, m, ins, out, cases, Config::default())
+}
+
+/// [`dispatch_module`] on the device `as_config` describes.
+fn dispatch_module_as(
+    what: &str,
+    m: &TypedModule,
+    ins: &[Form],
+    out: Form,
+    cases: &[Case],
+    as_config: Config,
+) -> Vec<Vec<u64>> {
     let mut input = Vec::new();
     for c in cases {
         for (f, lanes) in ins.iter().zip(c) {
@@ -543,7 +555,7 @@ fn dispatch_module(
     };
     let cfg = Config {
         workgroups: [u32::try_from(n).expect("cases"), 1, 1],
-        ..Config::default()
+        ..as_config
     };
     let outcome = run(m, &cfg, res).unwrap_or_else(|e| {
         let at = match &e {

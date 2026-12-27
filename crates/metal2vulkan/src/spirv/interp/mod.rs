@@ -317,6 +317,9 @@ pub struct Config {
     /// `firstInstance`; 0 and 0 by default): `VertexIndex` and `InstanceIndex` count from them,
     /// and `BaseVertex` and `BaseInstance` read them.
     pub first: [u32; 2],
+    /// Whether `OpQuantizeToF16` answers `+0` for each value it makes a zero, which SPIR-V allows,
+    /// rather than the zero of the value's sign.
+    pub quantize_drops_sign: bool,
 }
 
 /// Which invocations a workgroup barrier waits for.
@@ -343,6 +346,7 @@ impl Default for Config {
             step_limit: 1 << 24,
             barriers: BarrierRule::Q3,
             first: [0, 0],
+            quantize_drops_sign: false,
         }
     }
 }

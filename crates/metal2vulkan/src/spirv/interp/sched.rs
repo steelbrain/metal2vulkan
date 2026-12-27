@@ -62,6 +62,8 @@ pub(super) struct Prog<'m> {
     pub m: &'m TypedModule,
     pub t: Tys<'m>,
     pub consts: Vec<Val>,
+    /// [`super::Config::quantize_drops_sign`].
+    pub quantize_drops_sign: bool,
     /// Structured order number of each block within its function (`u32::MAX` if unreachable).
     order: Vec<u32>,
     /// The loop index of each block that heads a loop, by block.
@@ -271,6 +273,7 @@ impl<'m> Prog<'m> {
             m,
             t,
             consts,
+            quantize_drops_sign: false,
             order,
             loop_of,
             globals,
@@ -1127,7 +1130,8 @@ pub(super) fn run(
     // Kept apart from `res`, whose buffers the run consumes: specialization-length arrays (the
     // threadgroup arena) are sized by these values for the whole run.
     let spec = res.spec.clone();
-    let p = Prog::new(m, &res, &images, &spec, inputs)?;
+    let mut p = Prog::new(m, &res, &images, &spec, inputs)?;
+    p.quantize_drops_sign = cfg.quantize_drops_sign;
     // A vertex invocation shares no workgroup: each is a workgroup of one (see `super::run`).
     let local = match model {
         ExecModel::Vertex => [1, 1, 1],

@@ -172,6 +172,9 @@ pub struct ModuleBuilder {
     /// Whether a `half`'s NaN bits are the device's conversion's under the float controls
     /// ([`ModuleBuilder::native_half_nans`]).
     native_half_nans: bool,
+    /// Whether a `half` rounded by the device's `OpQuantizeToF16` takes the sign of the value
+    /// rounded ([`ModuleBuilder::half_signs`]).
+    half_signs: bool,
     /// Whether the module computes `half` on the device's 16-bit instructions
     /// ([`ModuleBuilder::sixteen_bit_half`]).
     sixteen_bit_half: bool,
@@ -280,6 +283,21 @@ impl ModuleBuilder {
     /// ([`ModuleBuilder::set_native_half_nans`]).
     pub fn native_half_nans(&self) -> bool {
         self.native_half_nans
+    }
+
+    /// Set whether each `half` rounding in [`QuantizeForm::Device`] gives its result the sign of
+    /// the value rounded: `OpQuantizeToF16` may answer a zero of either sign for a negative zero or
+    /// a value too small for a normal `half`. Emission sets it where the function reads the sign of
+    /// a `half` (`ArithPlan::half_signs`); a builder that never sets it leaves the sign to the
+    /// device.
+    pub fn set_half_signs(&mut self, kept: bool) {
+        self.half_signs = kept;
+    }
+
+    /// Whether a `half` rounded by the device's `OpQuantizeToF16` takes the sign of the value
+    /// rounded ([`ModuleBuilder::set_half_signs`]).
+    pub fn half_signs(&self) -> bool {
+        self.half_signs
     }
 
     /// Set whether the module computes `half` on the device's 16-bit instructions

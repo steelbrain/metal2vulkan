@@ -731,6 +731,10 @@ pub struct ArithPlan {
     /// `OpQuantizeToF16` alone (noted `NativeHalfQuantize` on every such profile: a result below
     /// the smallest normal half may be a zero).
     pub quantize: QuantizeForm,
+    /// Whether the function reads the sign of a `half`: its bits as an integer, as `signbit` and
+    /// Metal's compiler do, or as `copysign`'s ([`ArithPlan::reads_half`]). Each rounding by the
+    /// device's `OpQuantizeToF16` then keeps the sign of its operand ([`narrow::round`]).
+    pub half_signs: bool,
     /// Whether [`ArithPlan::quantize`] is the device's own rounding (native half rounding,
     /// [`narrow::native_rounding`]), decided with it by [`finish`].
     pub native_half: bool,
@@ -757,6 +761,12 @@ impl ArithPlan {
     /// without `SignedZeroInfNanPreserve` for 32 bits ([`ArithPlan::nan_tests`]).
     pub fn tests_nan(&mut self) {
         self.nan_tests = true;
+    }
+
+    /// Record that the function reads the bits of a value held as `from`, a `half`'s sign among them
+    /// ([`ArithPlan::half_signs`]).
+    pub fn reads_half(&mut self, from: Held) {
+        self.half_signs |= from == Held::Float(FloatFmt::Half);
     }
 
     /// Record a fused multiply-add, selected: the device's `Fma`, on `float` or on 16-bit floats
@@ -1550,6 +1560,7 @@ fn select_cast(
                 // The packed integer is a legal type on this profile.
                 legal::check_scalar(cx.profile, ops::packed_form(total).scalar())?;
             }
+            cx.families.arith.reads_half(from.held);
             return Ok(ArithStrategy::Bitcast { plan, from, to });
         }
         CastOp::PtrToInt | CastOp::IntToPtr | CastOp::AddrSpaceCast => {
@@ -1957,6 +1968,9 @@ fn select_float_fn(
     let lowered =
         float_call(&mut cx.precision, op, fast, fmf, f, routes).ok_or_else(not_lowered)?;
     fp_env(cx, fmf, f);
+    if op == FloatFn::CopySign {
+        cx.families.arith.reads_half(f.held);
+    }
     if let FloatLowering::Fn(op) = lowered.how {
         let fmod = libm::takes_fmod(op, f);
         let arith = &mut cx.families.arith;
