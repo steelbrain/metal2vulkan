@@ -1895,25 +1895,9 @@ impl ComputeCommandEncoder {
             };
         }
         let variant = self.facts.variant.as_deref();
-        let mut again = self.facts.again;
-        // Another texture placed over one since the facts were found takes away the read its usage
-        // does not ask (`crate::away`): the one thing they hold that no call of the encoder
-        // changes.
-        if again & table.samples_away != 0 {
-            for (slot, usage) in asked(table, interface, &interface.usages) {
-                if let Some(texture) = table.texture(slot) {
-                    check_usage(Stage::Kernel, slot, usage, texture)?;
-                }
-            }
-        }
-        // The images over a Managed buffer's device copy the kernel uses of textures with rows
-        // take the copies in their events owe them (`crate::over::ManagedOvers`).
-        while again != 0 {
-            let slot = again.trailing_zeros();
-            again &= again - 1;
-            if let Some(texture) = table.texture(slot) {
-                recording(&mut self.building).imaged_managed(texture);
-            }
+        if self.facts.again != 0 {
+            let building = recording(&mut self.building);
+            textures_again(building, table, interface, self.facts.again)?;
         }
         let inner: &Compiled = variant.unwrap_or(inner);
         let core = &*self.core;
@@ -2224,25 +2208,13 @@ impl ComputeCommandEncoder {
             }
             // The images it samples out of their home layout move first (`crate::away`).
             if table.samples_away != 0 || declared.samples_away {
-                let mut owed = Vec::new();
-                let away =
-                    |slot: u32| table.samples_away >> slot & !(self.facts.rows >> slot) & 1 == 1;
-                let slots = (interface.textures.iter())
-                    .filter(|&&(slot, access)| away(slot) && access.reads());
-                for &(slot, _) in slots {
-                    // Another thread placed a texture over it since it was asked above.
-                    if let Some(texture) = table.texture(slot) {
-                        if !self.away.owes(texture, &mut owed) {
-                            return Err(usage_refused(Stage::Kernel, slot, texture));
-                        }
-                    }
-                }
-                let reads = (accesses.declared.iter()).filter(|(_, access, ..)| access.reads());
-                for texture in reads.filter_map(|(_, _, texture, ..)| texture.as_deref()) {
-                    self.away.owes(texture, &mut owed);
-                }
-                building.move_images(&away::barriers(&owed))?;
-                self.away.moved(owed);
+                let rows = self.facts.rows;
+                sampled_away(
+                    building,
+                    &mut self.away,
+                    (table, interface, rows),
+                    accesses.declared,
+                )?;
             }
             building.again.views &= self.facts.filled;
             let wrote = building.dispatch_hazards(self.serial, waits, interface, &accesses)?;
@@ -3623,6 +3595,72 @@ fn textures_through<'a>(
             false => (Through::Texture(texture), access),
         })
     })
+}
+
+/// The texture slots `again` of `table`, which each dispatch of a kernel of `interface` looks at
+/// ([`DispatchFacts::again`]).
+///
+/// Another texture placed over one since the facts were found takes away the read its usage does
+/// not ask (`crate::away`): the one thing they hold that no call of the encoder changes. The images
+/// over a Managed buffer's device copy the kernel uses of textures with rows take the copies in
+/// their events owe them (`crate::over::ManagedOvers`).
+// Out of line: nearly no dispatch calls it, and its registers are the dispatch's.
+#[cold]
+#[inline(never)]
+fn textures_again(
+    building: &mut Building,
+    table: &Tables,
+    interface: &Interface,
+    mut again: u128,
+) -> Result<(), Error> {
+    if again & table.samples_away != 0 {
+        for (slot, usage) in asked(table, interface, &interface.usages) {
+            if let Some(texture) = table.texture(slot) {
+                check_usage(Stage::Kernel, slot, usage, texture)?;
+            }
+        }
+    }
+    while again != 0 {
+        let slot = again.trailing_zeros();
+        again &= again - 1;
+        if let Some(texture) = table.texture(slot) {
+            building.imaged_managed(texture);
+        }
+    }
+    Ok(())
+}
+
+/// The images a dispatch of a kernel of `interface` samples out of their home layout move first
+/// (`crate::away`): of the textures at the slots of `table` but those that take rows (`rows`), and
+/// of those declared read.
+// Out of line, as `textures_again`.
+#[cold]
+#[inline(never)]
+fn sampled_away(
+    building: &mut Building,
+    away: &mut Away,
+    (table, interface, rows): (&Tables, &Interface, u128),
+    declared: &[Declared],
+) -> Result<(), Error> {
+    let mut owed = Vec::new();
+    let moves = |slot: u32| table.samples_away >> slot & !(rows >> slot) & 1 == 1;
+    let slots =
+        (interface.textures.iter()).filter(|&&(slot, access)| moves(slot) && access.reads());
+    for &(slot, _) in slots {
+        // Another thread placed a texture over it since `textures_again` asked it.
+        if let Some(texture) = table.texture(slot) {
+            if !away.owes(texture, &mut owed) {
+                return Err(usage_refused(Stage::Kernel, slot, texture));
+            }
+        }
+    }
+    let reads = (declared.iter()).filter(|(_, access, ..)| access.reads());
+    for texture in reads.filter_map(|(_, _, texture, ..)| texture.as_deref()) {
+        away.owes(texture, &mut owed);
+    }
+    building.move_images(&away::barriers(&owed))?;
+    away.moved(owed);
+    Ok(())
 }
 
 /// What a dispatch touches besides its pipeline's own facts, or, where `COMMANDS`, commands of an
