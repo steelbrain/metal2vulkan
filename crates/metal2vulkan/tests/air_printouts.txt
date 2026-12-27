@@ -262,6 +262,7 @@ gsm_global_builtins_fragment_quad.ll 5901ee79dab93694
 gsm_global_builtins_ushort.ll 59d5c38fe960da37
 handle_array_choices.ll 33c31254a7bc1d69
 handles.ll 732837d0fe57f160
+handles_kept_in_memory.ll 6508ee9e58f92d8e
 hfb_filter_bank.ll 8aeb1239b36b27ce
 hlf_float_linear.ll 5d28163a6ff06dc9
 hlf_float_read.ll 2dcb455cef081fef
