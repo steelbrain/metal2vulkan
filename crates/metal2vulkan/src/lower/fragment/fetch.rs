@@ -39,28 +39,20 @@
 //! UNORM codes and records `PrecisionNote::ExtendedRangeFetch` (`color::select_param`).
 //! `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` apply the signed sRGB transfer. Their shader blend shares
 //! the fetch when it needs the destination (`stage_io::extended_unorm_color`).
-//! `RGB10A8_2P_XR10_sRGB` is held raw ([`codes_round_the_tile`]). A fetch or blend of it is
+//! `RGB10A8_2P_XR10_sRGB` is held raw. A fetch or blend of it is
 //! refused at the attachment (`Feature::Format` in `color::select_param` and
-//! `stage_io::extended_color`). The runtime makes no texture of it (`Gap::TextureFormat`).
+//! `stage_io::extended_color`). The runtime makes no texture of it (`Gap::TextureFormat`). A fetch
+//! of a padded form decodes the raw words under the same note (`color`'s docs).
 
 use crate::device::requirements::VkFeature;
 use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::lower::stage_io;
-use crate::metal::format::ExtendedRange;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{Constant, ConvOp, MemAccess, Type as SType};
-
-/// Whether Metal's tile memory holds an attachment of `form`, held raw, as `half` through a render
-/// pass and rounds it to the codes only at the store, where the attachment holds the codes:
-/// `RGB10A8_2P_XR10_sRGB`, not a padded or bfloat form. A fetch of such an
-/// attachment, and a blend into one, are not implemented (`Feature::Format`, module docs).
-pub(crate) fn codes_round_the_tile(form: ExtendedRange) -> bool {
-    !form.padded() && !form.bfloat()
-}
 
 /// Whether `pf` is a 16-bit float color format, whose blend of a `half` output of a module
 /// without fast math Metal computes in `half` arithmetic.

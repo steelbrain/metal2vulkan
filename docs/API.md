@@ -1357,9 +1357,12 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   pixel, with the same note: the consumer reads the attachment's texture there and orders each
   fetching draw after the earlier draws of its pass. Linking refuses an attachment the read
   cannot take: none attached, or one of another numeric class than the read's
-  (`InvalidDescriptor` at the color attachment), or one of a rotated or Y'CbCr format, or an
-  extended-range one held raw (`Unsupported{Format}` naming `FormatCause::RotatedRead`,
-  `VideoRead` or `ExtendedRangeRead`). Metal's tile holds an attachment of
+  (`InvalidDescriptor` at the color attachment), or one of a rotated or Y'CbCr format, or a
+  bfloat or two-plane `_sRGB` one held raw (`Unsupported{Format}` naming `FormatCause::RotatedRead`,
+  `VideoRead` or `ExtendedRangeRead`). A read of a padded 10-bit attachment (`R10Unorm_X6`,
+  `RG10Unorm_X12`, their `_sRGB` twins and `RGB10A2Unorm_sRGB`) takes the raw words of its unsigned
+  image, through an element or an input of `uint` texels, and decodes them, a missing channel `0` and
+  a missing alpha `1`; it records `PrecisionNote::ExtendedRangeFetch` too. Metal's tile holds an attachment of
   Apple's extended-range formats (`BGR10_XR`, `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB`
   twins) as `half` through the render pass and rounds it to the codes only at the store, so a
   read or a blend after an earlier draw's write sees that draw's `half`, which the stored codes do
@@ -3263,7 +3266,13 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
 - `metal2vulkan-degrade-extended-range-fetch` (precision). `PrecisionNote::ExtendedRangeFetch`: A
   fragment function reads a color input or shader blend destination of a
   `BGR10_XR`, `BGRA10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR_sRGB` or
-  `RGB10A8_2P_XR10` color attachment. For an `_sRGB` one the device also computes the signed
+  `RGB10A8_2P_XR10` color attachment, or a color input of a padded 10-bit one (`R10Unorm_X6`,
+  `RG10Unorm_X12`, their `_sRGB` twins and `RGB10A2Unorm_sRGB`). Of a padded one Metal's tile holds
+  the `half` each draw or clear of the pass wrote, unclamped, and the read decodes the code stored
+  of it: after a load it is Metal's for every code, after a draw or a clear a channel written
+  inside `[0, 1]` reads within half a code (`1 / 2046`) of Metal's, and one written outside it reads
+  `0` or `1` where Metal reads what was written (the conformance suite's `padded-fetch-*`). The rest
+  of this entry is of the others. For an `_sRGB` one the device also computes the signed
   sRGB transfer (`PrecisionNote::DevicePackConversion`), whose value is clamped to
   `[-0.7529, 1.2510]`. The measurements below cover linear XR.
   The read decodes the code the attachment's image holds and rounds its value to

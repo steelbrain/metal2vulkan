@@ -370,10 +370,14 @@ impl ExtendedRangeFetch {
         ]
     }
 
-    /// Whether the runtime builds the read. It decodes extended-range formats, including
-    /// a whole-input read of `RGB10A8_2P_XR10`. A padded format's read is refused.
+    /// Whether the runtime makes the target, whose read it then decodes: an extended-range format's
+    /// or a linear padded one's. It makes no texture of the padded `_sRGB` formats.
     fn decoded(&self) -> bool {
         is_extended(&self.format)
+            || matches!(
+                self.format.format,
+                PixelFormat::R10UnormX6 | PixelFormat::RG10UnormX12
+            )
     }
 
     /// Whether the pass loads color 0's words: a load, and a padded format's draw.

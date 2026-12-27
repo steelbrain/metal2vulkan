@@ -1043,7 +1043,7 @@ pub enum FactorLane {
 /// Apple M3 Max and an M4): a `float` output is rounded to `half` (nearest
 /// even), a `half` one is taken as it is, and the value is stored as a kernel write stores it.
 /// Metal blends a padded form's output unclamped. Blending into an extended-range format
-/// held raw with an sRGB transfer is not implemented (`lower::fragment::fetch::codes_round_the_tile`).
+/// held raw with an sRGB transfer is not implemented (`lower::fragment::fetch`).
 /// Both `BGR10_XR` formats, `BGRA10_XR` and `RGB10A8_2P_XR10` use
 /// [`ColorForm::Unorm`].
 #[non_exhaustive]

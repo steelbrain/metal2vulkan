@@ -825,7 +825,8 @@ pub enum PrecisionNote {
     /// A fragment function reads an extended-range attachment: it decodes the stored code and
     /// rounds it to `half`, where Metal's tile holds the `half` each draw wrote until the store.
     /// After a draw or a clear of the same pass a channel reads within half a code of Metal's;
-    /// after a load it reads Metal's value.
+    /// after a load it reads Metal's value. Of a padded 10-bit attachment that tile's `half` is
+    /// not clamped, so a value outside `[0, 1]` written in the pass reads `0` or `1`.
     ExtendedRangeFetch,
     /// A color input read in place through the attachment's tile image, whose value Vulkan leaves
     /// undefined in a helper invocation on some devices. A derivative of it, or an implicit-level

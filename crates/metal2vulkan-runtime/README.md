@@ -4151,14 +4151,17 @@ same colour with the larger mantissas.
   `VkFeature::AttachmentFeedbackLoopLayout`. A draw in a pass without inputs is
   `Gap::Draw` of `FetchedAttachment`. The runtime makes no shadow of the alpha plane.
   Trigger for the refusals: a guest's walk or kept stream that meets one.
+- A fragment function's read (`[[color(n)]]`) of an `R10Unorm_X6` or `RG10Unorm_X12` attachment
+  decodes the code the image holds, where Metal's tile holds the `half` each draw or clear of the
+  pass wrote, not clamped to `[0, 1]`: after a load the read is Metal's for every code, after a draw
+  or a clear a value inside `[0, 1]` reads within half a code (`1 / 2046`) and one outside it reads
+  `0` or `1` (`PrecisionNote::ExtendedRangeFetch`, docs/API.md).
 - The runtime makes no texture of a padded 10-bit `_sRGB` format, `RGB10A2Unorm_sRGB`,
   a bfloat format or `RGB10A8_2P_XR10_sRGB` (`Gap::TextureFormat`, above), and
-  the translator refuses a fragment function's read (`[[color(n)]]`) of these attachments
-  and the linear `R10Unorm_X6` and `RG10Unorm_X12` planes on
-  every device (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeRead`). Metal's read of
-  the padded formats is measured (the conformance ledger's eleven `padded-fetch-*` rows), with no
-  lane until a guest meets it; Metal's read of the bfloat formats and that `_sRGB` twin is
-  unmeasured.
+  the translator refuses a fragment function's read (`[[color(n)]]`) of the last two kinds on
+  every device (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeRead`), which are
+  unmeasured on Metal. Metal's read of the padded `_sRGB` formats is measured (the conformance
+  ledger's `padded-fetch-*` rows), with no lane until a guest meets it.
 - A single-sample colour render target of a format that has a word layout
   (`metal::format::WordAttachment::layout`: `RGB9E5Float`, the packed 16-bit `B5G6R5Unorm`,
   `A1BGR5Unorm`, `ABGR4Unorm`, `BGRA4Unorm` and `BGR5A1Unorm`, and the 8-bit sRGB `R8Unorm_sRGB`

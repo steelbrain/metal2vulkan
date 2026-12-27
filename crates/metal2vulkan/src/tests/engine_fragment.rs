@@ -508,6 +508,84 @@ fn a_fetched_extended_unorm_attachment_is_decoded() {
     }
 }
 
+/// A fragment function reads each padded 10-bit format at color 0 (`pfx_fetch`'s `float4` and
+/// `half4` reads) on every committed profile, through the element alone, the attachment's input and,
+/// where the device has it, its tile image: the element's texels are `uint`s, which the read
+/// decodes, recording `PrecisionNote::ExtendedRangeFetch` and
+/// `PrecisionNote::DevicePackConversion`, and the interface names the attachment as held raw. An
+/// integer read is Metal's pipeline error.
+#[test]
+fn a_fetched_padded_attachment_is_decoded() {
+    use crate::pipeline::sym::{PushField, SampledType};
+    let bc = engine_fixture("pfx_fetch");
+    let formats = [
+        PixelFormat::R10UnormX6,
+        PixelFormat::R10UnormX6SRGB,
+        PixelFormat::RG10UnormX12,
+        PixelFormat::RG10UnormX12SRGB,
+        PixelFormat::RGB10A2UnormSRGB,
+    ];
+    let tiled = tile_image_device();
+    let mut profiles: Vec<(String, DeviceProfile, bool)> = (committed_profiles())
+        .expect("profiles")
+        .into_iter()
+        .map(|(stem, p)| (stem.to_string(), p, false))
+        .collect();
+    assert!(!profiles.is_empty(), "no committed profile");
+    profiles.push(("tile images".to_owned(), tiled.profile().clone(), true));
+    for (stem, p, tile) in &profiles {
+        for pf in formats {
+            for entry in ["pfx_fetch_read", "pfx_fetch_read_half"] {
+                let colors = read_colors(pf, false);
+                for input in [false, true] {
+                    let what = format!("{stem}: {pf:?} {entry}, input {input}");
+                    let mut inputs = fetch_inputs(&colors, p);
+                    inputs.input_attachments = match input {
+                        true => crate::pipeline::color_writes::input_attachments(&colors, false, p),
+                        false => Default::default(),
+                    };
+                    inputs.tile_image_attachments = *tile && input;
+                    let a = compile_with(&bc, entry, p, &inputs)
+                        .unwrap_or_else(|e| panic!("{what}: {e}"));
+                    for note in [
+                        PrecisionNote::ExtendedRangeFetch,
+                        PrecisionNote::DevicePackConversion,
+                    ] {
+                        assert!(a.precision.contains(&note), "{what}: {note:?}");
+                    }
+                    let read = PushField::FetchedColor {
+                        color: 0,
+                        texels: SampledType::Uint,
+                    };
+                    let fields = &a.interface.push.fields;
+                    assert!(fields.iter().any(|f| f.field == read), "{what}");
+                    assert_eq!(a.interface.in_place_colors.contains(&0), input, "{what}");
+                    assert!(a.interface.io.held(0).raw().is_some(), "{what}");
+                    assert!(a.interface.io.decoded_fetches.is_empty(), "{what}");
+                    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                }
+            }
+        }
+    }
+    let io = engine_fixture("stage_io");
+    for (stem, pf) in ["moltenvk-m3", "lavapipe"]
+        .into_iter()
+        .flat_map(|stem| formats.map(|pf| (stem, pf)))
+    {
+        let vertex = library_function(&io, "stage_io_vertex_position");
+        let mut d = RenderPipelineDescriptor::new(StageSource::Function(vertex));
+        d.fragment = Some(StageSource::Function(library_function(
+            &bc,
+            "pfx_fetch_read",
+        )));
+        for (i, c) in read_colors(pf, false).into_iter().enumerate() {
+            d.color_attachments[i] = c;
+        }
+        let made = device(stem).compile_render_pipeline(&d, &Budget::standard());
+        assert!(made.is_ok(), "{stem}: {pf:?}: {:?}", made.map(|_| ()));
+    }
+}
+
 /// An explicit color input and the destination of a blend on that color share
 /// the same word and sample. Validate both branches of the in-place read and the
 /// element alone, including the coherent tile-image form.

@@ -215,9 +215,10 @@ fn output_format(pf: metal::PixelFormat) -> metal::PixelFormat {
 /// sampled-texture array's element the consumer pushes for it (`PushField::FetchedColor`, the
 /// identity domains' form), each such attachment
 /// checked as an input attachment of it is: the pipeline has it, its view holds Metal's channels
-/// or the UNORM codes of a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment's bits, which
-/// the stage decodes. A rotated format, a two-plane YCbCr format, a packed 10-bit code stream
-/// or an extended-range format held raw has no such view. Check too that its format's
+/// or the codes the stage decodes: the UNORM codes of a `BGR10_XR`, `BGRA10_XR` or
+/// `RGB10A8_2P_XR10` attachment's bits, or a padded 10-bit format's raw words. A rotated format, a
+/// two-plane YCbCr format, a packed 10-bit code stream or another extended-range format held raw has
+/// no such view. Check too that its format's
 /// numeric class is the one the stage reads, else Metal's pipeline error.
 fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result<bool, Error> {
     let mut any = false;
@@ -235,7 +236,8 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
         let attachment =
             (r.color_attachments.get(color as usize).copied().flatten()).ok_or_else(invalid)?;
         let pf = attachment.pixel_format;
-        if ExtendedRange::of(pf).is_some() {
+        let raw = ExtendedRange::of(pf);
+        if raw.is_some_and(|form| !form.padded()) {
             let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
         }
@@ -253,7 +255,11 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
             let refused = Unsupported::format_use(cause);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
         }
-        if sampled_type(pf).unwrap_or(SampledType::Float) != texels {
+        let own = match raw {
+            Some(_) => SampledType::Uint,
+            None => sampled_type(pf).unwrap_or(SampledType::Float),
+        };
+        if own != texels {
             return Err(invalid());
         }
     }

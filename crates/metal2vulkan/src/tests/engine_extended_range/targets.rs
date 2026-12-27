@@ -13,7 +13,7 @@
 //!   under a full mask and of none under an empty one, no blend, and both modules pass L3.
 //! - A blended attachment the function does not write (no fragment function) links with no blend
 //!   and an empty mask, as Metal leaves an unwritten attachment; one it writes is refused
-//!   `NotImplemented(Format)` on every device (`lower::fragment::fetch::codes_round_the_tile`;
+//!   `NotImplemented(Format)` on every device (`lower::fragment::fetch`;
 //!   a padded form's blend is `engine_padded_blends`'). A mask of some of a padded format's
 //!   channels is its raw words'.
 //!   The two-plane `_sRGB` twin's mask of its three color codes alone is its color word's, of alpha

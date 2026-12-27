@@ -1015,11 +1015,10 @@ pub enum ImageblockCause {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FormatCause {
-    /// A fragment function reads (`[[color(n)]]`) an attachment held raw
-    /// (`metal::format::ExtendedRange`: a padded, bfloat or `_sRGB` extended-range form): the
-    /// image holds the raw texels an earlier draw stored, which the read's element does not
-    /// decode, where Metal's tile holds that draw's `half` through the pass (measured for the
-    /// padded forms; unmeasured for the bfloat forms and the `_sRGB` twins).
+    /// A fragment function reads (`[[color(n)]]`) a bfloat attachment or an
+    /// `RGB10A8_2P_XR10_sRGB` one, held raw (`metal::format::ExtendedRange`): the image holds the raw
+    /// texels an earlier draw stored, which the read does not decode, where Metal's tile holds that
+    /// draw's `half` through the pass (unmeasured).
     ExtendedRangeRead,
     /// Alpha to coverage over such an attachment 0: the function writes raw texels or codes there,
     /// whose alpha the device's coverage cannot read, and Metal's coverage there is unmeasured.

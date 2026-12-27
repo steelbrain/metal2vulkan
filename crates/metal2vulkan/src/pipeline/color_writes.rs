@@ -169,8 +169,8 @@ pub(crate) fn wanted(
         .map(|(color, held)| {
             let first = written(color, Some(0));
             let form = match held.form {
-                ColorForm::Raw(_) | ColorForm::Word(_) if first => held.form,
-                ColorForm::Unorm(_) if first || fetched(color) => held.form,
+                ColorForm::Word(_) if first => held.form,
+                ColorForm::Raw(_) | ColorForm::Unorm(_) if first || fetched(color) => held.form,
                 ColorForm::Rotated {
                     alpha_in_red,
                     inexact,
@@ -763,9 +763,9 @@ fn word_channels(word: metal::format::WordAttachment) -> metal::ColorWriteMask {
 /// The colour attachments of a render pipeline whose color attachments are `colors` (covering by
 /// alpha where `alpha_to_coverage`) on `p` that its render pass object takes as input attachments
 /// of their own index, with the numeric class each one's image reads as
-/// (`LoweringInputs::input_attachments`): those whose image is of its
-/// pixel format's own class, so no word attachment ([`word_color`]), no extended-range or bfloat
-/// format (held raw in an integer format), and no format of two planes or of YCbCr codes.
+/// (`LoweringInputs::input_attachments`): a padded 10-bit format's raw unsigned words, and those
+/// whose image is of its pixel format's own class, so no word attachment ([`word_color`]), no other
+/// format held raw in an integer one, and no format of two planes or of YCbCr codes.
 pub(crate) fn input_attachments(
     colors: &[Option<ColorAttachmentDescriptor>],
     alpha_to_coverage: bool,
@@ -775,6 +775,9 @@ pub(crate) fn input_attachments(
         .filter_map(|(i, c)| {
             let c = c.as_ref()?;
             let pf = c.pixel_format;
+            if metal::format::ExtendedRange::of(pf).is_some_and(|form| form.padded()) {
+                return Some((i as u32, crate::pipeline::sym::SampledType::Uint));
+            }
             let held_otherwise = word_color(i as u32, c, alpha_to_coverage, p).is_some()
                 || metal::format::ExtendedRange::of(pf).is_some()
                 || metal::format::second_plane(pf).is_some()

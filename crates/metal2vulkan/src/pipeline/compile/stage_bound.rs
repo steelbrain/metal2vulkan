@@ -170,9 +170,11 @@ fn in_place(
             };
             let colors: Vec<u32> = (inputs.input_attachments.iter())
                 // A slot cannot read either plane as an ordinary colour. Only a
-                // framebuffer fetch decodes the colour and joins it with its alpha.
+                // framebuffer fetch decodes the colour and joins it with its alpha. Nor does one
+                // read the raw words of a padded format's.
                 .filter(|&(&color, &c)| {
                     c == class
+                        && inputs.held(color).raw().is_none()
                         && !inputs.held_colors.iter().any(|(&i, held)| {
                             let plane = held.unorm().and_then(|e| e.plane);
                             plane.is_some_and(|plane| color == i || color == plane)
