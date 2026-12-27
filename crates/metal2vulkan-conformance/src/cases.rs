@@ -223,6 +223,7 @@ pub mod line_multisample_coverage;
 pub mod linked_frames;
 pub mod linked_functions;
 pub mod long_command_buffers;
+pub mod long_copies;
 pub mod long_threadgroups;
 pub mod made_patches;
 pub mod managed_draws;
@@ -962,6 +963,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(extended_range_offsets::all()),
         boxed(own_color_types::all()),
         boxed(refused_constants::all()),
+        boxed(long_copies::all()),
         boxed(quad_handles::all()),
         boxed(once_set_bindings::all()),
         boxed(forms_some_devices_refuse::all()),

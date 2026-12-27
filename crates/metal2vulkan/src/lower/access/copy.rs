@@ -1013,9 +1013,12 @@ fn units<'c>(
     } else {
         fb.uint_ty(32)?
     };
-    let zero = fb.module().scalar_const(ty, 0)?;
-    let var = fb.local_var(ty, Some(zero))?;
+    let var = fb.local_var(ty, None)?;
     let counter = fb.var_ptr(var)?;
+    // Stored here and not the variable's initializer, which a call runs once: the program's own loop
+    // may bring this one round again.
+    let zero = konst(fb, wide, 0)?;
+    fb.store(counter, zero, MemAccess::default())?;
     let body: LoopFn<'_, EmitCx<'c>> = Box::new(move |fb, cx, lc| {
         let k = fb.load(counter, MemAccess::default())?;
         let done = fb.binary(BinOp::UGreaterThanEqual, k, n)?;

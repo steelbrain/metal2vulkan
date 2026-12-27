@@ -4,7 +4,8 @@
 //!   with a partial memset, threadgroup → threadgroup) compute their documented results on the CPU
 //!   interpreter and pass L3 on every profile.
 //! - A copy and a fill longer than the unroll threshold are counted loops (statically bounded)
-//!   and exact; `memmove` of overlapping ranges is exact.
+//!   and exact; `memmove` of overlapping ranges is exact. Each round of the program's own loop
+//!   around one copies again (`shader_programs/long_copies_in_loops`, optimized and not).
 //! - Byte-aligned copies write only their bytes: the neighbours of the destination survive.
 //! - Memory intrinsics of a dynamic length are counted loops with guarded tail bytes; overlapping
 //!   `memmove`s longer than the unroll threshold or of a dynamic length within one buffer copy in
@@ -300,6 +301,73 @@ fn threadgroup_record_copy_is_exact() {
             })
             .collect();
         assert_eq!(le_words(&out[0]), want, "{what}");
+    }
+}
+
+/// The words that threads `0..threads` of `lc_{kernel}_{words}` of the fixture
+/// `long_copies_in_loops` tell, given the words of its structs: three a thread, worked out here from
+/// the source.
+fn copied_in_loops(kernel: &str, words: usize, threads: usize, given: &[u32]) -> Vec<u32> {
+    let summed = |block: &[u32], round: u32| {
+        (block.iter()).fold(round, |sum, w| sum.wrapping_mul(31).wrapping_add(*w))
+    };
+    let read = |k: usize| given[(k & 1) * words..][..words].to_vec();
+    let mut told = Vec::new();
+    for t in 0..threads {
+        let mut kept = read(t);
+        for i in 0..3 {
+            let (at, by) = ((t * 5 + i) % words, i as u32 + 1);
+            let mut block = read(t + i);
+            match kernel {
+                "moved" => {}
+                "kept" => {
+                    kept[at] = kept[at].wrapping_add(by);
+                    block.clone_from(&kept);
+                }
+                "made" | "cleared" => {
+                    block.fill(0);
+                    block[at] = if kernel == "made" {
+                        given[t + i]
+                    } else {
+                        t as u32 + 1
+                    };
+                }
+                _ => block[at] = block[at].wrapping_add(by),
+            }
+            told.push(summed(&block, i as u32));
+        }
+    }
+    told
+}
+
+/// A copy or a fill longer than the unroll threshold, inside a loop of the program: every round
+/// copies all of it again, between each two of the spaces, as one short enough to unroll does.
+#[test]
+fn a_long_copy_inside_a_loop_copies_in_every_round() {
+    let kernels = [
+        "moved", "held", "given", "kept", "shared", "made", "cleared",
+    ];
+    for library in ["long_copies_in_loops", "long_copies_in_loops_unoptimized"] {
+        let path = fixtures_dir().join(format!("shader_programs/{library}.ll"));
+        let bc = llvm_assemble(&path);
+        for (what, prof) in profiles() {
+            for (kernel, words) in kernels.iter().flat_map(|k| [(k, 256), (k, 257)]) {
+                let name = format!("lc_{kernel}_{words}");
+                let what = format!("{what} {library} {name}");
+                check_l3(&bc, &name, &prof, &what);
+                let (plan, m) = typed_module(&bc, &name, &prof).expect("module");
+                // The threads of one threadgroup would share `lc_shared`'s variable.
+                let threads = if *kernel == "shared" { 1 } else { 2 };
+                let given: Vec<u32> = (0..words as u32 * 8)
+                    .map(|i| i.wrapping_mul(0x9E37_79B1))
+                    .collect();
+                let buffers = [vec![0; 12 * threads], le_bytes(&given)];
+                let res = resources(&plan, &buffers, threads as u32, &[]);
+                let out = run_both(&m, &res).unwrap_or_else(|e| panic!("{what}: {e}"));
+                let want = copied_in_loops(kernel, words, threads, &given);
+                assert_eq!(le_words(&out[0]), want, "{what}");
+            }
+        }
     }
 }
 
