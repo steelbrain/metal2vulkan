@@ -143,7 +143,7 @@ use super::devirt::{constant_target, declare, is_fn_ptr, FunctionWords};
 use super::draft::{int, Draft};
 use super::inline;
 use super::link::{Candidate, Stubs};
-use super::rewrite::{filled, hold, invariant, retarget, scoped};
+use super::rewrite::{filled, hold, invariant, rebuilt, retarget, scoped, BodyEdit};
 
 /// The frames of a stack at `maxCallStackDepth` `k`, the activations it holds: `k` times `linked`
 /// bytes hold that many of the reserved frame `own`, and at least `k` (see the module docs).
@@ -1218,6 +1218,57 @@ impl Recursion {
             }
         }
         Ok(owner)
+    }
+
+    /// `body` without the blocks neither the entry nor a copy's head reaches: what followed the
+    /// call of a function that never returns. A call there would be one more root, in each copy it
+    /// gets again, and the PHIs of a copy would name blocks the copy does not hold.
+    pub fn reached(&self, body: Body, m: &mut Meter) -> Result<Body, Error> {
+        let kept = scoped(m, |m, held| {
+            let owner = self.owners(&body, m, held)?;
+            let mut edit = BodyEdit::keep_all(&body, m, held)?;
+            for (keep, owner) in edit.keep.iter_mut().zip(&owner) {
+                *keep = owner.is_some();
+            }
+            let mut stack = vec![BlockId::new(0)];
+            while let Some(b) = stack.pop() {
+                m.tick(1)?;
+                if let Some(keep) = edit.keep.get_mut(b.index()).filter(|keep| !**keep) {
+                    *keep = true;
+                    stack.extend(body.successors(b));
+                }
+            }
+            if edit.keep.iter().all(|&keep| keep) {
+                return Ok(None);
+            }
+            let runs = |b: BlockId| edit.keep.get(b.index()).copied().unwrap_or(false);
+            let mut phis = BTreeMap::new();
+            for b in body.blocks.ids().filter(|&b| runs(b)) {
+                for (i, inst) in body.block_insts(b) {
+                    m.tick(1)?;
+                    let InstKind::Phi { incoming, fmf } = &inst.kind else {
+                        break;
+                    };
+                    if incoming.iter().any(|&(_, from)| !runs(from)) {
+                        let live = incoming.iter().copied().filter(|&(_, from)| runs(from));
+                        let (incoming, fmf) = (live.collect(), *fmf);
+                        let kind = InstKind::Phi { incoming, fmf };
+                        let size = std::mem::size_of::<(InstId, InstKind)>();
+                        hold(m, held, size + kind.heap_bytes())?;
+                        phis.insert(i, kind);
+                    }
+                }
+            }
+            edit.rewrite = phis;
+            rebuilt(&body, &edit, &|c| c, m).map(Some)
+        })?;
+        Ok(match kept {
+            Some(kept) => {
+                body.release(m);
+                kept
+            }
+            None => body,
+        })
     }
 
     /// Give each root of `body` a region and append its copies (step 2 of the module docs):

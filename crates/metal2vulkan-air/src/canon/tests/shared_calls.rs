@@ -9,6 +9,10 @@ use crate::ir::Inst;
 /// The instructions of the helper of [`called`], its return included.
 const HELPER: u64 = 1025;
 
+/// Functions that each call the one before them twice, so that a kernel that calls the last passes
+/// [`WHOLE`].
+const LEVELS: u32 = WHOLE.ilog2();
+
 /// A kernel that calls a helper of [`HELPER`] instructions `calls` times: `calls * (HELPER + 1) + 1`
 /// instructions inlined, and two more where it ends in a `barrier`.
 fn called(calls: u64, barrier: bool) -> Entry {
@@ -188,4 +192,63 @@ fn atomics(e: &Entry) -> u64 {
         _ => false,
     };
     body.insts.values().filter(atomic).count() as u64
+}
+
+/// What follows the call of a function that never returns is left out of the bodies kept: a call
+/// there would be one more way into them, in each of its copies again, and a PHI after it names a
+/// block no run reaches.
+#[test]
+fn a_shared_function_that_may_never_return_is_kept_without_what_follows() {
+    let mut m = ModuleBuilder::new();
+    let (void, dev, i32t, i1) = (m.void(), m.ptr(AddrSpace::Device), m.int(32), m.int(1));
+    let nty = m.fn_ty(void, &[dev]);
+    let mut n = m.define("never", nty);
+    let turn = n.block();
+    n.br(turn);
+    n.switch_to(turn);
+    let one = n.module().const_int(i32t, 1);
+    store(&mut n, one, arg(0));
+    n.br(turn);
+    let never = n.finish();
+    let fty = m.fn_ty(i32t, &[dev, i32t]);
+    let mut l = m.define("leaf", fty);
+    let v = l.bin(BinOp::Mul, arg(1), arg(1));
+    store(&mut l, v, arg(0));
+    l.ret(Some(v));
+    let mut below = l.finish();
+    // Each calls the one below it twice, and once more after a call that never returns.
+    for _ in 0..LEVELS {
+        let mut f = m.define("level", fty);
+        let (stops, join) = (f.block(), f.block());
+        let calls =
+            |f: &mut FunctionBuilder<'_>, v| call(f, i32t, Callee::Direct(below), &[arg(0), v]);
+        let zero = f.module().const_int(i32t, 0);
+        let first = calls(&mut f, arg(1));
+        let c = f.push(i1, InstKind::icmp(IntPredicate::Eq, first, zero));
+        f.cond_br(c, stops, join);
+        f.switch_to(stops);
+        call(&mut f, void, Callee::Direct(never), &[arg(0)]);
+        let again = calls(&mut f, first);
+        f.br(join);
+        f.switch_to(join);
+        let incoming = Box::new([(first, BlockId::new(0)), (again, stops)]);
+        let fmf = FastMath::NONE;
+        let v = f.push(i32t, InstKind::Phi { incoming, fmf });
+        let second = calls(&mut f, v);
+        let v = f.bin(BinOp::Xor, v, second);
+        f.ret(Some(v));
+        below = f.finish();
+    }
+    let kty = m.fn_ty(void, &[dev]);
+    let mut f = m.define("k", kty);
+    let v = load(&mut f, i32t, arg(0));
+    let v = call(&mut f, i32t, Callee::Direct(below), &[arg(0), v]);
+    store(&mut f, v, arg(0));
+    f.ret(None);
+    let k = f.finish();
+    let module = m.finish().unwrap();
+    let abi = abi(vec![kernel(k, vec![buffer(0, 0)])], Vec::new());
+    let e = specialize(module, &abi, &request(&[]), &mut meter()).unwrap();
+    // In line, the kernel has the multiply 2^LEVELS times and more.
+    assert!(counted(&e).0 < 64, "{}", counted(&e).0);
 }

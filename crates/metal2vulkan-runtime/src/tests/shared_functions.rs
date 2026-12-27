@@ -3,11 +3,14 @@
 //! functions of ten calls each to one they all end at. A body with every call's function copied into
 //! it has from ten thousand to ten million instructions, ten times more for each function; past a
 //! bound the translator keeps one body of a function instead, which its calls enter and return
-//! from. Each answer is compared with the same functions run here.
+//! from. Each answer is compared with the same functions run here. So are those of `calls_endless`'
+//! functions, of which one may never return.
 
 use crate::tests::command::on_device::{dispatched, each_device};
 use crate::tests::opencl_mode::{words, words_buffer};
 use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
+use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
+use metal2vulkan::metal::DataType;
 use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
 const THREADS: u32 = 256;
@@ -149,5 +152,55 @@ fn a_kernel_of_functions_called_from_many_places_answers_as_its_calls() {
             }
         }
         println!("{name}: 4 kernels of functions called from many places");
+    });
+}
+
+/// What `rung<levels>` of `shader_programs/calls_endless` returns for `x`.
+fn rung(levels: u32, mut x: u32) -> u32 {
+    if levels == 0 {
+        x ^= x << 13;
+        x ^= x >> 17;
+        return x ^ (x << 5);
+    }
+    let first = rung(levels - 1, x.wrapping_mul(3).wrapping_add(levels));
+    first ^ rung(levels - 1, first.wrapping_add(0x9e37))
+}
+
+/// The functions of `ce_rung` may each call one that a function constant leaves without an end, and
+/// go on after it. No thread does: the call lies behind the comparison of a word with 0xffffffff.
+/// No recorded case holds this: a loop without an end is undefined in C++, so what Metal's compiler
+/// makes of the comparison before it is no answer to hold.
+#[test]
+fn a_kernel_whose_functions_may_call_one_without_an_end_answers_as_its_calls() {
+    let fixture = fixtures_dir().join("shader_programs/calls_endless.ll");
+    let library = Library::from_air(&llvm_assemble(&fixture)).expect("the library");
+    let given = [1, 2, 3, 40, 500, 6_000, 70_000, 800_000];
+    let want = given.map(|x| rung(14, x));
+    each_device(|name, _, device| {
+        for endless in [false, true] {
+            let what = format!("{name}: endless {endless}");
+            let mut function = FunctionDescriptor::new(library.function("ce_rung").unwrap());
+            let value = FunctionConstantValue::new(DataType::Bool, [u8::from(endless)]);
+            function.constants = FunctionConstantValues::defaults().with_index(0, value);
+            function.specialized = true;
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(function));
+            let state = (device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+            .unwrap_or_else(|error| panic!("{what}: {error}"));
+            let output = words_buffer(&device, &given);
+            let (most, bell) = (
+                words_buffer(&device, &[u32::MAX]),
+                words_buffer(&device, &[0]),
+            );
+            dispatched(&what, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&output), 0, 0)?;
+                encoder.set_buffer(Some(&most), 0, 1)?;
+                encoder.set_buffer(Some(&bell), 0, 2)?;
+                encoder.dispatch_threads([8, 1, 1], [8, 1, 1])
+            });
+            assert_eq!(words(&output), want, "{what}");
+            assert_eq!(words(&bell), [0], "{what}");
+        }
+        println!("{name}: 2 kernels whose functions may call one without an end");
     });
 }

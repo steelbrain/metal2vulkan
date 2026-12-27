@@ -663,13 +663,14 @@ pub fn specialize_dynamic(
         // no root is new; then each becomes its machine.
         if let Some(rec) = recursion.as_mut() {
             let params = entry_params(&parts, func)?.to_vec();
+            body = rec.reached(body, m)?;
             while let Some(next) = rec.islands(&body, &mut parts, (&params, &emap), m)? {
                 body.release(m);
                 let round = Round {
                     passing: rec.passing(),
                     ..round
                 };
-                body = reinline(next, &mut parts, &mut stubs, &round, m)?;
+                body = rec.reached(reinline(next, &mut parts, &mut stubs, &round, m)?, m)?;
             }
             body = rec.assemble(body, &mut parts, (&stubs, &words), m)?;
         }
