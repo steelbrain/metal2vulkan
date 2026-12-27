@@ -1152,6 +1152,10 @@ pub enum FloatFn {
     Powr,
     /// `air.fast_powr` on `float`: `exp2(y · log2(x))` as Metal composes it, the product rounded.
     FastPowr,
+    /// `powr` of `float` or `half` in a call that carries `nnan` and `ninf`, which LLVM lets assume
+    /// that no operand and no result is a NaN or an infinity: [`FloatFn::FastPowr`] without what
+    /// answers them ([`finite_powr`]). A base below zero, whose `powr` is a NaN, is among them.
+    FinitePowr,
     /// Metal `pow`: C99 Annex F's special cases that `GLSL.std.450 Pow` leaves undefined (negative
     /// bases with integral exponents, the zero, one, and NaN cases) around `Pow` of the magnitude
     /// (`pow_special`).
@@ -1195,6 +1199,7 @@ impl FloatFn {
             | F::Dot
             | F::Powr
             | F::FastPowr
+            | F::FinitePowr
             | F::Pow
             | F::FastPow
             | F::Atan2
@@ -1242,6 +1247,7 @@ impl FloatFn {
             | F::FastTanPi
             | F::Powr
             | F::FastPowr
+            | F::FinitePowr
             | F::Pow
             | F::FastPow
             | F::Atan2
@@ -1317,6 +1323,7 @@ impl FloatFn {
                 | F::FastPow
                 | F::Powr
                 | F::FastPowr
+                | F::FinitePowr
         )
     }
 
@@ -1347,7 +1354,7 @@ impl FloatFn {
 
     /// Whether the lowering on lanes of format `fmt` records no NaN note of its own: `saturate`,
     /// which answers a number for one, `copysign`, which moves bits, `sign`, whose answer to a NaN
-    /// is `+0`, or no value where the call's `nnan` rules one out, the device's picks, `median3` and,
+    /// is `+0`, or no value where the call's `nnan` rules one out, `powr` where it does, the device's picks, `median3` and,
     /// on `float` and `half`, `fmin`, `fmax`, `min3`, `max3`, and `clamp`, which return an operand (two NaNs'
     /// answer is the device's pick, noted `PrecisionNote::NativeMinMax`), and `ldexp` on `float`, whose lowering on the bits answers a NaN operand itself,
     /// bit for bit, as Metal does ([`ldexp_bits`]; `nan::NanAnswer::Operand`) on every device.
@@ -1361,7 +1368,7 @@ impl FloatFn {
         }
         matches!(
             self,
-            F::Sign | F::FastSign | F::Saturate | F::Median3 | F::CopySign
+            F::Sign | F::FastSign | F::FinitePowr | F::Saturate | F::Median3 | F::CopySign
         )
     }
 
@@ -1428,6 +1435,8 @@ impl FloatFn {
             // And the infinite product's tests and select, on the same classification
             // (`fast_powr_special`).
             FloatFn::FastPowr => 208 + INFINITE_PRODUCT_WORDS,
+            // The product's functions, the base's comparison with zero and the select.
+            FloatFn::FinitePowr => 64,
             // The device's four picks.
             FloatFn::Median3 => 64,
             // The operand's magnitude, its comparison with zero, the select and the device's `FSign`.
@@ -1823,6 +1832,7 @@ fn float_fn_core(
             let r = exp2_of_product(fb, y, a)?;
             fast_powr_special(fb, f, a, y, r)
         }
+        F::FinitePowr => finite_powr(fb, f, a, arg(args, 1)?),
         // C99 Annex F's special cases around the magnitude of `|x|`, which `GLSL.std.450 Pow`
         // defines only for a positive base.
         F::Pow | F::FastPow => {
@@ -2270,6 +2280,20 @@ fn exp2_of_product(fb: &mut FunctionBuilder<'_>, y: Value, x: Value) -> BResult<
     let l = glsl(fb, GlslOp::Log2, &[x])?;
     let p = bin(fb, BinOp::FMul, y, l)?;
     glsl(fb, GlslOp::Exp2, &[p])
+}
+
+/// Metal's `powr(x, y)` where no operand and no result is a NaN or an infinity, as the call's `nnan`
+/// and `ninf` state: `exp2(y · log2(x))` ([`exp2_of_product`]), and `+0` at a zero base, whose
+/// exponent is above zero there (`powr(0, y)` is an infinity below zero and a NaN at zero). The zero
+/// is chosen by the base, as the product is infinite on the way: a fast-math entry declares no
+/// `SignedZeroInfNanPreserve`, and the RTX 5080 answered `1` at such a product
+/// ([`infinite_product`]). An `f32` denormal is a zero as the device reads it
+/// (`PrecisionNote::DeviceDenormals`, the call's static note).
+fn finite_powr(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<Value> {
+    let r = exp2_of_product(fb, y, x)?;
+    let zero = fsplat(fb, f, 0.0)?;
+    let at_zero = bin(fb, BinOp::FOrdEqual, x, zero)?;
+    fb.select(at_zero, zero, r)
 }
 
 /// `r`, the value of `exp2(y · log2(x))` (floats of form `f`, `x` not negative where it

@@ -259,6 +259,7 @@ mod point_size_note;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod pointers_before_an_address;
 mod pool_reach;
+mod powr_of_zero_and_below;
 mod present;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod primitive_restart;

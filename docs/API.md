@@ -3568,7 +3568,11 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   instruction (`pow(x, 1)` the device's `Pow`, where Metal answers `x`; an `f32` denormal operand as
   the device reads it), `powr` of either zero to a negative exponent `+inf` among them, where
   `GLSL.std.450 Pow` is poison (the validation cases `precise-powr-of-either-zero` and
-  `half-powr-of-either-zero`, an Apple M3 Max). `pow`, `fast::pow`, `powr` and `fast::powr` of a constant integer exponent
+  `half-powr-of-either-zero`, an Apple M3 Max); a `powr` whose call carries the fast-math flags
+  `nnan` and `ninf`, as every one of a function compiled with fast math does, is `exp2(y · log2(x))`
+  and `+0` of a zero base, on `float` and `half`, as no operand and no answer of it is a NaN or an
+  infinity (a base below zero, undefined there, is a NaN on an Apple M3 Max, and by the device's
+  `Log2` here). `pow`, `fast::pow`, `powr` and `fast::powr` of a constant integer exponent
   from 2 to 16 keep this note though they are no device instruction: they are a chain of the
   device's products, each correctly rounded (a `half` one's in `float`, rounded once to `half`).
   Metal's fast `float` forms and its `half` ones answer those products at every word of the

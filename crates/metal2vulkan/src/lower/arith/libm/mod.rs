@@ -54,7 +54,7 @@ pub fn operands(op: FloatFn, f: Form) -> &'static [usize] {
         F::Atan2 | F::Fmod | F::Pow | F::Powr => &[2],
         // `atan(y · rcp(x))`, Metal's fast `atan` of its fast quotient, and MSL Table 8.2's
         // `exp2(y · log2(x))`.
-        F::FastAtan2 { .. } | F::FastPow | F::FastPowr => &[1, 1],
+        F::FastAtan2 { .. } | F::FastPow | F::FastPowr | F::FinitePowr => &[1, 1],
         F::Atan
         | F::Asin
         | F::Acos

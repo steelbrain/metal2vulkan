@@ -3978,7 +3978,6 @@ fn fast_variants_refine_float_functions() {
             (FloatFn::Sqrt, FloatFn::FastSqrt),
             (FloatFn::Exp, FloatFn::FastExp),
             (FloatFn::Log, FloatFn::FastLog),
-            (FloatFn::Powr, FloatFn::FastPowr),
             (
                 FloatFn::Atan2,
                 FloatFn::FastAtan2 {
@@ -3996,6 +3995,17 @@ fn fast_variants_refine_float_functions() {
             assert_eq!(refine(op, false, fmf, float(16)), op);
             assert_eq!(refine(op, true, fmf, bfloat()), op);
         }
+        // `powr` is its formula and its zero alone where the call's `nnan` and `ninf` rule the
+        // rest out, with either symbol and on `half` too.
+        let (precise, fast) = if fmf == FastMath::NONE {
+            (FloatFn::Powr, FloatFn::FastPowr)
+        } else {
+            (FloatFn::FinitePowr, FloatFn::FinitePowr)
+        };
+        assert_eq!(refine(FloatFn::Powr, false, fmf, f32_), precise);
+        assert_eq!(refine(FloatFn::Powr, true, fmf, f32_), fast);
+        assert_eq!(refine(FloatFn::Powr, false, fmf, float(16)), precise);
+        assert_eq!(refine(FloatFn::Powr, false, fmf, bfloat()), FloatFn::Powr);
         // `sign` is the instruction alone where the call's `nnan` rules a NaN out, and Metal's
         // `+0` of a NaN around it elsewhere.
         for f in [f32_, float(16), bfloat(), vec(f32_, 3), vec(float(16), 4)] {
@@ -4037,6 +4047,10 @@ fn fast_variants_refine_float_functions() {
             assert_eq!(refine(op, false, fmf, float(16)), op);
             assert_eq!(refine(op, false, fmf, bfloat()), op);
         }
+    }
+    // One flag of the two leaves a value to answer.
+    for flag in [FastMath::NNAN, FastMath::NINF] {
+        assert_eq!(refine(FloatFn::Powr, true, flag, f32_), FloatFn::FastPowr);
     }
     // `tanh`, `tan` and `atanh` are the device's instructions, which divide by nothing.
     for op in [FloatFn::Tanh, FloatFn::Tan, FloatFn::Atanh] {
@@ -4083,6 +4097,7 @@ fn device_precision_float_functions(part: usize, of: usize) {
         FloatFn::FastTanPi,
         FloatFn::Powr,
         FloatFn::FastPowr,
+        FloatFn::FinitePowr,
         FloatFn::Pow,
         FloatFn::FastPow,
         FloatFn::Atan2,

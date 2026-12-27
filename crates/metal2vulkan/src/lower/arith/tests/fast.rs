@@ -224,6 +224,8 @@ fn fast_functions_are_metals_compositions() {
     assert!(consts.contains(&ln2));
     let (ext, fmul, _) = read(FloatFn::FastPowr);
     assert_eq!((ext, fmul), ([0, 0, 0, 1, 1, 0, 0], 1));
+    let (ext, fmul, _) = read(FloatFn::FinitePowr);
+    assert_eq!((ext, fmul), ([0, 0, 0, 1, 1, 0, 0], 1));
     let (ext, _, _) = read(FloatFn::FastPow);
     assert_eq!(ext, [0, 0, 0, 1, 1, 0, 0]);
     let (ext, _, _) = read(FloatFn::Pow);

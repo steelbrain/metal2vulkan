@@ -485,3 +485,75 @@ fn the_chain_records_the_calls_notes() {
         }
     }
 }
+
+/// The comparisons, selects and logical operations of `words`: what a call spends on the operands
+/// its formula does not answer.
+fn tests_of_operands(words: &[u32]) -> usize {
+    use crate::spv::Op;
+    let counted = [
+        Op::Select,
+        Op::FOrdEqual,
+        Op::FOrdLessThan,
+        Op::IEqual,
+        Op::INotEqual,
+        Op::ULessThan,
+        Op::UGreaterThan,
+        Op::UGreaterThanEqual,
+        Op::ULessThanEqual,
+        Op::LogicalAnd,
+        Op::LogicalOr,
+        Op::LogicalNot,
+        Op::LogicalNotEqual,
+    ]
+    .map(|op| op as u32);
+    (spirv_insts(words).iter())
+        .filter(|inst| counted.contains(&(inst[0] & 0xFFFF)))
+        .count()
+}
+
+/// A `powr` whose call carries `nnan` and `ninf`, as every one of a function compiled with fast math
+/// does, is its formula and the zero of a zero base: `Log2`, `Exp2`, one comparison and one select,
+/// with either symbol, on `float` and `half`, scalar and vector. One flag alone keeps every operand's
+/// answer, and so does `pow` with every flag: a negative base to a whole exponent and any base to a
+/// zero one are numbers.
+#[test]
+fn a_powr_that_rules_nans_and_infinities_out_answers_a_zero_base_alone() {
+    const CALLS: [(&str, &str, &str); 5] = [
+        ("air.powr.f32", "float", "float %x"),
+        ("air.fast_powr.f32", "float", "float %x"),
+        ("air.fast_powr.v4f32", "<4 x float>", "<4 x float> %x"),
+        ("air.powr.f16", "half", "half %x"),
+        ("air.powr.v4f16", "<4 x half>", "<4 x half> %x"),
+    ];
+    let call = |call: &'static str, ty, exponent, (flags, suffix): (&'static str, &str)| Call {
+        name: format!("{}{suffix}", call.replace('.', "_")),
+        ty,
+        call,
+        flags,
+        exponent,
+    };
+    let (both, one) = (("nnan ninf ", "_both"), ("nnan ", "_one"));
+    let mut calls = Vec::new();
+    for (name, ty, exponent) in CALLS {
+        for flags in [both, ("fast ", "_fast"), one] {
+            calls.push(call(name, ty, exponent, flags));
+        }
+    }
+    calls.push(call("air.fast_pow.f32", "float", "float %x", both));
+    let bc = assemble_calls(&calls);
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for k in &calls {
+            let what = format!("{} on {stem}", k.name);
+            let a = compile(&bc, &k.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let (_, words) =
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let spent = tests_of_operands(&words);
+            if k.name.contains("powr") && !k.name.ends_with("_one") {
+                assert_eq!(transcendentals(&words), 2, "{what}: Log2 and Exp2");
+                assert_eq!(spent, 2, "{what}: the zero base's test and select");
+            } else {
+                assert!(spent > 8, "{what}: {spent} operations of the operands");
+            }
+        }
+    }
+}

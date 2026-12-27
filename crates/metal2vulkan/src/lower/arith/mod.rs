@@ -1789,10 +1789,18 @@ fn llvm_math(op: &LlvmIntrinsic) -> Result<Fun, Error> {
 /// answer of a call without flags. A function the device has an instruction for answers its
 /// special operands as the instruction does in every combination (`fract`), but `sign`, on every
 /// format: Metal's `+0` of a NaN, which MSL states and the instruction leaves open, unless the
-/// call carries `nnan` ([`FloatFn::FastSign`]).
+/// call carries `nnan` ([`FloatFn::FastSign`]). A `powr` that carries `nnan` and `ninf` is
+/// [`FloatFn::FinitePowr`] with either symbol and on `half` too.
 fn refine_float(op: FloatFn, fast: bool, fmf: FastMath, f: Form) -> FloatFn {
     if op == FloatFn::Sign && fmf.contains(FastMath::NNAN) {
         return FloatFn::FastSign;
+    }
+    let finite = FastMath::NNAN.union(FastMath::NINF);
+    if op == FloatFn::Powr
+        && fmf.contains(finite)
+        && matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half))
+    {
+        return FloatFn::FinitePowr;
     }
     if f.float_fmt() != Some(FloatFmt::F32) {
         return op;
@@ -1935,7 +1943,11 @@ fn select_call(
             {
                 if matches!(
                     refined,
-                    FloatFn::Pow | FloatFn::FastPow | FloatFn::Powr | FloatFn::FastPowr
+                    FloatFn::Pow
+                        | FloatFn::FastPow
+                        | FloatFn::Powr
+                        | FloatFn::FastPowr
+                        | FloatFn::FinitePowr
                 ) {
                     // The chain keeps the notes `select_float_fn` recorded for the call,
                     // `NativeTranscendentals` among them: its products are the device's, where
@@ -1943,7 +1955,8 @@ fn select_call(
                     if let Some(k) = args.get(1).and_then(|v| const_pow_exponent(cx, *v, form)) {
                         return Ok(ArithStrategy::PowConstInt {
                             k,
-                            precise_powr: refined == FloatFn::Powr
+                            precise_powr: op == FloatFn::Powr
+                                && !fast
                                 && form.float_fmt() == Some(FloatFmt::F32),
                             form,
                             contract,
