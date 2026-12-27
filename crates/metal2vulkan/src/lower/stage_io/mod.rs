@@ -116,7 +116,9 @@
 //! [`interpolate`]): `interpolate_at_center` as a center varying is read (through its pixel-center
 //! form where one is), `interpolate_at_centroid`, `_sample` and `_offset` through `GLSL.std.450`'s
 //! `InterpolateAtCentroid`, `InterpolateAtSample` (the index masked to the pipeline's sample count,
-//! as Metal reads sample `i mod n`) and `InterpolateAtOffset` (the offset, which Metal measures
+//! as Metal reads sample `i mod n`; under `LoweringInputs::placed_samples` an
+//! `InterpolateAtOffset` at that sample's pushed position, [`at_sample`]) and
+//! `InterpolateAtOffset` (the offset, which Metal measures
 //! from the pixel's corner at any distance, moved to the device's origin and clamped to its range:
 //! `PrecisionNote::DeviceInterpolationOffset`). `lower::fragment`'s `interpolate` states Metal's
 //! measured answers.
@@ -159,8 +161,8 @@ use crate::spirv::ir::{
 };
 
 pub(crate) use plan::{
-    draw_bases_enabled, index_form, note_device_point_size, stencil_export_refused,
-    view_index_enabled,
+    draw_bases_enabled, index_form, note_device_point_size, reads_at_a_sample,
+    stencil_export_refused, view_index_enabled,
 };
 pub use plan::{Link, Place, Shape};
 
@@ -210,8 +212,8 @@ pub enum Source {
     /// form: the sample of the loop's pass, the fragment family's `loop_sample`.
     LoopSample(Form),
     /// A sample-qualified float varying of a function looping over its covered samples: the
-    /// variable, declared without `Sample`, interpolated at the loop's pass's sample through
-    /// `InterpolateAtSample`.
+    /// variable, declared without `Sample`, interpolated at the loop's pass's sample
+    /// ([`at_sample`]).
     AtLoopSample(Link),
     /// `[[amplification_count]]` into an integer of this form: the `SpecKey::AmplificationCount`
     /// specialization constant.
@@ -432,6 +434,10 @@ pub struct StageIoPlan {
     /// ([`read_interpolants_at_every_sample`]), and each such read takes its element
     /// ([`interpolate_at_every_sample`]).
     pub every_sample: BTreeMap<usize, u32>,
+    /// A fragment function compiled under `LoweringInputs::placed_samples` that interpolates at a
+    /// sample: each such read is at the position the consumer pushes for the sample
+    /// ([`at_sample`]).
+    pub placed_samples: bool,
     /// By object, the interpolants a fragment function reads at an offset where some of the quad
     /// may have left ([`InterpolantAt::Plane`]), and whether each is interpolated with
     /// perspective: the entry reads their planes ([`read_planes`]).
@@ -1326,8 +1332,8 @@ pub enum InterpolantAt {
     Center,
     /// `interpolate_at_centroid()`: `InterpolateAtCentroid`.
     Centroid,
-    /// `interpolate_at_sample(index)`: `InterpolateAtSample` at `index & (n - 1)`, `n` the
-    /// pipeline's sample count (`SpecKey::SampleCount`, a power of two), the sample Metal reads
+    /// `interpolate_at_sample(index)`: the read at sample `index & (n - 1)` ([`at_sample`]), `n`
+    /// the pipeline's sample count (`SpecKey::SampleCount`, a power of two), the sample Metal reads
     /// for any index (Metal probes on the Apple M3 Max, macOS 27.0.1: at 1, 2 and 4 samples every
     /// index to 16, 100, `2^31 - 1` and `2^32 - 1` read sample `index mod n`; on an AMD Radeon Pro
     /// 5300M, macOS 26.7.1, at 1, 2, 4 and 8 samples, indices 0 to 9, 15, 16, 100, `2^31 - 1` and
@@ -1424,8 +1430,9 @@ pub fn interpolate(
         InterpolantAt::Sample(index) => {
             let i = cx.operand(fb, index)?;
             let s = sample_below_count(fb, i)?;
+            let positions = placed_samples(cx, fb)?;
             let p = pointer(cx, fb, &link)?;
-            fb.glsl(GlslOp::InterpolateAtSample, &[p, s])?
+            at_sample(fb, p, s, positions)?
         }
         InterpolantAt::Offset { offset, min, max } => {
             let o = cx.operand(fb, offset)?;
@@ -1612,15 +1619,14 @@ fn loop_sample(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SVa
 }
 
 /// The value of `link`'s variable, a sample-qualified float varying declared without `Sample`,
-/// at the sample of the loop's pass, in its lowered representation: `InterpolateAtSample` at
-/// [`loop_sample`], or, where the entry read the varying at every sample before the loop
+/// at the sample of the loop's pass, in its lowered representation: read at [`loop_sample`]
+/// ([`at_sample`]), or, where the entry read the varying at every sample before the loop
 /// ([`read_at_every_sample`]), that sample's element of its array.
 fn at_loop_sample(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     link: &Link,
 ) -> BResult<SValue> {
-    use crate::spirv::ir::GlslOp;
     let s = loop_sample(cx, fb)?;
     let x = match cx
         .decl
@@ -1636,8 +1642,9 @@ fn at_loop_sample(
             fb.load(element, MemAccess::default())?
         }
         None => {
+            let positions = placed_samples(cx, fb)?;
             let p = pointer(cx, fb, link)?;
-            fb.glsl(GlslOp::InterpolateAtSample, &[p, s])?
+            at_sample(fb, p, s, positions)?
         }
     };
     to_lowered(cx, fb, link, x)
@@ -1659,19 +1666,82 @@ fn sample_below_count(fb: &mut FunctionBuilder<'_>, index: SValue) -> BResult<SV
     fb.binary(BinOp::BitwiseAnd, index, mask)
 }
 
-/// Read input `var` at each sample `k` from 0 to `n` less one into element `k` of `array`, each
-/// `k` but 0 under `count > k`. Where `end_first`, sample 0's read ends its block in an `OpBranch`
-/// to the block of the first test.
+/// The value of `PushField::SamplePositions` in a function whose reads at a sample are at the
+/// sample's pushed position ([`StageIoPlan::placed_samples`]); `None` in one that reads a sample by
+/// its number.
+fn placed_samples(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<Option<SValue>> {
+    match cx.plan.families.stage_io.placed_samples {
+        true => cx.push_field(fb, PushField::SamplePositions).map(Some),
+        false => Ok(None),
+    }
+}
+
+/// Input `var` interpolated at sample `index`, a `u32` below the pipeline's sample count: through
+/// `InterpolateAtSample`, or, with the pushed `positions` ([`placed_samples`]), through
+/// `InterpolateAtOffset` at the sample's own ([`sample_offset`]), as Vulkan forbids the first in a
+/// pipeline drawn at sample locations of its own.
+fn at_sample(
+    fb: &mut FunctionBuilder<'_>,
+    var: SValue,
+    index: SValue,
+    positions: Option<SValue>,
+) -> BResult<SValue> {
+    use crate::spirv::ir::GlslOp;
+    match positions {
+        Some(positions) => {
+            let at = sample_offset(fb, positions, index)?;
+            fb.glsl(GlslOp::InterpolateAtOffset, &[var, at])
+        }
+        None => fb.glsl(GlslOp::InterpolateAtSample, &[var, index]),
+    }
+}
+
+/// Where sample `index` of the pass, a `u32`, lies from the pixel's center, a 2-vector of `f32`,
+/// from `positions`, the value of `PushField::SamplePositions`: the place the pass rasterizes it
+/// at, each coordinate a sixteenth of a pixel in `[-0.5, 0.4375]`. `get_sample_position()` answers
+/// 1.0 for a position that rounds to the pixel's far edge, where the sample itself lies at 15/16,
+/// the last place in the pixel.
+fn sample_offset(
+    fb: &mut FunctionBuilder<'_>,
+    positions: SValue,
+    index: SValue,
+) -> BResult<SValue> {
+    use crate::spirv::ir::GlslOp;
+    let (lanes, byte) = crate::lower::fragment::sample_sixteenths(fb, positions, index)?;
+    let f32x = |lanes| Form {
+        held: Held::Float(FloatFmt::F32),
+        lanes,
+    };
+    let f32_ = fb.f32_ty()?;
+    let last = fb.u32_value(15)?;
+    let mut place = Vec::with_capacity(2);
+    for lane in lanes {
+        let units = fb.binary(BinOp::BitwiseAnd, lane, byte)?;
+        let units = fb.glsl(GlslOp::UMin, &[units, last])?;
+        place.push(fb.convert(ConvOp::ConvertUToF, units, f32_)?);
+    }
+    let v2 = fb.module().ty(SType::Vector { elem: f32_, len: 2 })?;
+    let units = fb.composite_construct(v2, &place)?;
+    let sixteenth = ops::fsplat(fb, f32x(2), 0.0625)?;
+    let at = fb.binary(BinOp::FMul, units, sixteenth)?;
+    let origin = ops::splat(fb, f32x(2), u64::from(CENTER_ORIGIN.to_bits()))?;
+    fb.binary(BinOp::FSub, at, origin)
+}
+
+/// Read input `var` at each sample `k` from 0 to `n` less one into element `k` of `array`
+/// ([`at_sample`] under `positions`), each `k` but 0 under `count > k`. Where `end_first`, sample
+/// 0's read ends its block in an `OpBranch` to the block of the first test.
 fn store_every_sample(
     fb: &mut FunctionBuilder<'_>,
     (var, array): (SValue, SValue),
     (count, n): (SValue, u32),
+    positions: Option<SValue>,
     end_first: bool,
 ) -> BResult<()> {
     for k in 0..n {
         let at = fb.u32_value(k)?;
         let read = move |fb: &mut FunctionBuilder<'_>| -> BResult<()> {
-            let x = fb.glsl(crate::spirv::ir::GlslOp::InterpolateAtSample, &[var, at])?;
+            let x = at_sample(fb, var, at, positions)?;
             let element = fb.access_chain(array, &[at])?;
             fb.store(element, x, MemAccess::default())
         };
@@ -1707,11 +1777,11 @@ fn store_every_sample(
 /// each `k` but 0 under `SampleCount > k`, the pipeline's count, so no read names a sample the
 /// pipeline lacks; that condition is the same in every invocation.
 pub fn read_at_every_sample(
+    cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    plan: &Plan,
-    decls: &crate::lower::emit::FamilyDecls,
 ) -> Result<(), Error> {
-    let Some(n) = plan
+    let Some(n) = cx
+        .plan
         .families
         .fragment
         .coverage
@@ -1719,10 +1789,14 @@ pub fn read_at_every_sample(
     else {
         return Ok(());
     };
-    let declared = &decls.stage_io;
+    let declared = &cx.decl.families.stage_io;
     if declared.at_samples.is_empty() {
         return Ok(());
     }
+    if cx.plan.families.stage_io.placed_samples {
+        cx.open_wrapper(fb)?;
+    }
+    let positions = placed_samples(cx, fb)?;
     let count = sample_count(fb)?;
     for (&object, &array) in &declared.at_samples {
         let Some(var) = declared.globals.get(object).copied() else {
@@ -1732,7 +1806,7 @@ pub fn read_at_every_sample(
         };
         let var = fb.module().global_value(var)?;
         let array = fb.module().global_value(array)?;
-        store_every_sample(fb, (var, array), (count, n), false)?;
+        store_every_sample(fb, (var, array), (count, n), positions, false)?;
     }
     Ok(())
 }
@@ -1760,6 +1834,7 @@ pub fn read_interpolants_at_every_sample(
     if every.is_empty() {
         return Ok(());
     }
+    let positions = placed_samples(cx, fb)?;
     let count = sample_count(fb)?;
     for (object, n) in every {
         let Some(array) = cx.decl.families.stage_io.at_samples.get(&object).copied() else {
@@ -1768,7 +1843,7 @@ pub fn read_interpolants_at_every_sample(
         let var = global(cx, object)?;
         let var = fb.module().global_value(var)?;
         let array = fb.module().global_value(array)?;
-        store_every_sample(fb, (var, array), (count, n), true)?;
+        store_every_sample(fb, (var, array), (count, n), positions, true)?;
     }
     Ok(())
 }

@@ -718,17 +718,17 @@ pub fn emit_return(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult
 /// body; End; if discarded { kill }; return`; and for a function looping over its covered samples,
 /// where it is a new function that runs `body` once per covered sample (`coverage`).
 pub fn wrap_entry(
+    cx: &mut EmitCx<'_>,
     mb: &mut ModuleBuilder,
-    plan: &Plan,
-    decls: &FamilyDecls,
     body: FuncId,
 ) -> Result<FuncId, Error> {
+    let (plan, decls) = (cx.plan, &cx.decl.families);
     let fp = &plan.families.fragment;
     let decl = &decls.fragment;
     let looped = fp.coverage.is_some_and(|c| c.looped);
     match (fp.interlock, looped) {
         (None, false) => return Ok(body),
-        (None, true) => return coverage::wrap(mb, plan, decls, body),
+        (None, true) => return coverage::wrap(cx, mb, body),
         (Some(_), true) => {
             return Err(crate::error::invariant(
                 "an interlocked function looping over its covered samples",
@@ -853,10 +853,34 @@ fn sample_position(
     fb: &mut FunctionBuilder<'_>,
     index: SValue,
 ) -> BResult<SValue> {
-    let k = |fb: &mut FunctionBuilder<'_>, n: u32| fb.u32_value(n);
     let f32_ = fb.f32_ty()?;
-    let words = cx.push_field(fb, PushField::SamplePositions)?;
-    let words = fb.composite_extract(words, &[0])?;
+    let positions = cx.push_field(fb, PushField::SamplePositions)?;
+    let (sixteenths, byte) = sample_sixteenths(fb, positions, index)?;
+    let sixteenth = Form {
+        held: Held::Float(FloatFmt::F32),
+        lanes: 1,
+    };
+    let sixteenth = ops::fsplat(fb, sixteenth, 0.0625)?;
+    let mut lanes = Vec::with_capacity(2);
+    for lane in sixteenths {
+        let units = fb.binary(BinOp::BitwiseAnd, lane, byte)?;
+        let units = fb.convert(ConvOp::ConvertUToF, units, f32_)?;
+        lanes.push(fb.binary(BinOp::FMul, units, sixteenth)?);
+    }
+    let v2 = fb.module().ty(SType::Vector { elem: f32_, len: 2 })?;
+    fb.composite_construct(v2, &lanes)
+}
+
+/// The `x` and `y` of sample `index` of the pass, a `u32`, in sixteenths of a pixel from its
+/// upper-left corner, each the low byte of a `u32`, and the mask of that byte, from `positions`,
+/// the value of `PushField::SamplePositions` ([`sample_position`]).
+pub(crate) fn sample_sixteenths(
+    fb: &mut FunctionBuilder<'_>,
+    positions: SValue,
+    index: SValue,
+) -> BResult<([SValue; 2], SValue)> {
+    let k = |fb: &mut FunctionBuilder<'_>, n: u32| fb.u32_value(n);
+    let words = fb.composite_extract(positions, &[0])?;
     let (one, three, seven) = (k(fb, 1)?, k(fb, 3)?, k(fb, 7)?);
     let index = fb.binary(BinOp::BitwiseAnd, index, seven)?;
     let word = fb.binary(BinOp::ShiftRightLogical, index, one)?;
@@ -868,19 +892,7 @@ fn sample_position(
     let eight = fb.binary(BinOp::ShiftLeftLogical, one, three)?;
     let y = fb.binary(BinOp::ShiftRightLogical, sample, eight)?;
     let byte = k(fb, 0xff)?;
-    let sixteenth = Form {
-        held: Held::Float(FloatFmt::F32),
-        lanes: 1,
-    };
-    let sixteenth = ops::fsplat(fb, sixteenth, 0.0625)?;
-    let mut lanes = Vec::with_capacity(2);
-    for lane in [sample, y] {
-        let units = fb.binary(BinOp::BitwiseAnd, lane, byte)?;
-        let units = fb.convert(ConvOp::ConvertUToF, units, f32_)?;
-        lanes.push(fb.binary(BinOp::FMul, units, sixteenth)?);
-    }
-    let v2 = fb.module().ty(SType::Vector { elem: f32_, len: 2 })?;
-    fb.composite_construct(v2, &lanes)
+    Ok(([sample, y], byte))
 }
 
 /// Emit strategy `s` of instruction `at` into the open block.

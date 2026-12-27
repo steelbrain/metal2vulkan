@@ -198,14 +198,15 @@ struct Asked {
 }
 
 /// What a render state's content beside its own was taken for: a pass whose colours of the
-/// first (one bit an index) it lacks and whose colours of the second it fetches through 2D
-/// array or 3D views ([`RenderPipelineState::for_pass`]), a pass of formats or samples it does not name,
-/// for a state that rasterizes nothing ([`RenderPipelineState::unrasterized`]), or its draws'
-/// bindings and the textures alive on the device, as its content is made for them ([`MadeFor`],
+/// first (one bit an index) it lacks, whose colours of the second it fetches through 2D
+/// array or 3D views and whose sample positions, where the third is set, its fragment function
+/// reads at ([`RenderPipelineState::for_pass`]), a pass of formats or samples it does not name, for
+/// a state that rasterizes nothing ([`RenderPipelineState::unrasterized`]), or its draws' bindings
+/// and the textures alive on the device, as its content is made for them ([`MadeFor`],
 /// [`RenderPipelineState::for_draws`]).
 #[derive(PartialEq)]
 enum Taken {
-    Pass(u8, Layered),
+    Pass(u8, Layered, bool),
     Unrasterized(crate::render_pass::Form),
     Draws(MadeFor),
 }
@@ -802,7 +803,8 @@ pub(crate) struct RenderCompiled {
     /// Whether the fragment module interpolates an input at a sample
     /// (`metal2vulkan::pipeline::GraphicsState::interpolates_at_sample`), which Vulkan does not
     /// take in a pipeline that rasterizes at custom sample locations
-    /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`).
+    /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`): in a pass of those a draw
+    /// goes through a content of the state's own for them ([`RenderPipelineState::for_pass`]).
     interpolates_at_sample: bool,
     /// The raster state the content's main `VkPipeline`s are made under: the default one, in a pass
     /// in OpenGL mode where the descriptor's `openGLModeEnabled` flag says that it draws in such
@@ -3041,6 +3043,7 @@ pub(crate) fn lowered_content(
     if let Some(inputs) = stages.fragment.as_mut() {
         inputs.arrayed_fetches = Layered::colors(layered.arrays).collect();
         inputs.volume_fetches = Layered::colors(layered.volumes).collect();
+        inputs.placed_samples = made_for.placed;
         under_bindings(inputs, Stage::Fragment, made_for);
     }
     let lowered = lower_stages(core, descriptor, stages, entries);
@@ -3602,7 +3605,8 @@ impl RenderCompiled {
     /// ([`make_formed`](Self::make_formed)) where the content has both.
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)
-    /// where `raster` sets sample positions and the fragment module interpolates at a sample,
+    /// where `raster` sets sample positions and the fragment module interpolates at a sample by its
+    /// number (a mesh state's, or a function the consumer compiled),
     /// or [`DrawKind::FetchedAttachment`](crate::DrawKind::FetchedAttachment) where an ordered
     /// blend or an alpha plane needs an input attachment and the pass provides none.
     /// [`Error::Vulkan`] where the pipeline cannot be made.
@@ -4601,19 +4605,21 @@ impl RenderPipelineState {
     /// for any descriptor that leaves them unset; and with the colours of `layered` fetched through
     /// elements holding 2D array or 3D views, for a pass whose attachments of those colours are
     /// such textures ([`RenderCompiled::layered_fetches`]), as `LoweringInputs::arrayed_fetches`
-    /// and `LoweringInputs::volume_fetches` lower them. A content of its own, which this state
-    /// keeps among the last two it took (`taken`), taking it again with no key of the
-    /// descriptor and no lookup; else the device's map of contents holds it as any content, and
-    /// the calling thread makes it where the device holds none, its functions lowered again. Its samplers are numbered at this state's
-    /// indices; its `VkPipeline` is made by the first draw (a first-use wait,
-    /// `Metrics::first_use_unfinished_waits`).
+    /// and `LoweringInputs::volume_fetches` lower them; and, where `placed`, for a pass that sets
+    /// its sample positions, its fragment function's interpolations at a sample made at the
+    /// position the pass gives the sample, as `LoweringInputs::placed_samples` lowers them. A
+    /// content of its own, which this state keeps among the last two it took (`taken`), taking it
+    /// again with no key of the descriptor and no lookup; else the device's map of contents holds
+    /// it as any content, and the calling thread makes it where the device holds none, its
+    /// functions lowered again. Its samplers are numbered at this state's indices; its `VkPipeline`
+    /// is made by the first draw (a first-use wait, `Metrics::first_use_unfinished_waits`).
     ///
     /// Err: as [`new_render_pipeline_state`](crate::Device::new_render_pipeline_state);
     /// [`DrawKind::AttachmentFormats`](crate::DrawKind::AttachmentFormats) where that content
     /// numbers other samplers or does not render into `pass`.
     pub(crate) fn for_pass(
         &self,
-        (lacked, layered): (u8, Layered),
+        (lacked, layered, placed): (u8, Layered, bool),
         pass: &Pass,
     ) -> Result<RenderPipelineState, Error> {
         #[cfg(test)]
@@ -4627,7 +4633,7 @@ impl RenderPipelineState {
         let Some(descriptor) = &self.inner.descriptor else {
             return Err(refused());
         };
-        let taken = Taken::Pass(lacked, layered);
+        let taken = Taken::Pass(lacked, layered, placed);
         let found = lock(&self.inner.taken).find(|k| *k == taken);
         let state = match found {
             Some(state) => state,
@@ -4642,6 +4648,7 @@ impl RenderPipelineState {
                 // With the map of extended-range textures where the state's own content holds it.
                 let made_for = MadeFor {
                     layered,
+                    placed,
                     ..MadeFor::of(Chroma::own(self.extended()))
                 };
                 let asked = Asked {
@@ -4815,6 +4822,12 @@ impl RenderPipelineState {
         }
     }
 
+    /// Whether the state's fragment function interpolates at a sample by its number, and is lowered
+    /// again to read at the position a pass gives the sample ([`for_pass`](Self::for_pass)).
+    pub(crate) fn reads_placed_samples(&self) -> bool {
+        self.inner.compiled.interpolates_at_sample && self.lowered_stages()[FRAGMENT]
+    }
+
     /// The state of this state's content for draws whose buffer slots of `words` (bit `i` the
     /// vertex function's slot `i`, bit `32 + i` the fragment function's) are bound at a multiple
     /// of 4 below their argument's alignment, 8 or 16, and whose texture slots of `aliases` (its
@@ -4846,7 +4859,8 @@ impl RenderPipelineState {
         if (words, aliases.any(), chroma) == (0, false, Chroma::EXTENDED) {
             return self.extended_content(true);
         }
-        // Every one the state took has the state's own layered colours and no fold.
+        // Every one the state took has the state's own layered colours and sample reads, and no
+        // fold.
         let found = lock(&self.inner.taken).find(|taken| match taken {
             Taken::Draws(made) => {
                 (made.words, made.chroma) == (words, chroma) && made.aliases == *aliases
@@ -4858,6 +4872,7 @@ impl RenderPipelineState {
         }
         let made_for = MadeFor {
             layered: self.inner.compiled.layered(),
+            placed: self.inner.compiled.content.placed,
             words,
             aliases: aliases.clone(),
             ..MadeFor::of(chroma)
@@ -4884,6 +4899,7 @@ impl RenderPipelineState {
         let state = self.inner.extended.ensure(|| {
             let made_for = MadeFor {
                 layered: self.inner.compiled.layered(),
+                placed: self.inner.compiled.content.placed,
                 ..MadeFor::of(Chroma::EXTENDED)
             };
             self.content(made_for, encode)

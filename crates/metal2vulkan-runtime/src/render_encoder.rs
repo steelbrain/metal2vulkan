@@ -2526,8 +2526,10 @@ impl RenderCommandEncoder {
     /// fetches it through an element holding a 2D array view. Either costs one key of the
     /// descriptor and a lookup of the device's contents at the first such call, and that
     /// content's translation where the device holds none; the state keeps the last two such
-    /// contents it took, so a later call takes one of them with neither. A state that renders into the pass and fetches
-    /// no 2D array attachment takes none of it.
+    /// contents it took, so a later call takes one of them with neither. So is a state whose
+    /// fragment function interpolates at a sample, in a pass that sets its sample positions
+    /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions)).
+    /// A state that renders into the pass and does neither takes none of it.
     ///
     /// A state whose rasterization is disabled draws in any pass, as Metal draws it: where
     /// its formats or its raster sample count are not the pass's, through its content of the pass's
@@ -2536,8 +2538,9 @@ impl RenderCommandEncoder {
     /// Err: [`Refusal::OtherDevice`] for another device's state; the error of making that content
     /// (as `new_render_pipeline_state`), whose draws the encoder then refuses: as
     /// `DrawKind::AttachmentFormats` where the state lacked colours, else as
-    /// `DrawKind::FetchedAttachment` where they fetch a 2D array attachment or a 3D one. The state set again
-    /// tries to make it again.
+    /// `DrawKind::FetchedAttachment` where they fetch a 2D array attachment or a 3D one, or as
+    /// `DrawKind::SamplePositions` where they interpolate at a sample of a pass that sets its
+    /// sample positions. The state set again tries to make it again.
     pub fn set_render_pipeline_state(&mut self, state: &RenderPipelineState) -> Result<(), Error> {
         if !state.is_of(self.building().device.core()) {
             return Err(Error::Refused(Refusal::OtherDevice));
@@ -2558,13 +2561,15 @@ impl RenderCommandEncoder {
         let layered = compiled.layered_fetches(&self.pass, |color, target| {
             self.fetches_in_place(&compiled.draws, color, target)
         });
-        let Some(lacked) = lacked.filter(|&lacked| lacked != 0 || layered != Layered::NONE) else {
+        let placed = self.raster.positions && state.reads_placed_samples();
+        let own = |&lacked: &u8| lacked != 0 || layered != Layered::NONE || placed;
+        let Some(lacked) = lacked.filter(own) else {
             // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
             let lent = unsafe { self.building().lend_render_pipeline(state) };
             self.set_base(lent);
             return Ok(());
         };
-        let (drawn, failed) = match state.for_pass((lacked, layered), &self.pass) {
+        let (drawn, failed) = match state.for_pass((lacked, layered, placed), &self.pass) {
             Ok(made) => (made, None),
             Err(error) => (state.clone(), Some(error)),
         };

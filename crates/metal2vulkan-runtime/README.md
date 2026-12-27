@@ -10408,12 +10408,16 @@ cache is answered compile-required on both.
   positions the depth was last drawn at, and a blit encoder is told none. A pass with no depth
   attachment runs at its positions there too. A pass that resolves its depth is that gap on every
   device: no command of a dynamic rendering names the locations a resolve
-  reads the depth at. A draw in such a pass whose fragment
-  function interpolates at a sample (`interpolate_at_sample`, or a sample-qualified input read
-  per covered sample) is `Gap::Draw` of `SamplePositions`: Vulkan forbids `InterpolateAtSample` in
-  a pipeline drawn at custom sample locations. A pass that sets none rasterizes at Vulkan's
-  standard sample locations (`standardSampleLocations`, under Floor), which are Metal's defaults
-  at 1, 2, 4 and 8 samples and what `Device::default_sample_positions` answers.
+  reads the depth at. The third is a draw in such a pass whose fragment function interpolates at a
+  sample (`interpolate_at_sample`, or a sample-qualified input read per covered sample) and which
+  the runtime does not lower again: a mesh pipeline state's, one the consumer compiled, or a state a
+  command of an indirect command buffer sets. It is `Gap::Draw` of `SamplePositions`, as Vulkan
+  forbids `InterpolateAtSample` in a pipeline drawn at custom sample locations. Every other state's
+  function is lowered once more for such passes, at the first `set_render_pipeline_state` there, and
+  reads at the position the pass gives the sample (`LoweringInputs::placed_samples`): a content and
+  a `VkPipeline` of its own beside the state's. A pass that sets none rasterizes at Vulkan's
+  standard sample locations (`standardSampleLocations`, under Floor), which are Metal's defaults at
+  1, 2, 4 and 8 samples and what `Device::default_sample_positions` answers.
 - Layered rendering refuses: in a pass of `renderTargetArrayLength` 2 or more, an attachment or a
   resolve texture with fewer slices from its own `slice` than the pass's length, or a 3D
   texture's colour attachment or resolve texture with fewer planes from its own depth plane

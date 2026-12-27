@@ -389,6 +389,13 @@ impl<'a> EmitCx<'a> {
         Ok(())
     }
 
+    /// Open `fb`, a new function of the module ([`EmitCx::for_new_function`]) that reads a push
+    /// field before it calls the body: each field loaded in its first block, as in the body's.
+    pub(crate) fn open_wrapper(&mut self, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
+        self.begin_hooks(fb)?;
+        self.load_push_fields(fb)
+    }
+
     /// Record the open block as the one what the invocation draws is found in.
     fn end_draw_hook(&mut self, fb: &FunctionBuilder<'_>) -> BResult<()> {
         self.draw_block = fb.current_block();
@@ -1717,7 +1724,14 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
         // critical section of a new entry function, and the body of a function looping over its
         // covered samples once per sample from a new entry function; otherwise the body is the
         // entry.
-        let func = fragment::wrap_entry(&mut mb, plan, &decl.families, func)?;
+        let mut wrapper = em.cx.for_new_function();
+        let func = match (
+            fragment::wrap_entry(&mut wrapper, &mut mb, func),
+            wrapper.fault.take(),
+        ) {
+            (_, Some(fault)) => return Err(fault),
+            (r, None) => r?,
+        };
         let model = match plan.stage {
             Stage::Kernel => ExecModel::GLCompute,
             // A post-tessellation vertex function.

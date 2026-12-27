@@ -9,9 +9,11 @@
 //!   samples, a coordinate outside `[0, 1)` (1, below 0, NaN), or a position other than the
 //!   centre in a pass of one sample; the default positions set, at 1 and at 4 samples, are taken
 //!   as none. A device that answers no refuses four other positions; one that answers yes takes
-//!   them, refuses them beside a depth attachment as a pass it does not build, and refuses a draw
-//!   among them whose fragment function interpolates at a sample (`pm_sample_id`), which it draws
-//!   in a pass at the default positions.
+//!   them, refuses them beside a depth attachment as a pass it does not build.
+//! - On every device: a fragment function that interpolates at a sample reads its input at the
+//!   sample's position in the pass, the default ones and the pass's own: a sample it names
+//!   (`pm_sample`), and each covered sample of a function that loops over them
+//!   (`cov_loop_varying`).
 //! - On every device: `getDefaultSamplePositions:count:` answers Metal's positions at each count
 //!   the device renders and refuses every other count, where plain Metal ends the process; a pass
 //!   that sets the answered positions resolves to the same bytes as one that sets none.
@@ -389,15 +391,16 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, first_words, floats, library, pass, state, Buffers, SIDE,
+        descriptor, examples, first_words, floats, library, pass, stage, state, texels_of, Buffers,
+        SIDE,
     };
     use crate::tests::skips::skipped;
     use crate::{
         ColorAttachmentDescriptor, CompareFunction, CullMode, DepthStencilDescriptor, Device,
-        DrawKind, Error, FunctionDescriptor, Gap, LoadAction, PassCut, PixelFormat, PrimitiveType,
-        Refusal, Region, RenderCommandEncoder, RenderPassKind, RenderPipelineDescriptor,
-        SamplePosition, SamplePositionsKind, ScissorRect, StageSource, StorageMode, StoreAction,
-        Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
+        Error, FunctionDescriptor, Gap, LoadAction, PassCut, PixelFormat, PrimitiveType, Refusal,
+        Region, RenderCommandEncoder, RenderPassKind, RenderPipelineDescriptor, SamplePosition,
+        SamplePositionsKind, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -487,11 +490,16 @@ mod on_device {
 
     /// A 2D texture of `format`, `SIDE` a side, of `samples` samples, for rendering alone.
     fn target(device: &Device, format: PixelFormat, samples: u32) -> Texture {
+        sized(device, format, samples, SIDE)
+    }
+
+    /// [`target`], `side` texels a side.
+    fn sized(device: &Device, format: PixelFormat, samples: u32, side: u32) -> Texture {
         let kind = match samples {
             1 => TextureType::Type2D,
             _ => TextureType::Type2DMultisample,
         };
-        let mut d = TextureDescriptor::new(kind, format, SIDE, SIDE);
+        let mut d = TextureDescriptor::new(kind, format, side, side);
         d.sample_count = samples;
         d.usage = TextureUsage::RENDER_TARGET;
         d.storage_mode = match samples {
@@ -499,6 +507,11 @@ mod on_device {
             _ => StorageMode::Private,
         };
         (device.new_texture_for_views(&d)).expect("a target")
+    }
+
+    /// A target of one pixel, of `format`, of `samples` samples.
+    fn one_pixel(device: &Device, format: PixelFormat, samples: u32) -> Texture {
+        sized(device, format, samples, 1)
     }
 
     /// A 2D `RGBA8Unorm` texture `SIDE` a side of `samples` samples, for rendering alone.
@@ -961,62 +974,172 @@ mod on_device {
         });
     }
 
-    /// A draw whose fragment function interpolates at a sample (`pm_sample_id`) in a pass at
-    /// custom positions, on each device that answers yes: refused as a draw the runtime does not
-    /// build, where the same draw in a pass at the default positions draws.
+    /// Four samples of one pixel at positions of a pass's own, no two alike, each on Metal's grid.
+    fn own() -> Vec<SamplePosition> {
+        [[0.25, 0.5], [0.75, 0.25], [0.0, 0.9375], [0.5, 0.0]]
+            .map(|[x, y]| SamplePosition::new(x, y))
+            .to_vec()
+    }
+
+    /// `positions` in sixteenths of a pixel, `y` downward.
+    fn sixteenths(positions: &[SamplePosition]) -> Vec<[f32; 2]> {
+        positions.iter().map(|p| [p.x * 16.0, p.y * 16.0]).collect()
+    }
+
+    /// Whether a fragment function may interpolate at a sample on the device `name`, which draws
+    /// none else.
+    fn interpolates(name: &str, device: &Device) -> bool {
+        let needs = (device.core().translator.profile()).interpolation_function_needs();
+        if !needs.is_empty() {
+            skipped(name, format_args!("lacks {needs:?}, for interpolation"));
+        }
+        needs.is_empty()
+    }
+
+    /// The positions a pass is drawn at: none set, Metal's own, and, on a device that takes them,
+    /// four of the pass's.
+    fn drawn_at(name: &str, device: &Device) -> Vec<(&'static str, Vec<SamplePosition>)> {
+        let mut sets = vec![("the defaults", Vec::new())];
+        match answer(name, device) {
+            true => sets.push(("the pass's own", own())),
+            false => skipped(name, "no custom positions"),
+        }
+        sets
+    }
+
+    /// A sample a fragment function names (`pm_sample`): with a perspective input and one without,
+    /// each the pixel's place in sixteenths across a target of one pixel, sample `i` of four reads
+    /// the place the pass puts sample `i` at, an index past the four that of `i mod 4`. Every
+    /// sample of the pixel is covered and writes the same value, so the pass resolves to it. The
+    /// draw interpolates linearly, so each is within a 256th of a pixel.
     #[test]
-    fn a_draw_that_interpolates_at_a_sample_is_refused_at_custom_positions() {
+    fn every_device_interpolates_at_a_sample_where_the_pass_puts_it() {
         let library = library(&engine_dir().join("pull_model_interpolants.ll"));
-        let function = |name| {
-            StageSource::Function(FunctionDescriptor::new(
-                library.function(name).expect("the function"),
-            ))
-        };
-        let mut d = RenderPipelineDescriptor::new(function("pm_place"));
-        d.fragment = Some(function("pm_sample_id"));
+        let mut d = RenderPipelineDescriptor::new(stage(&library, "pm_place"));
+        d.fragment = Some(stage(&library, "pm_sample"));
         for slot in d.color_attachments.iter_mut().take(2) {
             *slot = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
         }
         d.raster_sample_count = 4;
         each_device(|name, _, device| {
-            if !answer(name, &device) {
-                skipped(name, "no custom positions");
+            if !interpolates(name, &device) {
                 return;
             }
-            let needs = (device.core().translator.profile()).interpolation_function_needs();
-            if !needs.is_empty() {
-                skipped(
-                    name,
-                    format_args!("lacks {needs:?}, which pm_sample_id needs"),
-                );
-                return;
-            }
-            let state = (device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
-                .unwrap_or_else(|error| panic!("{name}: pm_sample_id: {error}"));
-            let targets = [0, 1].map(|_| target(&device, PixelFormat::RGBA32Float, 4));
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            // A triangle over the pixel, whose value is the place in the pixel in sixteenths.
+            let corners = [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]];
+            let at = corners.map(|[x, y]| [x, y, 0.5, 1.0]).concat();
+            let values = corners.map(|[x, y]| [(x + 1.0) * 8.0, (1.0 - y) * 8.0, 0.0, 1.0]);
+            let at = buffers.of(&device, &floats(&at));
+            let values = buffers.of(&device, &floats(&values.concat()));
             let queue = device.new_command_queue(1).expect("a queue");
-            let gap = Outcome::Gap(Gap::Draw {
-                kind: DrawKind::SamplePositions,
-            });
-            for (case, positions, want) in [
-                ("at the defaults", Vec::new(), Outcome::Taken),
-                ("four at 0.25", four(0.25), gap),
-            ] {
-                let what = format!("{name}: pm_sample_id {case}");
-                let mut p = pass(&targets[0], None);
-                p.color_attachments[1].texture = Some(targets[1].clone());
-                p.sample_positions = positions;
+            let format = PixelFormat::RGBA32Float;
+            for (set, positions) in drawn_at(name, &device) {
+                let places = match positions.is_empty() {
+                    true => sixteenths(&defaults()),
+                    false => sixteenths(&positions),
+                };
+                for index in [0u32, 1, 2, 3, 6] {
+                    let what = format!("{name}: sample {index} at {set}");
+                    let sample = buffers.of(&device, &index.to_le_bytes());
+                    let sides = [0, 1]
+                        .map(|_| [one_pixel(&device, format, 4), one_pixel(&device, format, 1)]);
+                    let mut p = pass(&sides[0][0], None);
+                    for (c, [samples, resolved]) in p.color_attachments.iter_mut().zip(&sides) {
+                        c.texture = Some(samples.clone());
+                        c.load_action = LoadAction::Clear;
+                        c.store_action = StoreAction::MultisampleResolve;
+                        c.resolve_texture = Some(resolved.clone());
+                    }
+                    p.sample_positions = positions.clone();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&p))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{what}: {e}"));
+                    ok(encoder.set_render_pipeline_state(&state));
+                    ok(encoder.set_vertex_buffer(Some(&at), 0, 0));
+                    ok(encoder.set_vertex_buffer(Some(&values), 0, 1));
+                    ok(encoder.set_fragment_buffer(Some(&sample), 0, 0));
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    encoder.end_encoding();
+                    ran(&what, &command_buffer);
+                    for (form, [_, resolved]) in ["perspective", "linear"].iter().zip(&sides) {
+                        let bytes = texels_of(resolved, 0, 0, 16);
+                        let read = |at: usize| {
+                            f32::from_le_bytes([
+                                bytes[at],
+                                bytes[at + 1],
+                                bytes[at + 2],
+                                bytes[at + 3],
+                            ])
+                        };
+                        let (got, want) = ([read(0), read(4)], places[index as usize % 4]);
+                        println!("{what}, {form}: {got:?}");
+                        assert!(
+                            got.iter()
+                                .zip(want)
+                                .all(|(g, w)| (g - w).abs() <= 1.0 / 16.0),
+                            "{what}, {form}: read at {got:?}, the sample at {want:?} sixteenths"
+                        );
+                    }
+                }
+            }
+        });
+    }
+
+    /// Each covered sample of a function that loops over them (`cov_loop_varying`, which reads the
+    /// coverage beside a sample-qualified input): over one pixel of four samples, the input is the
+    /// pixel's place, and the word of sample `i` holds the place the pass puts it at, in
+    /// sixteenths, beside a coverage that holds the sample: a rasterizer may split the coverage of
+    /// a triangle it clips (`PrecisionNote::ClippedCoverageSplit`).
+    #[test]
+    fn every_device_loops_over_the_samples_where_the_pass_puts_them() {
+        let library = library(&engine_dir().join("coverage_loop.ll"));
+        let mut d = RenderPipelineDescriptor::new(stage(&library, "cov_cover_uv"));
+        d.fragment = Some(stage(&library, "cov_loop_varying"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d.raster_sample_count = 4;
+        each_device(|name, _, device| {
+            if !interpolates(name, &device) {
+                return;
+            }
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let queue = device.new_command_queue(1).expect("a queue");
+            for (set, positions) in drawn_at(name, &device) {
+                let what = format!("{name}: the samples at {set}");
+                let words = buffers.of(&device, &[0; 16]);
+                let samples = one_pixel(&device, PixelFormat::RGBA8Unorm, 4);
+                let mut p = pass(&samples, None);
+                p.sample_positions = positions.clone();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = (command_buffer.render_command_encoder(&p))
                     .unwrap_or_else(|error| panic!("{what}: {error}"));
-                (encoder.set_render_pipeline_state(&state))
-                    .unwrap_or_else(|error| panic!("{what}: {error}"));
-                let drawn = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+                let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{what}: {e}"));
+                ok(encoder.set_render_pipeline_state(&state));
+                ok(encoder.set_fragment_buffer(Some(&words), 0, 0));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
                 ran(&what, &command_buffer);
-                let got = outcome(&what, drawn);
-                println!("{what}: {got:?}");
-                assert_eq!(got, want, "{what}");
+                let places = match positions.is_empty() {
+                    true => sixteenths(&defaults()),
+                    false => sixteenths(&positions),
+                };
+                // The function's `y` rises from the pixel's bottom.
+                let want: Vec<u32> = (places.iter())
+                    .map(|[x, y]| *x as u32 | (16 - *y as u32) << 8 | 1 << 24)
+                    .collect();
+                let got = first_words(&words, 4);
+                println!("{what}: {got:x?}");
+                for (sample, (got, want)) in got.iter().zip(want).enumerate() {
+                    assert_eq!(got & !(0xf << 16), want, "{what}: sample {sample}: {got:x}");
+                    assert_ne!(
+                        (got >> 16) & (1 << sample),
+                        0,
+                        "{what}: sample {sample}: {got:x}"
+                    );
+                }
             }
         });
     }

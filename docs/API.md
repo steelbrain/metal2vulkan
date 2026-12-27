@@ -347,7 +347,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   nearest), the form the function converts its alpha to, so a consumer that pushes it compares as
   Metal does. A fragment function that calls `get_sample_position()`
   reads the position from the words the consumer pushes (`PushField::SamplePositions`): the render pass's own positions, or Metal's default ones, in
-  sixteenths of a pixel, 16 bits a sample. A fragment function's read of a color attachment (framebuffer fetch, section 4) on a
+  sixteenths of a pixel, 16 bits a sample. A fragment function that interpolates at a sample names
+  the sample (`InterpolateAtSample`, `GraphicsState::interpolates_at_sample`), which Vulkan forbids
+  in a pipeline drawn at custom sample locations: lowered under `LoweringInputs::placed_samples`, for
+  a pass that sets its positions, it reads at the pushed one instead. A fragment function's read of a color attachment (framebuffer fetch, section 4) on a
   device with neither ordered form takes no input attachment: it reads, at the integer part of
   its position (its own sample where the pass is multisampled), level 0, the sampled-texture
   array's element at the index the consumer pushes for that attachment

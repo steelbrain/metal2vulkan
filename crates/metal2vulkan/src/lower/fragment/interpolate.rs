@@ -14,7 +14,14 @@
 //!   grid: the offset is moved by the device's origin, a half, and clamped to that range, which
 //!   Vulkan requires, and the rest is the device's (`PrecisionNote::DeviceInterpolationOffset`).
 //! - `interpolate_at_sample(i)` reads sample `i mod n` of a pipeline of `n` samples, every index
-//!   (`stage_io::InterpolantAt::Sample`); the positions are Vulkan's standard ones.
+//!   (`stage_io::InterpolantAt::Sample`), at Vulkan's standard positions. Vulkan forbids
+//!   `InterpolateAtSample` in a pipeline drawn at sample locations of its own, so a function
+//!   compiled for a pass that sets its positions (`LoweringInputs::placed_samples`) reads at the
+//!   sample's place there, which the consumer pushes (`PushField::SamplePositions`), through
+//!   `InterpolateAtOffset`. Every
+//!   position is a sixteenth of a pixel in `[-0.5, 0.4375]` from the center, which every device
+//!   with interpolation functions reads at exactly (Vulkan's least
+//!   `subPixelInterpolationOffsetBits` is 4, and its range holds those).
 //! - A perspective interpolant's read at a sample or an offset is the device's own interpolation,
 //!   which the plan records on every device (`PrecisionNote::ExtrapolatedInterpolation`,
 //!   `stage_io::plan`): RADV answers the value at the pixel center extrapolated along the quad's
@@ -123,7 +130,13 @@ pub(super) fn select(
     let at = match i.at {
         InterpolateAt::Center => InterpolantAt::Center,
         InterpolateAt::Centroid => InterpolantAt::Centroid,
-        InterpolateAt::Sample => InterpolantAt::Sample(operand(cx)?),
+        InterpolateAt::Sample => {
+            let index = operand(cx)?;
+            if object.is_some() {
+                stage_io::reads_at_a_sample(cx)?;
+            }
+            InterpolantAt::Sample(index)
+        }
         InterpolateAt::Offset => {
             let offset = operand(cx)?;
             let properties = &cx.profile.fields().enabled.properties;

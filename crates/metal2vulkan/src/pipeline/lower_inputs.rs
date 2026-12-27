@@ -788,6 +788,17 @@ pub struct LoweringInputs {
     /// input; a function with no such access compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub texture_rows: bool,
+    /// The function draws in a pass whose samples lie where the pass puts them
+    /// (`setSamplePositions:count:`), which the consumer pushes (`PushField::SamplePositions`): a
+    /// fragment function that interpolates at a sample (`interpolate_at_sample`, or a
+    /// sample-qualified varying read in the loop over its covered samples) then reads at the
+    /// sample's pushed position through `InterpolateAtOffset`, where without this it names the
+    /// sample through `InterpolateAtSample`, which Vulkan forbids in a pipeline drawn at custom
+    /// sample locations (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`,
+    /// [`GraphicsState::interpolates_at_sample`](crate::pipeline::GraphicsState::interpolates_at_sample)).
+    /// Any other function compiles as without it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub placed_samples: bool,
 }
 
 /// How a render pipeline's color attachment holds what its fragment function writes there

@@ -39,8 +39,8 @@
 //! samples' runs, which no pass of a pixel's loop holds.
 //!
 //! In the body `[[sample_id]]` reads `loop_sample` (`stage_io::Source::LoopSample`), and a
-//! sample-qualified varying is interpolated at it through `InterpolateAtSample`
-//! (`stage_io::Source::AtLoopSample`), declared without `Sample`, which would turn sample shading
+//! sample-qualified varying is interpolated at it (`stage_io::at_sample`,
+//! `stage_io::Source::AtLoopSample`), declared without `Sample`, which would turn sample shading
 //! on; every other input is read at the pixel, as Metal reads it in each run.
 //!
 //! The helper invocations of a partly covered quad read an empty coverage and leave the loop at
@@ -86,7 +86,7 @@ use crate::air::ir::{ArgIdx, Body, Value};
 use crate::device::requirements::VkFeature;
 use crate::error::{invariant, Error};
 use crate::lower::arith::legal::form_on;
-use crate::lower::emit::FamilyDecls;
+use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::stage_io::{CoverageLoop, CoverageLoopRefusal};
@@ -325,11 +325,11 @@ pub(super) fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Option<Glo
 /// per set bit of `SampleMask[0]`, the pixel's coverage, or once per sample of the pipeline, with
 /// that sample's index in `loop_sample`.
 pub(super) fn wrap(
+    cx: &mut EmitCx<'_>,
     mb: &mut ModuleBuilder,
-    plan: &Plan,
-    decl: &FamilyDecls,
     body: FuncId,
 ) -> Result<FuncId, Error> {
+    let (plan, decl) = (cx.plan, &cx.decl.families);
     let Some(sample) = decl.fragment.loop_sample else {
         return Err(invariant(
             "a looping fragment function without its loop sample",
@@ -343,7 +343,7 @@ pub(super) fn wrap(
         .ok_or_else(|| invariant("a looping fragment function without its coverage input"))?;
     // Where the driver's interpolation needs the whole quad, the sample-qualified varyings at
     // every sample, before the quad's helpers leave the loop.
-    crate::lower::stage_io::read_at_every_sample(&mut fb, plan, decl)?;
+    crate::lower::stage_io::read_at_every_sample(cx, &mut fb)?;
     // And the planes of the interpolants it reads at an offset.
     crate::lower::stage_io::read_planes(&mut fb, &plan.families.stage_io, &decl.stage_io)?;
     let out = match super::sample_mask_output(plan) {

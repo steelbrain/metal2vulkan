@@ -9,6 +9,9 @@
 //!   `InterpolateAtSample` or `InterpolateAtOffset`, which need `sampleRateShading` (and on a
 //!   portability-subset device `shaderSampleRateInterpolationFunctions`): a device without them
 //!   refuses the function, `Unsupported(PullModelInterpolation)` naming what it lacks.
+//! - Compiled for a pass that places its samples (`LoweringInputs::placed_samples`), a read at a
+//!   sample is `InterpolateAtOffset` at the position the consumer pushes for it
+//!   (`PushField::SamplePositions`).
 //! - A sample's index is masked to the pipeline's sample count (`SpecKey::SampleCount`, which the
 //!   plan sets), as Metal reads sample `i mod n`.
 //! - An offset is moved to the device's origin, a half, and clamped (`NClamp`) to its interpolation
@@ -30,9 +33,13 @@ use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
-use crate::pipeline::testing::description;
-use crate::spirv::testing::check_words_valid;
-use crate::spv::{Decoration, Op, StorageClass};
+use crate::pipeline::lower_inputs::LoweringInputs;
+use crate::pipeline::testing::{
+    compile_with, description, engine_fixture, link_and_validate, spirv_insts,
+};
+use crate::pipeline::PushField;
+use crate::spirv::testing::{check_words_valid, committed_profiles};
+use crate::spv::{Decoration, GlslStd450Op, Op, StorageClass};
 use crate::vk::ShaderStage;
 
 const VERTEX: &str = "pm_place";
@@ -186,4 +193,58 @@ fn the_graphics_state_states_whether_the_fragment_module_interpolates_at_a_sampl
         }
     }
     assert!(checked.iter().all(|&n| n > 4), "{checked:?}");
+}
+
+/// A read at a sample compiled for a pass that places its samples
+/// (`LoweringInputs::placed_samples`) is at the sample's pushed position
+/// (`PushField::SamplePositions`) through `InterpolateAtOffset` and names no sample, by an index
+/// the function is given (`pm_sample`) or its own `[[sample_id]]` (`pm_sample_id`), on every
+/// profile that compiles it; without the input it names one and pushes no position. A function that
+/// reads at the center or the centroid compiles alike either way.
+#[test]
+fn a_read_at_a_sample_of_a_pass_that_places_its_samples_is_at_the_pushed_position() {
+    let bc = engine_fixture("pull_model_interpolants");
+    let mut checked = [0; 2];
+    for (stem, p) in committed_profiles().expect("the committed profiles") {
+        for (fragment, at_sample) in [
+            ("pm_sample", true),
+            ("pm_sample_id", true),
+            ("pm_center", false),
+            ("pm_centroid", false),
+        ] {
+            let made = |placed| {
+                let mut inputs = LoweringInputs::new();
+                inputs.multisampled = true;
+                inputs.placed_samples = placed;
+                let what = format!("{stem} {fragment}, placed {placed}");
+                let a = match compile_with(&bc, fragment, &p, &inputs) {
+                    Err(Error::Unsupported(_)) => return None,
+                    result => result.unwrap_or_else(|e| panic!("{what}: {e}")),
+                };
+                let (_, words) =
+                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                let pushed = (a.interface.push.fields.iter())
+                    .any(|field| field.field == PushField::SamplePositions);
+                Some((words, pushed))
+            };
+            let (Some((named, no)), Some((placed, yes))) = (made(false), made(true)) else {
+                continue;
+            };
+            let what = format!("{stem} {fragment}");
+            let by_number = |words| holds_ext_inst(words, GlslStd450Op::InterpolateAtSample as u32);
+            assert_eq!((by_number(&named), no), (at_sample, false), "{what}");
+            assert_eq!((by_number(&placed), yes), (false, at_sample), "{what}");
+            assert!(at_sample || named == placed, "{what}: the input changes it");
+            checked[usize::from(at_sample)] += 1;
+        }
+    }
+    assert!(checked.iter().all(|&n| n > 4), "{checked:?}");
+}
+
+/// Whether `words` holds an `OpExtInst` of instruction `number`. The translator imports one set
+/// whose instructions these are, `GLSL.std.450`.
+fn holds_ext_inst(words: &[u32], number: u32) -> bool {
+    spirv_insts(words)
+        .iter()
+        .any(|inst| inst[0] & 0xffff == Op::ExtInst as u32 && inst.get(4) == Some(&number))
 }

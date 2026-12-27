@@ -866,6 +866,9 @@ declare <4 x float> @air.interpolate_offset_perspective.v4f32(ptr addrspace(1), 
 /// left: it is read at every sample a pipeline of the device may have, by constant, before the
 /// loop, as a sample-qualified varying is. One read at an offset, whose operand is the body's, has
 /// its plane read there: at the pixel's center, an offset of 0, and at no sample.
+///
+/// For a pass that places its samples (`LoweringInputs::placed_samples`) each of those reads is at
+/// the sample's pushed position through `InterpolateAtOffset` and none names a sample.
 #[test]
 fn a_looping_function_reads_its_interpolant_at_every_sample_before_the_loop() {
     use crate::pipeline::testing::{compile_with, link_and_validate, llvm_assemble_text};
@@ -875,6 +878,8 @@ fn a_looping_function_reads_its_interpolant_at_every_sample_before_the_loop() {
     let at_offset = "  %v = call <4 x float> @air.interpolate_offset_perspective.v4f32(ptr addrspace(1) %color, <2 x float> <float 2.500000e-01, float 2.500000e-01>)\n";
     let mut inputs = LoweringInputs::new();
     inputs.multisampled = true;
+    let mut placed = inputs.clone();
+    placed.placed_samples = true;
     for (what, read, sampled) in [
         ("run-time", at_sample("%sample"), true),
         ("constant", at_sample("1"), true),
@@ -901,6 +906,17 @@ fn a_looping_function_reads_its_interpolant_at_every_sample_before_the_loop() {
                 "{what}: the plane's read"
             );
             assert_eq!(reads, every, "{what}");
+            let a = match compile_with(&bc, "looped", &p, &placed) {
+                Ok(a) => a,
+                Err(Error::Unsupported(_)) => continue,
+                Err(e) => panic!("{what}, placed: {e}"),
+            };
+            let (_, words) =
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}, placed: {e}"));
+            assert_eq!(interpolated_samples(&words), [], "{what}, placed");
+            let (first, later) = super::engine_interpolate_flow::interpolations(&words, true);
+            let wanted = if sampled { reads.len() } else { 1 };
+            assert_eq!(first + later, wanted, "{what}, placed: reads at an offset");
             checked += 1;
         }
         assert!(checked >= 6, "{what}: {checked} profiles");

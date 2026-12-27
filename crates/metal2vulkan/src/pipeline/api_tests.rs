@@ -298,6 +298,7 @@ mod serde_round_trips {
             input_attachments: BTreeMap::from([(0, SampledType::Float), (2, SampledType::Uint)]),
             tile_image_attachments: true,
             texture_rows: true,
+            placed_samples: true,
         });
     }
 

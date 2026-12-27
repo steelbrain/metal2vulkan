@@ -708,7 +708,10 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
                         ..
                     }
                 );
-            // Each pass reads it through `InterpolateAtSample` at its sample.
+            // Each pass reads it at its sample.
+            if at_loop_sample {
+                reads_at_a_sample(cx)?;
+            }
             if at_loop_sample
                 && matches!(
                     interp,
@@ -1269,6 +1272,26 @@ fn note_device_interpolation(cx: &mut SelectCx<'_>, interp: Interpolation) {
     if matches!(interp, Interpolation::Smooth { .. }) {
         cx.precision.insert(PrecisionNote::DeviceInterpolation);
     }
+}
+
+/// Records that the fragment function interpolates an input at a sample: under
+/// `LoweringInputs::placed_samples` at the position the consumer pushes for it, through
+/// `InterpolateAtOffset`, whose offsets the device must measure from the pixel's center.
+pub(crate) fn reads_at_a_sample(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+    if !cx.inputs.placed_samples {
+        return Ok(());
+    }
+    let centered = VkProperty::InterpolateAtOffsetCentered;
+    if !(cx.profile.fields().enabled.properties).contains(&centered) {
+        return Err(Unsupported::needs(
+            Feature::PullModelInterpolation,
+            Capability::Property(centered),
+        )
+        .into());
+    }
+    cx.push.insert(PushField::SamplePositions);
+    cx.families.stage_io.placed_samples = true;
+    Ok(())
 }
 
 /// Records that the fragment function reads a perspective input at a sample or an offset other

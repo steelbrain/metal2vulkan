@@ -106,6 +106,10 @@ pub(crate) struct MadeFor {
     /// The kernel runs commands of an indirect command buffer, whose records it reads
     /// (`LoweringInputs::indirect_records`).
     pub(crate) records: bool,
+    /// The render state draws in a pass that sets its sample positions, where its fragment
+    /// function, which interpolates at a sample, reads at the position the pass gives the sample
+    /// (`LoweringInputs::placed_samples`).
+    pub(crate) placed: bool,
 }
 
 impl MadeFor {

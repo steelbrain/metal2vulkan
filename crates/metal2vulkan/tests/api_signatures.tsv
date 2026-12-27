@@ -2341,6 +2341,7 @@ field	metal2vulkan::pipeline::LoweringInputs.opaque_color	pub opaque_color: bool
 field	metal2vulkan::pipeline::LoweringInputs.open_cl_mode	pub open_cl_mode: bool
 field	metal2vulkan::pipeline::LoweringInputs.padded_handles	pub padded_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.partial_threadgroups	pub partial_threadgroups: bool
+field	metal2vulkan::pipeline::LoweringInputs.placed_samples	pub placed_samples: bool
 field	metal2vulkan::pipeline::LoweringInputs.primitive_id_varying	pub primitive_id_varying: bool
 field	metal2vulkan::pipeline::LoweringInputs.primitive_varyings	pub primitive_varyings: BTreeSet<VaryingKey>
 field	metal2vulkan::pipeline::LoweringInputs.push_base	pub push_base: u32

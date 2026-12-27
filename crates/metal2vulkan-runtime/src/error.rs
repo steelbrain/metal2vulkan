@@ -2661,10 +2661,14 @@ pub enum DrawKind {
     /// A draw in a pass of custom sample positions
     /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions))
     /// whose fragment function interpolates a varying at a sample (`interpolate_at_sample`, or a
-    /// sample-qualified varying read in the loop over its covered samples): its module uses
-    /// `InterpolateAtSample`, which Vulkan forbids in a pipeline drawn at custom sample locations
-    /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`). Metal interpolates such a
-    /// varying at the sample's own position.
+    /// sample-qualified varying read in the loop over its covered samples), of a mesh render
+    /// pipeline state, of a fragment function the consumer compiled
+    /// ([`StageSource::Compiled`]) without `LoweringInputs::placed_samples`, or of a state a
+    /// command of an indirect command buffer sets: its module uses `InterpolateAtSample`, which
+    /// Vulkan forbids in a pipeline drawn at custom sample locations
+    /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`), and the runtime lowers
+    /// none of these again for the pass. Every other state's draw reads at the sample's position in
+    /// the pass, as Metal does.
     SamplePositions,
     /// A draw through a pipeline state whose vertex function the consumer compiled
     /// ([`StageSource::Compiled`]), whose vertex descriptor has a
