@@ -91,10 +91,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         ),
         Box::new(Scene::new("draw-facts-covered-line", covered_line)),
         Box::new(Scene::new("draw-facts-mesh-layers", mesh_layers)),
-        Box::new(Scene::new(
-            "draw-facts-indirect-commands",
-            indirect_commands,
-        )),
+        Box::new(
+            Scene::new("draw-facts-indirect-commands", indirect_commands)
+                .announcing(&[Degradation::DevicePointSize]),
+        ),
     ]
 }
 

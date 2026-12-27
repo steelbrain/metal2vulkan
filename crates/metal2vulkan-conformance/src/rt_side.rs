@@ -23,6 +23,11 @@
 //! sampler state it made, and of each upload into a 32-bit float depth or a multisample texture's
 //! 16-bit depth (`upload_note`), by the codes the suite's allowances name
 //! (`metal2vulkan-degrade-<kind>`).
+//!
+//! A state a command of an indirect command buffer set is one of those, whether or not the command
+//! runs: each is a state the CPU set, since a function that sets a command's state is the
+//! translator's refusal. A command a function encodes draws or dispatches with the state the CPU
+//! set on it, or with the encoder's.
 
 use crate::case::{
     Answer, ArgumentSlot, Bindings, Failure, Handle, SamplerSpec, ShaderSource, Side,
@@ -550,10 +555,11 @@ pub struct RtSide<'a> {
     /// The fence of the command being encoded ([`crate::render::Fenced`]): its handle, and whether
     /// the encoder waits for it and updates it.
     fencing: Option<(Handle, bool, bool)>,
-    /// The pipelines the case dispatched, whose precision notes [`Side::announced`] answers.
+    /// The pipelines the case dispatched, or a command it encoded set, whose precision notes
+    /// [`Side::announced`] answers.
     dispatched: BTreeSet<usize>,
-    /// The render pipeline states a pass the case encoded set, whose precision notes
-    /// [`Side::announced`] answers too.
+    /// The render pipeline states a pass, or a command of an indirect command buffer, the case
+    /// encoded set, whose precision notes [`Side::announced`] answers too.
     drawn: BTreeSet<usize>,
     /// The static notes of what a pass the case encoded set beside its pipeline states: a depth
     /// bias other than 0 (`RenderCommandEncoder::DEPTH_BIAS_NOTE`), a draw of lines or a line

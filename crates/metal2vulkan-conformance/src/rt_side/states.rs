@@ -549,6 +549,9 @@ impl RtSide<'_> {
         for (at, command) in (0..).zip(commands) {
             refused.push(self.encode_command(&made, at, command)?);
         }
+        for (command, refused) in std::iter::zip(commands, &refused) {
+            self.holds_states_of(command, refused);
+        }
         Ok(CommandsMade {
             commands: keep(&mut self.indirect_commands, made),
             refused,
@@ -584,6 +587,33 @@ impl RtSide<'_> {
                     .collect()
             }
         })
+    }
+
+    /// Holds the pipeline states `command` set, but at a step in `refused`, among the ones a pass
+    /// set: they announce their notes too ([`Side::announced`]).
+    pub(super) fn holds_states_of(
+        &mut self,
+        command: &EncodedCommand,
+        refused: &[Option<crate::case::Failure>],
+    ) {
+        let took = |at: &usize| refused.get(*at).is_none_or(Option::is_none);
+        match command {
+            EncodedCommand::Render(steps) => {
+                let taken = (steps.iter().enumerate()).filter(|(at, _)| took(at));
+                self.drawn.extend(taken.filter_map(|(_, step)| match step {
+                    RenderCommandStep::Pipeline(state) => Some(state.0 as usize),
+                    _ => None,
+                }));
+            }
+            EncodedCommand::Compute(steps) => {
+                let taken = (steps.iter().enumerate()).filter(|(at, _)| took(at));
+                self.dispatched
+                    .extend(taken.filter_map(|(_, step)| match step {
+                        ComputeCommandStep::Pipeline(state) => Some(state.0 as usize),
+                        _ => None,
+                    }));
+            }
+        }
     }
 
     /// One call on `encoder`, a command the CPU encodes; a call the runtime's command does not have

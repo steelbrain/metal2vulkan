@@ -11,16 +11,15 @@ Mac, once per case, and **replayed** anywhere — the replay leg needs no Metal 
 
 Comparison is exact by default. A loosened field names either a degrade notice's code or an entry of
 `docs/API.md`'s accepted differences, and the comparison fails where that entry is gone or the
-notice did not fire. A site may name several, because a notice is announced once per device per
-kind: the difference is justified where any of them holds.
+notice did not fire. A site may name several, since which of them a venue announces is its device's
+answer: the difference is justified where any of them holds.
 
 **Every degrade notice our side announces must be one the case names**, or the case is divergent.
 Metal announces none, so a notice of ours is always a difference, and the only thing that can
 account for it is the case naming its code. The codes a case names are a set and the notices its run
 announced must be a subset of it: declaring one code never excuses another's. A code the case names
 whose notice this run did not announce is the other direction, and is reported as an unfired
-allowance rather than failed — a notice is announced once per device per kind, so which of a case's
-notices its own run provokes depends on what ran before it in the same process.
+allowance rather than failed: a note of what a device lacks is announced on that device alone.
 
 **The one set of notices no case names is the device's own arithmetic.** The owner's rule
 (AGENTS.md, rule 1) makes the GPU's native arithmetic and value answers the contract — `float` and

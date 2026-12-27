@@ -1056,6 +1056,7 @@ impl RtSide<'_> {
                     RenderWork::Dispatch(dispatch) => {
                         self.dispatched.insert(dispatch.pipeline.0 as usize);
                     }
+                    RenderWork::EncodeCommand { command, .. } => self.holds_states_of(command, &[]),
                     RenderWork::Compute { steps, .. } => {
                         self.dispatched
                             .extend(steps.iter().filter_map(|step| match step {
