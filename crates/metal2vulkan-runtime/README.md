@@ -7886,6 +7886,16 @@ cache is answered compile-required on both.
   measured. For a nearest sample through a constexpr pixel sampler with no mip filtering or
   anisotropy, the shader moves the texel by the offset on every device. It uses the clamped
   texel in a fetch or samples at the moved texel's centre. Test: `tests::filter_nest`.
+- A sample through a sampler bound at a slot pays for pixel coordinates where the sampler takes
+  none. Whether it does is known when the draw or dispatch is made, after its pipeline, so each lane
+  of the coordinate goes through a floor, an addition, a select by the slot's pushed word and a
+  multiplication by a factor (1 for a normalized sampler), which a driver cannot drop. The
+  coordinate of a gather, and a sample's gradients, go through the multiplication alone. A constexpr
+  sampler of normalized coordinates pays nothing. Two cheaper forms were tried. One branch around
+  the arithmetic at each sample made a full-screen function of many samples slower on an RX 7900 XTX
+  (RADV, Mesa 26.3.2). The multiplication alone, with the texel's rule in the factor, reads other
+  texels than Metal: at 16,228 of the 16,384 sizes a side can have, some texel edge and the `f32`
+  just below it give one product, so no device can tell the two texels apart.
 - A sample or gather of a texture the function picks at run time among its bound slots
   (`array<texture2d<T>, N>`, or any choice between texture arguments) reads the chosen texture's
   element of set 1 where it may be one of 8 slots or more (`memory::handles::CHOSEN_SLOTS`) and is
