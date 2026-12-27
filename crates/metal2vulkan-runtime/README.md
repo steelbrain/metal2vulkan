@@ -8434,6 +8434,14 @@ cache is answered compile-required on both.
   vertex, in the same way, where the state's fragment function reads a flat input or
   `[[barycentric_coord]]`; any other state draws through one `VkPipeline` under both modes, and
   one made for the first vertex is created as on a device without the mode.
+- A state with alpha to coverage or alpha to one says so in its fragment stage too, in both ways of
+  making a `VkPipeline` below: the stage's create info gives two bytes to a specialization constant no
+  module has, which Vulkan ignores. Mesa's KosmicKrisp (26.3.1 and 26.3.2) compiles both into the
+  fragment shader and keeps its compiled shaders under a key that holds the stage and not them, so
+  such a state drew with the shader of its equal without them, every sample covered. The report's
+  title is "kosmickrisp: alphaToCoverageEnable and alphaToOneEnable are lowered into the fragment
+  shader but are not in its cache key"; the entry goes once the oldest KosmicKrisp in use has the
+  fix. Every other state is made without it.
 - How each `VkPipeline` is made is one query's choice (Floor, Pipeline libraries). On a device
   with graphics pipeline libraries, each of a content's `VkPipeline`s, the triangle class's
   included, is a link of two libraries with no link-time optimization

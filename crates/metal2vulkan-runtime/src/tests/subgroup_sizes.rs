@@ -27,7 +27,7 @@
 //!   source lanes against, which the test asserts. A device without the feature refuses the state,
 //!   naming it.
 
-use crate::render::{stage_infos, subgroup_sizes, Module};
+use crate::render::{alpha_said, stage_infos, subgroup_sizes, Module, ALPHA_SAID};
 use ash::vk;
 
 /// A pinned stage's create info chains its size, and an unpinned stage's chains nothing.
@@ -47,7 +47,7 @@ fn a_render_stage_is_made_at_the_subgroup_size_the_translator_pins() {
         module(vk::ShaderStageFlags::FRAGMENT, Some(32)),
     ];
     let mut subgroups = subgroup_sizes(&stages);
-    let infos = stage_infos(&stages, &mut subgroups, false);
+    let infos = stage_infos(&stages, &mut subgroups, false, None);
     assert_eq!(infos.len(), 2);
     assert!(infos[0].p_next.is_null(), "the vertex stage pins no size");
     let chained = infos[1]
@@ -64,6 +64,45 @@ fn a_render_stage_is_made_at_the_subgroup_size_the_translator_pins() {
     );
     assert_eq!(chained.required_subgroup_size, 32);
     assert!(chained.p_next.is_null(), "one structure chained");
+}
+
+/// The fragment stage of a state with alpha to coverage or alpha to one says which, under a constant
+/// no module has; its other stages, and every stage of a state with neither, say nothing.
+#[test]
+fn a_fragment_stage_says_its_state_s_alpha_to_coverage_and_alpha_to_one() {
+    let module = |stage| Module {
+        module: vk::ShaderModule::null(),
+        points: None,
+        entry: c"main",
+        stage,
+        flags: vk::PipelineShaderStageCreateFlags::empty(),
+        subgroup_size: None,
+        key: crate::cache::Key::of(&[]),
+    };
+    let stages = [vk::ShaderStageFlags::VERTEX, vk::ShaderStageFlags::FRAGMENT].map(module);
+    assert_eq!(alpha_said(false, false), None);
+    let mut subgroups = subgroup_sizes(&stages);
+    for info in stage_infos(&stages, &mut subgroups, false, None) {
+        assert!(info.p_specialization_info.is_null());
+    }
+    let mut each = Vec::new();
+    for (coverage, one) in [(true, false), (false, true), (true, true)] {
+        let said = alpha_said(coverage, one).expect("a state with either says so");
+        let alpha = vk::SpecializationInfo::default()
+            .map_entries(&ALPHA_SAID)
+            .data(&said);
+        let mut subgroups = subgroup_sizes(&stages);
+        let infos = stage_infos(&stages, &mut subgroups, false, Some(&alpha));
+        assert!(infos[0].p_specialization_info.is_null(), "the vertex stage");
+        assert!(std::ptr::eq(infos[1].p_specialization_info, &alpha));
+        let [entry] = ALPHA_SAID;
+        assert_eq!((entry.constant_id, entry.offset), (u32::MAX, 0));
+        assert_eq!((entry.size, alpha.data_size), (said.len(), said.len()));
+        each.push(said);
+    }
+    each.sort_unstable();
+    each.dedup();
+    assert_eq!(each.len(), 3, "each of the three says another thing");
 }
 
 /// A pipeline of points takes the module a stage has for them, any other pipeline the plain one;
@@ -83,7 +122,7 @@ fn a_pipeline_of_points_takes_the_module_for_points() {
     let stages = [module(1, Some(2)), module(3, None)];
     for (points, taken) in [(false, [1, 3]), (true, [2, 3])] {
         let mut subgroups = subgroup_sizes(&stages);
-        let infos = stage_infos(&stages, &mut subgroups, points);
+        let infos = stage_infos(&stages, &mut subgroups, points, None);
         let modules: Vec<u64> = infos.iter().map(|info| info.module.as_raw()).collect();
         assert_eq!(modules, taken, "points: {points}");
     }

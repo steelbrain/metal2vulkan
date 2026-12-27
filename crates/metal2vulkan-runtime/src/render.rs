@@ -1665,11 +1665,13 @@ pub(crate) fn subgroup_sizes(
 
 /// The create info of each of `stages`, for draws of points where `points` ([`Module::points`]),
 /// with its required subgroup size of `subgroups` ([`subgroup_sizes`]) chained where it has one. A stage's module holds its specialization
-/// constants fixed ([`specialize`]), so no create info takes a specialization.
+/// constants fixed ([`specialize`]), so the one specialization a create info takes is `alpha`, the
+/// fragment stage's word of a state with alpha to coverage or alpha to one ([`alpha_said`]).
 pub(crate) fn stage_infos<'a>(
     stages: &'a [Module],
     subgroups: &'a mut [Option<vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo<'static>>],
     points: bool,
+    alpha: Option<&'a vk::SpecializationInfo<'a>>,
 ) -> Vec<vk::PipelineShaderStageCreateInfo<'a>> {
     (stages.iter())
         .zip(subgroups.iter_mut())
@@ -1679,12 +1681,37 @@ pub(crate) fn stage_infos<'a>(
                 .stage(stage.stage)
                 .module(stage.points.filter(|_| points).unwrap_or(stage.module))
                 .name(stage.entry);
+            let info = match alpha {
+                Some(alpha) if stage.stage == vk::ShaderStageFlags::FRAGMENT => {
+                    info.specialization_info(alpha)
+                }
+                _ => info,
+            };
             match subgroup {
                 Some(subgroup) => info.push_next(subgroup),
                 None => info,
             }
         })
         .collect()
+}
+
+/// The constant [`alpha_said`]'s bytes are given for, which no module has.
+pub(crate) const ALPHA_SAID: [vk::SpecializationMapEntry; 1] = [vk::SpecializationMapEntry {
+    constant_id: u32::MAX,
+    offset: 0,
+    size: 2,
+}];
+
+/// What the fragment stage of a state says of its alpha to coverage and its alpha to one, `None` of
+/// a state with neither, whose stages are made as they stand.
+///
+/// Mesa's KosmicKrisp compiles both into the fragment shader and leaves them out of the key it keeps
+/// its compiled shaders under (26.3.1 and 26.3.2), so a state with either took the shader of its
+/// equal without it, made before, and drew every sample. The stage is in that key, and Vulkan has
+/// the constant do nothing: "If a constantID value is not a specialization constant ID used in the
+/// shader, that map entry does not affect the behavior of the pipeline."
+pub(crate) fn alpha_said(coverage: bool, one: bool) -> Option<[u8; 2]> {
+    (coverage || one).then(|| [coverage, one].map(u8::from))
 }
 
 /// The fixed-function state of a content's `VkPipeline`s, as Vulkan takes it: the descriptor's
@@ -4154,9 +4181,16 @@ impl RenderCompiled {
         // A stage at the subgroup size the translator pins, as a kernel's is: one it pins none for
         // runs at the device's own size.
         let mut subgroups = subgroup_sizes(stages);
+        let alpha = alpha_said(fixed.alpha_to_coverage, fixed.alpha_to_one);
+        let alpha = (alpha.as_ref()).map(|said| {
+            vk::SpecializationInfo::default()
+                .map_entries(&ALPHA_SAID)
+                .data(said)
+        });
         // A library takes the stages of its subset alone.
         let points = topology == vk::PrimitiveTopology::POINT_LIST;
-        let stages: Vec<_> = (stage_infos(stages, &mut subgroups, points).into_iter())
+        let stages = stage_infos(stages, &mut subgroups, points, alpha.as_ref());
+        let stages: Vec<_> = (stages.into_iter())
             .filter(|info| takes(subset, info.stage))
             .collect();
         let mut divided = vk::PipelineVertexInputDivisorStateCreateInfoKHR::default()

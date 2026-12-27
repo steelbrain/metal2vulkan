@@ -1713,6 +1713,59 @@ pub(crate) mod on_device {
         });
     }
 
+    /// One fragment function in a state without alpha to coverage and then in an equal one with it:
+    /// drawn with an alpha of 0, the first writes its color and the second leaves the cleared one,
+    /// with each state's `VkPipeline` a link of libraries and with it made whole
+    /// ([`crate::render::alpha_said`]).
+    #[test]
+    fn every_device_covers_by_alpha_behind_an_equal_state_that_does_not() {
+        let library = examples();
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let mut coverage = plain.clone();
+        coverage.alpha_to_coverage = true;
+        const CLEAR_GREEN: [f32; 4] = [0.0, 1.0, 0.0, 0.0];
+        for without in [&[][..], crate::floor::PIPELINE_LIBRARY_EXTENSIONS] {
+            let options = || DeviceOptions {
+                without,
+                ..Default::default()
+            };
+            each_device_with(options, |name, _, device| {
+                let mut buffers = Buffers::new(&device);
+                let whole = floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+                let positions = buffers.of(&device, &whole);
+                let colors = buffers.of(&device, &floats(&[CLEAR_GREEN; 3].concat()));
+                let queue = device.new_command_queue(4).expect("a queue");
+                let draw = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+                let draws = |d: &RenderPipelineDescriptor| {
+                    let state = state(name, &device, d);
+                    let usage = TextureUsage::RENDER_TARGET;
+                    let color = target(&device, PixelFormat::RGBA8Unorm, usage);
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    draw(encoder.set_render_pipeline_state(&state));
+                    draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    encoder.end_encoding();
+                    ran(name, &command_buffer);
+                    read(&color, 4)
+                };
+                let drawn = rgba8(CLEAR_GREEN).repeat((SIDE * SIDE) as usize);
+                assert_eq!(draws(&plain), drawn, "{name}: without alpha to coverage");
+                let kept = draws(&coverage);
+                assert_ne!(kept[..4], drawn[..4], "{name}: with alpha to coverage");
+                assert_eq!(
+                    kept,
+                    kept[..4].repeat((SIDE * SIDE) as usize),
+                    "{name}: with alpha to coverage"
+                );
+                let libraries = device.core().capabilities.pipeline_libraries;
+                println!("{name}: an alpha of 0 covers nothing, pipeline libraries {libraries}");
+            });
+        }
+    }
+
     /// A state whose descriptor names the line class (`inputPrimitiveTopology`) makes its line
     /// pipeline as a main one, its `finish_pipeline` making it beside the triangle one: its
     /// first draw of lines makes nothing and waits for nothing, and draws its row.
@@ -2814,7 +2867,7 @@ pub(crate) mod on_device {
                 ),
             ),
         ];
-        let options = || crate::DeviceOptions {
+        let options = || DeviceOptions {
             reported: Some(without_dual_source),
             ..crate::DeviceOptions::default()
         };
