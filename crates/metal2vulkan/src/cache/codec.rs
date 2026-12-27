@@ -979,8 +979,9 @@ codec_enum! {
         SignedZeroInfNanPreserve,
     }
     VkProperty {
-        SubgroupStage(f0), SubgroupOperation(f0), SubgroupQuadOperationsInAllStages,
-        RequiredSubgroupSizeStage(f0), FloatControl(f0, f1), DenormIndependence32BitOnly,
+        SubgroupStage(f0), SubgroupEvaluationStage, SubgroupOperation(f0),
+        SubgroupQuadOperationsInAllStages, RequiredSubgroupSizeStage(f0),
+        RequiredSubgroupSizeEvaluationStage, FloatControl(f0, f1), DenormIndependence32BitOnly,
         DenormIndependenceAll, RoundingIndependence32BitOnly, RoundingIndependenceAll,
         FramebufferColorSampleCount(f0), FramebufferIntegerColorSampleCount(f0),
         FramebufferDepthSampleCount(f0), FramebufferStencilSampleCount(f0),

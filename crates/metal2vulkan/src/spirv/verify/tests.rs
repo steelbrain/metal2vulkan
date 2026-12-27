@@ -769,7 +769,12 @@ fn the_subgroup_facts_stand_only_with_their_requirement() {
         .contains(&VkFeature::SubgroupSizeControl));
     assert!(k.m.requirements.stage_flags.is_empty());
     // The facts without the requirement.
-    let v = tampered(|k| pinned.add_device_facts(Stage::Kernel, &mut k.m.requirements));
+    let v = tampered(|k| {
+        pinned.add_device_facts(
+            VkProperty::RequiredSubgroupSizeStage(Stage::Kernel),
+            &mut k.m.requirements,
+        )
+    });
     assert_eq!(v, Violation::RequirementsStale);
     // Full subgroups' stage flag alone, without the requirement.
     let v = tampered(|k| {

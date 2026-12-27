@@ -70,9 +70,13 @@
 //!
 //! Refused, `NotImplemented(Tessellation)`: other builtins, an attribute outside the patch input,
 //! a function that does not state its control-point count made for indirect command buffers, whose
-//! commands' records hold no count, a per-instance patch input of step rate above 1, a step function the
-//! attribute's kind does not name, and simdgroup operations (their subgroup support is the
-//! evaluation stage's, which the profile does not model).
+//! commands' records hold no count, a per-instance patch input of step rate above 1, and a step
+//! function the attribute's kind does not name.
+//!
+//! A SIMD-group or quad-group operation runs as a vertex function's does, over the vertices the
+//! device packs into a subgroup of the evaluation stage (`PrecisionNote::VertexSimdgroupGrouping`),
+//! and is refused where `subgroupSupportedStages` does not list that stage
+//! ([`SelectCx::subgroups`]).
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,7 +91,6 @@ use crate::air::ir::{
 };
 use crate::air::Entry;
 use crate::device::requirements::VkFeature;
-use crate::device::subgroup::SimdClass;
 use crate::error::{
     invariant, Capability, DescriptorError, Error, Feature, LowerFamily, RuntimeInput,
     TessellationCause, Unsupported,
@@ -796,14 +799,6 @@ pub fn select(
         members: out.into_boxed_slice(),
         ty,
     })
-}
-
-/// Complete the plan: refuse what the evaluation stage does not model.
-pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
-    if cx.families.tessellation.eval.is_some() && cx.simd != SimdClass::None {
-        return Err(not_implemented(TessellationCause::SimdGroup));
-    }
-    Ok(())
 }
 
 /// The module-scope objects of an evaluation entry: its inputs.

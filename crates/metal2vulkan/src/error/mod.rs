@@ -922,9 +922,6 @@ pub enum TessellationCause {
     /// vertex function that is not a post-tessellation one, in fixed-function input or by a fetch
     /// in the shader: only a post-tessellation function has a patch to step by.
     PatchStep,
-    /// A post-tessellation vertex function that uses SIMD-group semantics, a SIMD-group builtin or
-    /// operation of any kind, which the evaluation stage does not model.
-    SimdGroup,
     /// A function made for indirect command buffers whose patch states no control-point count
     /// (`[[patch(kind)]]`, a patch of the draw's count): no command's record holds the count.
     UncountedPatch,

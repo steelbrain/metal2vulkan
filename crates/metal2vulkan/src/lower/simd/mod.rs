@@ -705,7 +705,7 @@ pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     }
     let plan = &cx.families.simd;
     if plan.groups {
-        let model = &cx.profile.fields().subgroup;
+        let model = &cx.subgroups();
         let base = cx.simd;
         let direct = raise(base, plan.direct_ops);
         let cluster = raise(base, plan.cluster_ops);
@@ -734,11 +734,11 @@ pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     // the lane is refused, needing a 32-lane fragment stage; a refused tier is `select`'s
     // refusal.
     if cx.families.simd.device_lane {
-        let model = &cx.profile.fields().subgroup;
+        let model = &cx.subgroups();
         if subgroup::tier(&cx.simd, cx.stage, model) == Ok(Tier::PartialFragment) {
             return Err(Unsupported::needs_any_of(
                 Feature::SimdWidth,
-                vec![subgroup::width_needs(cx.stage, model.stage(cx.stage))],
+                vec![subgroup::width_needs(cx.stage, model)],
             )
             .into());
         }

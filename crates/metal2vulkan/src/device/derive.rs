@@ -253,8 +253,7 @@ fn subgroup_model(desc: &DeviceDescription) -> SubgroupModel {
     let sg = &desc.subgroup;
     let control = desc.has(VkFeature::SubgroupSizeControl);
     let ops = OpBits(sg.supported_operations.as_raw() & OpBits(0xff).0);
-    let stage = |stage: Stage| {
-        let bit = vk_stage(stage).flags();
+    let facts = |bit: vk::ShaderStageFlags, workgroup: bool| {
         let pinnable = control
             && sg.required_size_stages.contains(bit)
             && sg.min_size > 0
@@ -275,15 +274,18 @@ fn subgroup_model(desc: &DeviceDescription) -> SubgroupModel {
                 }
             },
             pinnable,
-            full_subgroups: stage.has_workgroup() && desc.has(VkFeature::ComputeFullSubgroups),
+            full_subgroups: workgroup && desc.has(VkFeature::ComputeFullSubgroups),
         }
     };
+    let stage = |stage: Stage| facts(vk_stage(stage).flags(), stage.has_workgroup());
     SubgroupModel {
         vertex: stage(Stage::Vertex),
         fragment: stage(Stage::Fragment),
         kernel: stage(Stage::Kernel),
         object: stage(Stage::Object),
         mesh: stage(Stage::Mesh),
+        evaluation: facts(vk::ShaderStageFlags::TESSELLATION_EVALUATION, false),
+        evaluates: false,
         maximal_reconvergence: desc.has(VkFeature::ShaderMaximalReconvergence),
         uniform_control_flow: desc.has(VkFeature::ShaderSubgroupUniformControlFlow),
         quad_control: desc.has(VkFeature::ShaderQuadControl),
@@ -453,13 +455,22 @@ pub(crate) fn usage_class(usage: FormatUsage) -> UsageClass {
 fn enabled_caps(desc: &DeviceDescription) -> EnabledCaps {
     let sg = &desc.subgroup;
     let mut properties = BTreeSet::new();
-    for (stage, bit) in STAGE_BITS {
-        if sg.supported_stages.contains(bit.flags()) {
-            properties.insert(VkProperty::SubgroupStage(stage));
+    let evaluation = (
+        vk::ShaderStageFlags::TESSELLATION_EVALUATION,
+        VkProperty::SubgroupEvaluationStage,
+        VkProperty::RequiredSubgroupSizeEvaluationStage,
+    );
+    let stages = STAGE_BITS.map(|(stage, bit)| {
+        let listed = VkProperty::SubgroupStage(stage);
+        let pinned = VkProperty::RequiredSubgroupSizeStage(stage);
+        (bit.flags(), listed, pinned)
+    });
+    for (bit, listed, pinned) in stages.into_iter().chain([evaluation]) {
+        if sg.supported_stages.contains(bit) {
+            properties.insert(listed);
         }
-        if desc.has(VkFeature::SubgroupSizeControl) && sg.required_size_stages.contains(bit.flags())
-        {
-            properties.insert(VkProperty::RequiredSubgroupSizeStage(stage));
+        if desc.has(VkFeature::SubgroupSizeControl) && sg.required_size_stages.contains(bit) {
+            properties.insert(pinned);
         }
     }
     for op in SUBGROUP_OPS {

@@ -437,12 +437,17 @@ pub enum FloatControl {
 pub enum VkProperty {
     /// `subgroupSupportedStages` contains the stage.
     SubgroupStage(Stage),
+    /// `subgroupSupportedStages` contains the tessellation evaluation stage, which runs a
+    /// post-tessellation vertex function.
+    SubgroupEvaluationStage,
     /// `subgroupSupportedOperations` contains the operation class.
     SubgroupOperation(SubgroupOp),
     /// `subgroupQuadOperationsInAllStages`.
     SubgroupQuadOperationsInAllStages,
     /// `requiredSubgroupSizeStages` contains the stage.
     RequiredSubgroupSizeStage(Stage),
+    /// `requiredSubgroupSizeStages` contains the tessellation evaluation stage.
+    RequiredSubgroupSizeEvaluationStage,
     /// A float-controls property for one width.
     FloatControl(FloatControl, FloatWidth),
     /// `denormBehaviorIndependence` is at least `32_BIT_ONLY`.

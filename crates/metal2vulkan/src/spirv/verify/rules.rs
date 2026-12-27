@@ -2,10 +2,9 @@
 
 use crate::budget::Meter;
 use crate::device::profile::DeviceProfile;
-use crate::device::requirements::{Requirements, VkFeature};
+use crate::device::requirements::{Requirements, VkFeature, VkProperty};
 use crate::device::subgroup::SubgroupRequirement;
 use crate::graph::{Graph, Sccs};
-use crate::pipeline::sym::Stage;
 use crate::spirv::builder::{mesh_array, MeshArray};
 use crate::spirv::error::Dangling;
 use crate::spirv::ids::{BlockId, FuncId, GlobalId, Value};
@@ -13,7 +12,7 @@ use crate::spirv::ir::{
     ConstKind, Constant, ExecModel, GlobalKind, Inst, IoDir, StorageClass, Terminator, Type,
     TypedModule, ValueOrigin,
 };
-use crate::spirv::requirements::{derive, interface, metal_stage, ModuleView};
+use crate::spirv::requirements::{derive, interface, pinned, ModuleView};
 
 use super::cfg::{block_of, Defs};
 use super::{Ledger, VerifyError, Violation};
@@ -418,8 +417,8 @@ pub(super) fn check_derived(m: &TypedModule) -> Result<(), VerifyError> {
     if interface(&view)? != m.interface {
         return Err(Violation::InterfaceStale.into());
     }
-    let stage = metal_stage(m.entry.model);
-    if !requirements_cover(&derive(&view)?, &m.subgroup, stage, &m.requirements) {
+    let pinned = pinned(m.entry.model);
+    if !requirements_cover(&derive(&view)?, &m.subgroup, pinned, &m.requirements) {
         return Err(Violation::RequirementsStale.into());
     }
     Ok(())
@@ -433,11 +432,11 @@ pub(super) fn check_derived(m: &TypedModule) -> Result<(), VerifyError> {
 fn requirements_cover(
     derived: &Requirements,
     subgroup: &SubgroupRequirement,
-    stage: Stage,
+    pinned: VkProperty,
     recorded: &Requirements,
 ) -> bool {
     let mut expected = derived.clone();
-    subgroup.add_device_facts(stage, &mut expected);
+    subgroup.add_device_facts(pinned, &mut expected);
     expected == *recorded
 }
 

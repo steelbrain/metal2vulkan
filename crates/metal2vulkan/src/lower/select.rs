@@ -49,7 +49,7 @@ use crate::air::Entry;
 use crate::budget::{tree_bytes, Growth, Meter};
 use crate::device::function_storage;
 use crate::device::requirements::VkLimit;
-use crate::device::subgroup::{self, SimdClass, SubgroupRequirement, Tier};
+use crate::device::subgroup::{self, SimdClass, SubgroupModel, SubgroupRequirement, Tier};
 use crate::device::DeviceProfile;
 use crate::error::{
     invariant, Capability, DiagName, Error, Feature, IdentityCause, ImageblockCause, LowerFamily,
@@ -476,6 +476,16 @@ pub struct SelectCx<'a> {
 }
 
 impl<'a> SelectCx<'a> {
+    /// The subgroup facts the function runs under: the profile's, a post-tessellation vertex
+    /// function's vertex stage being Vulkan's tessellation evaluation stage.
+    pub fn subgroups(&self) -> SubgroupModel {
+        let model = &self.profile.fields().subgroup;
+        match self.families.tessellation.eval {
+            Some(_) => model.of_evaluation(),
+            None => *model,
+        }
+    }
+
     /// Whether the function holds its buffers to what its accesses state
     /// (`LoweringInputs::stated_alignments`): a kernel on a device that binds its buffers, where
     /// the view of a bound buffer has one element size, so an access of 16 bytes is one only where
@@ -1566,7 +1576,6 @@ fn finish(
     simd::partly_live(&mut cx, &sel.strategy, m)?;
     simd::whole_quads(&mut cx, &sel.strategy, m)?;
     simd::finish(&mut cx, m)?;
-    tessellation::finish(&mut cx)?;
     sync::memory_model::finish(&mut cx)?;
     arith::finish(&mut cx, m)?;
 
@@ -1603,7 +1612,7 @@ fn finish(
     // `Direct` tier pins the device's widest mode (`simd::widest_pin`) emulates them on every
     // dispatch, which no variant selects, unless the emulated tier refuses it below or the kernel
     // keeps the pin (`widest_pin`, a plan made again past its driver's stage bound).
-    let model = &p.fields().subgroup;
+    let model = &cx.subgroups();
     let variant = cx.inputs.emulated_simdgroups && stage == Stage::Kernel;
     // A kernel whose every cross-lane operation stays inside its quad takes its quads from the
     // subgroup at the size the device gives, where the device's narrowest size is below 32: no
@@ -1642,9 +1651,9 @@ fn finish(
     // The threadgroup arena's words, now that every access and the tier are known.
     access::local::choose_words(&mut cx, tier);
     let requirement = if cx.families.simd.quad_free {
-        subgroup::quad_requirement(stage, &p.fields().subgroup)
+        subgroup::quad_requirement(stage, model)
     } else {
-        subgroup::requirement(tier, stage, &p.fields().subgroup)
+        subgroup::requirement(tier, stage, model)
     };
     let dispatch = match stage {
         Stage::Kernel | Stage::Object | Stage::Mesh => Some(dispatch::plan_kernel(&mut cx, tier)?),

@@ -172,6 +172,8 @@ fn model(stage: StageSubgroup) -> SubgroupModel {
             full_subgroups: true,
             ..stage
         },
+        evaluation: stage,
+        evaluates: false,
         maximal_reconvergence: false,
         uniform_control_flow: false,
         quad_control: false,
@@ -261,7 +263,7 @@ fn a_subgroup_requirement_states_its_device_facts() {
     use crate::device::requirements::{Requirements, StageCreateFlag, VkLimit};
     let facts = |r: SubgroupRequirement, stage| {
         let mut out = Requirements::default();
-        r.add_device_facts(stage, &mut out);
+        r.add_device_facts(VkProperty::RequiredSubgroupSizeStage(stage), &mut out);
         out
     };
     let pinned = SubgroupRequirement {
@@ -319,7 +321,7 @@ fn a_subgroup_requirement_states_its_device_facts() {
     let mut r = Requirements::default();
     r.limits.insert(VkLimit::MinSubgroupSize, 16);
     r.limits.insert(VkLimit::MaxSubgroupSize, 64);
-    pinned.add_device_facts(Stage::Kernel, &mut r);
+    pinned.add_device_facts(VkProperty::RequiredSubgroupSizeStage(Stage::Kernel), &mut r);
     assert_eq!(r.limits[&VkLimit::MinSubgroupSize], 16);
     assert_eq!(r.limits[&VkLimit::MaxSubgroupSize], 64);
 }

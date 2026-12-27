@@ -33,6 +33,9 @@
 //! - the owned fixture `engine/tess_draw_bases.ll`'s `draw_bases_after_tessellation`, its state's
 //!   rasterization disabled: each patch of each instance of a draw from a base instance of 3,
 //!   direct and indirect, writes its patch id, its instance id and the draw's base instance.
+//! - the owned fixture `shader_programs/patch_simd_groups.ll`: a post-tessellation function's
+//!   SIMD-group and quad-group functions, in the evaluation stage's subgroups, or refused, naming
+//!   that stage.
 //! - the owned fixture `engine/tess_primitive_ids.ll`: a fragment function's `[[primitive_id]]`
 //!   behind a post-tessellation function reads its patch's position in the draw, patch start
 //!   included, in every instance, and under a patch index buffer too, where its `[[patch_id]]`
@@ -56,6 +59,7 @@ pub(crate) mod on_device {
         descriptor, examples, floats, library, pass, read, state, target, texels, vertices,
         Buffers, BLACK, BLUE, GREEN, SIDE,
     };
+    use crate::tests::no_constexpr_samplers;
     use crate::tests::skips::skipped;
     use crate::{
         Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap,
@@ -70,7 +74,7 @@ pub(crate) mod on_device {
         TessellationDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
         VertexDescriptor,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble_text};
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text};
 
     /// A fragment function that writes its `user(locn0)` colour.
     const FRAGMENT: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
@@ -803,6 +807,72 @@ BUFFER_META"#;
                 assert_eq!(words, want, "{name}: indirect {indirect}: the slots");
             }
             println!("{name}: each patch of each instance read the draw's base instance");
+        });
+    }
+
+    /// A post-tessellation function's SIMD-group and quad-group functions run in the subgroups of
+    /// the tessellation evaluation stage (the owned fixture `shader_programs/patch_simd_groups.ll`):
+    /// two quad patches at factor 8, whose vertices all hold one value. Every vertex gets that
+    /// value back from each reduction of it, and the sizes of the groups, each added by its first
+    /// vertex, add up to the vertices, however the device packs them. A device that lists no
+    /// subgroups in that stage refuses the function, naming the stage.
+    #[test]
+    fn every_device_runs_simd_groups_after_tessellation_or_names_the_stage_it_lacks() {
+        let library = library(&fixtures_dir().join("shader_programs/patch_simd_groups.ll"));
+        let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+            library.function("patch_simd_groups").expect("the function"),
+        )));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d.rasterization_enabled = false;
+        let mut t = TessellationDescriptor::default();
+        t.partition_mode = TessellationPartitionMode::Integer;
+        t.max_tessellation_factor = 16;
+        d.tessellation = Some(t);
+        each_device(|name, _, device| {
+            let evaluation = device.core().translator.profile().subgroups().evaluation;
+            if !evaluation.supported {
+                let refused = device.new_render_pipeline_state(&d, no_constexpr_samplers);
+                let Err(Error::Translation { error, .. }) = refused else {
+                    panic!("{name}: {:?}", refused.map(|_| ()));
+                };
+                let said = format!("{error:?}");
+                assert!(said.contains("SubgroupEvaluationStage"), "{name}: {said}");
+                println!("{name}: refused, naming the evaluation stage");
+                return;
+            }
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            // `MTLQuadTessellationFactorsHalf`: four edges and two insides, each 8.
+            let factors = buffers.of(&device, &[0x4800u16.to_le_bytes(); 12].concat());
+            let out = buffers.of(&device, &[0u8; 16]);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let done = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+            done(encoder.set_render_pipeline_state(&state));
+            done(encoder.set_vertex_buffer(Some(&out), 0, 0));
+            done(encoder.set_tessellation_factor_buffer(Some(&factors), 0, 0));
+            done(encoder.draw_patches(4, 0, 2, None, 1, 3));
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            let contents = out.contents().expect("a Shared buffer");
+            // SAFETY: the buffer holds four words, which the finished draw wrote and whose writes
+            // reach the host.
+            let words = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 4) };
+            let [vertices, held, members, groups] = words else {
+                panic!("{name}: {words:?}");
+            };
+            println!("{name}: {vertices} vertices in {groups} SIMD-groups");
+            // Nine points a side of each patch, the least the device can run.
+            assert!(*vertices >= 2 * 81, "{name}: {words:?}");
+            assert_eq!((held, members), (vertices, vertices), "{name}: {words:?}");
+            assert!(*groups >= vertices.div_ceil(32), "{name}: {words:?}");
         });
     }
 

@@ -1588,10 +1588,7 @@ fn a_fragment_simdgroup_lane_is_the_lane_of_a_32_lane_simdgroup_where_the_tier_g
                     );
                 }
                 (Err(Error::Unsupported(u)), Ok(Tier::PartialFragment)) => {
-                    let needs = Needs::AnyOf(vec![width_needs(
-                        Stage::Fragment,
-                        model.stage(Stage::Fragment),
-                    )]);
+                    let needs = Needs::AnyOf(vec![width_needs(Stage::Fragment, model)]);
                     assert_eq!(
                         (u.feature, u.needs),
                         (Feature::SimdWidth, needs),

@@ -2108,6 +2108,7 @@ field	metal2vulkan::device::StageSubgroup.ops	pub ops: OpBits
 field	metal2vulkan::device::StageSubgroup.pinnable	pub pinnable: bool
 field	metal2vulkan::device::StageSubgroup.sizes	pub sizes: SubgroupSizes
 field	metal2vulkan::device::StageSubgroup.supported	pub supported: bool
+field	metal2vulkan::device::SubgroupModel.evaluation	pub evaluation: StageSubgroup
 field	metal2vulkan::device::SubgroupModel.fragment	pub fragment: StageSubgroup
 field	metal2vulkan::device::SubgroupModel.kernel	pub kernel: StageSubgroup
 field	metal2vulkan::device::SubgroupModel.max_compute_workgroup_subgroups	pub max_compute_workgroup_subgroups: u32
@@ -10116,9 +10117,11 @@ variant	metal2vulkan::device::VkProperty::FramebufferIntegerColorSampleCount	Fra
 variant	metal2vulkan::device::VkProperty::FramebufferNoAttachmentsSampleCount	FramebufferNoAttachmentsSampleCount(u32)
 variant	metal2vulkan::device::VkProperty::FramebufferStencilSampleCount	FramebufferStencilSampleCount(u32)
 variant	metal2vulkan::device::VkProperty::InterpolateAtOffsetCentered	InterpolateAtOffsetCentered
+variant	metal2vulkan::device::VkProperty::RequiredSubgroupSizeEvaluationStage	RequiredSubgroupSizeEvaluationStage
 variant	metal2vulkan::device::VkProperty::RequiredSubgroupSizeStage	RequiredSubgroupSizeStage(Stage)
 variant	metal2vulkan::device::VkProperty::RoundingIndependence32BitOnly	RoundingIndependence32BitOnly
 variant	metal2vulkan::device::VkProperty::RoundingIndependenceAll	RoundingIndependenceAll
+variant	metal2vulkan::device::VkProperty::SubgroupEvaluationStage	SubgroupEvaluationStage
 variant	metal2vulkan::device::VkProperty::SubgroupOperation	SubgroupOperation(SubgroupOp)
 variant	metal2vulkan::device::VkProperty::SubgroupQuadOperationsInAllStages	SubgroupQuadOperationsInAllStages
 variant	metal2vulkan::device::VkProperty::SubgroupStage	SubgroupStage(Stage)
@@ -10546,7 +10549,6 @@ variant	metal2vulkan::error::TessellationCause::ControlPointInput	ControlPointIn
 variant	metal2vulkan::error::TessellationCause::InstanceStepRate	InstanceStepRate
 variant	metal2vulkan::error::TessellationCause::PatchInterface	PatchInterface
 variant	metal2vulkan::error::TessellationCause::PatchStep	PatchStep
-variant	metal2vulkan::error::TessellationCause::SimdGroup	SimdGroup
 variant	metal2vulkan::error::TessellationCause::UncountedPatch	UncountedPatch
 variant	metal2vulkan::error::TessellationCause::VertexInput	VertexInput
 variant	metal2vulkan::error::VaryingCause::BitWidth	BitWidth

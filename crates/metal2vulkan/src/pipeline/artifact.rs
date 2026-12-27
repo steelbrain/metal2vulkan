@@ -783,8 +783,8 @@ pub enum PrecisionNote {
     /// documents the samples that passed the depth and stencil tests. The runtime's render encoder
     /// carries it.
     DeviceOcclusionCount,
-    /// A vertex function's simdgroup or quad operation runs over the vertices the device packs into
-    /// a subgroup, in its lane order. Metal's shading language defines these functions for kernel
+    /// A vertex function's simdgroup or quad operation, a post-tessellation one's included, runs
+    /// over the vertices the device packs into a subgroup, in its lane order. Metal's shading language defines these functions for kernel
     /// and fragment functions alone, and an Apple M3 Max groups 32 consecutive vertices.
     VertexSimdgroupGrouping,
     /// An upload of bytes into a 32-bit float depth. Metal keeps every `float` bit for bit; Vulkan

@@ -1517,54 +1517,48 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
     );
 }
 
-/// A post-tessellation vertex function that calls a SIMD-group function (`simd_sum`) or a
-/// quad-group one (`quad_shuffle`) is refused `NotImplemented(Tessellation)` whatever the
-/// device's subgroups, before a tier reads any stage's subgroup facts: the profile models no
-/// tessellation evaluation stage's subgroups. The two profiles are the Iris Xe (RPL-P)
-/// description with subgroups in every stage it lists but the tessellation evaluation stage, and
-/// in every one but the vertex stage. On both, the same body without the call compiles; the vertex
-/// function of `rvc_simd_vertex` compiles on the first and is refused on the second, naming the
-/// vertex stage, so the two vertex stages differ.
+/// A post-tessellation vertex function runs a SIMD-group function (`simd_sum`) and a quad-group one
+/// (`quad_shuffle`) in the subgroups of the tessellation evaluation stage, under the vertex
+/// function's note, and is refused where `subgroupSupportedStages` does not list that stage,
+/// naming it: what the device lists for the vertex stage decides nothing. The two profiles are the
+/// Iris Xe (RPL-P) description with subgroups in every stage it lists but the tessellation
+/// evaluation stage, and in every one but the vertex stage. On both, the same body without the call
+/// compiles; the vertex function of `rvc_simd_vertex` compiles on the first and is refused on the
+/// second, naming the vertex stage, so the two vertex stages differ.
 #[test]
-fn post_tessellation_simdgroup_functions_are_not_implemented_whatever_the_stages_subgroups() {
+fn post_tessellation_simdgroup_functions_run_in_the_evaluation_stages_subgroups() {
     let patches = llvm_assemble_text(SIMD_PATCHES);
     let vertex = llvm_assemble(&engine_dir().join("rvc_simd_vertex.ll"));
     let vertex_subgroups = without_subgroups_in(vk::ShaderStageFlags::TESSELLATION_EVALUATION);
     let evaluation_subgroups = without_subgroups_in(vk::ShaderStageFlags::VERTEX);
     let simd = "simd_functions_in_a_vertex_function";
-    compile(&vertex, simd, &vertex_subgroups, None).expect("vertex subgroups");
-    match compile(&vertex, simd, &evaluation_subgroups, None) {
+    let lacks = |entry: &str, answer: Result<Arc<FunctionArtifact>, Error>, stage| match answer {
         Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::SubgroupOperations);
-            assert_eq!(
-                u.needs,
-                Needs::AnyOf(vec![vec![Capability::Property(VkProperty::SubgroupStage(
-                    Stage::Vertex
-                ))]])
-            );
+            let needs = Needs::AnyOf(vec![vec![Capability::Property(stage)]]);
+            assert_eq!((u.needs, u.cause), (needs, None), "{entry}");
         }
-        other => panic!("{simd}: {:?}", other.map(|_| ())),
+        other => panic!("{entry}: {:?}", other.map(|_| ())),
+    };
+    compile(&vertex, simd, &vertex_subgroups, None).expect("vertex subgroups");
+    let refused = compile(&vertex, simd, &evaluation_subgroups, None);
+    lacks(simd, refused, VkProperty::SubgroupStage(Stage::Vertex));
+    for p in [&vertex_subgroups, &evaluation_subgroups] {
+        compile(&patches, "patch_plain", p, None).expect("patch_plain");
     }
-    for (name, p) in [
-        ("vertex subgroups", &vertex_subgroups),
-        ("evaluation subgroups", &evaluation_subgroups),
-    ] {
-        compile(&patches, "patch_plain", p, None)
-            .unwrap_or_else(|e| panic!("patch_plain, {name}: {e}"));
-        for entry in ["patch_simd_sum", "patch_quad_shuffle"] {
-            match compile(&patches, entry, p, None) {
-                Err(Error::Unsupported(u)) => {
-                    assert_eq!(u.feature, Feature::Tessellation, "{entry}, {name}");
-                    assert_eq!(u.needs, Needs::NotImplemented, "{entry}, {name}");
-                    assert_eq!(
-                        u.cause,
-                        Some(Cause::Tessellation(TessellationCause::SimdGroup)),
-                        "{entry}, {name}"
-                    );
-                }
-                other => panic!("{entry}, {name}: {:?}", other.map(|_| ())),
-            }
-        }
+    for entry in ["patch_simd_sum", "patch_quad_shuffle"] {
+        let refused = compile(&patches, entry, &vertex_subgroups, None);
+        lacks(entry, refused, VkProperty::SubgroupEvaluationStage);
+        let a = compile(&patches, entry, &evaluation_subgroups, None)
+            .unwrap_or_else(|e| panic!("{entry}: {e}"));
+        let note = PrecisionNote::VertexSimdgroupGrouping;
+        assert!(a.precision.contains(&note), "{entry}: the note");
+        let needs = &a.requirements.properties;
+        assert!(
+            needs.contains(&VkProperty::SubgroupEvaluationStage)
+                && !needs.contains(&VkProperty::SubgroupStage(Stage::Vertex)),
+            "{entry}: {needs:?}"
+        );
+        link_and_validate(&a, &evaluation_subgroups).unwrap_or_else(|e| panic!("{entry}: L3: {e}"));
     }
 }
 

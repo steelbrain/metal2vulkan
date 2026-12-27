@@ -249,11 +249,19 @@ pub(crate) fn metal_stage(model: ExecModel) -> Stage {
     }
 }
 
+/// The property that says a stage of the execution model can pin a subgroup size.
+pub(crate) fn pinned(model: ExecModel) -> VkProperty {
+    match model {
+        ExecModel::TessellationEvaluation => VkProperty::RequiredSubgroupSizeEvaluationStage,
+        model => VkProperty::RequiredSubgroupSizeStage(metal_stage(model)),
+    }
+}
+
 /// What a module records it needs from the device: what it contains ([`derive()`]) and what its
 /// plan's subgroup requirement needs beyond it ([`SubgroupRequirement::add_device_facts`]).
 pub fn recorded(m: &ModuleView<'_>, subgroup: &SubgroupRequirement) -> BResult<Requirements> {
     let mut r = derive(m)?;
-    subgroup.add_device_facts(metal_stage(m.entry.model), &mut r);
+    subgroup.add_device_facts(pinned(m.entry.model), &mut r);
     Ok(r)
 }
 
@@ -944,7 +952,10 @@ impl Deriver<'_> {
     // ---- Instructions ----
 
     fn subgroup(&mut self, op: SubgroupOp) {
-        self.prop(VkProperty::SubgroupStage(self.stage));
+        self.prop(match self.model {
+            ExecModel::TessellationEvaluation => VkProperty::SubgroupEvaluationStage,
+            _ => VkProperty::SubgroupStage(self.stage),
+        });
         self.prop(VkProperty::SubgroupOperation(SubgroupOp::Basic));
         self.prop(VkProperty::SubgroupOperation(op));
     }

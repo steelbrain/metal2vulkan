@@ -126,6 +126,10 @@ pub struct SubgroupModel {
     pub object: StageSubgroup,
     /// Metal's mesh stage, Vulkan's mesh stage.
     pub mesh: StageSubgroup,
+    /// Vulkan's tessellation evaluation stage, which runs a post-tessellation vertex function.
+    pub evaluation: StageSubgroup,
+    /// `vertex` holds the evaluation stage's facts ([`SubgroupModel::of_evaluation`]).
+    pub(crate) evaluates: bool,
     /// `shaderMaximalReconvergence`.
     pub maximal_reconvergence: bool,
     /// `shaderSubgroupUniformControlFlow`.
@@ -160,9 +164,10 @@ impl SubgroupRequirement {
         varying: false,
     };
 
-    /// Add to `r` what this requirement of a `stage` function needs of the device beyond its
-    /// module. The pipeline states the policy outside the SPIR-V
-    /// (`StageModule::required_subgroup_size` and `stage_flags`), so derivation cannot find it:
+    /// Add to `r` what this requirement of a function needs of the device beyond its module,
+    /// `pinned` its stage's place in `requiredSubgroupSizeStages`. The pipeline states the policy
+    /// outside the SPIR-V (`StageModule::required_subgroup_size` and `stage_flags`), so derivation
+    /// cannot find it:
     ///
     /// - a pinned size (`VkPipelineShaderStageRequiredSubgroupSizeCreateInfo`) needs
     ///   `subgroupSizeControl`, the stage in `requiredSubgroupSizeStages`, and the size inside
@@ -174,11 +179,10 @@ impl SubgroupRequirement {
     ///
     /// A requirement that pins nothing and needs neither flag adds nothing. A limit `r`
     /// already names keeps the stricter value.
-    pub fn add_device_facts(&self, stage: Stage, r: &mut Requirements) {
+    pub fn add_device_facts(&self, pinned: VkProperty, r: &mut Requirements) {
         if let Some(size) = self.size {
             r.features.insert(VkFeature::SubgroupSizeControl);
-            r.properties
-                .insert(VkProperty::RequiredSubgroupSizeStage(stage));
+            r.properties.insert(pinned);
             let size = u64::from(size);
             // The device's minimum at most the size, its maximum at least the size.
             let min = r.limits.entry(VkLimit::MinSubgroupSize).or_insert(size);
@@ -208,6 +212,32 @@ impl SubgroupModel {
         }
     }
 
+    /// The model a post-tessellation vertex function reads: its vertex stage is Vulkan's
+    /// tessellation evaluation stage.
+    pub(crate) fn of_evaluation(&self) -> SubgroupModel {
+        SubgroupModel {
+            vertex: self.evaluation,
+            evaluates: true,
+            ..*self
+        }
+    }
+
+    /// The property that says a `stage` function has subgroups.
+    pub(crate) fn listed(&self, stage: Stage) -> VkProperty {
+        match self.evaluates && stage == Stage::Vertex {
+            true => VkProperty::SubgroupEvaluationStage,
+            false => VkProperty::SubgroupStage(stage),
+        }
+    }
+
+    /// The property that says a `stage` function can pin a subgroup size.
+    pub(crate) fn pinned(&self, stage: Stage) -> VkProperty {
+        match self.evaluates && stage == Stage::Vertex {
+            true => VkProperty::RequiredSubgroupSizeEvaluationStage,
+            false => VkProperty::RequiredSubgroupSizeStage(stage),
+        }
+    }
+
     /// Whether a `stage` function can take Vulkan's quad instructions
     /// (`OpGroupNonUniformQuadBroadcast`, `OpGroupNonUniformQuadSwap`): the stage has subgroups
     /// of the quad class. Without them a constant lane's quad broadcast or shuffle-xor is a
@@ -228,6 +258,7 @@ impl SubgroupModel {
             &self.vertex,
             &self.object,
             &self.mesh,
+            &self.evaluation,
         ];
         stages
             .into_iter()
@@ -344,7 +375,7 @@ fn subgroup_tier(
     if !st.supported {
         return Err(Unsupported::needs(
             feature,
-            Capability::Property(VkProperty::SubgroupStage(stage)),
+            Capability::Property(model.listed(stage)),
         ));
     }
     if !st.ops.contains(ops) {
@@ -357,7 +388,7 @@ fn subgroup_tier(
                 continue;
             }
             let need = if model.kernel.ops.contains(bit) {
-                Capability::Property(VkProperty::SubgroupStage(stage))
+                Capability::Property(model.listed(stage))
             } else {
                 Capability::Property(VkProperty::SubgroupOperation(op))
             };
@@ -368,7 +399,7 @@ fn subgroup_tier(
         return Err(Unsupported::needs_any_of(feature, vec![missing]));
     }
     let matrix = class == SimdClass::Matrix;
-    let width = || Unsupported::needs_any_of(Feature::SimdWidth, vec![width_needs(stage, st)]);
+    let width = || Unsupported::needs_any_of(Feature::SimdWidth, vec![width_needs(stage, model)]);
     if stage.has_workgroup() {
         if !st.full_subgroups {
             return Err(width());
@@ -408,16 +439,15 @@ fn subgroup_tier(
     Ok(Tier::PartialFragment)
 }
 
-/// What stage `stage` (facts `st`) lacks to run 32-lane subgroups (`Tier::Direct`): a required
-/// subgroup size where the stage takes none, full subgroups for a kernel, object or mesh
-/// function, and 32 within its sizes.
-pub fn width_needs(stage: Stage, st: &StageSubgroup) -> Vec<Capability> {
+/// What stage `stage` lacks to run 32-lane subgroups (`Tier::Direct`): a required subgroup size
+/// where the stage takes none, full subgroups for a kernel, object or mesh function, and 32 within
+/// its sizes.
+pub fn width_needs(stage: Stage, model: &SubgroupModel) -> Vec<Capability> {
+    let st = model.stage(stage);
     let mut needs = Vec::new();
     if !st.pinnable {
         needs.push(Capability::Feature(VkFeature::SubgroupSizeControl));
-        needs.push(Capability::Property(VkProperty::RequiredSubgroupSizeStage(
-            stage,
-        )));
+        needs.push(Capability::Property(model.pinned(stage)));
     }
     if stage.has_workgroup() && !st.full_subgroups {
         needs.push(Capability::Feature(VkFeature::ComputeFullSubgroups));
