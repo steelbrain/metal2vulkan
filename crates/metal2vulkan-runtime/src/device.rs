@@ -17,6 +17,7 @@ use crate::hazard::{HeapIds, Ids};
 use crate::import::Imports;
 use crate::indirect::Form;
 use crate::instance::{Instance, PhysicalDevice};
+use crate::kept::AddressHasher;
 use crate::kernel_map::KernelMap;
 use crate::made::Made;
 use crate::memory::{self, BlockId, BlockMappings, Memory, MemoryClass, Pool};
@@ -39,6 +40,7 @@ use metal2vulkan::metal::{ArgumentBuffersTier, ReadWriteTextureTier, TriangleFil
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::{c_char, CString};
+use std::hash::BuildHasherDefault;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
@@ -384,7 +386,7 @@ pub(crate) struct Core {
     pub(crate) exports: Exports,
     /// The blocks the consumer holds handles of, by number ([`Block`]): each claim goes once its
     /// last handle drops, or at teardown.
-    pub(crate) claims: Mutex<HashMap<BlockId, Weak<Claim>>>,
+    pub(crate) claims: Mutex<HashMap<BlockId, Weak<Claim>, BuildHasherDefault<AddressHasher>>>,
     /// The blocks textures are placed in.
     pub(crate) places: Places,
     /// The zero source, once the block-maker thread made it ([`crate::fill::zeros`]).
@@ -1111,7 +1113,7 @@ impl Device {
             settle: crate::settle::Settle::default(),
             turns: crate::turns::Turns::default(),
             exports,
-            claims: Mutex::new(HashMap::new()),
+            claims: Mutex::default(),
             places: Places::new(),
             zero_source: Made::default(),
             texel_swizzles: Made::default(),

@@ -101,8 +101,9 @@ pub(crate) struct BufferInner {
     /// with unified memory, none: the storage mode a texture over it reports.
     managed: bool,
     /// Its textures over it in images of their own, as a Managed buffer with a device copy keeps
-    /// them (`crate::over::ManagedOvers`); a capture of its ranges holds them too.
-    overs: Arc<ManagedOvers>,
+    /// them (`crate::over::ManagedOvers`), from the first that asks; a capture of its ranges holds
+    /// them too.
+    overs: OnceLock<Arc<ManagedOvers>>,
 }
 
 /// A Managed buffer's device copy: `len` bytes at `offset` in a Private block the consumer placed
@@ -203,7 +204,7 @@ impl BufferInner {
     /// no texture over it in an image of its own follows, and is at most [`WHOLE_COPY_IN`] bytes.
     fn whole(&self) -> bool {
         self.length <= WHOLE_COPY_IN
-            && !self.overs.any()
+            && !self.has_overs()
             && (self.copy.as_ref()).is_some_and(|copy| !copy.written())
     }
 
@@ -271,7 +272,7 @@ impl BufferInner {
             copy: Arc::clone(copy),
             cpu: Arc::clone(&self.block),
             offset: self.offset,
-            overs: Arc::clone(&self.overs),
+            overs: Arc::clone(self.overs()),
             ranges,
             named,
         })
@@ -818,8 +819,19 @@ impl BufferInner {
             contents,
             managed: managed.is_some(),
             copy: managed.flatten(),
-            overs: Arc::new(ManagedOvers::new(core.counters.clone())),
+            overs: OnceLock::new(),
         })
+    }
+
+    /// Its textures over it in images of their own, as it keeps them.
+    fn overs(&self) -> &Arc<ManagedOvers> {
+        let made = || Arc::new(ManagedOvers::new(self.core.counters.clone()));
+        self.overs.get_or_init(made)
+    }
+
+    /// Whether it keeps one.
+    fn has_overs(&self) -> bool {
+        self.overs.get().is_some_and(|overs| overs.any())
     }
 
     /// Where the bytes shaders reach start: in its device copy, where it has one.
@@ -1127,12 +1139,12 @@ pub(crate) trait BufferObject {
     /// with a device copy and has one (`crate::over::ManagedOvers`).
     fn managed_overs(&self) -> Option<&ManagedOvers> {
         let inner = self.object();
-        (inner.copy.is_some() && inner.overs.any()).then_some(&*inner.overs)
+        (inner.copy.is_some() && inner.has_overs()).then(|| &**inner.overs())
     }
 
     /// Its textures over it in images of their own, as it keeps them.
     fn over_entries(&self) -> &ManagedOvers {
-        &self.object().overs
+        self.object().overs()
     }
 
     /// Whether it is a Managed buffer, with a device copy or, with unified memory, none.

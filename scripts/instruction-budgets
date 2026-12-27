@@ -71,6 +71,7 @@ tests=(
   every_device_keeps_a_tiled_texture_owing_nothing_at_no_cost
   every_device_finds_a_kernel_with_linked_functions_within_the_instruction_budget
   every_device_executes_past_many_idle_preprocess_regions_at_no_cost
+  every_device_makes_and_drops_a_buffer_within_the_instruction_budget
 )
 filter="package(metal2vulkan-runtime) & test(/::($(IFS='|'; echo "${tests[*]}"))\$/)"
 args=("$@")
