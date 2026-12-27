@@ -8,12 +8,14 @@
 //! bindings of plain and of odd textures, of the pass's own target, of buffers and bytes, whole
 //! states, each dynamic state, declarations, memory barriers, visibility modes, executions of an
 //! indirect command buffer, draws of every topology, none and refused ones, in passes with a
-//! stencil attachment and without; and, between draws, textures made and dropped on the device that
-//! alias one another or lie over a buffer in an image of their own, bound and not. The states write
-//! memory, read through a pointer, spill their arguments out of the push range, and fetch or sample
-//! the pass's own colour, some of them writing none. Each of what has a draw ask again
-//! (`RenderCommandEncoder::unsettle`) is left out in turn, and some encoder then records other
-//! commands.
+//! stencil attachment and without; draws of no instance, behind an empty scissor, and of a state
+//! that rasterizes nothing; passes that render into a texture over a buffer in an image of its own
+//! while they read the buffer, one behind another; and, between draws, textures made and dropped on
+//! the device that alias one another or lie over a buffer in an image of their own, bound and not.
+//! The states write memory, read through a pointer, spill their arguments out of the push range,
+//! and fetch or sample the pass's own colour, some of them writing none. Each of what has a draw
+//! ask again (`RenderCommandEncoder::unsettle`) is left out in turn, and some encoder then records
+//! other commands.
 //!
 //! A command names its bytes by their place in a Vulkan buffer that blocks of the device share, so two
 //! recordings are alike where what each makes lies in the same place. So a recording holds every block
@@ -29,7 +31,7 @@ use crate::floor::DriverBug;
 use crate::recorded_calls::{during, during_unrecorded, note, of_devices_made_in};
 use crate::render_encoder::Unsettles;
 use crate::tests::command::on_device::{each_device_in_both_forms, ran, within};
-use crate::tests::copy_over::on_device::copied_at;
+use crate::tests::copy_over::on_device::{self as copies, copied_at};
 use crate::tests::draw::on_device::{floats, pass, state, Buffers, SIDE};
 use crate::tests::small_draws::on_device::{
     functions, light, placement, small_descriptor, spaced, Kinds, Random, LIGHT, PLACEMENT, STEP,
@@ -46,6 +48,7 @@ use crate::{
     VisibilityResultMode, Winding,
 };
 use metal2vulkan::metal::{ColorWriteMask, CompareFunction, PrimitiveTopologyClass};
+use metal2vulkan::pipeline::VertexBufferLayoutDescriptor;
 use metal2vulkan_devtools::{engine_dir, llvm_assemble_text};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -152,23 +155,31 @@ const SMALL: usize = 0;
 const BLENDED: usize = 1;
 const WRITES: usize = 2;
 const NO_FRAGMENT: usize = 3;
-const REACHES: usize = 4;
-const SPILLS: usize = 5;
-const FETCHES: usize = 6;
-const FETCHES_ALONE: usize = 7;
-const SAMPLES_ALONE: usize = 8;
-const POINTS: usize = 9;
-const WORDED: usize = 10;
-const STATES: usize = 11;
+/// One that rasterizes nothing.
+const HIDES: usize = 4;
+/// One whose first vertex stream's stride is its bind's.
+const STRIDES: usize = 5;
+const REACHES: usize = 6;
+const SPILLS: usize = 7;
+const FETCHES: usize = 8;
+const FETCHES_ALONE: usize = 9;
+const SAMPLES_ALONE: usize = 10;
+const POINTS: usize = 11;
+const WORDED: usize = 12;
+const STATES: usize = 13;
 
 /// The calls that are each between the draws of encoders of their own, twice.
-const SCRIPTS: [usize; 20] = [
-    34, 36, 42, 44, 46, 50, 51, 52, 53, 54, 55, 56, AHEAD, DROPPED, 59, 60, 61, 62, 63, 64,
+const SCRIPTS: [usize; 21] = [
+    34, 36, 42, 44, 46, 50, 51, 52, 53, 54, 55, 56, AHEAD, DROPPED, 59, 60, 61, 62, 63, 64, INTO,
 ];
 /// The one of a buffer whose bytes a texture over it holds, rendered before the encoder.
 const AHEAD: usize = 57;
 /// The one behind which no texture over a buffer lives, as one did when the encoder began.
 const DROPPED: usize = 58;
+/// The one of a pass that renders into a texture over a buffer, by draws that read the buffer.
+const INTO: usize = 65;
+/// The random calls that reach such a buffer, or change what [`STRIDES`] fetches.
+const UNDER: usize = 66;
 
 /// What the steps bind, set and draw.
 struct Scene {
@@ -221,9 +232,29 @@ struct Made {
     /// Two such sets whose textures a shader may write, one for each of two command buffers.
     written: Option<[Aliased; 2]>,
     over: Option<(Texture, Buffer, Block)>,
+    /// What the recording's passes render into, where that is such a texture: held to its end.
+    into: Option<Into>,
+}
+
+/// A texture over a buffer in an image of its own that passes render into, another over the same
+/// bytes, and the buffer with its block.
+struct Into {
+    target: Texture,
+    second: Texture,
+    buffer: Buffer,
+    _block: Block,
 }
 
 impl Made {
+    /// Drops all but what the passes render into.
+    fn drop_made(&mut self) {
+        let into = self.into.take();
+        *self = Made {
+            into,
+            ..Made::default()
+        };
+    }
+
     /// Whether the commands numbered `segment` or later used each resource made in a heap.
     fn used_since(&self, segment: u64) -> Vec<bool> {
         (self.aliased.iter())
@@ -298,7 +329,7 @@ impl Scene {
             .expect("the kind")
             .1
             .clone();
-        (device.grant_indices(IndexClass::Texture, MADE, 10)).unwrap_or_else(|e| ok(e));
+        (device.grant_indices(IndexClass::Texture, MADE, 12)).unwrap_or_else(|e| ok(e));
         let formats = [PixelFormat::Depth32FloatStencil8, PixelFormat::Depth32Float];
         let depths = formats.map(|format| {
             let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
@@ -322,6 +353,13 @@ impl Scene {
             match which {
                 WRITES => d.fragment = of("writing_fragment"),
                 NO_FRAGMENT => d.fragment = None,
+                HIDES => (d.fragment, d.rasterization_enabled) = (None, false),
+                STRIDES => {
+                    let vertex = d.vertex_descriptor.as_mut().expect("the vertex descriptor");
+                    vertex
+                        .layouts
+                        .insert(0, VertexBufferLayoutDescriptor::new(None));
+                }
                 REACHES => d.fragment = of("reaching_fragment"),
                 SPILLS => d.fragment = of("spilled_fragment"),
                 FETCHES | FETCHES_ALONE => d.fragment = of("fetching_fragment"),
@@ -474,17 +512,47 @@ impl Scene {
                     .unwrap_or_else(|error| panic!("{name}: {error}"))
                     .end_encoding();
             }
-            let mut encoder = (command_buffer.render_command_encoder(&self.pass(form)))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            self.bind(&mut encoder, &self.states[form])
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // A quarter of the random encoders are passes over a texture over a buffer, one behind
+            // another.
+            let into = script == Some(INTO) || script.is_none() && seed >> 32 & 3 == 0;
+            if into {
+                made.into = Some(self.into(name));
+            }
+            let begin = |turn: usize, made: &Made| {
+                let mut d = self.pass(form);
+                if let Some(into) = &made.into {
+                    // The sums of a mode's queries, whose bytes the GPU has yet to write, go with
+                    // the last pass alone.
+                    d.visibility_result_buffer = None;
+                    let c = &mut d.color_attachments[0];
+                    match turn {
+                        0 => c.texture = Some(into.target.clone()),
+                        1 => c.texture = None,
+                        _ => {}
+                    }
+                    if turn > 2 {
+                        c.texture = Some(into.target.clone());
+                        c.load_action = LoadAction::Load;
+                    }
+                }
+                let mut encoder = (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                self.bind(&mut encoder, &self.states[form])
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                encoder
+            };
+            let mut encoder = begin(0, &made);
             for at in 0..script.map_or(STEPS, |_| SCRIPTED) {
+                if into && script.is_none() && random.below(24) == 0 {
+                    encoder.end_encoding();
+                    encoder = begin(random.below(6), &made);
+                }
                 let call = match script {
                     Some(_) => at % 3 == 2,
                     None => random.below(2) > 0,
                 };
                 if script.is_none() && random.below(8) == 0 {
-                    made = Made::default();
+                    made.drop_made();
                 }
                 let done = match call {
                     true => self.call(
@@ -621,7 +689,10 @@ impl Scene {
             0..=4 => random.below(9),
             5 => 11,
             6 => 10,
-            _ => 9 + random.below(51),
+            _ => match 9 + random.below(60) {
+                what @ 60.. => UNDER + (what - 60) % 6,
+                what => what,
+            },
         };
         Ok(match script.unwrap_or(what) {
             0 | 1 => {
@@ -747,7 +818,8 @@ impl Scene {
                 "viewports and scissors"
             }
             20 => {
-                e.set_scissor_rect(rect(random.below(3) as u64));
+                // One in five is empty.
+                e.set_scissor_rect(rect([0, 1, 2, 0, side][random.below(5)]));
                 "a scissor"
             }
             21 => {
@@ -1128,7 +1200,7 @@ impl Scene {
             63 => {
                 // Draws that read a heap's texture and write memory; no texture lies over another any
                 // more, and a barrier ends the rendering; then one is placed over the texture read.
-                *made = Made::default();
+                made.drop_made();
                 let Aliased {
                     textures: [first, second],
                     buffer,
@@ -1175,6 +1247,88 @@ impl Scene {
                 e.set_fragment_buffer(Some(&self.blocks[1][0]), 0, LIGHT)?;
                 "a colour written behind a draw that sampled it, over a heap's buffer"
             }
+            INTO => {
+                // Draws that owe the buffer the target's bytes, or a texture over it, and draws
+                // that do not.
+                let Some(Into { second, buffer, .. }) = &made.into else {
+                    return Ok("nothing");
+                };
+                let draws = |e: &mut RenderCommandEncoder| {
+                    (0..3).try_for_each(|_| e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
+                };
+                let state = |which: usize| &self.states[form][which];
+                draws(e)?;
+                e.set_vertex_buffer_offset(place, PLACEMENT)?;
+                draws(e)?;
+                e.set_vertex_buffer(Some(&self.blocks[0][1 - turn]), place, PLACEMENT)?;
+                draws(e)?;
+                e.set_fragment_buffer(Some(buffer), 0, LIGHT)?;
+                draws(e)?;
+                e.set_fragment_buffer(Some(&self.blocks[1][0]), 0, LIGHT)?;
+                draws(e)?;
+                for buffer in [&self.indices[0], buffer, &self.indices[0]] {
+                    let indices = IndexBuffer {
+                        buffer,
+                        offset: 0,
+                        index_type: IndexType::UInt16,
+                    };
+                    for _ in 0..2 {
+                        e.draw_indexed_primitives(PrimitiveType::Triangle, 3, indices, 1, 0, 0)?;
+                    }
+                }
+                // Behind two draws that rasterize nothing and read the buffer.
+                e.set_vertex_buffer(Some(buffer), 0, PLACEMENT)?;
+                for which in [HIDES, SMALL] {
+                    e.set_render_pipeline_state(state(which))?;
+                    draws(e)?;
+                    e.set_vertex_buffer(Some(&self.blocks[0][0]), 0, PLACEMENT)?;
+                }
+                // A read through an address, which owes the bytes behind a barrier alone.
+                e.set_render_pipeline_state(state(REACHES))?;
+                draws(e)?;
+                e.memory_barrier()?;
+                draws(e)?;
+                // Writes of the bytes under the image.
+                e.set_render_pipeline_state(state(WRITES))?;
+                e.set_fragment_buffer(Some(buffer), 0, 1)?;
+                draws(e)?;
+                e.set_fragment_buffer(Some(&self.words), 0, 1)?;
+                e.set_render_pipeline_state(state(SMALL))?;
+                draws(e)?;
+                for texture in [second, &self.kinds.textures[0].1] {
+                    e.set_fragment_texture(Some(texture), 0)?;
+                    draws(e)?;
+                }
+                if at + 3 > SCRIPTED {
+                    e.use_resource(Resource::Buffer(buffer), ResourceUsage::READ)?;
+                    draws(e)?;
+                }
+                "draws into a texture over a buffer in an image of its own"
+            }
+            UNDER.. => {
+                // Of the buffer the passes render over, or the words where they render elsewhere.
+                let into = made.into.as_ref();
+                let buffer = into.map_or(&self.words, |into| &into.buffer);
+                match script.unwrap_or(what) - UNDER {
+                    0 => e.set_vertex_buffer(Some(buffer), 0, PLACEMENT)?,
+                    1 => e.set_fragment_buffer(Some(buffer), 0, LIGHT)?,
+                    2 => e.set_fragment_buffer(Some(buffer), 0, 1)?,
+                    3 => {
+                        let second = into.map(|into| &into.second);
+                        e.set_fragment_texture(second, turn as u32)?;
+                    }
+                    4 => {
+                        let usage = [ResourceUsage::READ, ResourceUsage::WRITE][turn];
+                        e.use_resource(Resource::Buffer(buffer), usage)?;
+                    }
+                    _ => {
+                        let stream = Some(&self.streams[turn][0]);
+                        let stride = [16, 8, 0][random.below(3)];
+                        e.set_vertex_buffer_with_attribute_stride(stream, 0, stride, 0)?;
+                    }
+                }
+                "a buffer under the target, or a stride"
+            }
             DROPPED => {
                 made.over = None;
                 e.use_resource(Resource::Buffer(&self.words), ResourceUsage::WRITE)?;
@@ -1195,6 +1349,34 @@ impl Scene {
         taken.1.extend(buffer.held().1.cloned());
         drop(taken);
         (texture, buffer, block)
+    }
+
+    /// What passes of the size of the others render into, over a Shared buffer.
+    fn into(&self, name: &str) -> Into {
+        let ok = |error: Error| -> ! { panic!("{name}: {error}") };
+        let block = (self.device.take_block(MemoryClass::Shared, 1)).unwrap_or_else(|e| ok(e));
+        lock(&self.taken).0.push(block.clone());
+        let len = copies::LEN;
+        let buffer = (self.device.new_buffer(block.id, 0, len, Some(0))).unwrap_or_else(|e| ok(e));
+        let over = |index| {
+            let format = PixelFormat::RGBA8Unorm;
+            let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let pitch = copies::pitch(&self.device);
+            let texture =
+                (buffer.new_texture(&d, Some(MADE + index), 0, pitch)).unwrap_or_else(|e| ok(e));
+            assert!(
+                texture.copied_over().is_some(),
+                "{name}: an image of its own"
+            );
+            texture
+        };
+        Into {
+            target: over(10),
+            second: over(11),
+            buffer: buffer.clone(),
+            _block: block,
+        }
     }
 
     /// [`Aliased`], its textures at `index` and the next, `between` run between their makes.
@@ -1277,7 +1459,7 @@ impl Scene {
                 "a line"
             }
             22 => {
-                encoder.draw_primitives(triangle, 0, 0, 1, 0)?;
+                encoder.draw_primitives(triangle, 0, 3 * base, 1 - base, 0)?;
                 "a draw of nothing"
             }
             _ => {
@@ -1292,16 +1474,21 @@ impl Scene {
     }
 }
 
+/// The encoders compared: each one's number, seed and script. The random ones come first.
+fn encoders() -> impl Iterator<Item = (u64, u64, Option<usize>)> {
+    (0..ENCODERS + 2 * SCRIPTS.len() as u64).map(|encoder| {
+        let script = (encoder.checked_sub(ENCODERS)).map(|at| SCRIPTS[at as usize / 2]);
+        (encoder, SEED ^ encoder << 32, script)
+    })
+}
+
 #[test]
 fn every_device_records_a_draw_after_another_as_one_that_asks_everything() {
     of_devices_made_in(|| {
         each_device_in_both_forms(|name, _, device| {
             let scene = Scene::new(name, device);
             let (mut commands, mut again) = (0, 0);
-            for encoder in 0..ENCODERS + 2 * SCRIPTS.len() as u64 {
-                let seed = SEED ^ encoder << 32;
-                let script =
-                    (encoder.checked_sub(ENCODERS)).map(|encoder| SCRIPTS[encoder as usize / 2]);
+            for (encoder, seed, script) in encoders() {
                 // The first makes what a first use makes: pipelines, views, the blocks of the ring.
                 let [_, (asked, none), (drawn, some)] =
                     [true, true, false].map(|ask| scene.encode(name, seed, (ask, None), script));
@@ -1335,10 +1522,9 @@ fn every_device_records_a_draw_after_another_as_one_that_asks_everything() {
             );
             // Nor would the encoders be alike with either of what has a draw ask again left out.
             for left in [Unsettles::Draw, Unsettles::Interrupt] {
-                let differs = (0..ENCODERS).any(|encoder| {
-                    let seed = SEED ^ encoder << 32;
-                    let [(asked, _), (drawn, _)] =
-                        [true, false].map(|ask| scene.encode(name, seed, (ask, Some(left)), None));
+                let differs = encoders().any(|(_, seed, script)| {
+                    let [(asked, _), (drawn, _)] = [true, false]
+                        .map(|ask| scene.encode(name, seed, (ask, Some(left)), script));
                     asked != drawn
                 });
                 assert!(differs, "{name}: {left:?} left out, and no encoder tells");
