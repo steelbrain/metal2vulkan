@@ -7105,8 +7105,8 @@ impl RenderCommandEncoder {
         }
         // The rendering ended for this draw's writes where earlier draws may read what they reach.
         debug_assert!(!(self.follows || self.read_before) || !writes_memory);
-        // A draw through a content made for the kind of a texture has the next ask all it asks too,
-        // whatever state is set between: a look at the short path first would be work done twice.
+        // A draw through a content made for the kind of a texture has the next ask all it asks too:
+        // it counts such draws, and asks the content of the samplers set since.
         if PLAIN && lasts && !asks && run == WordsRun::Plain && !of_kinds {
             self.settled = Settled::Asks;
         }
@@ -7497,7 +7497,11 @@ impl RenderCommandEncoder {
             unsized_memory: _,
             blocks: _,
         } = self;
-        !chroma.any() && !took_back && shadowed.is_empty() && !pass.boxes_draws
+        debug_assert!(
+            !chroma.any(),
+            "a draw of a texture's kind has the next ask all"
+        );
+        !took_back && shadowed.is_empty() && !pass.boxes_draws
     }
 
     /// What a draw behind another looks at before the rest, where the encoder is not settled for a

@@ -1101,9 +1101,13 @@ impl Scene {
                 };
                 indexed(e, &self.indices[0])?;
                 if let Some((_, buffer, _)) = &made.over {
-                    indexed(e, buffer)?;
+                    match form {
+                        0 => indexed(e, buffer)?,
+                        // Declared read alone, by draws that name the bytes nowhere.
+                        _ => e.use_resource(Resource::Buffer(buffer), ResourceUsage::READ)?,
+                    }
                 }
-                "indices a texture over their buffer holds"
+                "indices, or a declaration, of a buffer whose bytes a texture over it holds"
             }
             59 => {
                 // Stencil tests, which a pass with no stencil attachment refuses to draw under.
@@ -1284,6 +1288,14 @@ impl Scene {
                         e.draw_indexed_primitives(PrimitiveType::Triangle, 3, indices, 1, 0, 0)?;
                     }
                 }
+                // The first stream of the state that fetches its vertices lies there.
+                e.set_render_pipeline_state(state(STRIDES))?;
+                draws(e)?;
+                e.set_vertex_buffer(Some(buffer), 0, 0)?;
+                draws(e)?;
+                self.streams(e, 0)?;
+                e.set_render_pipeline_state(state(SMALL))?;
+                draws(e)?;
                 // Behind two draws that rasterize nothing and read the buffer.
                 e.set_vertex_buffer(Some(buffer), 0, PLACEMENT)?;
                 for which in [HIDES, SMALL] {
