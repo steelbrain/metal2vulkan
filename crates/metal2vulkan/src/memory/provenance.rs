@@ -54,6 +54,7 @@ use crate::error::{
 };
 use crate::memory::abi_index::AbiIndex;
 use crate::memory::alloca::{self, Strides};
+use crate::memory::handles::HANDLE_BYTES;
 use crate::memory::union_find::UnionFind;
 
 mod cells;
@@ -2266,15 +2267,12 @@ pub(crate) fn object_handle_load(
     (bytes == u64::from(member_element_size(mem))).then_some(h)
 }
 
-/// The byte size of one element of argument-buffer member `mem`, the stride between its
+/// The byte size of one element of argument-buffer member `mem`, the least stride between its
 /// elements: its own size for a member array (`array_len` elements) or a single member, and one
-/// handle's for an `array<texture…, N>` or `array<sampler, N>` member, which
-/// `air.struct_type_info` records as one member of all `N` handles whose role's location count is
-/// `N`.
+/// handle's for an `array<texture…, N>` or `array<sampler, N>` member and for an array of them
+/// (`array<texture2d<float>, 3> maps[2]`), which `air.struct_type_info` records as one member of
+/// all `N` handles whose role's location count is `N`.
 pub(crate) fn member_element_size(mem: &crate::air::abi::Member) -> u32 {
-    if mem.array_len >= 1 {
-        return mem.size;
-    }
     let count = match &mem.kind {
         MemberKind::Indirect(arg) => match &arg.role {
             ParamRole::Texture(t) => Some(t.location.count),
@@ -2284,7 +2282,9 @@ pub(crate) fn member_element_size(mem: &crate::air::abi::Member) -> u32 {
         _ => None,
     };
     match count {
-        Some(AbiInt::Const(n)) if n > 1 && mem.size.is_multiple_of(n) => mem.size / n,
+        Some(AbiInt::Const(n)) if n > 1 && mem.size == n.saturating_mul(HANDLE_BYTES) => {
+            HANDLE_BYTES
+        }
         _ => mem.size,
     }
 }

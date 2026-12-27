@@ -142,6 +142,24 @@ fn the_sizes_of_written_textures_need_no_sampled_view() {
     }
 }
 
+/// Members that are arrays of `array<texture2d, N>` or of `array<sampler, N>`: each element of each is
+/// a place of its own.
+#[test]
+fn an_array_of_texture_arrays_holds_each_of_their_textures() {
+    compiled_of(
+        "texture_grids",
+        &[
+            "a_texture_of_each",
+            "a_sampler_of_each",
+            "one_array_or_another",
+            "arrays_copied",
+            "an_array_returned",
+            "arrays_written",
+            "arrays_of_another",
+        ],
+    );
+}
+
 /// An element `k % 3` whose quotient the compiler folded into the index of the member in front, which
 /// is as large: the member is the one it lies in. The member in front of two of them holds sampled
 /// images, and those functions declare none.

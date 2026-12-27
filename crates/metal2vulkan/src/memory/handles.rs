@@ -90,7 +90,7 @@ mod moves;
 use moves::{places_of, Closeness, Moves, Place};
 
 /// The bytes of a handle in an argument buffer.
-const HANDLE_BYTES: u64 = 8;
+pub(super) const HANDLE_BYTES: u32 = 8;
 
 /// The null handle.
 pub const NULL_HANDLE: u32 = 0;
@@ -1038,7 +1038,7 @@ fn within(
     loop {
         let (all, unnamed) = match within_read(e, mp, body, ptr, &reads, m) {
             Ok(all) => {
-                let named = |at: &Within| located_in(e, mp, *at, HANDLE_BYTES).is_ok();
+                let named = |at: &Within| located_in(e, mp, *at, HANDLE_BYTES.into()).is_ok();
                 if all.iter().all(named) {
                     return Ok(all);
                 }
@@ -1213,7 +1213,7 @@ fn ends(
         let mut one = true;
         for end in &all {
             if let End::Bound(at) = end {
-                let at = located_in(e, mp, *at, HANDLE_BYTES)?;
+                let at = located_in(e, mp, *at, HANDLE_BYTES.into())?;
                 one &= at.last == at.member.1;
             }
         }
@@ -1317,42 +1317,47 @@ impl Read {
     }
 }
 
-/// Where a `getelementptr` of run-time strides `more` past its constant displacement points, as `read`
-/// says: each a distance from there and the strides of the multiples past that. The compiler scales
-/// the index of `array[(k & 1) + 1]` itself, folds an array's place in its structure into it, and
-/// makes `k % 3` a difference of two indices, so an index's own definition may say more than what it
-/// steps over does. `None` for an index that is not read so.
+/// Where a `getelementptr` of `indices` points past its constant displacement, as `read` says: each a
+/// distance from there and the strides of the multiples past that. The compiler scales the index of
+/// `array[(k & 1) + 1]` itself, folds an array's place in its structure into it, and makes `k % 3` a
+/// difference of two indices, so an index's own definition may say more than what it steps over
+/// does. An index over an array of one element is 0. `None` for an index that is not read so.
 fn index_ways(
     e: &Entry,
     layouts: &TypeLayouts,
-    src_ty: TypeId,
-    (more, indices): (&[u64], &[Value]),
+    (src_ty, indices): (TypeId, &[Value]),
     read: Read,
 ) -> Option<Vec<(i64, Vec<u64>)>> {
     use super::provenance::{index_stride, index_values};
     use crate::air::ir::gep::Step;
-    match (read, more, indices) {
-        (Read::Index, ..) | (_, [], _) => Some(vec![(0, more.to_vec())]),
-        (Read::Values, [size], [v]) => {
-            let at = |k: i64| Some((k.checked_mul(i64::try_from(*size).ok()?)?, Vec::new()));
-            index_values(e, *v)?.into_iter().map(at).collect()
+    let mut run = Vec::new();
+    for step in e.module.gep_steps(layouts, src_ty, indices) {
+        if let Step::Elements {
+            index,
+            konst: None,
+            elem,
+            over,
+        } = step?
+        {
+            let size = layouts.alloc_size(elem)?;
+            if size > 0 && over.count() != Some(1) {
+                run.push((index, size));
+            }
         }
-        (Read::Values, ..) => None,
-        (Read::Strides, ..) => {
+    }
+    let scaled = |k: i64, size: u64| k.checked_mul(i64::try_from(size).ok()?);
+    match (read, &run[..]) {
+        (Read::Index, _) | (_, []) => Some(vec![(0, run.iter().map(|(_, size)| *size).collect())]),
+        (Read::Values, [(index, size)]) => {
+            let at = |k: i64| Some((scaled(k, *size)?, Vec::new()));
+            index_values(e, *index)?.into_iter().map(at).collect()
+        }
+        (Read::Values, _) => None,
+        (Read::Strides, _) => {
             let (mut past, mut strides) = (0i64, Vec::new());
-            for step in e.module.gep_steps(layouts, src_ty, indices) {
-                let Step::Elements {
-                    index,
-                    konst: None,
-                    elem,
-                    ..
-                } = step?
-                else {
-                    continue;
-                };
-                let size = layouts.alloc_size(elem)?;
+            for (index, size) in run {
                 let (k, stride) = index_stride(e, index);
-                past = past.checked_add(k.checked_mul(i64::try_from(size).ok()?)?)?;
+                past = past.checked_add(scaled(k, size)?)?;
                 strides.push(stride.checked_mul(size)?);
             }
             Some(vec![(past, strides)])
@@ -1470,12 +1475,12 @@ fn merged_ends(
                 indices,
                 ..
             } => {
-                let Ok((Some(delta), more)) =
+                let Ok((Some(delta), _)) =
                     super::provenance::gep_displacement(e, &mp.layouts, *src_ty, indices)
                 else {
                     return Ok(None);
                 };
-                let read = index_ways(e, &mp.layouts, *src_ty, (&more, indices), read);
+                let read = index_ways(e, &mp.layouts, (*src_ty, indices), read);
                 let Some(ways) = read else {
                     return Ok(None);
                 };
@@ -2360,7 +2365,7 @@ impl Working {
                     let Some(from) = from.ahead(ahead) else {
                         continue;
                     };
-                    let Ok(member) = located_in(e, mp, from, HANDLE_BYTES) else {
+                    let Ok(member) = located_in(e, mp, from, HANDLE_BYTES.into()) else {
                         continue;
                     };
                     if let Some(AbiHandle::Texture(access)) = member.mem.handle() {

@@ -18,12 +18,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 23] {
+pub fn all() -> [ShaderPrograms; 25] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 23] = [
+const CASES: [ShaderPrograms; 25] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -135,6 +135,16 @@ const CASES: [ShaderPrograms; 23] = [
         allowances: Vec::new,
     },
     ShaderPrograms {
+        name: "arrays-of-texture-arrays-in-an-argument-buffer",
+        rows: || grids("shader_programs/texture_grids"),
+        allowances: argument_samplers,
+    },
+    ShaderPrograms {
+        name: "arrays-of-texture-arrays-in-an-argument-buffer-without-optimization",
+        rows: || grids("shader_programs/texture_grids_unoptimized"),
+        allowances: argument_samplers,
+    },
+    ShaderPrograms {
         name: "elements-of-an-argument-buffer-at-a-remainder",
         rows: remainders,
         allowances: Vec::new,
@@ -167,7 +177,7 @@ fn depth_and_samplers() -> Vec<Allowance> {
 /// One of two or three structures of textures, samplers and pointers, returned by a function whole.
 fn whole_choices() -> Vec<Row> {
     const FIXTURE: &str = "shader_programs/chosen_structs";
-    const SAMPLED: [&[&str]; 23] = [
+    const SAMPLED: [&[&str]; 25] = [
         &["chosen_by_a_switch"],
         &["chosen_by_their_width"],
         &["chosen_with_an_array_of_structures"],
@@ -270,7 +280,7 @@ fn merged_buffers() -> Vec<Row> {
 /// Arrays of structures of textures and samplers, made null, set, sorted, copied and read.
 fn arrays() -> Vec<Row> {
     const FIXTURE: &str = "shader_programs/arrays_of_handles";
-    const BOUND: [&[&str]; 23] = [
+    const BOUND: [&[&str]; 25] = [
         &["made_then_set"],
         &["pushed_and_popped"],
         &["sorted"],
@@ -304,7 +314,7 @@ fn handles_written() -> Vec<Row> {
     const FIXTURE: &str = "shader_programs/handles_written";
     // What the first kernel writes over names the textures it writes, which makes them resident.
     let written = || {
-        let mut words = vec![Plain(0); 23];
+        let mut words = vec![Plain(0); 25];
         words[..3].copy_from_slice(&[Square, Colour(1), Colour(2)].map(Texture));
         Buffer::argument(words).at(1, 0).scratch()
     };
@@ -370,7 +380,7 @@ fn two_objects(fixture: &'static str) -> Vec<Row> {
     let materials = || [materials.clone().at(1, 0)];
     let textures = [1, 4, 6, 7].map(|n| Texture(Colour(n)));
     let table = Buffer::argument([&textures[..], &[Sampler(Clamp), Sampler(Repeat)]].concat());
-    let filled = Buffer::argument([Plain(0); 23]).at(2, 0).scratch();
+    let filled = Buffer::argument([Plain(0); 25]).at(2, 0).scratch();
     vec![
         run(&["elements_copied_backwards"]),
         run(&["elements_chosen_in_a_loop"]),
@@ -529,6 +539,34 @@ fn sizes_of_members(fixture: &'static str) -> Vec<Row> {
     ]
 }
 
+/// An argument buffer whose members are arrays of `array<texture2d, 3>` and `array<sampler, 2>`, and one
+/// that points to it: each texture's number, or twice it and whether the sampler clamps.
+fn grids(fixture: &'static str) -> Vec<Row> {
+    let run = |entries: &'static [&'static str]| {
+        let colours = |of: std::ops::Range<u32>| of.map(|n| Texture(Colour(n)));
+        let mut walls = vec![Plain(1)];
+        walls.extend(colours(0..9));
+        walls.extend([Clamp, Repeat, Repeat, Clamp, Clamp, Clamp].map(Sampler));
+        walls.extend(colours(9..15));
+        walls.extend((0..4).map(|n| Texture(Written(n))));
+        Row::new(entries[0], fixture, entries, 8).buffers([
+            answer(0, 8, U32),
+            Buffer::argument(walls).at(1, 0),
+            given(2, [3, 1, 4, 1, 5, 9, 2, 6]),
+            Buffer::argument([Plain(1), Address(1, 0)]).at(3, 0),
+        ])
+    };
+    vec![
+        run(&["a_texture_of_each"]),
+        run(&["a_sampler_of_each"]),
+        run(&["one_array_or_another"]),
+        run(&["arrays_copied"]),
+        run(&["an_array_returned"]),
+        run(&["arrays_written"]),
+        run(&["arrays_of_another"]),
+    ]
+}
+
 /// Elements `k % 3` of an array of three textures, behind an array whose elements are as large as it:
 /// one's number, one's width, and one written.
 fn remainders() -> Vec<Row> {
@@ -597,7 +635,7 @@ fn elements() -> Vec<Row> {
     ];
     // `Material` of `argument_buffer_indices`: four maps, two masks, a sampler, eight bytes of
     // padding and the tint.
-    let material = |maps: [u32; 23], masks: [u32; 23], own, [r, g, b, a]: [f32; 23]| {
+    let material = |maps: [u32; 25], masks: [u32; 25], own, [r, g, b, a]: [f32; 25]| {
         let mut words: Vec<Word> = Vec::new();
         words.extend(maps.iter().chain(&masks).map(|n| Texture(Colour(*n))));
         words.extend([Sampler(own), Plain(0), pair(r, g), pair(b, a)]);
@@ -649,7 +687,7 @@ fn wrappers() -> Vec<Row> {
     let vectors_from =
         |first: u32, count: u32| Buffer::of(f32s((0..4 * count).map(move |i| (first + i) as f32)));
     let whole = |value: f32| Plain(u64::from(value.to_bits()));
-    const ENTRIES: [&[&str]; 23] = [&["aw_members"], &["aw_copied"]];
+    const ENTRIES: [&[&str]; 25] = [&["aw_members"], &["aw_copied"]];
     ENTRIES
         .map(|entries| {
             let arguments = Buffer::argument([
@@ -976,7 +1014,7 @@ fn atomics() -> Vec<Row> {
 
 /// Offsets known at run time, of a nearest sampler at pixel coordinates.
 fn offsets() -> Vec<Row> {
-    let over = |name: &str, [x0, y0, x1, y1]: [i32; 23]| {
+    let over = |name: &str, [x0, y0, x1, y1]: [i32; 25]| {
         let bytes = [x0, y0, x1, y1].map(i32::to_le_bytes).concat();
         Row::new(name, "shader_programs/texture_handles", &["th_offsets"], 16)
             .buffers([Buffer::of(bytes).at(0, 0), answer(1, 64, Element::F32)])
