@@ -85,7 +85,7 @@ pub(super) fn erase_consts(consts: &mut ConstTable, m: &mut Meter) -> Result<Vec
 }
 
 /// Whether constant `k` is an integer zero (a `getelementptr` index).
-fn is_zero(consts: &ConstTable, k: ConstId) -> bool {
+pub(super) fn is_zero(consts: &ConstTable, k: ConstId) -> bool {
     matches!(
         consts.get(k).map(|c| &c.value),
         Some(Const::Int(0) | Const::Null)

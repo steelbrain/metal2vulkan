@@ -605,8 +605,14 @@ fn thread_memory_holds_a_pointer_of_two_spaces_as_its_tag_and_a_pointer_of_each(
         let e = queried(held).unwrap_or_else(|e| panic!("{held:?}: {e}"));
         let text = body_text(&e);
         assert!(!names_generic(&e), "{held:?}: {text}");
-        // The memory of the tags and of each space's pointers, beside the original.
-        assert!(text.matches(" = alloca ").count() >= 4, "{held:?}: {text}");
+        // The memory of the tags and of each space's pointers, beside the original. Where the slot is
+        // known, its stores' value is read in place of it, and that memory goes.
+        let known = matches!(held, Held::MixedStored | Held::MixedBytes);
+        let least = if known { 2 } else { 4 };
+        assert!(
+            text.matches(" = alloca ").count() >= least,
+            "{held:?}: {text}"
+        );
         // Where its bytes are read, the pointer's address is stored for them too.
         let addresses = text.matches("ptrtoint").count();
         assert_eq!(
@@ -667,14 +673,13 @@ fn a_generic_pointer_an_aggregate_holds_is_its_field_s_space() {
 /// A generic pointer loaded from a slot of thread memory whose every access is visible is in the
 /// group of the pointers stored there: a device pointer. Where no null is stored there, the
 /// queries are answered; where one may be, the device query compares the pointer with the device
-/// null. A slot one store writes, ahead of the load, is read as the pointer stored before the space
-/// is decided (`canon::forward`), and no load is left; a slot written twice keeps its load, of the
-/// device space.
+/// null. The pointer is read as the one stored, whether one store writes the slot, before the space is
+/// decided, or several, once it is (`canon::forward`): no load is left.
 #[test]
 fn a_generic_pointer_loaded_from_a_thread_slot_is_its_stores_space_s() {
     for (held, device, kept) in [
         (Held::Loaded, Some(1.0), false),
-        (Held::LoadedTwice, Some(1.0), true),
+        (Held::LoadedTwice, Some(1.0), false),
         (Held::TwoSlots, Some(1.0), false),
         (Held::LoadedNullable, None, false),
     ] {

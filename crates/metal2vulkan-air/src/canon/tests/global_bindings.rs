@@ -183,6 +183,32 @@ fn a_bound_buffer_at_another_argument_s_slot_is_refused() {
     );
 }
 
+/// A load through steps of zeros from a bound buffer's global, constant or not, is one of its pointer:
+/// code compiled without optimization takes the one member of a bound texture so.
+#[test]
+fn a_bound_global_read_through_steps_of_zeros_is_its_pointer() {
+    let stepped = |f: &mut FunctionBuilder<'_>, [c, _, _]: [Value; 3]| {
+        let (i32t, cst, held, zero) = {
+            let m = f.module();
+            let (i32t, cst) = (m.int(32), m.ptr(AddrSpace::Constant));
+            (i32t, cst, m.struct_ty(&[cst]), m.const_int(i32t, 0))
+        };
+        let kind = InstKind::Gep {
+            src_ty: held,
+            base: c,
+            indices: Box::new([zero, zero]),
+            inbounds: true,
+        };
+        let at = f.push(cst, kind);
+        let pointer = load(f, cst, at);
+        let word = load(f, i32t, pointer);
+        store(f, word, arg(0));
+    };
+    let e = entry_with(stepped, standard).unwrap();
+    assert_eq!(e.module.parts().globals.len(), 0, "{}", body_text(&e));
+    assert_eq!(e.ep.params.len(), 3);
+}
+
 /// A read of a bound buffer's global other than a load of its pointer (here its bits as an
 /// `i64`) is refused, as is a load of a pointer into another space than its role's.
 #[test]

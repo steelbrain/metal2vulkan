@@ -56,7 +56,8 @@
 //! was its own object's only use outside its accesses no longer escapes, so that object is an
 //! object in the next round: the closure's fields are read as the captured locals' addresses in
 //! one round, the closure goes, and the locals are plain objects of their own, which the memory
-//! plan holds typed, at the offsets the accesses name. A round that finds neither splits the accesses
+//! plan holds typed, at the offsets the accesses name. A round that finds neither loads as its bits a
+//! pointer that is stored and read back so ([`super::pointer_words`]), or splits the accesses
 //! of whole structs that hold a pointer into their members' ([`super::aggregates::of_objects`]), or,
 //! with none of those, makes the copies
 //! into the objects of the fields their loads read ([`super::copies`]), for the next to read. At most
@@ -72,7 +73,7 @@ use crate::ir::{BlockId, Body, Callee, CastOp, Idx, Inst, InstId, InstKind, Layo
 
 use super::pieces::{gep_offset, int};
 use super::rewrite::{apply, filled, invariant, push, scoped, BodyEdit};
-use super::{aggregates, copies, promote};
+use super::{aggregates, copies, pointer_words, promote};
 
 /// The most rounds: a round removes the objects whose stores held the next round's addresses, one
 /// for each function a front end that optimizes nothing passed an address through.
@@ -299,6 +300,9 @@ fn round(
             };
             let (objects, moves) = objects_of(cx, m, held)?;
             if let Some(edit) = plan(cx, &objects, m, edit_held)? {
+                return Ok(Err(edit));
+            }
+            if let Some(edit) = pointer_words::read(cx, &objects, m, edit_held)? {
                 return Ok(Err(edit));
             }
             let typed = (&layouts, params);

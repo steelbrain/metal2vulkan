@@ -324,15 +324,16 @@ fn planned(
     scoped(m, |m, held| plan(&cx, m, held))
 }
 
-/// `body` with every generic pointer a pointer of its group's space (module docs), and whether a
-/// query folded (SCCP then folds what it decides). `func` is the entry whose body it is.
+/// `body` with every generic pointer a pointer of its group's space (module docs), where it holds one,
+/// and then whether a query folded (SCCP then folds what it decides). `func` is the entry whose body it
+/// is.
 pub(super) fn resolve(
     body: Body,
     parts: &mut ModuleParts,
     func: FuncId,
     name: &DiagName,
     m: &mut Meter,
-) -> Result<(Body, bool), Error> {
+) -> Result<(Body, Option<bool>), Error> {
     let params = entry_params(parts, func)?.to_vec();
     let mut apart = false;
     let (body, planned) = match planned((name, &body, &params), parts, m) {
@@ -356,13 +357,13 @@ pub(super) fn resolve(
         other => (body, other?),
     };
     let Some(plan) = planned else {
-        return Ok((body, false));
+        return Ok((body, None));
     };
     let edited = scoped(m, |m, held| {
         rewrite(&body, parts, (name, &params), &plan, m, held)
     })?;
     body.release(m);
-    Ok((edited, plan.folds || apart))
+    Ok((edited, Some(plan.folds || apart)))
 }
 
 /// The atomic through a generic pointer, its first operand, that `kind` is, with its declaration.

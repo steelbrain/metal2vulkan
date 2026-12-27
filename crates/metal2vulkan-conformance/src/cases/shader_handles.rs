@@ -1,7 +1,7 @@
 //! Rows that find a texture, a sampler or a pointer at run time: in an array of argument buffers,
 //! in a local array or struct, by a choice between an argument buffer's and a bound one, and in
 //! the members of two argument buffers merged. Rows whose argument buffer holds them in structs of
-//! one member each. And rows of structures that hold them, chosen whole.
+//! one member each. And rows of structures that hold them, chosen whole and passed by value.
 
 use crate::allowance::Allowance;
 use crate::degradation::Degradation;
@@ -16,12 +16,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 10] {
+pub fn all() -> [ShaderPrograms; 11] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 10] = [
+const CASES: [ShaderPrograms; 11] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -71,6 +71,11 @@ const CASES: [ShaderPrograms; 10] = [
         name: "structures-of-handles-chosen",
         rows: whole_choices,
         allowances: depth_and_samplers,
+    },
+    ShaderPrograms {
+        name: "handles-passed-by-value-without-optimization",
+        rows: by_value,
+        allowances: both_samplers,
     },
 ];
 
@@ -126,6 +131,28 @@ fn whole_choices() -> Vec<Row> {
     let answers = [answer(0, 8, F32), answer(1, 8, F32), given(2, 0..16)];
     rows.push(run(&["chosen_pointers"]).buffers(answers));
     rows
+}
+
+/// Structures of textures, samplers and pointers passed by value in a library compiled without
+/// optimization, and bindings of program scope read there.
+fn by_value() -> Vec<Row> {
+    const FIXTURE: &str = "shader_programs/handles_by_value";
+    let run = |entries: &'static [&'static str]| {
+        Row::new(entries[0], FIXTURE, entries, 8).buffers([answer(0, 8, F32)])
+    };
+    let material = Buffer::argument([Texture(Colour(1)), Texture(Colour(2)), Sampler(Clamp)]);
+    vec![
+        run(&["handles_returned_and_passed"]).textures([(0, Square)]),
+        run(&["pointers_nested_and_passed"]).buffers([given(1, 3..12)]),
+        run(&["handles_chosen_and_passed"])
+            .textures([(0, Square), (1, Colour(5))])
+            .samplers([(0, Clamp), (1, Repeat)]),
+        run(&["handles_of_a_buffer_passed"]).buffers([material.at(1, 0)]),
+        run(&["a_table_s_sampler_passed"]).textures([(0, Square)]),
+        run(&["bindings_of_program_scope"])
+            .textures([(0, Square)])
+            .samplers([(0, Clamp)]),
+    ]
 }
 
 /// Two `float`s as eight bytes of an argument buffer.

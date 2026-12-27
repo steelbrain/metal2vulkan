@@ -34,6 +34,7 @@ use crate::error::{DiagName, Error, Feature, Location, Unsupported};
 use crate::ir::{AddrSpace, ArgIdx, Body, CastOp, Const, ConstExpr, ConstId, GlobalId};
 use crate::ir::{Idx, Inst, InstKind, Module, ModuleParts, Type, TypeId, Value};
 
+use super::erase;
 use super::interface;
 use super::link::Item;
 use super::renumber::reached;
@@ -79,13 +80,18 @@ fn holds(b: &GlobalBinding) -> Option<Holds> {
 const STEPS: usize = 64;
 
 /// The global address `v` is computed from through `getelementptr`s and bitcasts, instructions or
-/// constant expressions, and whether it is the global's own address.
+/// constant expressions, and whether it is the global's own address: each step by zeros, as code
+/// compiled without optimization takes the one member of the texture or sampler a global is.
 fn root(body: &Body, parts: &ModuleParts, v: Value) -> Option<(GlobalId, bool)> {
+    let zero = |c: ConstId| erase::is_zero(&parts.consts, c);
     let (mut v, mut whole) = (v, true);
     for _ in 0..STEPS {
         v = match v {
             Value::Inst(i) => match &body.insts.get(i)?.kind {
-                InstKind::Gep { base, .. } => *base,
+                InstKind::Gep { base, indices, .. } => {
+                    whole &= (indices.iter()).all(|&k| matches!(k, Value::Const(c) if zero(c)));
+                    *base
+                }
                 InstKind::Cast {
                     op: CastOp::Bitcast,
                     v,
@@ -94,7 +100,11 @@ fn root(body: &Body, parts: &ModuleParts, v: Value) -> Option<(GlobalId, bool)> 
             },
             Value::Const(c) => match &parts.consts.get(c)?.value {
                 Const::GlobalAddr(g) => return Some((*g, whole)),
-                Const::Expr(ConstExpr::Gep { ops, .. }) => Value::Const(*ops.first()?),
+                Const::Expr(ConstExpr::Gep { ops, .. }) => {
+                    let (base, indices) = ops.split_first()?;
+                    whole &= indices.iter().all(|&c| zero(c));
+                    Value::Const(*base)
+                }
                 Const::Expr(ConstExpr::Cast {
                     op: CastOp::Bitcast,
                     ops: [c],
@@ -103,7 +113,6 @@ fn root(body: &Body, parts: &ModuleParts, v: Value) -> Option<(GlobalId, bool)> 
             },
             _ => return None,
         };
-        whole = false;
     }
     None
 }
