@@ -179,6 +179,18 @@ fn an_array_of_texture_arrays_holds_each_of_their_textures() {
     );
 }
 
+/// Handles moved as integers out of the argument buffer another one points to, whose address is one of
+/// two loads of it, beside bound ones.
+#[test]
+fn handles_behind_a_chosen_address_are_kept_beside_bound_ones() {
+    let p = profile("amd-780m-radv").expect("profile");
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/pages_kept.ll"));
+    for entry in ["a_page_kept", "a_page_of_four"] {
+        let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{entry}: L3: {e}"));
+    }
+}
+
 /// The addresses of argument buffers that thread memory keeps, in a copy of one that holds them, in
 /// what the kernel stores beside it, or in an array: one read back at an index of the run names the
 /// textures of each it may be.

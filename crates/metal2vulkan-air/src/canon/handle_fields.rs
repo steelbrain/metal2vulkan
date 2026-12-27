@@ -25,6 +25,17 @@ struct Place {
     at: i64,
 }
 
+impl Place {
+    /// The place `bytes` past this one.
+    fn ahead(self, bytes: i64) -> Option<Place> {
+        let at = self.at.checked_add(bytes)?;
+        Some(Place { at, ..self })
+    }
+}
+
+/// The most sides of one `phi` looked at for a place.
+const SIDES: usize = 4;
+
 impl<'a> Fields<'a> {
     /// Those of `params`, whose layouts are in `structs`.
     pub(super) fn of(
@@ -83,29 +94,48 @@ impl<'a> Fields<'a> {
         v: Value,
         deep: u64,
     ) -> Option<&Member> {
+        self.at(self.place(body, parts, layouts, v, deep)?)
+    }
+
+    /// The place address `v` names, where a choice of addresses is one of any side whose place is known:
+    /// the sides of one point to argument buffers of one layout.
+    fn place(
+        &self,
+        body: &Body,
+        parts: &ModuleParts,
+        layouts: &TypeLayouts,
+        v: Value,
+        deep: u64,
+    ) -> Option<Place> {
         let deep = deep.checked_sub(1)?;
         let (base, at) = first_from(body, parts, layouts, v)?;
+        let place = |v| self.place(body, parts, layouts, v, deep);
         let (layout, size) = match base {
             Value::Arg(a) => {
                 let (_, layout, size) = self.buffers.iter().find(|(b, _, _)| *b == a)?;
                 (*layout, *size)
             }
-            Value::Inst(i) => {
-                let InstKind::Load { ptr, .. } = &body.insts.get(i)?.kind else {
-                    return None;
-                };
-                let member = self.member(body, parts, layouts, *ptr, deep)?;
-                let MemberKind::Indirect(of) = &member.kind else {
-                    return None;
-                };
-                let ParamRole::ArgumentBuffer(arg) = &of.role else {
-                    return None;
-                };
-                (arg.layout?, of.ty.size)
-            }
+            Value::Inst(i) => match &body.insts.get(i)?.kind {
+                InstKind::Load { ptr, .. } => {
+                    let member = self.member(body, parts, layouts, *ptr, deep)?;
+                    let MemberKind::Indirect(of) = &member.kind else {
+                        return None;
+                    };
+                    let ParamRole::ArgumentBuffer(arg) = &of.role else {
+                        return None;
+                    };
+                    (arg.layout?, of.ty.size)
+                }
+                InstKind::Select { t, f, .. } => return place(*t).or_else(|| place(*f))?.ahead(at),
+                InstKind::Phi { incoming, .. } => {
+                    let sides = incoming.iter().map(|(v, _)| *v).filter(|v| *v != base);
+                    return sides.take(SIDES).find_map(place)?.ahead(at);
+                }
+                _ => return None,
+            },
             Value::Const(_) => return None,
         };
-        self.at(Place { layout, size, at })
+        Some(Place { layout, size, at })
     }
 
     /// The member at `place`.

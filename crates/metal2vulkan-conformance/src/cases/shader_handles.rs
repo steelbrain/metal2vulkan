@@ -18,12 +18,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 29] {
+pub fn all() -> [ShaderPrograms; 30] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 29] = [
+const CASES: [ShaderPrograms; 30] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -157,6 +157,11 @@ const CASES: [ShaderPrograms; 29] = [
     ShaderPrograms {
         name: "elements-of-an-argument-buffer-at-a-remainder",
         rows: remainders,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "structures-of-three-argument-buffers-kept",
+        rows: pages_kept,
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -627,6 +632,36 @@ fn remainders() -> Vec<Row> {
         run(&["a_size_after_the_maps"], book()),
         run(&["a_texture_written_after_the_maps"], book()),
     ]
+}
+
+/// Structures of handles out of an argument buffer, of another it points to and of bound ones, kept in
+/// thread memory by the run and one of them read back: its textures' numbers.
+fn pages_kept() -> Vec<Row> {
+    let page = |edge, map, tag, last| {
+        [
+            Sampler(edge),
+            Texture(Colour(map)),
+            Plain(tag),
+            Texture(Colour(last)),
+        ]
+    };
+    let run = |entries: &'static [&'static str]| {
+        let far = [Texture(Colour(8))]
+            .into_iter()
+            .chain(page(Repeat, 9, 2, 10));
+        let scene = page(Clamp, 3, 1, 4).into_iter();
+        let scene = scene.chain([Texture(Colour(5)), Address(1, 0)]);
+        Row::new(entries[0], "shader_programs/pages_kept", entries, 8)
+            .buffers([
+                answer(0, 8, U32),
+                Buffer::argument(far.collect::<Vec<Word>>()),
+                Buffer::argument(scene.collect::<Vec<Word>>()).at(1, 0),
+                given(2, [3, 1, 4, 1, 5, 9, 2, 6]),
+            ])
+            .textures([(0, Colour(0)), (1, Colour(1))])
+            .samplers([(0, Clamp), (1, Repeat)])
+    };
+    vec![run(&["a_page_kept"]), run(&["a_page_of_four"])]
 }
 
 /// Two scenes, one naming the other, each of three layers' addresses; copied into thread memory, or
