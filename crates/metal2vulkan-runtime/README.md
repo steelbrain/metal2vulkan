@@ -1558,7 +1558,8 @@ handle may outlive the block, unused. Neither `BlockMappings` hook runs for an e
 its bytes are undefined until written, as a taken block's are. No image is made in its memory,
 which is dedicated to its buffer (`VUID-vkBindImageMemory-memory-10926`): a texture over a buffer
 in it is the counted copy, as over several dma-bufs' import, and a heap texture's image in it is
-`Gap::HeapTexture` (a heap's texture buffer, which has no image, is made there). The `Block`
+`Gap::HeapTexture` (a heap's texture buffer, which has no image, is made there, and a `Stencil8`
+one, whose image is one of its own). The `Block`
 handle states no address (`BlockInfo::gpu_address` is `None`): an address of the block's memory
 goes out only as `Buffer::gpu_address` of a buffer in it, which counts in
 `Metrics::exported_blocks_addressed` (Textures over a buffer, the exported block's rule).
@@ -2855,8 +2856,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   first, and in an allocation of the pool no byte that held an image of the first kind ever holds
   anything else, nor the other way about, until the allocation is freed: so no depth or stencil
   image lies where a freed colour image or buffer lay (the known gaps say what a driver does there).
-  Where the two kinds have used up an allocation between them, an image takes another one. This does
-  not reach the images a consumer places in a heap, whose bytes it chooses (Known gaps of textures).
+  Where the two kinds have used up an allocation between them, an image takes another one. A heap's
+  `Stencil8` texture takes such a place too, and no byte of its heap (below).
   So a texture makes no allocation of its own. It has one only where the device requires one
   for it (`requiresDedicatedAllocation`; preferring one is no reason), where the blocks' memory
   type does not serve it, or where device-local memory has no texture block left. A place is free
@@ -3089,11 +3090,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   block on a device with unified memory (`Device::has_unified_memory`, Vulkan's device type
   integrated or CPU) the image is the device's optimal image, bound in the Shared type's memory
   as one in a Private block is in the Private type's. On a device without it, whose Shared memory
-  is system memory it reaches across its link, a Shared heap's texture is an optimal image of
+  is system memory it reaches across its link, a Shared heap's texture, and in either class on
+  every device a `Stencil8` one of any sample count, is an optimal image of
   its own in device memory, made as `Device::new_texture` makes one but not zeroed, and its range
   in the heap is left unused: it takes a place in a texture block or an allocation of its own,
-  which spills as a texture's does, it aliases no other resource of the heap, and no write of
-  another moves it from undefined. Its placement is checked against
+  which spills as a texture's does, it aliases no other resource of the heap, so of two such
+  textures alive at one offset neither holds what the other was given, which Metal's documentation
+  nowhere promises of aliases, and no write of another moves it from undefined. Its placement is checked against
   `heap_texture_size_and_align`'s answers as one in the heap is, its uses take the heap's id in
   the hazard sets, a `use_heap` of its heap covers it, and it holds the block, as one in the heap
   does (the known gaps of textures). The host reaches its texels as any texture's, through
@@ -3788,9 +3791,9 @@ same colour with the larger mantissas.
   between), or where the last image is first written by a copy. `D32_SFLOAT`, `D32_SFLOAT_S8_UINT`
   and `D16_UNORM` showed none, nor did an RTX 5080 (615.71.09), an RX 7900 XTX, a Radeon 780M or an
   Iris Xe. The runtime places images of every depth and stencil format on no byte that held anything
-  else in its allocations (Textures). It places nothing in a heap: a depth or stencil texture there
-  lies where the consumer puts it, on what lay there before. Bytes a depth or stencil texture held in
-  a heap count as the other kind's once the heap is gone.
+  else in its allocations, a heap's `Stencil8` textures' among them (Textures). A heap's textures of
+  the other depth and stencil formats lie where the consumer puts them, on what lay there before,
+  and the bytes they held count as the other kind's once the heap is gone.
 - Intel's driver for Windows copies part of a multisample stencil between two images
   (`vkCmdCopyImage`, on a UHD Graphics 630 at 101.2140: half its texels at 2 samples, a sixteenth at
   16), which a save and a restore of such a texture's contents pass through. So there
@@ -4496,6 +4499,10 @@ same colour with the larger mantissas.
   placement is `Gap::HeapTexture`, which the consumer counts. lavapipe, the Radeon 780M and the
   Iris Xe (Mesa 26.2.6) take it. A device without unified memory makes it as an image of its own
   (below), whether or not its images take the Shared type.
+- A `Stencil8` texture of any heap is an image of its own in device memory, a byte a sample on top
+  of the heap's range for it, which is left unused, for the driver's fault that values are left in
+  a cleared stencil (above). Its make takes memory, as a Shared heap's texture's does in the next
+  entry.
 - On a device without unified memory, a Shared heap's texture is an image of its own in device
   memory, and its range in the heap is left unused, where a Mac whose Metal makes Shared heap
   textures has unified memory and the heap's memory is the textures'. So the device memory a

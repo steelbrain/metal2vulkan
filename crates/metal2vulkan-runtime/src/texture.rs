@@ -1963,9 +1963,8 @@ impl ResolvedDepth {
 
 /// What holds the memory an image lies in that is not its own.
 enum Under {
-    /// A heap texture's block, and the image's first byte there; `None` for a Shared heap's
-    /// texture on a device without unified memory, whose image is one of its own
-    /// ([`Device::new_heap_texture`]).
+    /// A heap texture's block, and the image's first byte there; `None` for one whose image is one
+    /// of its own ([`Device::heap_source`]).
     Heap { block: Arc<Block>, at: Option<u64> },
     /// The buffer a texture over a buffer lies over: its block, or its device copy. The buffer
     /// itself, with no handle of the device: a command buffer that uses the texture holds this.
@@ -2881,8 +2880,8 @@ impl Device {
     /// The answer is the same for every storage mode. On a device with unified memory
     /// ([`Device::has_unified_memory`]), a texture whose image does not take the Shared memory type
     /// is sized here and refused where it is placed in a Shared heap; elsewhere a Shared heap's
-    /// texture is an image of its own, placed in the heap by these answers
-    /// ([`Device::new_heap_texture`]).
+    /// texture is an image of its own, placed in the heap by these answers, as a `Stencil8` one of
+    /// any heap is ([`Device::new_heap_texture`]).
     ///
     /// A texture buffer ([`TextureType::TextureBuffer`]) has no image: its answer is its texels'
     /// bytes, the width times a texel's, unrounded, at the largest of Metal's alignment of 16, the
@@ -3231,21 +3230,22 @@ impl Device {
     /// The heap's block is Private or Shared, as Metal's heap is: in either, the image is the
     /// device's optimal one. In a Private heap, and in a Shared heap on a device with unified
     /// memory ([`Device::has_unified_memory`]: an integrated GPU or a CPU device), it is bound in
-    /// the block's memory. On a device without it, whose Shared memory is system memory the
-    /// device reaches across its bus, a Shared heap's texture is an image of its own in device
-    /// memory, as [`Device::new_texture`] makes one, and its range in the heap is left unused:
-    /// it allocates, it aliases nothing in the heap, and its bytes are its own, not zeroed, as
-    /// Metal's heap textures are not; its place in the heap is checked as one in the heap's
-    /// memory is, and its uses take the heap's id as one there does (the crate's README, the
-    /// known gaps of textures). The host reaches a Shared heap's texture as any texture's,
-    /// through [`Texture::replace_region`] and [`Texture::get_bytes`], whose copies go through
-    /// the GPU; where it lies in the block, the block's mapping over the image holds the device's
-    /// own layout, which Metal's texture states nothing of. A descriptor of `Memoryless`
-    /// storage, which Metal's heap takes whatever the heap's own mode, is an image of its own in
-    /// a heap of either class, as that Shared heap's texture is, at any `offset`, past the heap's
-    /// end too: plain Metal's takes none of its heap and is made at any offset of a placement
-    /// heap (the consumer's answers for it, its `heapOffset`, `isAliasable` and the heap's used
-    /// size, are the crate's README's).
+    /// the block's memory. On a device without it, whose Shared memory is system memory the device
+    /// reaches across its bus, a Shared heap's texture is an image of its own in device memory, as
+    /// [`Device::new_texture`] makes one, and its range in the heap is left unused: it allocates,
+    /// it aliases nothing in the heap, and its bytes are its own, not zeroed, as Metal's heap
+    /// textures are not; its place in the heap is checked as one in the heap's memory is, and its
+    /// uses take the heap's id as one there does (the crate's README, the known gaps of textures).
+    /// So is a `Stencil8` texture, in a heap of either class on every device: no stencil image lies
+    /// on bytes that held anything else. The host reaches a Shared heap's texture as any texture's,
+    /// through [`Texture::replace_region`] and [`Texture::get_bytes`], whose copies go through the
+    /// GPU; where it lies in the block, the block's mapping over the image holds the device's own
+    /// layout, which Metal's texture states nothing of. A descriptor of `Memoryless` storage, which
+    /// Metal's heap takes whatever the heap's own mode, is an image of its own in a heap of either
+    /// class, as that Shared heap's texture is, at any `offset`, past the heap's end too: plain
+    /// Metal's takes none of its heap and is made at any offset of a placement heap (the consumer's
+    /// answers for it, its `heapOffset`, `isAliasable` and the heap's used size, are the crate's
+    /// README's).
     ///
     /// A texture buffer ([`TextureType::TextureBuffer`]) is made in place in the heap's bytes, as
     /// Metal's is: a buffer of its texels' bytes is placed at `offset` as
@@ -3259,14 +3259,14 @@ impl Device {
     /// Err: as [`Device::new_texture`], but for [`Refusal::TextureBufferNotOverBuffer`], a texture
     /// buffer's errors being [`Buffer::new_texture`]'s; [`Error::NoSuchBlock`] for a block the
     /// consumer does not hold; [`Gap::HeapTexture`] for an image in an exported block
-    /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), or, on a device with
-    /// unified memory, in an imported one
+    /// ([`Device::new_exported_block`](crate::Device::new_exported_block)) but a `Stencil8` one's,
+    /// or, on a device with unified memory, in an imported one
     /// ([`Device::import_host_memory`](crate::Device::import_host_memory), and on Unix
     /// `Device::import_dma_buf` and `Device::import_dma_bufs`; on a device without it, a texture in
     /// an imported block, a Shared one, is an image of its own as in any Shared heap), or an image
     /// the device requires an allocation of its own for or that does not take the memory type of
-    /// the block's class (the Private or the Shared type; for a Shared heap's image of its own,
-    /// as [`Device::heap_texture_size_and_align`]); [`Refusal::HeapTexturePlace`] for a heap range
+    /// the block's class (the Private or the Shared type; for an image of its own, as
+    /// [`Device::heap_texture_size_and_align`]); [`Refusal::HeapTexturePlace`] for a heap range
     /// that leaves its block, or a texture that does not fit in the heap at `offset` or is not
     /// aligned there as the device requires ([`Device::heap_texture_size_and_align`]). A
     /// `Memoryless` descriptor's texture, an image of its own whose place is not checked, takes
@@ -3286,16 +3286,16 @@ impl Device {
     }
 
     /// `MTLHeap`'s `newTextureWithDescriptor:offset:`, for a texture reached through its views
-    /// alone: a texture as [`Device::new_texture_for_views`] makes it, its image bound at
-    /// `offset` in `heap` as [`Device::new_heap_texture`] binds one, by the same rule. Nothing is
-    /// allocated, and the bytes are those the heap's memory holds there, but for a Shared heap's
-    /// texture on a device without unified memory, an image of its own as
-    /// [`Device::new_heap_texture`] makes one there; its uses, and its
-    /// views', take the heap's id in the compute encoders' hazard sets, and the texture holds the
-    /// block. Where Metal's heap texture has a `gpuResourceID` of its own, this one has none, as
-    /// [`Device::new_texture_for_views`] says: shaders reach it through its views
-    /// ([`Texture::new_texture_view`]) alone. A texture buffer is made in the heap's bytes as
-    /// [`Device::new_heap_texture`] makes one; it has no views, so no shader reaches it.
+    /// alone: a texture as [`Device::new_texture_for_views`] makes it, its image bound at `offset`
+    /// in `heap` as [`Device::new_heap_texture`] binds one, by the same rule. Nothing is allocated,
+    /// and the bytes are those the heap's memory holds there, but for a Shared heap's texture on a
+    /// device without unified memory and any heap's `Stencil8` one, images of their own as
+    /// [`Device::new_heap_texture`] makes them; its uses, and its views', take the heap's id in the
+    /// compute encoders' hazard sets, and the texture holds the block. Where Metal's heap texture
+    /// has a `gpuResourceID` of its own, this one has none, as [`Device::new_texture_for_views`]
+    /// says: shaders reach it through its views ([`Texture::new_texture_view`]) alone. A texture
+    /// buffer is made in the heap's bytes as [`Device::new_heap_texture`] makes one; it has no
+    /// views, so no shader reaches it.
     ///
     /// Err: as [`Device::new_texture_for_views`]; [`Error::NoSuchBlock`], [`Gap::HeapTexture`]
     /// and [`Refusal::HeapTexturePlace`] as [`Device::new_heap_texture`].
@@ -3317,8 +3317,12 @@ impl Device {
     /// unified memory (rule 2's unified-memory query, [`Device::has_unified_memory`]), a Shared
     /// heap's texture is an image of its own, its place in the heap checked against the size
     /// query's answers ([`Device::heap_texture_size_and_align`]) as an image in the heap's memory
-    /// is against its own. A `Memoryless` descriptor's is an image of its own in any heap, at any
-    /// offset, its place unchecked, as plain Metal's takes none of its heap.
+    /// is against its own. So is a `Stencil8` one in any heap, on every device: one driver leaves
+    /// in a stencil image, through a clear, values that come of what its bytes held before (the
+    /// crate's README, the known gaps of textures), and the pool keeps those bytes the stencils'
+    /// own (`crate::places::Sides`), which a heap's are not. A `Memoryless` descriptor's is an
+    /// image of its own in any heap, at any offset, its place unchecked, as plain Metal's takes
+    /// none of its heap.
     ///
     /// Err: [`Error::NoSuchBlock`]; for an image of its own, [`Device::heap_texture_size_and_align`]'s
     /// errors and [`Refusal::HeapTexturePlace`]; else [`Gap::HeapTexture`] for an exported block,
@@ -3337,7 +3341,8 @@ impl Device {
         if descriptor.storage_mode == StorageMode::Memoryless {
             return Ok(Source::HeapOwn(block, heap));
         }
-        if block.memory.class == MemoryClass::Shared && !self.core().unified_memory() {
+        let across = block.memory.class == MemoryClass::Shared && !self.core().unified_memory();
+        if across || descriptor.pixel_format == PixelFormat::Stencil8 {
             let fit = self.heap_texture_size_and_align(descriptor)?;
             let (base, block_len) = (block.memory.base(), block.memory.len);
             heap_place(heap, offset, fit, base, block_len)?;
@@ -3837,8 +3842,7 @@ impl Device {
                     }),
                 )
             }
-            // An image of its own in device memory (`heap_source`): a Shared heap's on a device
-            // without unified memory, a memoryless one's in any heap; the texture holds the heap's
+            // An image of its own in device memory (`heap_source`): the texture holds the heap's
             // block, as one in it does.
             (Source::HeapOwn(block, _), _) => (Bind::Pooled, Some(Under::Heap { block, at: None })),
             // The counted copy, or a tiled texture.
@@ -7677,8 +7681,8 @@ enum Source<'a> {
     /// A block, a heap's range of it, and the texture's offset in the heap.
     Heap(Arc<Block>, HeapRange, u64),
     /// A heap's block and range, for an image of its own in device memory: a Shared heap's on a
-    /// device without unified memory, and a `Memoryless` descriptor's in any heap
-    /// ([`Device::new_heap_texture`]).
+    /// device without unified memory, and a `Memoryless` descriptor's and a `Stencil8` one's in any
+    /// heap ([`Device::new_heap_texture`]).
     HeapOwn(Arc<Block>, HeapRange),
     /// A buffer, the texture's offset in it, its rows' pitch, and what the making does where the
     /// device's linear image does not take it.

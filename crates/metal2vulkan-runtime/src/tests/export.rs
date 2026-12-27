@@ -7,8 +7,8 @@
 //! reads (`Block::external_writes_done` records nothing); the mark and the wait of a block that is
 //! not exported are refused; each handle the device does not export is refused typed; an exported
 //! block holds no image (a texture over a buffer in it is the counted copy, and a heap texture in
-//! it is refused); and submissions beside 64 live exports, whose cost the harness's own row
-//! `export_submit_cost` times.
+//! it is refused, but a `Stencil8` one, an image of its own); and submissions beside 64 live
+//! exports, whose cost the harness's own row `export_submit_cost` times.
 //!
 //! The second device stands in for the other API (a video decoder): a device of another instance
 //! cannot run under the validation layer, whose log is one file per test process
@@ -253,7 +253,7 @@ pub(crate) mod on_device {
 
     /// No image is made in an exported block's memory, which is dedicated to its buffer
     /// (`VUID-vkBindImageMemory-memory-10926`): a texture over a buffer in it is the counted copy,
-    /// and a heap texture in it is `Gap::HeapTexture`.
+    /// and a heap texture in it is `Gap::HeapTexture`, but a `Stencil8` one, an image of its own.
     #[test]
     fn an_exported_block_holds_no_image() {
         each_device(|name, _, device| {
@@ -279,6 +279,12 @@ pub(crate) mod on_device {
                 Err(error) => panic!("{name}: a heap texture in an export: {error}"),
                 Ok(_) => panic!("{name}: a heap texture made in an export"),
             }
+            let mut stencil = d;
+            stencil.pixel_format = PixelFormat::Stencil8;
+            let own = (device.new_heap_texture_for_views(&stencil, heap, 0))
+                .unwrap_or_else(|error| panic!("{name}: a stencil in an export's heap: {error}"));
+            assert!(own.placed_memory().is_some(), "{name}: a place of its own");
+            drop(own);
             let pitch = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"))
                 .max(256);
