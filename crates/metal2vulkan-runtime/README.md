@@ -3956,6 +3956,10 @@ same colour with the larger mantissas.
   the driver-bug row `floor::DriverBug::MultisampleFormatCopy`, and is made at 1 and 2 bytes. The
   row starts at 101.2140, the version met, and is open at the end, as no fixed driver is known; an
   older driver is not measured, and a copy there is not refused.
+- On KosmicKrisp (Mesa 26.3.1, an M3 Max) such a copy between two multisample textures of two
+  formats, at 2 bytes a texel and at 4, leaves wrong bytes: the driver takes it through a buffer it
+  lays out for one sample (`copy_through_buffer`). It is not refused there. A copy between two
+  textures of one format is right.
 - NVIDIA's Linux driver 615.71.09 keeps the stencil that a render pass writes to a level past the
   first of a `Depth32Float_Stencil8` or `Depth24Unorm_Stencil8` texture from everything but later
   stencil tests: one driver of one card so far (an RTX 5080 Laptop GPU; an RTX 2080 and an RTX 3090
@@ -10173,6 +10177,11 @@ cache is answered compile-required on both.
   `VkBuffer`, so such a draw reads the block's later bytes as indices, and a count past the block's
   end is outside Vulkan's valid usage without `robustBufferAccess2`, which the floor does not
   require (`VUID-vkCmdDrawIndexedIndirect-robustBufferAccess2-08798`).
+- On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max), a strip of 32-bit indices restarts
+  at `0xffffffff` under `PrimitiveRestart::Never` too: the driver draws over Metal, whose strips
+  always restart at the index type's all ones, and widens 8-bit and 16-bit indices alone to get out
+  of it (`requires_unroll_index_promotion`). No draw of Metal's public API asks for `Never`: it is
+  the answer to OpenGL mode's `setPrimitiveRestartEnabled:` with `NO`.
 - On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max), each read through the loop after a
   draw ends the driver's Metal render encoder and begins another, as every barrier from attachment
   writes to texture reads does there: 16 full-screen draws at 1920 x 1080 that each read their own

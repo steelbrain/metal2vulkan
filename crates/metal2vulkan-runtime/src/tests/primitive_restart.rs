@@ -23,6 +23,7 @@
 //! - Commands of an indirect command buffer restart at the all-ones index under an index of the
 //!   encoder's and under no restart, by generated commands and as draws over their records.
 
+use crate::floor::DriverBug;
 use crate::tests::command::on_device::{each_device_and_without, ran, Without};
 use crate::tests::draw::on_device::{library, pass, state, texels_of, Buffers};
 use crate::tests::indirect::on_device::{commands, descriptor, each_form, ok};
@@ -277,6 +278,9 @@ fn refused(result: Result<(), Error>) -> bool {
     refused_as(result, DrawKind::PrimitiveRestartIndex)
 }
 
+/// Where KosmicKrisp (Mesa 26.3.1, on an Apple M3 Max) runs, told by its driver-bug row, a strip of
+/// 32-bit indices restarts at all ones under no restart too, as every strip of the Metal below it
+/// does: held to that, as the runtime's README says of it.
 #[test]
 fn every_device_restarts_a_strip_at_the_index_set() {
     /// What is set, a draw's kind and indices, and the index its strip restarts at.
@@ -316,10 +320,16 @@ fn every_device_restarts_a_strip_at_the_index_set() {
         let mut rig = Rig::new(name, &device);
         let takes = device.supports_primitive_restart_index();
         assert_eq!(takes, device.core().capabilities.primitive_restart_index);
+        let bugs = &device.core().capabilities.driver_bugs;
+        let kosmickrisp = bugs.contains(&DriverBug::IndirectPatchInstances);
         let queue = device.new_command_queue(4).expect("a queue");
         let (mut drew, mut none) = (0, 0);
         for (restart, kind, index_type, indices, at) in rows {
             let what = format!("{name}: {restart:?}, {kind:?} of {index_type:?} {indices:x?}");
+            let at = match (kosmickrisp && restart == Never, kind, index_type) {
+                (true, STRIP, UInt32) => Some(u32::MAX),
+                _ => at,
+            };
             let count = indices.len() as u32;
             let buffer = rig.indices(&device, index_type, indices);
             let of = IndexBuffer {
