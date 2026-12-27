@@ -30,7 +30,8 @@
 //! variables the call can be given a copy of ([`own`]). In a kernel whose threads
 //! [meet](super::share::Node::meets) anywhere no round is made, as threads would come to the
 //! meeting in different turns; and a function they meet in, or that calls such a one, keeps its
-//! copies: the threads that answer together are those that made the same call.
+//! copies: the threads that answer together are those that made the same call. So does one an
+//! intrinsic's immediates come to as parameters ([`super::share::Node::binds`]).
 //!
 //! **Which functions.** Those whose copies cost more than the calls, callers first: a function's
 //! calls have then all come into the entry's body when they merge, and those of two callers that
@@ -274,8 +275,9 @@ fn chosen(calls: &Calls, m: &mut Meter, held: &mut usize) -> Result<Vec<FuncId>,
     hold(m, held, whole.len() * std::mem::size_of::<FuncId>())?;
     Ok((nodes.iter().zip(whole).zip(sites.iter().zip(&meets)))
         .rev()
-        .filter(|((_, &whole), (&sites, &meets))| {
-            !meets && sites.saturating_sub(1).saturating_mul(whole) > sites.saturating_mul(CALL)
+        .filter(|((node, &whole), (&sites, &meets))| {
+            let copied = meets || !node.binds.is_empty();
+            !copied && sites.saturating_sub(1).saturating_mul(whole) > sites.saturating_mul(CALL)
         })
         .map(|((node, _), _)| node.func)
         .collect())

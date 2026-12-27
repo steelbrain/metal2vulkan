@@ -621,7 +621,12 @@ pub fn specialize_dynamic(
     // A kernel whose inlined body would be too large has the calls of its large functions merged,
     // or, where that is not enough, keeps those with many callers as one body each.
     if recursion.is_none() && matches!(ep.stage, Stage::Kernel { .. }) {
-        scoped(m, |m, held| merge::merge(&mut parts, &stubs, func, m, held))?;
+        scoped(m, |m, held| {
+            if share::reads_immediates(&parts.funcs, &parts.types, func, m, held)? {
+                read_own(&mut parts, func, &mut None, m, held)?;
+            }
+            merge::merge(&mut parts, &stubs, func, m, held)
+        })?;
         recursion = scoped(m, |m, held| {
             let shared = share::choose(&parts.funcs, &parts.types, func, m, held)?;
             shared
@@ -1256,34 +1261,46 @@ fn read_values(
         let mut layouts: Option<TypeLayouts> = None;
         for index in 0..parts.funcs.len() {
             let f = FuncId::from_index(index).ok_or_else(|| invariant("function id space"))?;
-            let taken = reached.is_none_or(|r| r.get(index).copied().unwrap_or(false));
-            let body = parts.funcs.get(f).filter(|_| taken && f != func);
-            let body = body.and_then(|f| f.body.clone());
-            let Some(body) = body.filter(|b| promote::has_memory(b)) else {
-                continue;
-            };
-            let layouts = match &mut layouts {
-                Some(layouts) => layouts,
-                none => {
-                    let all = TypeLayouts::new(&parts.data_layout, &parts.types, m)?;
-                    *held += forward::layout_bytes(parts);
-                    none.insert(all)
-                }
-            };
-            m.tick(1)?;
-            let params = parts.params(f).unwrap_or_default().to_vec();
-            let read = promote::promoted(&body, parts, (&*layouts, params.as_slice()), m)?;
-            drop(body);
-            let Some(read) = read else {
-                continue;
-            };
-            let read = one_load(read, parts, &params, m)?;
-            if let Some(function) = parts.funcs.get_mut(f) {
-                function.set_body(read, m);
+            if f != func && reached.is_none_or(|r| r.get(index).copied().unwrap_or(false)) {
+                read_own(parts, f, &mut layouts, m, held)?;
             }
         }
         Ok(())
     })
+}
+
+/// [`read_values`] of function `f`; `layouts` are those of the module's types once one is read.
+fn read_own(
+    parts: &mut ModuleParts,
+    f: FuncId,
+    layouts: &mut Option<TypeLayouts>,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<(), Error> {
+    let body = parts.funcs.get(f).and_then(|f| f.body.clone());
+    let Some(body) = body.filter(|b| promote::has_memory(b)) else {
+        return Ok(());
+    };
+    let layouts = match layouts {
+        Some(layouts) => layouts,
+        none => {
+            let all = TypeLayouts::new(&parts.data_layout, &parts.types, m)?;
+            *held += forward::layout_bytes(parts);
+            none.insert(all)
+        }
+    };
+    m.tick(1)?;
+    let params = parts.params(f).unwrap_or_default().to_vec();
+    let read = promote::promoted(&body, parts, (&*layouts, params.as_slice()), m)?;
+    drop(body);
+    let Some(read) = read else {
+        return Ok(());
+    };
+    let read = one_load(read, parts, &params, m)?;
+    if let Some(function) = parts.funcs.get_mut(f) {
+        function.set_body(read, m);
+    }
+    Ok(())
 }
 
 /// Function `func`'s body `inlined` (its own body when `None`) with its no-op pointer casts

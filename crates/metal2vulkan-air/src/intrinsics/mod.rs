@@ -608,6 +608,18 @@ pub enum Template {
 }
 
 impl Template {
+    /// The positions of a call's operands that [`bind`](Self::bind) reads as constants.
+    pub(crate) fn immediates(self) -> impl Iterator<Item = usize> {
+        let signature = match self {
+            Template::Air(op) => Some(op.signature()),
+            Template::Llvm(op) => op.signature(),
+        };
+        let operand = move |i: usize| signature.and_then(|s| s.param(i));
+        (0..)
+            .map_while(move |i| operand(i).map(|o| (i, o)))
+            .filter_map(|(i, o)| matches!(o, Operand::Imm(_)).then_some(i))
+    }
+
     /// Bind one call with `args` to an intrinsic of this template, as [`bind`] binds a call to
     /// its declaration's class.
     pub fn bind(self, args: &[Value], consts: &ConstTable) -> Result<Bound, IntrinsicError> {

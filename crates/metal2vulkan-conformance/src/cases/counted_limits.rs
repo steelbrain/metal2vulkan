@@ -3,6 +3,9 @@
 //! - `functions-that-call-twice`: a kernel whose chain of functions, each calling the next twice,
 //!   is a million calls that its thread does not make, and a fragment function of sixteen thousand
 //!   that each pixel makes.
+//! - `functions-that-call-twice-unoptimized`: a kernel compiled without optimization whose eight
+//!   threads each make a chain's 16,384 calls of the last function, which adds to one of four
+//!   atomics.
 //! - `fragment-function-of-a-million-calls`: the kernel's chain, in a fragment function whose pixels
 //!   make none of the calls.
 //! - `short-threadgroups-beside-full-memory`: threadgroups that are no whole number of SIMD groups,
@@ -35,6 +38,7 @@ use metal2vulkan::metal::{PixelFormat, PrimitiveType, SamplerMipFilter};
 pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("functions-that-call-twice", doubled),
+        Scene::new("functions-that-call-twice-unoptimized", tallied),
         Scene::new("fragment-function-of-a-million-calls", doubled_more),
         Scene::new("short-threadgroups-beside-full-memory", short_groups),
         Scene::new("samplers-bound-with-as-many-clamps", clamps)
@@ -70,6 +74,20 @@ fn doubled(b: &mut Bench<'_>) {
     });
     let of = (FIXTURE, "cf_doubled_fragment");
     b.row("a-fragment-function", |b| doubled_by_pixels(b, of, [4, 1]));
+}
+
+fn tallied(b: &mut Bench<'_>) {
+    b.row("a-kernel", |b| {
+        let pipeline = b.kernel("shader_programs/calls_unoptimized", "cu_tallied")?;
+        let out = b.words(&[1, 2, 3, 40, 500, 6_000, 70_000, 800_000])?;
+        let tallies = b.zeroed(16)?;
+        b.render(&[dispatched(pipeline, vec![out, tallies], 8, 8)])?;
+        let words = b.read(out, 32)?;
+        b.shows("words", words, Element::U32, 8);
+        let sums = b.read(tallies, 16)?;
+        b.shows("tallies", sums, Element::U32, 4);
+        Ok(())
+    });
 }
 
 fn doubled_more(b: &mut Bench<'_>) {
