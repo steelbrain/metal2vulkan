@@ -8881,6 +8881,13 @@ cache is answered compile-required on both.
   render content's record (The cache directory), so it decodes and specializes no function: on
   lavapipe, a recorded session's warm render state creation is 31 to 44% faster with the records
   than without them.
+  As libraries, the front and the back compile one after the other on the thread that asks. The
+  back holds the fragment shader with the state it writes through, so NVIDIA's driver compiles the
+  shader again for another blend enable or write mask (Render pipeline states names the one equal
+  pair made alike). A third library, for that state alone, spares this on an RTX 2080, and is not
+  used: on a Radeon 780M a fragment shader of about 200 operations, drawn without blending, runs 0.8%
+  longer on the GPU with it. Making the front and the back side by side is not built: it gains only
+  where no other make runs beside, and at most the shorter of the two compiles.
 - Mesh render pipeline states are made and drawn. `Device::new_mesh_render_pipeline_state`
   (`newRenderPipelineStateWithMeshDescriptor:`) makes the state and its one `VkPipeline`, and the
   state answers its thread and grid maxima. The render encoder binds the object and mesh functions'
