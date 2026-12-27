@@ -1608,7 +1608,7 @@ fn control_points(ep: &EntryPoint) -> Vec<(u32, FuncId)> {
         .iter()
         .filter_map(|p| match &p.role {
             ParamRole::PatchInput(PatchInput::ControlPoints { function, .. }) => {
-                Some((p.param, *function))
+                function.map(|f| (p.param, f))
             }
             _ => None,
         })
@@ -1624,13 +1624,8 @@ fn remap_control_points(ep: &mut EntryPoint, fmap: &[Option<FuncId>]) {
         let ParamRole::PatchInput(PatchInput::ControlPoints { function, .. }) = &mut p.role else {
             return true;
         };
-        match fmap.get(function.index()).copied().flatten() {
-            Some(f) => {
-                *function = f;
-                true
-            }
-            None => false,
-        }
+        *function = function.and_then(|f| fmap.get(f.index()).copied().flatten());
+        function.is_some()
     });
 }
 

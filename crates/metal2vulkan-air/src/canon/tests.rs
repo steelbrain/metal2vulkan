@@ -3809,7 +3809,7 @@ fn post_tessellation(
     };
     let mut control_points = buffer(0, 0);
     control_points.role = ParamRole::PatchInput(crate::abi::PatchInput::ControlPoints {
-        function: control_point,
+        function: Some(control_point),
         fields: Vec::new(),
     });
     ep.params = vec![control_points, buffer(1, 1)];
@@ -3825,8 +3825,10 @@ fn a_control_point_fetch_survives_specialization() {
         call(f, point, Callee::Direct(cp), &[arg(1), arg(0)]);
     });
     let e = specialize(module, &abi, &request(&[]), &mut meter()).expect("specialized");
-    let ParamRole::PatchInput(crate::abi::PatchInput::ControlPoints { function, .. }) =
-        &e.ep.params[0].role
+    let ParamRole::PatchInput(crate::abi::PatchInput::ControlPoints {
+        function: Some(function),
+        ..
+    }) = &e.ep.params[0].role
     else {
         panic!("{:?}", e.ep.params);
     };

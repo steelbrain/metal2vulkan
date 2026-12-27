@@ -225,9 +225,7 @@ impl AirAbi {
             .iter()
             .flat_map(|e| e.params.iter())
             .filter_map(|p| match &p.role {
-                ParamRole::PatchInput(PatchInput::ControlPoints { function, .. }) => {
-                    Some(*function)
-                }
+                ParamRole::PatchInput(PatchInput::ControlPoints { function, .. }) => *function,
                 _ => None,
             })
     }
@@ -427,7 +425,7 @@ impl EntryPoint {
         matches!(self.stage, Stage::Vertex { patch: Some(_) })
             && self.params.iter().any(|b| {
                 matches!(&b.role, ParamRole::PatchInput(PatchInput::ControlPoints { function, .. })
-                    if *function == f)
+                    if *function == Some(f))
             })
     }
 }
@@ -727,8 +725,8 @@ pub enum PatchInput {
     /// `air.patch_control_point_input`: the control-point function and the fields it reads.
     ControlPoints {
         /// `air.patch_control_point_function`: the declaration whose calls fetch a control
-        /// point.
-        function: FuncId,
+        /// point, `None` where the entry fetches none.
+        function: Option<FuncId>,
         /// One per member of the struct that function returns, in member order.
         fields: Vec<ControlPointField>,
     },

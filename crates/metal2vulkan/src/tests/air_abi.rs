@@ -155,7 +155,7 @@ fn renumber_functions(abi: &mut AirAbi, to: impl Fn(FuncId) -> FuncId) {
         ep.func = to(ep.func);
         for p in &mut ep.params {
             if let ParamRole::PatchInput(PatchInput::ControlPoints { function, .. }) = &mut p.role {
-                *function = to(*function);
+                *function = function.map(&to);
             }
         }
     }

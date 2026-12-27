@@ -533,7 +533,7 @@ impl<'m> Cx<'m, '_> {
                 node.nodes.push(child);
             }
             (Key::PatchControlPointInput, Context::Input) => {
-                while !ops.is_done() {
+                while matches!(ops.peek(), Some(Tok::Node(_))) {
                     self.meter.tick(1)?;
                     let child = ops.child(role_key)?;
                     self.meter.reserve(&mut node.nodes, 1)?;
@@ -1000,7 +1000,8 @@ impl<'m> Cx<'m, '_> {
         })
     }
 
-    /// `air.patch_control_point_input, !{air.patch_control_point_function, @fn}, !field...`.
+    /// `air.patch_control_point_input, !{air.patch_control_point_function, @fn}, !field...`. The
+    /// function is `null` where the entry fetches no control point.
     fn control_points(&mut self, n: &Node) -> Result<PatchInput, Error> {
         let key = Some(Key::PatchControlPointInput.name());
         let (first, rest) = n
@@ -1013,7 +1014,8 @@ impl<'m> Cx<'m, '_> {
             return Err(n.site.err(AbiError::MissingKey, fn_key));
         }
         let function = match f.next(fn_key)? {
-            Tok::Func(func) => func,
+            Tok::Func(func) => Some(func),
+            Tok::Null => None,
             _ => return Err(n.site.err(AbiError::BadValue, fn_key)),
         };
         f.finish()?;

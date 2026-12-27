@@ -204,7 +204,10 @@ pub fn vertex_row_of(module: &Module, interface: &AirInterface) -> Result<Vertex
                 shape: param.value,
                 step: VertexStepFunction::PerPatch,
             }),
-            ParamRole::PatchInput(PatchInput::ControlPoints { function, fields }) => {
+            ParamRole::PatchInput(PatchInput::ControlPoints {
+                function: Some(function),
+                fields,
+            }) => {
                 let members = control_point_members(module, *function).ok_or_else(|| {
                     attribute(format!(
                         "the control-point function of parameter {at} returns no struct of its \

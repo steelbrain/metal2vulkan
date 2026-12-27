@@ -1,0 +1,304 @@
+{
+  "format": 1,
+  "case": "drawn-patch-points-unread",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/patch_points_unread.ll",
+      "entry": "patch_attribute_alone",
+      "source_sha256": "58cb0fbf57e144431beff66bdde7eb811cbb2e3388eeaf26e1b6a03acb4e46b1"
+    },
+    {
+      "fixture": "shader_programs/patch_points_unread.air.ll",
+      "entry": "patch_attribute_alone",
+      "source_sha256": "bdbb2ccd0fe237d41bcdd72b9b3de43a8dd145c15146ef28766735898e8f9074"
+    },
+    {
+      "fixture": "shader_programs/patch_points_unread.ll",
+      "entry": "patch_points_unread_color",
+      "source_sha256": "58cb0fbf57e144431beff66bdde7eb811cbb2e3388eeaf26e1b6a03acb4e46b1"
+    },
+    {
+      "fixture": "shader_programs/patch_points_unread.air.ll",
+      "entry": "patch_points_unread_color",
+      "source_sha256": "bdbb2ccd0fe237d41bcdd72b9b3de43a8dd145c15146ef28766735898e8f9074"
+    },
+    {
+      "fixture": "shader_programs/patch_points_unread.ll",
+      "entry": "patch_size_alone",
+      "source_sha256": "58cb0fbf57e144431beff66bdde7eb811cbb2e3388eeaf26e1b6a03acb4e46b1"
+    },
+    {
+      "fixture": "shader_programs/patch_points_unread.air.ll",
+      "entry": "patch_size_alone",
+      "source_sha256": "bdbb2ccd0fe237d41bcdd72b9b3de43a8dd145c15146ef28766735898e8f9074"
+    },
+    {
+      "fixture": "shader_programs/patch_points_unread.ll",
+      "entry": "patch_input_unread",
+      "source_sha256": "58cb0fbf57e144431beff66bdde7eb811cbb2e3388eeaf26e1b6a03acb4e46b1"
+    },
+    {
+      "fixture": "shader_programs/patch_points_unread.air.ll",
+      "entry": "patch_input_unread",
+      "source_sha256": "bdbb2ccd0fe237d41bcdd72b9b3de43a8dd145c15146ef28766735898e8f9074"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:shader_programs/patch_points_unread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "58cb0fbf57e144431beff66bdde7eb811cbb2e3388eeaf26e1b6a03acb4e46b1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/patch_points_unread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bdbb2ccd0fe237d41bcdd72b9b3de43a8dd145c15146ef28766735898e8f9074"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the patch's own attribute alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7268d56e1620685a0d51efe21d1905016c3ce50e2c88beed0a818e8d3c01b8ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the number of the control points alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e0b3fa79202cebc8d6f3357c7fa4791254de3db3388ebe7d3ff87661b401bbf8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nothing of the stage input",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0152e54c1ba1bc70e4cf15947723610fadb75f2559934661a2ff21429c1a7efb"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library shader_programs/patch_points_unread",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the patch's own attribute alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the number of the control points alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEQANAA4ADwARAA0ADgAPABEADQAOAA8AEQANAA4ADwARAA0ADgAPABEADQAOAA8AEQANAA4ADwARAA0ADgAPABEADQAOAA8AEQANAA4ADwARAA0ADgAPABEADQAOAA8AEQANAA4ADwARAA0ADgAPABEADQAOAA8AEQANAA4ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nothing of the stage input",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADAAOAA0ADwAMAA4ADQAPAAwADgANAA8ADAAOAA0ADwAMAA4ADQAPAAwADgANAA8ADAAOAA0ADwAMAA4ADQAPAAwADgANAA8ADAAOAA0ADwAMAA4ADQAPAAwADgANAA8ADAAOAA0ADwAMAA4ADQAPAAwADgANAA8ADAAOAA0ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

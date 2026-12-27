@@ -342,6 +342,28 @@ fn a_patch_without_a_count_has_the_draw_s() {
     }
 }
 
+/// A function that declares control points and fetches none (the owned fixture
+/// `shader_programs/patch_points_unread`) pulls the patch's attributes alone: Metal's compiler writes
+/// no control-point function for it.
+#[test]
+fn a_patch_that_fetches_no_control_point_pulls_none() {
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/patch_points_unread.ll"));
+    let (with, _) = profiles();
+    for (stem, p) in &with {
+        for (entry, expected) in [
+            ("patch_attribute_alone", vec![5]),
+            ("patch_size_alone", vec![]),
+            ("patch_input_unread", vec![]),
+        ] {
+            let a = compile(&bc, entry, p, Some(projection()))
+                .unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+            let pulled: Vec<u32> = a.interface.io.pulled.iter().map(|x| x.index).collect();
+            assert_eq!(pulled, expected, "{stem}: {entry}");
+            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+        }
+    }
+}
+
 /// An unnormalized 8- or 16-bit integer format is converted into a control point's or a patch
 /// input's `float` attribute, as into a plain vertex function's (an Apple M3 Max answers `UChar4`
 /// 129, 130, 3, 132 as those four floats for each of the three): `tess_triangle_points` with its

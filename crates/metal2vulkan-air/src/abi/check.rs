@@ -209,7 +209,11 @@ fn entry(
         // A post-tessellation vertex function reads its control points through a function.
         for p in &e.params {
             meter.tick(1)?;
-            if let ParamRole::PatchInput(PatchInput::ControlPoints { function, fields }) = &p.role {
+            if let ParamRole::PatchInput(PatchInput::ControlPoints {
+                function: Some(function),
+                fields,
+            }) = &p.role
+            {
                 control_point_function(m, *function, fields.len(), site)?;
             }
         }

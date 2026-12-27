@@ -758,7 +758,7 @@ pub fn select(
         .iter()
         .find_map(|b| match &b.role {
             ParamRole::PatchInput(PatchInput::ControlPoints { function, fields })
-                if b.param == input.raw() && *function == f =>
+                if b.param == input.raw() && *function == Some(f) =>
             {
                 Some(fields.clone())
             }

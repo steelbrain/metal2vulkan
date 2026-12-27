@@ -5822,7 +5822,7 @@ fn control_point_fetches_are_exposed() {
     else {
         panic!("a control-point input: {:?}", abi.entries[0].params);
     };
-    assert_eq!(fetches, vec![*function]);
+    assert_eq!(*function, Some(fetches[0]));
     let ParamRole::PatchInput(PatchInput::ControlPoints { fields, .. }) =
         &abi.entries[0].params[0].role
     else {

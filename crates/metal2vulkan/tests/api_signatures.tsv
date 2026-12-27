@@ -8008,7 +8008,7 @@ variant	metal2vulkan-air::abi::ParamRole::StageIn	StageIn { location: Slot }
 variant	metal2vulkan-air::abi::ParamRole::Texture	Texture(TextureArg)
 variant	metal2vulkan-air::abi::ParamRole::Threadgroup	Threadgroup(BufferArg)
 variant	metal2vulkan-air::abi::ParamRole::VertexInput	VertexInput { location: Slot }
-variant	metal2vulkan-air::abi::PatchInput::ControlPoints	ControlPoints { function: FuncId, fields: Vec<ControlPointField> }
+variant	metal2vulkan-air::abi::PatchInput::ControlPoints	ControlPoints { function: Option<FuncId>, fields: Vec<ControlPointField> }
 variant	metal2vulkan-air::abi::PatchInput::Patch	Patch { location: Slot }
 variant	metal2vulkan-air::abi::PatchKind::Quad	Quad
 variant	metal2vulkan-air::abi::PatchKind::Triangle	Triangle
