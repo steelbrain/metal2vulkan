@@ -2875,15 +2875,18 @@ pub enum RenderPassKind {
     ResolveUsage,
     /// A depth or stencil resolve the device's resolve modes do not offer
     /// (`VkPhysicalDeviceDepthStencilResolveProperties`): a depth attachment's `Min` or `Max`
-    /// filter where `supportedDepthResolveModes` lacks its mode; the stencil filter
-    /// `DepthResolvedSample`, the stencil of the sample the depth resolve keeps, which no Vulkan
-    /// resolve mode is; or the two aspects of one depth-stencil attachment resolving where the
-    /// device pairs no such resolves (`independentResolveNone` for one aspect alone,
+    /// filter where `supportedDepthResolveModes` lacks its mode; or the two aspects of one
+    /// depth-stencil attachment resolving where the device pairs no such resolves (`independentResolveNone` for one aspect alone,
     /// `independentResolve` for two modes; VUID-VkRenderingInfo-pDepthAttachment-06104 and
     /// -06105). Without the attachment feedback loop, whose passes are render pass objects, one
     /// aspect alone is such a pair too where the pass attaches no other
     /// (VUID-VkSubpassDescriptionDepthStencilResolve-pDepthStencilResolveAttachment-03185).
     ResolveFilter,
+    /// The stencil filter `DepthResolvedSample`, the stencil of the sample the depth resolve keeps,
+    /// beside a depth that resolves by `Min` or `Max`, or does not resolve. No Vulkan resolve mode
+    /// is it, and no query says which sample a depth resolve kept. Beside a depth that resolves by
+    /// `Sample0` it is sample 0's stencil, which every device resolves.
+    DepthResolvedSample,
     /// A store action an encoder sets that does not resolve (`setColorStoreAction:atIndex:` and
     /// its depth and stencil siblings), for an attachment whose pass left its store action
     /// `Unknown` with a resolve texture: the rendering began resolving into the texture, as Vulkan

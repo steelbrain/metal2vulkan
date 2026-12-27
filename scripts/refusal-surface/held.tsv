@@ -250,6 +250,7 @@ rt:Gap	RenderPass:SampleCounts	metal	Metal's validation layer refuses attachment
 rt:Gap	RenderPass:Resolve	metal	An M3 Max's validation layer stops a depth and a stencil resolved into two textures (macOS 27.0.1): "the resolve texture for the depth and stencil render pass attachments must be the same depth and stencil texture"
 rt:Gap	RenderPass:ResolveUsage	consumer	Every kind of texture a Metal program makes has the usage or a resolve image; a texture over the consumer's dma-buf has neither
 rt:Gap	RenderPass:ResolveFilter	case depth-samples-from-each-writer-then-used
+rt:Gap	RenderPass:DepthResolvedSample	case resolve-stencil-depth-resolved-sample
 rt:Gap	RenderPass:LateStore	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "Store action for color attachment index 0 must be one of MTLStoreActionMultisampleResolve or MTLStoreActionStoreAndMultisampleResolve"
 rt:Gap	RenderPass:SamplePositions	case depth-resolved-at-custom-positions
 rt:Gap	RenderPass:OpenGlMode	host	Every test machine's driver lists `VK_EXT_depth_clip_control` and reports its feature (RADV, ANV, NVIDIA's, lavapipe, MoltenVK, KosmicKrisp); the runtime's test `a_pass_in_opengl_mode_clips_at_minus_w_through_the_pipeline_its_state_was_made_with` meets the refusal on a device made without the extension

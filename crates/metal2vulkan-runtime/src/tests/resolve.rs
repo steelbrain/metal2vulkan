@@ -11,7 +11,9 @@
 //!   4-sample `Depth32Float` attachment resolves by `Sample0` on every device, and by `Min` and
 //!   `Max` where the device's depth resolve modes have them (else `ResolveFilter`): a pixel half
 //!   covered keeps sample 0's depth, the least or the greatest. A stencil resolve by
-//!   `DepthResolvedSample` is `ResolveFilter`. A pass that resolves nothing walks no resolve as
+//!   `DepthResolvedSample` keeps sample 0's stencil beside a depth that resolves by `Sample0`, and
+//!   is refused by its name beside one that resolves by another filter or does not. A pass that
+//!   resolves nothing walks no resolve as
 //!   its encoder begins and ends, nor at a draw past a read declaration of a texture made for no
 //!   shader reads, which moves from home first (not under unified image layouts, where it is at
 //!   home already and the draw asks nothing); one that resolves walks its resolves.
@@ -127,9 +129,9 @@ pub(crate) mod on_device {
         BlitOption, Buffer, BufferLayout, ClearColor, CullMode, DepthStencilDescriptor, Device,
         Error, Gap, HostBytes, IndexClass, Instance, LoadAction, MemoryClass,
         MultisampleDepthResolveFilter, MultisampleStencilResolveFilter, PixelFormat, PrecisionNote,
-        PrimitiveType, Refusal, Region, RenderPassKind, Resource, ResourceUsage, StorageMode,
-        StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
-        VisibilityResultMode,
+        PrimitiveType, Refusal, Region, RenderPassKind, Resource, ResourceUsage, StencilOperation,
+        StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage, VisibilityResultMode,
     };
     use ash::vk;
 
@@ -637,7 +639,7 @@ pub(crate) mod on_device {
                 println!("{name}: depth resolved by {filter:?}");
             }
 
-            // A stencil resolve by the sample the depth resolve keeps.
+            // A stencil resolve by the sample the depth resolve keeps, with no depth.
             if let Ok(stencil) = four(name, &device, PixelFormat::Stencil8) {
                 let into = target(&device, PixelFormat::Stencil8, TextureUsage::RENDER_TARGET);
                 let mut p = pass(&color, Some(&stencil));
@@ -647,8 +649,91 @@ pub(crate) mod on_device {
                 s.stencil_resolve_filter = MultisampleStencilResolveFilter::DepthResolvedSample;
                 assert_eq!(
                     refused(&device, &p).map(|e| e.to_string()),
-                    Some(gap(RenderPassKind::ResolveFilter).to_string()),
+                    Some(gap(RenderPassKind::DepthResolvedSample).to_string()),
                     "{name}: DepthResolvedSample"
+                );
+            }
+        });
+    }
+
+    /// The stencil of the sample the depth resolve keeps is sample 0's where the depth resolves by
+    /// `Sample0`, whether a draw over the clear leaves the greater stencil or the lesser in samples
+    /// 2 and 3 (conformance recording `resolve-stencil-depth-resolved-sample`). Beside a depth that
+    /// resolves by `Min` or `Max`, or does not resolve, the pass is refused.
+    #[test]
+    fn every_device_resolves_the_stencil_of_the_sample_the_depth_resolve_keeps() {
+        const FORMAT: PixelFormat = PixelFormat::Depth32FloatStencil8;
+        let library = examples();
+        let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        d.raster_sample_count = 4;
+        d.depth_format = Some(FORMAT);
+        d.stencil_format = Some(FORMAT);
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
+            let four_state = state(name, &device, &d);
+            let samples = |format| {
+                four(name, &device, format)
+                    .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"))
+            };
+            let (color, both) = (samples(PixelFormat::RGBA8Unorm), samples(FORMAT));
+            let resolving = |depth: Option<MultisampleDepthResolveFilter>, into: &Texture| {
+                let mut p = pass(&color, None);
+                let z = &mut p.depth_attachment;
+                z.texture = Some(both.clone());
+                z.clear_depth = 1.0;
+                if let Some(filter) = depth {
+                    z.store_action = StoreAction::MultisampleResolve;
+                    z.resolve_texture = Some(into.clone());
+                    z.depth_resolve_filter = filter;
+                }
+                let s = &mut p.stencil_attachment;
+                s.texture = Some(both.clone());
+                (s.load_action, s.clear_stencil) = (LoadAction::Clear, 5);
+                s.store_action = StoreAction::MultisampleResolve;
+                s.resolve_texture = Some(into.clone());
+                s.stencil_resolve_filter = MultisampleStencilResolveFilter::DepthResolvedSample;
+                p
+            };
+            for (operation, drawn_as) in [
+                (StencilOperation::Zero, 0),
+                (StencilOperation::Invert, 0xfa),
+            ] {
+                let mut writes = DepthStencilDescriptor::default();
+                writes.depth_write_enabled = true;
+                for face in [
+                    &mut writes.front_face_stencil,
+                    &mut writes.back_face_stencil,
+                ] {
+                    face.depth_stencil_pass_operation = operation;
+                }
+                let writes = device.new_depth_stencil_state(&writes);
+                let into = target(&device, FORMAT, TextureUsage::RENDER_TARGET);
+                let p = resolving(Some(MultisampleDepthResolveFilter::Sample0), &into);
+                drawn(name, &device, &p, &four_state, Some(&writes));
+                let (depths, stencils) = both_aspects(name, &device, &into);
+                for y in 0..SIDE {
+                    for x in 0..SIDE {
+                        let at = (y * SIDE + x) as usize;
+                        // Samples 2 and 3 alone are drawn on the diagonal.
+                        let want = match coverage(x, y) {
+                            std::cmp::Ordering::Less => (0.0, drawn_as),
+                            _ => (1.0, 5),
+                        };
+                        let got = (depths[at], stencils[at]);
+                        assert_eq!(got, want, "{name}: {operation:?}: ({x}, {y})");
+                    }
+                }
+                println!("{name}: {operation:?}: the stencil of the sample the depth keeps");
+            }
+            let into = target(&device, FORMAT, TextureUsage::RENDER_TARGET);
+            for depth in [
+                None,
+                Some(MultisampleDepthResolveFilter::Min),
+                Some(MultisampleDepthResolveFilter::Max),
+            ] {
+                assert_eq!(
+                    refused(&device, &resolving(depth, &into)).map(|error| error.to_string()),
+                    Some(gap(RenderPassKind::DepthResolvedSample).to_string()),
+                    "{name}: {depth:?}"
                 );
             }
         });

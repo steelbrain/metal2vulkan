@@ -9140,7 +9140,8 @@ cache is answered compile-required on both.
   the device rounds the average, and decodes and encodes an sRGB channel, by its own rules. A
   depth attachment resolves by its `depth_resolve_filter`: `Sample0` by
   `VK_RESOLVE_MODE_SAMPLE_ZERO_BIT`, which Vulkan requires, and `Min` and `Max` by their modes
-  where `supportedDepthResolveModes` has them; a stencil attachment by `Sample0` alone. A depth
+  where `supportedDepthResolveModes` has them; a stencil attachment by `Sample0`, and by
+  `DepthResolvedSample` beside a depth that resolves by `Sample0`, which keeps that sample. A depth
   and a stencil attachment that both resolve resolve into one view, paired as the device's
   `independentResolve` and `independentResolveNone` allow. One that resolves alone into a texture
   of both aspects leaves the other as it was. The resolve texture takes the
@@ -10463,10 +10464,12 @@ cache is answered compile-required on both.
   textures took it for resolves alone, and made none, ran in the same GPU time without it, 0.2%
   apart where its plays spread by 0.3%),
   a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilter`: `Min` or
-  `Max` where `supportedDepthResolveModes` lacks it, the stencil filter `DepthResolvedSample`,
-  which no Vulkan resolve mode is, and two aspects paired where `independentResolve` or
-  `independentResolveNone` does not allow it, which without the attachment feedback loop refuses
-  one aspect alone of a texture of both as well), a store action an encoder sets that does not
+  `Max` where `supportedDepthResolveModes` lacks it, and two aspects paired where
+  `independentResolve` or `independentResolveNone` does not allow it, which without the attachment feedback loop refuses
+  one aspect alone of a texture of both as well), the stencil filter `DepthResolvedSample` beside a
+  depth that resolves by `Min` or `Max` (`DepthResolvedSample`: no Vulkan resolve mode is it and no
+  query says which sample the depth kept; a report that names a program that resolves so opens it),
+  a store action an encoder sets that does not
   resolve an attachment whose pass left it `Unknown` with a resolve texture (`LateStore`: the
   rendering began resolving, as Vulkan fixes the resolve as it begins), a 1D texture's
   attachment, a 3D texture's depth or stencil attachment (`TextureType`), the
