@@ -1682,14 +1682,10 @@ pub enum DriverBug {
     /// host's, where the driver compresses nothing. No read of that form was measured on an
     /// affected driver.
     OpaqueSurfaceCompression,
-    /// ARM's proprietary Mali driver (`VK_DRIVER_ID_ARM_PROPRIETARY`), every version:
-    /// `VK_EXT_shader_tile_image`'s `OpColorAttachmentReadEXT` silently corrupts colour reads when
-    /// used across multiple attachment formats, both through a shared `VkPipelineCache` and with
-    /// `VK_NULL_HANDLE` once earlier pipelines and images are destroyed. Measured on a Mali-G720
-    /// MC7 at v1.r49p1 (`0x0c401000`); every other version is unmeasured and no fixed driver is
-    /// known. There [`Capabilities::tile_image_color_read`] is false and device creation enables
-    /// neither [`TILE_IMAGE_EXTENSIONS`] nor `shaderTileImageColorReadAccess`, so attachment reads
-    /// stay on the feedback loop.
+    /// ARM's own driver for its Mali GPUs (`VK_DRIVER_ID_ARM_PROPRIETARY`), every version: a colour
+    /// read of `VK_EXT_shader_tile_image` gives wrong colours without an error (the crate's README
+    /// holds the measurement). There [`Capabilities::tile_image_color_read`] is false, and
+    /// attachments are read through the feedback loop.
     ShaderTileImageColorRead,
     /// NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`), from 580: over a large buffer (48 MiB
     /// where it was reported, and none at 16), a buffer and a linear image of the same device-local

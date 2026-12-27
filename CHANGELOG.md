@@ -37,8 +37,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   own input attachments.
   On affected Qualcomm drivers, single-sample passes keep colour input attachments in
   use through a second subpass so that reads under small scissors see earlier writes.
-  On ARM's proprietary Mali driver, coherent `VK_EXT_shader_tile_image` colour reads stay disabled
-  so attachment reads use the feedback loop instead of hitting cross-format corruption.
+  On ARM's own driver for its Mali GPUs, attachments are read through the feedback loop and not as
+  tile images, whose reads give wrong colours there.
   Drivers that drop a drawless resolve use an explicit image resolve for loaded colours
   where the images support it.
   A `BGRA10_XR` attachment can blend in the fragment function when dual-source blending

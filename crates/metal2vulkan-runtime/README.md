@@ -12166,12 +12166,15 @@ of them, without the loop, or matching that row enables neither and reads as abo
 chooses anything: every such read notes its helper invocations alike, and a multisampled read is
 per sample.
 
-The row (`src/driver_bugs.rs`) holds ARM's proprietary Mali driver (`VK_DRIVER_ID_ARM_PROPRIETARY`)
-at every version. Measured on a Mali-G720 MC7 (MediaTek Dimensity 8400-Ultra, Android 17) at
-v1.r49p1 (`0x0c401000`), `OpColorAttachmentReadEXT` silently corrupted colour reads across multiple
-attachment formats both with a shared `VkPipelineCache` and with `VK_NULL_HANDLE` once earlier
-pipelines and images were destroyed. Other versions are unmeasured and no fixed driver is known;
-Mesa's PanVK has an ID of its own and no row. `floor::Capabilities::driver_bugs` names the row.
+The row (`src/driver_bugs.rs`) holds ARM's own driver for its Mali GPUs, whose tile-image reads
+give wrong colours without an error. On a Mali-G720 MC7 at v1.r49p1 (`0x0c401000`), one fragment
+function, which adds a colour to the one it reads, drew into targets of four formats one after
+another, and the last two came out wrong: with one pipeline cache an `R32_SFLOAT` target held 1 for
+3 and an `RGBA16_SFLOAT` one (1, 2.47, 3, 4.5) for (3, 6, 9, 12), and with none, each format's
+pipeline and image destroyed before the next, 2 and zeros
+([issue 105](https://github.com/steelbrain/metal2vulkan/issues/105)). Every other version is
+unmeasured and no fixed one is known, so the row holds every version. Mesa's PanVK, which drives the
+same GPUs, has an ID of its own and no row.
 
 | Tile-image query | Structure | Used for |
 |---|---|---|

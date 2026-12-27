@@ -355,19 +355,11 @@ const ROWS: &[Row] = rows! {
         repro: "https://github.com/steelbrain/metal2vulkan/pull/127#issuecomment-7959594511",
         dies: "each_row_applies_to_its_own_driver_alone",
     },
-    // ARM's proprietary Mali driver: `VK_EXT_shader_tile_image`'s `OpColorAttachmentReadEXT`
-    // silently corrupts colour reads when used sequentially across multiple attachment formats
-    // (`BGRA8_UNORM`, `R8_UNORM`, `R32_SFLOAT`, `RGBA16_SFLOAT`), with zero Vulkan errors.
-    // Measured on a Mali-G720 MC7 (MediaTek Dimensity 8400-Ultra, Android 17) at v1.r49p1
-    // (`0x0c401000`): reusing the same fragment SPIR-V with a shared `VkPipelineCache` returned
-    // wrong format reads (`R32F` 1.00 for 3.00, `RGBA16F` (1.00, 2.47, 3.00, 4.50) for
-    // (3, 6, 9, 12)), and passing `VK_NULL_HANDLE` while destroying each prior format's pipeline
-    // and image still returned wrong values (`R32F` 2.00, `RGBA16F` (0, 0, 0, 0)). Every other
-    // version is unmeasured and no fixed driver is known, so the range covers the whole of the
-    // driver, as a missed version silently corrupts rendering while disabling the path keeps the
-    // attachment feedback loop. Mesa's PanVK, which drives the same GPUs, has an ID of its own
-    // and no row. There `floor::Capabilities::tile_image_color_read` is false and device creation
-    // enables neither `VK_EXT_shader_tile_image` nor `shaderTileImageColorReadAccess`.
+    // ARM's own driver for its Mali GPUs: a read of a tile image (`OpColorAttachmentReadEXT`) gives
+    // wrong colours once one fragment function has drawn into targets of several formats (the
+    // runtime's README, under the tile images of its floor, holds what was measured and where). The
+    // range is the whole of the driver, as no fixed one is known: a missed version draws wrong
+    // colours, where the row costs a barrier for each such read.
     DriverBug {
         bug: DriverBug::ShaderTileImageColorRead,
         driver: vk::DriverId::ARM_PROPRIETARY,
