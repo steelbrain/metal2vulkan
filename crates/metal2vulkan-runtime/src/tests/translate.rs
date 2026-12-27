@@ -3501,6 +3501,9 @@ attributes #1 = { convergent nounwind willreturn }
             .find(|(name, _)| *name == wanted)
             .expect("the first process's device");
         let device = on_directory(name, physical, &dir);
+        // What is made before the cache thread takes the first process's part up again goes with the
+        // empty part it replaces, and nothing of it is written.
+        within("the seed", || device.core().caches.is_seeded());
         let counters = device.counters();
         let first = state(name, &device, &tiled);
         let metrics = counters.metrics();
