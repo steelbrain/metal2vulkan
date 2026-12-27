@@ -23,7 +23,7 @@ use crate::memory::{self, BlockId, BlockMappings, Memory, MemoryClass, Pool};
 use crate::own_buffer::OwnBuffer;
 use crate::pass::ResolveModes;
 use crate::pipeline::{PUSH_STAGES, VOTE_BYTES};
-use crate::places::Places;
+use crate::places::{Fits, Places};
 use crate::positions::SamplePosition;
 use crate::reaper::{self, Job, Reaper};
 use crate::record::Recorders;
@@ -2611,7 +2611,17 @@ impl Core {
         len: u64,
         site: Site,
     ) -> Result<Memory, Error> {
-        self.pool.take(self, class, len, self.max_block_len, site)
+        self.pool
+            .take(self, class, len, self.max_block_len, site, None)
+    }
+
+    /// A texture block of `len` bytes, a Private block, with a place for an image that asks for
+    /// `fits` ([`Pool::take`]).
+    ///
+    /// Err: as [`take_memory`](Self::take_memory).
+    pub(crate) fn take_texture_block(&self, len: u64, fits: Fits) -> Result<Memory, Error> {
+        let (class, site) = (MemoryClass::Private, Site::TextureBlock);
+        (self.pool).take(self, class, len, self.max_block_len, site, Some(fits))
     }
 
     /// A block the consumer holds a handle of. Err: [`Error::NoSuchBlock`].

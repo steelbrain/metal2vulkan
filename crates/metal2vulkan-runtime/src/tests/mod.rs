@@ -322,6 +322,8 @@ mod staging;
 pub(crate) mod stands;
 mod state_answers;
 mod stencil_export;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod stencil_over_freed;
 mod storage_alias;
 mod storage_element;
 mod storage_levels;

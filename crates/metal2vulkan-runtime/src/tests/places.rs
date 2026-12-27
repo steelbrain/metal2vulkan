@@ -10,7 +10,8 @@
 //! while another came to serve its place, by a place freed there or by another thread's take, goes
 //! back to the pool, so no block is held once every place is freed. No image starts in the 256
 //! bytes another ends in, in a block or by a heap's answers, and a small image's copy leaves what
-//! is written behind it.
+//! is written behind it. Images of depth and stencil formats lie at a block's end, all else at its
+//! start, and no byte of an allocation that held one kind ever holds the other.
 
 use crate::places::Ranges;
 
@@ -45,6 +46,35 @@ fn ranges_take_the_first_aligned_room_and_join_as_places_are_freed() {
     assert_eq!(ranges.take(1, 1), None, "a full block");
     ranges.give(0, 1024);
     assert_eq!(ranges.free(), &[(0, 1024)]);
+}
+
+#[test]
+fn ranges_take_the_last_aligned_room_past_a_limit() {
+    let mut ranges = Ranges::new(1024);
+    assert_eq!(ranges.take_last(100, 1, 0), Some(924));
+    assert_eq!(ranges.take_last(10, 64, 0), Some(896), "aligned");
+    assert_eq!(ranges.free(), &[(0, 896), (906, 924)]);
+    assert_eq!(ranges.take_last(18, 2, 0), Some(906), "the last room");
+    assert_eq!(
+        ranges.take_last(100, 64, 769),
+        None,
+        "768 is below the limit"
+    );
+    assert_eq!(ranges.take_last(100, 64, 768), Some(768));
+    ranges.give(906, 18);
+    assert_eq!(
+        ranges.take_last(20, 1, 868),
+        Some(876),
+        "past a room too short"
+    );
+    assert_eq!(
+        ranges.take_last(1, 1, 924),
+        None,
+        "nothing free past the limit"
+    );
+    assert_eq!(ranges.take_last(2000, 1, 0), None, "longer than the block");
+    assert_eq!(ranges.take_below(769, 1, 768), None, "past the limit");
+    assert_eq!(ranges.take_below(768, 1, 768), Some(0), "up to the limit");
 }
 
 /// A long run of places of many lengths and alignments, freed out of order, against the
@@ -94,9 +124,9 @@ fn ranges_under_load_never_overlap_and_end_whole() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::counters::Site;
-    use crate::memory::{GateAt, IDLE_AGE_NANOS, IDLE_EVENTS};
-    use crate::places::IMAGE_UNIT;
+    use crate::counters::{Counters, Site};
+    use crate::memory::{GateAt, Memory, Pool, IDLE_AGE_NANOS, IDLE_EVENTS};
+    use crate::places::{Fits, Place, Places, IMAGE_UNIT};
     use crate::tests::blit::on_device::pattern;
     use crate::tests::command::on_device::{
         each_device, idle_clock_held, pass_events, ran, stocked, within, PATIENCE,
@@ -109,9 +139,184 @@ mod on_device {
         BufferLayout, Device, DeviceOptions, Gauges, IndexClass, MemoryClass, PixelFormat,
         StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
+    use std::collections::{BTreeMap, BTreeSet};
     use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
+
+    /// What an image of a colour format asks for, of `len` bytes.
+    fn color(len: u64) -> Fits {
+        Fits {
+            len,
+            align: 1 << 16,
+            depth_stencil: false,
+        }
+    }
+
+    /// No byte of an allocation that held a depth or stencil image ever holds an image of a colour
+    /// format or a block that is no texture block, nor the other way about, and no two things alive
+    /// share one: 60,000 random takes and frees of the three in a pool with no device
+    /// (`Pool::stock_for_test`), each byte's holders kept for the run by the 256 bytes. Images are
+    /// of 256 bytes to 24 MiB, at alignments up to 128 KiB. Every take lands or finds no room, a unit
+    /// that emptied is taken again by either kind, and both kinds come to lie in one unit.
+    #[test]
+    fn no_byte_of_an_allocation_ever_holds_both_kinds() {
+        const CELL: u64 = 256;
+        const UNIT: u64 = 16 << 20;
+        /// What was taken, to give back.
+        enum Held {
+            Image(Place),
+            Block(Memory),
+        }
+        let counters = Counters::new();
+        let pool = Pool::new(None, counters.clone(), 1, 16);
+        pool.stock_for_test(MemoryClass::Private, 12, false);
+        let places = Places::new();
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = move |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % below
+        };
+        // By allocation, what each 256 bytes ever held (1 the start's kind, 2 the end's), and
+        // whether something alive holds them.
+        let mut cells: BTreeMap<u64, Vec<(u8, bool)>> = BTreeMap::new();
+        let mut alive: Vec<(Held, u64, std::ops::Range<usize>)> = Vec::new();
+        let (mut placed, mut full, mut again) = ([0; 3], [0; 3], [0; 3]);
+        for step in 0..60_000 {
+            // Fuller and emptier by turns, so units empty and are taken again.
+            let most = if step / 500 % 2 == 0 { 60 } else { 4 };
+            if alive.len() as u64 > next(most) {
+                let (held, allocation, range) =
+                    alive.swap_remove(next(alive.len() as u64) as usize);
+                for cell in &mut cells.get_mut(&allocation).expect("its cells")[range] {
+                    cell.1 = false;
+                }
+                match held {
+                    Held::Image(place) => places.release_to(&counters, &pool, place),
+                    Held::Block(memory) => pool.give_back(memory),
+                }
+                continue;
+            }
+            // Half of them small, some of about a unit.
+            let longest = 1 << (8 + next(17));
+            let len = 1 + next(longest);
+            let kind = next(5).min(2) as usize;
+            let fits = Fits {
+                len,
+                align: 1 << next(18),
+                depth_stencil: kind == 2,
+            };
+            let took = match kind {
+                0 => (pool.land_for_test(MemoryClass::Private, len, None)).map(|memory| {
+                    let info = memory.info();
+                    let (at, len) = (info.offset, memory.len);
+                    (Held::Block(memory), info.allocation.get(), at, len)
+                }),
+                _ => places
+                    .place_by(&counters, &pool, fits, |len, fits| {
+                        (pool.land_for_test(MemoryClass::Private, len, Some(fits)))
+                            .ok_or_else(crate::Error::out_of_device_memory)
+                    })
+                    .ok()
+                    .map(|(place, memory)| {
+                        let at = memory.info().offset + place.offset;
+                        assert_eq!(at % fits.align, 0, "step {step}: {fits:?} at {at}");
+                        let allocation = memory.info().allocation.get();
+                        (Held::Image(place), allocation, at, len)
+                    }),
+            };
+            let Some((held, allocation, at, len)) = took else {
+                full[kind] += 1;
+                continue;
+            };
+            placed[kind] += 1;
+            let range = (at / CELL) as usize..(at + len).div_ceil(CELL) as usize;
+            let cells = (cells.entry(allocation))
+                .or_insert_with(|| vec![(0, false); (UNIT / CELL) as usize]);
+            let side = if kind == 2 { 2 } else { 1 };
+            assert!(at + len <= UNIT, "step {step}: {len} bytes at {at}");
+            for (index, cell) in cells[range.clone()].iter_mut().enumerate() {
+                assert!(
+                    !cell.1,
+                    "step {step}: {len} bytes at {at}: cell {index} is held"
+                );
+                assert_eq!(
+                    cell.0 & !side,
+                    0,
+                    "step {step}: {len} bytes at {at}: the other's {index}"
+                );
+                again[kind] += u64::from(index == 0 && cell.0 != 0);
+                *cell = (side, true);
+            }
+            alive.push((held, allocation, range));
+        }
+        let both = (cells.values())
+            .filter(|cells| {
+                [1, 2]
+                    .iter()
+                    .all(|side| cells.iter().any(|cell| cell.0 == *side))
+            })
+            .count();
+        println!("places: a pool with no device: blocks, colour and depth or stencil images placed {placed:?}, on bytes of their kind {again:?}, no room {full:?}; units that held both kinds {both}");
+        assert!(
+            placed.iter().all(|&placed| placed > 500),
+            "{placed:?} placed"
+        );
+        assert!(
+            again.iter().all(|&again| again > 100),
+            "{again:?} placed again"
+        );
+        assert!(both > 1, "{both} units held both kinds");
+    }
+
+    /// Which idle unit a class keeps in reserve, in a pool with no device: the last that never held a
+    /// depth or stencil image. Where none is so but one spilled out of device-local memory, a
+    /// device-local one all the same; and the spilled one for a call short of memory.
+    #[test]
+    fn the_reserve_never_held_a_stencil_and_is_device_local_where_one_is() {
+        const UNIT: u64 = 16 << 20;
+        let class = MemoryClass::Private;
+        // An image of `len` bytes in the first idle unit with room, and freed: that unit.
+        let held = |pool: &Pool, len: u64, depth_stencil: bool| {
+            let fits = Fits {
+                depth_stencil,
+                ..color(len)
+            };
+            let memory = pool.land_for_test(class, UNIT, Some(fits));
+            let mut memory = memory.expect("a unit with room");
+            memory
+                .sides
+                .note(fits, if depth_stencil { UNIT - len } else { 0 });
+            let allocation = memory.info().allocation;
+            pool.give_back(memory);
+            allocation
+        };
+        let pool = Pool::new(None, Counters::new(), 1, 16);
+        pool.stock_for_test(class, 1, false);
+        let first = held(&pool, UNIT, false);
+        assert!(pool.stocked(class), "a colour image was in it");
+        assert_eq!(pool.weighed_for_test(class, false), (None, UNIT));
+        pool.stock_for_test(class, 1, false);
+        let second = held(&pool, UNIT / 2, true);
+        assert_ne!(second, first, "no room left for it in the first");
+        assert!(pool.stocked(class));
+        let weighed = pool.weighed_for_test(class, false);
+        assert_eq!(weighed, (Some(second), UNIT), "the first in reserve");
+
+        let pool = Pool::new(None, Counters::new(), 1, 16);
+        pool.stock_for_test(class, 1, false);
+        let local = held(&pool, 256, true);
+        assert!(!pool.stocked(class), "a stencil image was in it");
+        let alone = pool.weighed_for_test(class, false);
+        assert_eq!(alone, (None, UNIT), "kept while no other is idle");
+        pool.stock_for_test(class, 1, true);
+        let (spilled, reserve) = pool.weighed_for_test(class, false);
+        assert!(spilled.is_some_and(|spilled| spilled != local) && reserve == UNIT);
+        let weighed = pool.weighed_for_test(class, true);
+        assert_eq!(weighed, (Some(local), UNIT), "short of device memory");
+    }
 
     #[test]
     fn every_device_places_textures_in_blocks() {
@@ -543,9 +748,10 @@ mod on_device {
     /// A small image and what lies behind it keep their own bytes: one command buffer copies a
     /// buffer into each slice of a small 2D texture, then into the slices of a 1D array texture
     /// placed next in the same block, whose alignment is a few bytes on a device that lays it out
-    /// in rows, and the 1D array reads back whole. Every image starts at a multiple of 256 bytes
-    /// and past the 256 the one before it ends in, and a heap's answer for each has such a size
-    /// ([`IMAGE_UNIT`]).
+    /// in rows, and the 1D array reads back whole. Behind a depth or a stencil texture, which a block
+    /// takes in from its end, lies a stencil array of one row placed before it. Every image starts at a
+    /// multiple of 256 bytes and past the 256 the one before it ends in, and a heap's answer for each
+    /// has such a size ([`IMAGE_UNIT`]).
     #[test]
     fn every_device_keeps_what_is_written_behind_a_small_image() {
         const WIDTH: u32 = 64;
@@ -589,7 +795,7 @@ mod on_device {
                 (layout, at)
             };
             let row = u64::from(WIDTH) * 4;
-            let rows = of(
+            let colors = of(
                 TextureType::Type1DArray,
                 Format::RGBA8Unorm,
                 WIDTH,
@@ -597,6 +803,8 @@ mod on_device {
                 SLICES,
                 read,
             );
+            // The same bytes a row.
+            let stencils = of(array, Format::Stencil8, WIDTH * 4, 1, SLICES, target);
             let want = pattern((row * u64::from(SLICES)) as usize, 0x80);
             for (d, texel) in small {
                 let case = format!("{name}: behind {:?} {:?}", d.texture_type, d.pixel_format);
@@ -604,7 +812,15 @@ mod on_device {
                     (device.new_texture_for_views(d))
                         .unwrap_or_else(|error| panic!("{case}: {error}"))
                 };
-                let (first, behind) = (texture(&d), texture(&rows));
+                let ends = matches!(d.pixel_format, Format::Depth32Float | Format::Stencil8);
+                let rows = if ends { stencils } else { colors };
+                let (first, behind) = match ends {
+                    true => {
+                        let behind = texture(&rows);
+                        (texture(&d), behind)
+                    }
+                    false => (texture(&d), texture(&rows)),
+                };
                 let place = |texture: &Texture| {
                     TextureObject::place(texture)
                         .unwrap_or_else(|| panic!("{case}: an image of no place"))
@@ -632,7 +848,8 @@ mod on_device {
                     copy(&first, slice, len - texels, row, [d.width, d.height, 1]);
                 }
                 for slice in 0..SLICES {
-                    copy(&behind, slice, u64::from(slice) * row, row, [WIDTH, 1, 1]);
+                    let size = [rows.width, 1, 1];
+                    copy(&behind, slice, u64::from(slice) * row, row, size);
                 }
                 encoder.end_encoding();
                 ran(&case, &command_buffer);
@@ -641,7 +858,7 @@ mod on_device {
                 let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
                 for slice in 0..SLICES {
                     let (layout, at) = place_of(slice, u64::from(slice) * row, row);
-                    let size = [WIDTH, 1, 1];
+                    let size = [rows.width, 1, 1];
                     (encoder.copy_from_texture_to_buffer(&behind, at, size, &source, layout))
                         .unwrap_or_else(|error| panic!("{case}: out of slice {slice}: {error}"));
                 }
@@ -651,10 +868,13 @@ mod on_device {
                 let read = &bytes_of(&source)[..want.len()];
                 let lost: Vec<usize> = (0..want.len()).filter(|&i| read[i] != want[i]).collect();
                 println!(
-                    "{case}: {size} bytes at {at}, the 1D array at {behind_at}, bytes lost {}",
+                    "{case}: {size} bytes at {at}, the array behind at {behind_at}, bytes lost {}",
                     lost.len()
                 );
-                assert_eq!(lost, [0; 0], "{case}: the bytes lost, of the 1D array's");
+                assert_eq!(
+                    lost, [0; 0],
+                    "{case}: the bytes lost, of the array's behind"
+                );
 
                 let fits = [&d, &rows].map(|d| {
                     (device.heap_texture_size_and_align(d))
@@ -664,11 +884,15 @@ mod on_device {
                     fits.iter().all(|fit| fit.size.is_multiple_of(IMAGE_UNIT)),
                     "{case}: a heap's answers {fits:?}"
                 );
-                assert_eq!(
-                    behind_at,
-                    (at + size).next_multiple_of(fits[1].align.max(IMAGE_UNIT)),
-                    "{case}: the first room past {size} bytes at {at}"
-                );
+                let (align, room) = match ends {
+                    true => (fits[0].align, at + size.next_multiple_of(IMAGE_UNIT)),
+                    false => (fits[1].align, at + size),
+                };
+                let align = align.max(IMAGE_UNIT);
+                match ends {
+                    true => assert!(room <= behind_at && behind_at - room < align),
+                    false => assert_eq!(behind_at, room.next_multiple_of(align)),
+                }
                 drop((first, behind));
                 within("the textures freed", || {
                     device.counters().gauges().textures == 0
@@ -693,7 +917,7 @@ mod on_device {
             let core = device.core();
             let _stocked = stocked(core);
             let half = || {
-                (core.places.place(core, unit / 2, 1 << 16))
+                (core.places.place(core, color(unit / 2)))
                     .unwrap_or_else(|error| panic!("{name}: a place of half a block: {error}"))
                     .0
             };
@@ -741,7 +965,7 @@ mod on_device {
             let taken = (core.take_memory(MemoryClass::Private, unit, Site::PrivateTake))
                 .unwrap_or_else(|error| panic!("{name}: the free unit: {error}"));
             let place = || {
-                (core.places.place(core, unit / 16, 1 << 16))
+                (core.places.place(core, color(unit / 16)))
                     .unwrap_or_else(|error| panic!("{name}: a place: {error}"))
                     .0
             };
@@ -771,6 +995,104 @@ mod on_device {
             println!("places: {name}: both places freed, texture blocks and bytes held {held:?}");
             assert_eq!(held, (0, 0), "{name}: held with no place");
         }
+    }
+
+    /// No byte that held a depth or stencil image then holds a colour image or a block the consumer
+    /// took, nor the other way about, on every device: such images one after another, each freed
+    /// before the next is made, some longer than a block. A small image of each kind lies in one
+    /// texture block, at its two ends, so the pool holds no more after the last round than after the
+    /// first, and what is idle goes once passed over, the class's one spare unit left.
+    #[test]
+    fn every_device_places_depth_and_stencil_images_apart_from_what_others_held() {
+        each_device(|name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let clock = stocked(core).clock;
+            let base = counters.gauges().blocks;
+            let image = |format, side: u32| {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, side, side);
+                d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                d.storage_mode = StorageMode::Private;
+                (device.new_texture_for_views(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?} {side}: {error}"))
+            };
+            let freed = || {
+                within("the images freed", || {
+                    counters.gauges().textures == 0 && core.places.blocks() == 0
+                });
+            };
+            const LONG: u32 = 2900;
+            // Whether each is of a depth or stencil format, its format and its side.
+            let images = [
+                (true, PixelFormat::Stencil8, 96),
+                (false, PixelFormat::RGBA8Unorm, 36),
+                (true, PixelFormat::Stencil8, 40),
+                (false, PixelFormat::R8Unorm, 256),
+                (true, PixelFormat::Depth32Float, 128),
+                (true, PixelFormat::Depth32FloatStencil8, 64),
+                (false, PixelFormat::RGBA8Unorm, LONG),
+                (true, PixelFormat::Depth32Float, LONG),
+                (false, PixelFormat::RGBA8Unorm, LONG),
+            ];
+            // By allocation, the ranges each kind held, the start's kind first.
+            let mut held: BTreeMap<u64, [BTreeSet<(u64, u64)>; 2]> = BTreeMap::new();
+            let mut hold = |depth_stencil: bool, allocation: u64, at: u64, len: u64| {
+                let [others, own] = match (held.entry(allocation).or_default(), depth_stencil) {
+                    ([low, high], true) => [low, high],
+                    ([low, high], false) => [high, low],
+                };
+                for &(start, end) in &*others {
+                    assert!(
+                        at + len <= start || end <= at,
+                        "{name}: {len} bytes at {at} on the other kind's {start}..{end}"
+                    );
+                }
+                own.insert((at, at + len));
+            };
+            let mut after = Vec::new();
+            let mut placed = 0;
+            for _ in 0..4 {
+                for (depth_stencil, format, side) in images {
+                    let texture = image(format, side);
+                    if let Some((allocation, at)) = texture.placed_memory() {
+                        hold(depth_stencil, allocation.get(), at, placed_len(&texture));
+                        placed += 1;
+                    }
+                    drop(texture);
+                    freed();
+                    let block = (device.take_block(MemoryClass::Private, 1))
+                        .unwrap_or_else(|error| panic!("{name}: a block: {error}"));
+                    hold(false, block.allocation.get(), block.offset, block.len);
+                    drop(block);
+                }
+                within("the next unit", || core.pool.stocked(MemoryClass::Private));
+                after.push(counters.gauges().blocks);
+            }
+            // Both at once: one block for the two.
+            let both = [
+                image(PixelFormat::Stencil8, 40),
+                image(PixelFormat::RGBA8Unorm, 36),
+            ];
+            let blocks = both.each_ref().map(|texture| texture.place());
+            if let [Some((stencil, low)), Some((color, high))] = blocks {
+                assert_eq!(stencil, color, "{name}: a texture block each");
+                assert!(
+                    low > high,
+                    "{name}: the stencil at {low}, the colour at {high}"
+                );
+            }
+            drop(both);
+            freed();
+            println!("places: {name}: {placed} images placed in {} allocations, {base} then {after:?} held", held.len());
+            assert!(placed > 0, "{name}: no image placed");
+            assert_eq!(after[0], after[3], "{name}: allocations held, by round");
+            within("the next unit", || core.pool.stocked(MemoryClass::Private));
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
+            within("the idle allocations freed", || {
+                counters.gauges().blocks == base
+            });
+        });
     }
 
     /// An idle device gives back all its Private memory after the release of all it held, with no

@@ -2850,8 +2850,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   so no image starts in the 256 bytes another ends in: Mesa's ANV (26.2.6, on an Iris Xe) keeps a
   compressed image's compression data right after its texels, answers a size that ends with it, and
   the GPU writes that data by the whole 64-byte line, over what a neighbour wrote to the rest of the
-  line. A texture block holds images alone, and a heap's answers round the same way (below). So a
-  texture makes no allocation of its own. It has one only where the device requires one
+  line. A texture block holds images alone, and a heap's answers round the same way (below). An image
+  of a depth or stencil format takes the last room of a texture block and one of a colour format the
+  first, and in an allocation of the pool no byte that held an image of the first kind ever holds
+  anything else, nor the other way about, until the allocation is freed: so no depth or stencil
+  image lies where a freed colour image or buffer lay (the known gaps say what a driver does there).
+  Where the two kinds have used up an allocation between them, an image takes another one. This does
+  not reach the images a consumer places in a heap, whose bytes it chooses (Known gaps of textures).
+  So a texture makes no allocation of its own. It has one only where the device requires one
   for it (`requiresDedicatedAllocation`; preferring one is no reason), where the blocks' memory
   type does not serve it, or where device-local memory has no texture block left. A place is free
   again once the image is freed, and a texture block that empties goes back to the pool, whose
@@ -3772,6 +3778,19 @@ same colour with the larger mantissas.
   - a blit between two two-plane YCbCr textures of a region that covers a part of a chroma pair's
     texels (`Gap::TextureBytes`);
   - the levels of an `RGB10A8_2P_XR10` texture (`Gap::MipmapFilter`; `texture-levels-of-two-planes`).
+- NVIDIA's driver (620.85.02, on an RTX 2080) leaves values no command wrote (128, 130 and 132) in a
+  stencil image whose pass only clears it, where it lies on the bytes of a freed colour image of
+  storage usage whose channels a clear or a draw set to 1. Measured with `S8_UINT` images of 36 to
+  1,024 texels a side after `R8_UNORM`, `R8G8_UNORM`, `R8G8B8A8_UNORM` or `B8G8R8A8_UNORM`, in
+  programs of their own that wait for the queue after each: nearly every time, with every stage and
+  access in the barriers too, and never where the colour image has no storage usage, holds another
+  value or lies elsewhere, right beside the stencil among it (0 of 1,280 cases, none of its bytes
+  between), or where the last image is first written by a copy. `D32_SFLOAT`, `D32_SFLOAT_S8_UINT`
+  and `D16_UNORM` showed none, nor did an RTX 5080 (615.71.09), an RX 7900 XTX, a Radeon 780M or an
+  Iris Xe. The runtime places images of every depth and stencil format on no byte that held anything
+  else in its allocations (Textures). It places nothing in a heap: a depth or stencil texture there
+  lies where the consumer puts it, on what lay there before. Bytes a depth or stencil texture held in
+  a heap count as the other kind's once the heap is gone.
 - Intel's driver for Windows copies part of a multisample stencil between two images
   (`vkCmdCopyImage`, on a UHD Graphics 630 at 101.2140: half its texels at 2 samples, a sixteenth at
   16), which a save and a restore of such a texture's contents pass through. So there

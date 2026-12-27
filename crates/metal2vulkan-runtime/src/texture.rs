@@ -61,7 +61,7 @@ use crate::made::Made;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own, Took};
 use crate::over::{Reached, Span};
 use crate::pass::moved;
-use crate::places::{Place, IMAGE_UNIT};
+use crate::places::{Fits, Place, IMAGE_UNIT};
 use crate::reaper::{Free, Job};
 use crate::replaces::{Names, Replace};
 use crate::shadow::{self, Area};
@@ -7964,9 +7964,15 @@ impl Parts {
         // does not require an allocation of its own for it (preferring one is no reason): one of
         // its own length where it is longer than a block.
         let placed = !own && bits & (1 << core.memory_type(MemoryClass::Private)) != 0;
+        let fits = Fits {
+            len: requirements.size,
+            align: requirements.alignment,
+            depth_stencil: (plan.aspects)
+                .intersects(vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL),
+        };
         // Where the device-local memory has no texture block left, memory of its own.
         let pooled = match placed && matches!(bind, Bind::Pooled) {
-            true => match (core.places).place(core, requirements.size, requirements.alignment) {
+            true => match core.places.place(core, fits) {
                 Ok(found) => Some(found),
                 Err(error) if error.is_out_of_device_memory() => None,
                 Err(error) => return Err(error.into()),

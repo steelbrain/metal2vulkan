@@ -65,6 +65,7 @@
 
 use crate::memory::{GateAt, Internal, Loose, Pool, IDLE_AGE_NANOS, QUIET_NANOS};
 use crate::own_buffer::{OwnBuffer, OwnKind};
+use crate::places::Fits;
 use crate::submit_calls::SubmitCalls;
 use crate::tests::command::on_device::{
     each_device, fill, finished, stocked, within, Arena, Stocked, PATIENCE,
@@ -1155,7 +1156,12 @@ fn at_miss(class: MemoryClass, site: crate::counters::Site, len: u64, stop: bool
         let core = device.core();
         let pool = &core.pool;
         let _stocked = stocked(core);
-        let take = || pool.take(core, class, len, u64::MAX, site);
+        let image = matches!(site, crate::counters::Site::TextureBlock).then_some(Fits {
+            len,
+            align: 1 << 16,
+            depth_stencil: false,
+        });
+        let take = || pool.take(core, class, len, u64::MAX, site, image);
         let first = take().expect("the block to give back");
         let before = device.counters().metrics();
         let (arrived, at_gate) = mpsc::channel();

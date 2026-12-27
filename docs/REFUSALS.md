@@ -663,7 +663,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Limit::LevelElements`: `crates/metal2vulkan-runtime/src/arrays.rs (place_levels)`; `crates/metal2vulkan-runtime/src/texture.rs (level_run)`
 - `rt:Limit::OverlappingCopy`: `crates/metal2vulkan-runtime/src/blit.rs (buffer_to_buffer)`
 - `rt:Limit::MemoryAllocations`: `crates/metal2vulkan-runtime/src/memory.rs (allocate)`; `crates/metal2vulkan-runtime/src/texture.rs (explicit_import)`; `crates/metal2vulkan-runtime/src/texture.rs (transient_oom)`
-- `rt:Limit::HostMemory`: `crates/metal2vulkan-runtime/src/memory.rs (ahead)`; `crates/metal2vulkan-runtime/src/memory.rs (charge_host)`; `crates/metal2vulkan-runtime/src/places.rs (place)`
+- `rt:Limit::HostMemory`: `crates/metal2vulkan-runtime/src/memory.rs (ahead)`; `crates/metal2vulkan-runtime/src/memory.rs (charge_host)`; `crates/metal2vulkan-runtime/src/places.rs (place_by)`
 - `rt:Limit::AllocationNotMapped`: `crates/metal2vulkan-runtime/src/memory.rs (own)`; `crates/metal2vulkan-runtime/src/memory.rs (take_replayed)`
 - `rt:Limit::AllocationAddress`: `crates/metal2vulkan-runtime/src/memory.rs (make_allocation)`
 - `rt:Limit::NoImport`: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_form, 2 sites)`; `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_texture)`; `crates/metal2vulkan-runtime/src/d3d11.rs (import_d3d11_surface)`; `crates/metal2vulkan-runtime/src/import.rs (host_import)`; `crates/metal2vulkan-runtime/src/import.rs (import_bound)`; `crates/metal2vulkan-runtime/src/import.rs (import_dma_buf)`; `crates/metal2vulkan-runtime/src/import.rs (import_dma_bufs)`; `crates/metal2vulkan-runtime/src/import.rs (import_dma_bufs_replayed)`; `crates/metal2vulkan-runtime/src/import.rs (move_blocks)`

@@ -3036,9 +3036,11 @@ mod on_device {
         let mut per_pair = Vec::new();
         for count in [16, 256, 1_024] {
             let pool = Pool::new(None, Counters::new(), 1, 16);
-            pool.stock_for_test(MemoryClass::Private, count);
-            let take =
-                || (pool.land_for_test(MemoryClass::Private, 64 << 10)).expect("a take that lands");
+            pool.stock_for_test(MemoryClass::Private, count, false);
+            let take = || {
+                (pool.land_for_test(MemoryClass::Private, 64 << 10, None))
+                    .expect("a take that lands")
+            };
             // One pair first, so the counted ones find the pool's vectors grown.
             pool.give_back(take());
             let ((), counted) = (counter.measure(|| {

@@ -12,7 +12,7 @@ use crate::error::{Error, Limit, Refusal, Unreplayable};
 use crate::fault::RangeKind;
 use crate::floor;
 use crate::own_buffer::OwnBuffer;
-use crate::places::Ranges;
+use crate::places::{Fits, Ranges, Sides};
 use crate::reaching::{Reaching, Wait};
 use crate::reaper::{Free, Job};
 use crate::submit_calls::SubmitCalls;
@@ -600,6 +600,9 @@ pub(crate) struct Memory {
     device_local: bool,
     /// A Private block in another memory type than the Private one, which was out of memory.
     spilled: bool,
+    /// A texture block's: how far images of each kind ever reached into its allocation, which it
+    /// fills, moved by its places ([`crate::places`]) and handed back with it.
+    pub(crate) sides: Sides,
     /// An import's block ([`import`]) or an export's ([`export`]): an allocation of its own,
     /// which no pool holds and which is freed once the block is given back.
     pub(crate) own: Option<Own>,
@@ -698,6 +701,7 @@ impl Memory {
             mapping: None,
             device_local: core.device_local & (1 << index) != 0,
             spilled: false,
+            sides: Sides::new(len),
             own: Some(own),
         }
     }
@@ -1092,6 +1096,10 @@ struct Allocation {
     charged: u64,
     /// Bytes no block holds.
     free: Ranges,
+    /// How far images of depth and stencil formats, and all else, ever reached into it, which each
+    /// take of the Private class keeps to. A texture block out carries them on
+    /// ([`Memory::sides`]).
+    sides: Sides,
     /// Its blocks handed out and not yet given back to the pool.
     live: usize,
     /// Their bytes.
@@ -1129,10 +1137,35 @@ impl Allocation {
         self.len <= ALLOCATION_LEN
     }
 
-    /// Whether a take of `len` bytes may land in it: a unit allocation for any take, a long one
-    /// for a take of exactly its length.
-    fn serves(&self, len: u64) -> bool {
-        !self.retiring && (self.unit() || self.len == len)
+    /// The offset of the free range `want` takes in it, where it may land in it: in a unit
+    /// allocation any take, in a long one a take of exactly its length; and a texture block only
+    /// where the image it is taken for has its place on its kind's side, and any other block only
+    /// before every byte a depth or stencil image ever held ([`Sides`]).
+    fn take(&mut self, want: Want) -> Option<u64> {
+        let Want { len, align, image } = want;
+        if self.retiring || !(self.unit() || self.len == len) {
+            return None;
+        }
+        if let Some(fits) = image {
+            return (self.sides.hold(self.len, fits)).then(|| self.free.take(len, align))?;
+        }
+        let base = self.free.take_below(len, align, self.sides.high())?;
+        self.held(base + len);
+        Some(base)
+    }
+
+    /// Notes that a block that is no texture block holds bytes up to `end`. The Shared class holds no
+    /// image, so none keeps to a side there.
+    fn held(&mut self, end: u64) {
+        if self.class == MemoryClass::Private {
+            self.sides.reach(end);
+        }
+    }
+
+    /// Whether it is a unit, not retiring, that no block holds and that never held a depth or stencil
+    /// image, so any other take of up to a unit may land in it ([`Sides::open`]).
+    fn spare(&self) -> bool {
+        self.unit() && !self.retiring && self.live == 0 && self.sides.open(self.len)
     }
 
     /// One more block of it out, of `len` bytes, a texture block where `texture`: a block that
@@ -1143,6 +1176,15 @@ impl Allocation {
         self.texture |= texture;
         self.ahead = false;
     }
+}
+
+/// What a take asks for, shaped ([`Pool::shape`]): its length and alignment, and, for a texture block,
+/// the image it is taken for.
+#[derive(Clone, Copy)]
+struct Want {
+    len: u64,
+    align: u64,
+    image: Option<Fits>,
 }
 
 /// What one allocation adds to its class's gauges ([`State::moved`]): its bytes where it is idle;
@@ -1792,6 +1834,7 @@ struct Carve {
     mapping: Option<Mapping>,
     device_local: bool,
     spilled: bool,
+    sides: Sides,
 }
 
 impl Carve {
@@ -1809,6 +1852,7 @@ impl Carve {
             mapping: self.mapping,
             device_local: self.device_local,
             spilled: self.spilled,
+            sides: self.sides,
             own: None,
         }
     }
@@ -2459,7 +2503,9 @@ impl Pool {
     /// length; with no Vulkan call. Where none fits, a range of the unit the block-maker thread
     /// is making ([`await_unit`](Self::await_unit)); else a range of an allocation made here, of
     /// [`ALLOCATION_LEN`] or the block's length where that is longer, which the consumer's
-    /// [`BlockMappings::map`] maps first, counted at `site`. A block's bytes are undefined.
+    /// [`BlockMappings::map`] maps first, counted at `site`. A block's bytes are undefined. `image` is
+    /// the image a texture block is taken for: the block's allocation has a place for it on its
+    /// kind's side ([`Sides`]).
     ///
     /// Err: [`Limit::BlockLen`] past the device's longest allocation or buffer;
     /// what [`make_allocation`] returns, [`Limit::AllocationAddress`] among
@@ -2472,22 +2518,24 @@ impl Pool {
         len: u64,
         max: u64,
         site: Site,
+        image: Option<Fits>,
     ) -> Result<Memory, Error> {
         let started = crate::host_time();
         let (len, align) = self.shape(len, max)?;
-        let missed = match self.land(class, len, align, site, started)? {
+        let want = Want { len, align, image };
+        let missed = match self.land(class, want, site, started)? {
             Ok(memory) => return Ok(memory),
             Err(missed) => missed,
         };
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.meet(|at| matches!(at, GateAt::Miss));
         let Missed { block, owed } = missed;
-        if let Some(memory) = self.await_unit(core, class, (len, align), missed, site, started)? {
+        if let Some(memory) = self.await_unit(core, class, want, missed, site, started)? {
             return Ok(memory);
         }
         // An allocation made wakes the block-maker thread as it joins the pool. One that was not
         // leaves the thread the look this take owed it.
-        let memory = (self.own(core, class, (len, align), block, site)).inspect_err(|_| {
+        let memory = (self.own(core, class, want, block, site)).inspect_err(|_| {
             if owed {
                 self.wake(&mut self.lock());
             }
@@ -2504,16 +2552,15 @@ impl Pool {
         memory
     }
 
-    /// The part of [`take`](Self::take) that needs no device: a block of `len` bytes at a multiple
-    /// of `align`, shaped, landed in the first free range that fits; else, where none does, what the
-    /// rest of the take needs of it.
+    /// The part of [`take`](Self::take) that needs no device: the block `want` asks for, landed in
+    /// the first free range that fits; else, where none does, what the rest of the take needs of
+    /// it.
     ///
     /// Err: [`Error::Quiesced`] once the pool is stopped.
     fn land(
         &self,
         class: MemoryClass,
-        len: u64,
-        align: u64,
+        want: Want,
         site: Site,
         started: u64,
     ) -> Result<Result<Memory, Missed>, Error> {
@@ -2538,11 +2585,10 @@ impl Pool {
         // The block-maker thread looks where a failed class tries again, the events reached the
         // count the thread waits for, or the device was quiet.
         let owed = cleared || due || quiet;
-        let texture = matches!(site, Site::TextureBlock);
-        let Some(fit) = state.fit(class, len, align, texture) else {
+        let Some(fit) = state.fit(class, want) else {
             return Ok(Err(Missed { block: id, owed }));
         };
-        let block = self.landed(state, class, fit, (id, len), site, owed);
+        let block = self.landed(state, class, fit, (id, want.len), site, owed);
         Ok(Ok(self.took(class, block, started, false)))
     }
 
@@ -2595,12 +2641,12 @@ impl Pool {
         &self,
         core: &Core,
         class: MemoryClass,
-        (len, align): (u64, u64),
+        want: Want,
         missed: Missed,
         site: Site,
         started: u64,
     ) -> Result<Option<Memory>, Error> {
-        let texture = matches!(site, Site::TextureBlock);
+        let len = want.len;
         let waits = len <= ALLOCATION_LEN && !on_maker();
         let mut waited = None;
         let mut state = self.lock();
@@ -2608,7 +2654,7 @@ impl Pool {
             if state.stop {
                 break Err(Error::Quiesced);
             }
-            if let Some(fit) = state.fit(class, len, align, texture) {
+            if let Some(fit) = state.fit(class, want) {
                 break Ok(Some(fit));
             }
             if !waits || !state.makes(class) {
@@ -2639,24 +2685,53 @@ impl Pool {
     }
 
     /// For the instruction budget's tests: a take of `len` bytes of `class` that lands in the
-    /// allocations the pool holds ([`land`](Self::land)), with no device; `None` where none fits.
+    /// allocations the pool holds ([`land`](Self::land)), a texture block for `image`, with no
+    /// device; `None` where none fits.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn land_for_test(&self, class: MemoryClass, len: u64) -> Option<Memory> {
+    pub(crate) fn land_for_test(
+        &self,
+        class: MemoryClass,
+        len: u64,
+        image: Option<Fits>,
+    ) -> Option<Memory> {
         let (len, align) = self.shape(len, u64::MAX).ok()?;
-        let site = match class {
-            MemoryClass::Shared => Site::SharedTake,
-            MemoryClass::Private => Site::PrivateTake,
+        let site = match (class, image) {
+            (MemoryClass::Shared, _) => Site::SharedTake,
+            (MemoryClass::Private, None) => Site::PrivateTake,
+            (MemoryClass::Private, Some(_)) => Site::TextureBlock,
         };
-        self.land(class, len, align, site, crate::host_time())
-            .ok()?
-            .ok()
+        let want = Want { len, align, image };
+        self.land(class, want, site, crate::host_time()).ok()?.ok()
     }
 
-    /// For the instruction budget's tests: `count` idle unit allocations of `class`, of
-    /// [`ALLOCATION_LEN`] each, made up of handles no Vulkan call is given: a pool that holds them
-    /// is never given a device, and its takes land in them ([`land_for_test`](Self::land_for_test)).
+    /// For the tests: the oldest idle allocation of `class` the idle rule weighs, and how many bytes
+    /// it keeps in reserve, in a pass for a call short of memory where `short`.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn stock_for_test(&self, class: MemoryClass, count: u64) {
+    pub(crate) fn weighed_for_test(
+        &self,
+        class: MemoryClass,
+        short: bool,
+    ) -> (Option<AllocationId>, u64) {
+        let state = self.lock();
+        let pass = if short {
+            Pass::Short
+        } else {
+            Pass::At(self.stamp())
+        };
+        let (oldest, reserve) = state.aging(class, pass);
+        let named = |(_, memory)| {
+            (state.allocations[class.index()].iter())
+                .find(|allocation| allocation.memory == memory)
+                .map(|allocation| allocation.id)
+        };
+        (oldest.and_then(named), reserve)
+    }
+
+    /// For the tests: `count` idle unit allocations of `class`, of [`ALLOCATION_LEN`] each, spilled
+    /// ones where `spilled`, made up of handles no Vulkan call is given: a pool that holds them is
+    /// never given a device, and its takes land in them ([`land_for_test`](Self::land_for_test)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn stock_for_test(&self, class: MemoryClass, count: u64, spilled: bool) {
         use ash::vk::Handle;
         let mut state = self.lock();
         for _ in 0..count {
@@ -2670,10 +2745,11 @@ impl Pool {
                 opaque: Opaque::default(),
                 len: ALLOCATION_LEN,
                 mapping: None,
-                device_local: true,
-                spilled: false,
+                device_local: !spilled,
+                spilled,
                 charged: 0,
                 free: Ranges::new(ALLOCATION_LEN),
+                sides: Sides::new(ALLOCATION_LEN),
                 live: 0,
                 placed: 0,
                 texture: false,
@@ -2687,18 +2763,19 @@ impl Pool {
         }
     }
 
-    /// Makes the block `id` of `len` bytes at a multiple of `align` at the start of an allocation of
-    /// its own, of [`ALLOCATION_LEN`] or `len` where that is longer, whose rest later takes share,
-    /// counted at `site`; the consumer maps the allocation first.
+    /// Makes the block `id` that `want` asks for at the start of an allocation of its own, of
+    /// [`ALLOCATION_LEN`] or `len` where that is longer, whose rest later takes share, counted at
+    /// `site`; the consumer maps the allocation first.
     fn own(
         &self,
         core: &Core,
         class: MemoryClass,
-        (len, align): (u64, u64),
+        want: Want,
         id: BlockId,
         site: Site,
     ) -> Result<Memory, Error> {
         let started = crate::host_time();
+        let len = want.len;
         let number = allocation_number(&mut self.lock());
         let length = len.max(ALLOCATION_LEN);
         let mut allocation = make_allocation(core, class, length, Some(site), number, None)?;
@@ -2714,9 +2791,9 @@ impl Pool {
             free_allocation(core, allocation);
             return Err(Error::Limit(Limit::AllocationNotMapped { class, len }));
         }
-        let base = allocation.free.take(len, align).unwrap_or(0);
+        let base = allocation.take(want).unwrap_or(0);
         let memory = allocation.carve(base).block(id, class, len);
-        allocation.place(len, matches!(site, Site::TextureBlock));
+        allocation.place(len, want.image.is_some());
         let mut state = self.lock();
         state.push(allocation);
         self.wake(&mut state);
@@ -3090,6 +3167,7 @@ impl Pool {
             "a block inside an allocation whose bytes are all free"
         );
         let memory = allocation.carve(offset).block(id, class, len);
+        allocation.held(offset + len);
         allocation.place(len, false);
         self.lock().push(allocation);
         Ok(self.took(class, memory, started, true))
@@ -3109,6 +3187,9 @@ impl Pool {
         let moved = (state.find(class, memory.memory)).map(|allocation| {
             let out = Share::of(allocation);
             allocation.free.give(memory.base, memory.len);
+            if allocation.texture {
+                allocation.sides = memory.sides;
+            }
             allocation.live -= 1;
             allocation.placed -= memory.len;
             if allocation.live == 0 {
@@ -3327,20 +3408,21 @@ impl State {
     }
 
     /// Whether the class holds a wholly free unit: a unit allocation of [`ALLOCATION_LEN`], not
-    /// retiring, that no block holds, so a take of up to a whole unit has a free range with no
-    /// Vulkan call. The block-maker thread makes the class's next allocation while it holds none
-    /// ([`run`]), and the idle rule keeps the last such unit in the order made, the reserve
-    /// ([`aging`](Self::aging)): once the class's other idle allocations are due ([`idle_due`]),
-    /// it holds that one wholly free unit and no other, and so it does through a quiet second
+    /// retiring, that no block holds and that never held a depth or stencil image
+    /// ([`Allocation::spare`]), so any other take of up to a whole unit has a free range with no
+    /// Vulkan call. An idle unit that did hold one serves the takes that fit it and is weighed as
+    /// any idle allocation. The block-maker thread makes the class's next allocation while it holds
+    /// none ([`run`]), and the idle rule keeps the last such unit in the order made, the reserve
+    /// ([`aging`](Self::aging)): once the class's other idle allocations are due ([`idle_due`]), it
+    /// holds that one wholly free unit and no other, and so it does through a quiet second
     /// ([`QUIET_NANOS`]) while it holds a block; a class that holds no block holds none once the
     /// device is quiet, until the device's next event. The trade: a small take that breaks the
     /// class's last whole unit sets off an allocation beside the consumer's next calls, where a
     /// rule on the class's free bytes would wait until they ran low; in return a take of up to a
-    /// unit, the 16 MiB ones among them, lands in memory made ahead once the block-maker thread
-    /// has made it, the take that ends a quiet second among them.
+    /// unit, the 16 MiB ones among them, lands in memory made ahead once the block-maker thread has
+    /// made it, the take that ends a quiet second among them.
     fn whole(&self, class: MemoryClass) -> bool {
-        (self.allocations[class.index()].iter())
-            .any(|allocation| allocation.unit() && !allocation.retiring && allocation.live == 0)
+        (self.allocations[class.index()].iter()).any(Allocation::spare)
     }
 
     /// Whether the block-maker thread is making a unit of `class`, or is about to begin a pass,
@@ -3378,23 +3460,18 @@ impl State {
         (self.allocations[class.index()].iter_mut()).find(|allocation| allocation.memory == memory)
     }
 
-    /// Reserves `len` bytes at a multiple of `align` in the class's allocations that serve a take
-    /// of `len` ([`Allocation::serves`]), counting a block live there, a texture block where
-    /// `texture`: the first such free range, in the order the allocations were made. With the
-    /// range, when the allocation became idle where it was, whether it is a long allocation, and
-    /// whether it is the first take to land in a unit the block-maker thread made ahead
-    /// ([`Allocation::ahead`]).
-    fn fit(&mut self, class: MemoryClass, len: u64, align: u64, texture: bool) -> Option<Fit> {
+    /// Reserves what `want` asks for in the class's allocations, counting a block live there: the
+    /// first free range that fits ([`Allocation::take`]), in the order the allocations were made.
+    /// With the range, when the allocation became idle where it was, whether it is a long
+    /// allocation, and whether it is the first take to land in a unit the block-maker thread made
+    /// ahead ([`Allocation::ahead`]).
+    fn fit(&mut self, class: MemoryClass, want: Want) -> Option<Fit> {
         let (allocation, base) = (self.allocations[class.index()].iter_mut())
-            .filter(|allocation| allocation.serves(len))
-            .find_map(|allocation| {
-                let base = allocation.free.take(len, align)?;
-                Some((allocation, base))
-            })?;
+            .find_map(|allocation| allocation.take(want).map(|base| (allocation, base)))?;
         let out = Share::of(allocation);
         let idle_since = (allocation.live == 0).then_some(allocation.idle_since);
         let (long, ahead) = (!allocation.unit(), allocation.ahead);
-        allocation.place(len, texture);
+        allocation.place(want.len, want.image.is_some());
         allocation.reused |= long;
         let (carve, in_) = (allocation.carve(base), Share::of(allocation));
         self.moved(class, out, in_);
@@ -3405,6 +3482,10 @@ impl State {
     /// device address `address`, counting a block live there; `None`, changing nothing, where the
     /// class holds no such allocation or the range is not free in it. A retiring allocation serves
     /// no take.
+    ///
+    /// The address alone decides, so the block may lie where a depth or stencil image lay, where the
+    /// device placed an allocation of its own at the address a capture of an earlier device names:
+    /// this take keeps to no side ([`Sides`]).
     fn take_at(
         &mut self,
         class: MemoryClass,
@@ -3419,6 +3500,7 @@ impl State {
             return None;
         }
         let out = Share::of(allocation);
+        allocation.held(offset + len);
         allocation.place(len, false);
         // A long allocation holds one block, so a free one held another before.
         allocation.reused |= !allocation.unit();
@@ -3427,10 +3509,11 @@ impl State {
         Some(carve)
     }
 
-    /// The oldest idle allocation the idle rule weighs, as when it became idle and its memory,
-    /// and the bytes of the class's reserve. The last idle unit allocation, of
-    /// [`ALLOCATION_LEN`], in the order the allocations were made is the reserve, the class's
-    /// wholly free unit ([`whole`](Self::whole)): while the device is in use the rule neither
+    /// The oldest idle allocation the idle rule weighs, as when it became idle and its memory, and
+    /// the bytes of the class's reserve. The last idle unit allocation, of [`ALLOCATION_LEN`], in
+    /// the order the allocations were made is the reserve, the class's wholly free unit
+    /// ([`whole`](Self::whole)); where no device-local unit is one, as each that is idle held a
+    /// depth or stencil image, the last of those: while the device is in use the rule neither
     /// weighs nor frees it. Takes land in the first allocation with room, so the last is the one
     /// they reach last, and a class whose takes come and go within a unit's bytes keeps its reserve
     /// with no allocation made or freed. A long allocation, which a take longer than the unit made
@@ -3448,7 +3531,12 @@ impl State {
             .filter(|allocation| allocation.live == 0 && !allocation.retiring);
         let in_use = self.shares[index].in_use > 0;
         let mut units = idle.clone().filter(|allocation| allocation.unit());
-        let own = (units.clone()).rfind(|allocation| !allocation.spilled || pass == Pass::Short);
+        let last = |open: bool| {
+            (units.clone())
+                .filter(|allocation| !open || allocation.spare())
+                .rfind(|allocation| !allocation.spilled || pass == Pass::Short)
+        };
+        let own = last(true).or_else(|| last(false));
         let reserve = (own.or_else(|| units.next_back())).filter(|_| pass != Pass::Quiet || in_use);
         let oldest = idle
             .filter(|allocation| reserve.is_none_or(|reserve| reserve.memory != allocation.memory))
@@ -3515,6 +3603,7 @@ impl Allocation {
                 .map(|mapping| Mapping(unsafe { mapping.at(base) })),
             device_local: self.device_local,
             spilled: self.spilled,
+            sides: self.sides,
         }
     }
 
@@ -4550,6 +4639,7 @@ fn make_allocation(
         spilled: took.spilled,
         charged: took.charged,
         free: Ranges::new(len),
+        sides: Sides::new(len),
         live: 0,
         placed: 0,
         texture: false,
