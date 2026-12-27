@@ -208,6 +208,15 @@
 //! the other queue's runs once, so no gap time is negative. The matrix records the gaps with a run
 //! of the other queue's and the counts, and judges them by nothing. The row's check is that every
 //! command buffer completes, each waiter after its signaller.
+//! `sparse_commits` records when the handlers of one small command buffer at a time run, at a pace
+//! of 60 and of 120 a second: from its commit to its scheduled handler (`at_60_scheduled_p50`,
+//! `at_60_scheduled_p90`, `at_120_scheduled_p50`, `at_120_scheduled_p90`) and from its GPU end to its
+//! completed handler (`at_60_done_p50`, `at_60_done_p90`, `at_120_done_p50`, `at_120_done_p90`); and
+//! from the commit to the scheduled handler of one committed while a completed handler of its own
+//! queue stays 4 or 12 ms (`own_4_scheduled_p50`, `own_4_scheduled_p90`, `own_12_scheduled_p50`,
+//! `own_12_scheduled_p90`), or one of another queue does (`other_4_scheduled_p50`,
+//! `other_4_scheduled_p90`, `other_12_scheduled_p50`, `other_12_scheduled_p90`). Its check is that
+//! every handler runs.
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
 //! in each iteration, 1,200 or more, and record no time: they print the device's gauges, read
 //! once it settled and went quiet, its idle memory freed but what the quiet keeps while it holds a

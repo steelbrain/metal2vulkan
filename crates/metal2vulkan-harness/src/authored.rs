@@ -437,6 +437,15 @@ pub enum OwnRow {
     /// command buffers held for room (`Metrics::held_for_room`). Every command buffer is to complete, and
     /// each of B's to end after its signaller, or the row fails.
     TwoQueues,
+    /// One small command buffer at a time at a display's pace, so each finds the runtime's threads
+    /// asleep, as a desktop at rest under a moving pointer does: 300 command buffers, one fill of
+    /// 4 MiB each, one every 16.7 ms, then 300, one every 8.3 ms, each committed once the one before
+    /// it completed. Its times, in microseconds at p50 and p90, are from the commit to the scheduled
+    /// handler and from the GPU end to the completed handler at each pace; and, 60 times each, from
+    /// the commit to the scheduled handler of a command buffer committed 1 ms into a completed
+    /// handler that stays 4 ms, or 12 ms, of its own queue's or of another's. Every handler is to
+    /// run within ten seconds, or the row fails.
+    SparseCommits,
     /// The kinds a long-running VM makes and releases all day, made and released together in each
     /// iteration, 1,200 or more: a host memory import with a buffer over it, an exported block with a
     /// buffer over it, a video surface of each decoder route the device exports (a dma-buf at the
@@ -475,7 +484,7 @@ pub enum OwnRow {
 }
 
 /// The rows of one runtime's own.
-pub const OWN_ROWS: [Own; 9] = [
+pub const OWN_ROWS: [Own; 10] = [
     Own {
         name: "idle_frees",
         row: OwnRow::IdleFrees,
@@ -503,6 +512,10 @@ pub const OWN_ROWS: [Own; 9] = [
     Own {
         name: "two_queues",
         row: OwnRow::TwoQueues,
+    },
+    Own {
+        name: "sparse_commits",
+        row: OwnRow::SparseCommits,
     },
     Own {
         name: "churn_all_day",

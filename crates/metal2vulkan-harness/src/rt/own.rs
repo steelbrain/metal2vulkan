@@ -54,7 +54,7 @@
 //! and its count. A gap whose recorded times cross, A's next start placed before its last end, is
 //! in neither kind and has a count of its own.
 
-use super::{churn, error};
+use super::{churn, error, sparse};
 use crate::authored::OwnRow;
 use crate::run::OwnReport;
 use crate::Result;
@@ -188,6 +188,7 @@ pub(super) fn run(physical: &rt::PhysicalDevice, row: OwnRow) -> Result<OwnRepor
         OwnRow::ExportSubmitCost => export_submit_cost(&device),
         OwnRow::ReleasesUnderWork => releases_under_work(&device),
         OwnRow::TwoQueues => two_queues(&device),
+        OwnRow::SparseCommits => sparse::sparse_commits(&device),
         OwnRow::ChurnAllDay => churn::all_day(&device),
         OwnRow::ChurnRest => churn::rest(&device),
     }?;
@@ -575,7 +576,7 @@ fn two_queue_part(
 }
 
 /// Encodes into `command_buffer` `fills` fills of `buffer`'s first `len` bytes.
-fn fill(
+pub(super) fn fill(
     command_buffer: &rt::CommandBuffer,
     buffer: &rt::Buffer,
     len: u64,

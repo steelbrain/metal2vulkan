@@ -29,6 +29,7 @@
 
 mod churn;
 mod own;
+mod sparse;
 
 #[cfg(test)]
 pub(crate) use own::{
