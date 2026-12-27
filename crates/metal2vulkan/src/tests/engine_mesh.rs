@@ -4,6 +4,7 @@
 //! and fragment functions the Metal probes ran; `engine/mesh_gated` and
 //! `engine/mesh_amplified` what Apple's VFX particle meshes declare (members and an
 //! amplification id under function constants, a primitive's render target slice and viewport);
+//! `engine/mesh_bools` `bool` data of a vertex and of a primitive;
 //! `engine/mesh_simd` object and mesh functions of SIMD-group and quad-group operations; and
 //! `mesh_memory/mesh_memory` a mesh function whose outputs fill the device's output memory.
 //! Each mesh function that lowers compiles, on every committed profile whose device lists
@@ -1209,4 +1210,41 @@ fn a_mesh_pipeline_made_for_commands_reads_them_in_their_records() {
         }
     }
     assert!(compiled > 0, "no committed profile lists the extension");
+}
+
+/// A mesh function's `bool` data, of a vertex and of a primitive and of one to three lanes
+/// (`engine/mesh_bools`), leaves as a `uint` of 0 or 1 a lane: each user output has the type of the
+/// fragment function's input of its key, as a vertex function's does.
+#[test]
+fn a_mesh_function_s_bools_are_the_fragment_function_s_inputs() {
+    use crate::pipeline::stage_io::{IoRole, IoVariable};
+    use crate::pipeline::testing::link_and_validate;
+    use std::collections::BTreeMap;
+    let bc = engine_fixture("mesh_bools");
+    let types = |io: &[IoVariable]| -> BTreeMap<_, _> {
+        (io.iter())
+            .filter_map(|v| match &v.role {
+                IoRole::Varying { user, .. } | IoRole::PrimitiveVarying { user } => {
+                    Some((user.0.clone(), v.ty))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let mut checked = 0;
+    for (stem, p) in threadgroup_profiles().expect("committed profiles") {
+        if !lists_mesh_shader(&stem) {
+            continue;
+        }
+        let [mesh, fragment] = ["mesh_bools", "mesh_bools_fragment"].map(|entry| {
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
+            a
+        });
+        let written = types(&mesh.interface.io.outputs);
+        assert_eq!(written.len(), 6, "{stem}");
+        assert_eq!(written, types(&fragment.interface.io.inputs), "{stem}");
+        checked += 1;
+    }
+    assert!(checked > 0, "no committed profile compiled them");
 }

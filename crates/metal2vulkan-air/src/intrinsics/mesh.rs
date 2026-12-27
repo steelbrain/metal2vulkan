@@ -18,7 +18,8 @@ pub enum Mesh {
     PointSize,
     /// `air.set_clip_distance_mesh`: `void (mesh, i32 index, i32 vertex, float)`.
     ClipDistance,
-    /// `air.set_vertex_data_mesh.<T>`: `void (mesh, i32 slot, i32 vertex, T)`.
+    /// `air.set_vertex_data_mesh.<T>`: `void (mesh, i32 slot, i32 vertex, T)`, `T` a number or
+    /// an `i1` of one to four lanes.
     VertexData(NumTy),
     /// `air.set_index_mesh`: `void (mesh, i32 index, i8)`.
     Index,
@@ -56,7 +57,7 @@ impl Mesh {
                 let ty = NumTy::parse(ty)?;
                 let data = matches!(
                     ty.elem,
-                    Elem::F16 | Elem::F32 | Elem::I8 | Elem::I16 | Elem::I32
+                    Elem::F16 | Elem::F32 | Elem::I1 | Elem::I8 | Elem::I16 | Elem::I32
                 ) && matches!(ty.lanes, 1..=4);
                 let index = ty.lanes == 1 && matches!(ty.elem, Elem::I8 | Elem::I16 | Elem::I32);
                 match stem {

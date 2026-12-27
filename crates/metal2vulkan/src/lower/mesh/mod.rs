@@ -112,6 +112,7 @@ use crate::device::DeviceProfile;
 use crate::error::{
     Capability, Error, Feature, LowerFamily, PartialThreadgroupsCause, Unsupported,
 };
+use crate::lower::arith::{ops, Form, Held};
 use crate::lower::dispatch::KernelBuiltin;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
@@ -302,6 +303,8 @@ pub enum MeshStrategy {
     /// vertex or primitive data, culled, primitive id): the output's index in
     /// [`MeshPlan::outputs`].
     Element { output: usize },
+    /// A `bool` of a vertex's or a primitive's data, of `lanes` lanes, held as `uint`s of 0 or 1.
+    Bool { output: usize, lanes: u8 },
     /// `set_point_size` of a point mesh with a [`MeshPlan::point_clip`]: the vertex's size
     /// (`output`) and its element `index` of the clip distances (`clip`), which drops a point whose
     /// size is not greater than 0.
@@ -337,6 +340,7 @@ impl FamilyStrategy for MeshStrategy {
         Cow::Borrowed(match self {
             MeshStrategy::Grid => "mesh.grid",
             MeshStrategy::Element { .. } => "mesh.element",
+            MeshStrategy::Bool { .. } => "mesh.bool",
             MeshStrategy::PointSize { .. } => "mesh.point_size",
             MeshStrategy::ClipDistance { .. } => "mesh.clip_distance",
             MeshStrategy::TargetIndex { .. } => "mesh.target_index",
@@ -353,6 +357,8 @@ impl FamilyStrategy for MeshStrategy {
             MeshStrategy::GatedOff | MeshStrategy::Unread => 0,
             MeshStrategy::Grid | MeshStrategy::Count => 8,
             MeshStrategy::Element { .. } => 32,
+            // The element's store and the select of its value.
+            MeshStrategy::Bool { .. } => 40,
             // Two element stores and the select of the distance.
             MeshStrategy::PointSize { .. } => 80,
             MeshStrategy::ClipDistance { .. } => 40,
@@ -687,12 +693,14 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
 }
 
 /// The element of a user output of `ty`, a 32-bit interface value: floats held as `float`
-/// (narrow ones widened), integers as `uint` (narrow ones zero-extended), as a vertex function's
+/// (narrow ones widened), integers as `uint` (narrow ones zero-extended, a `bool` 0 or 1), as a
+/// vertex function's
 /// varyings are.
 fn data_element(ty: NumTy) -> Result<(Element, IoType), Error> {
     let (numeric, bits) = match ty.elem {
         Elem::F16 => (IoNumeric::Float, 16),
         Elem::F32 => (IoNumeric::Float, 32),
+        Elem::I1 => (IoNumeric::Uint, 1),
         Elem::I8 => (IoNumeric::Uint, 8),
         Elem::I16 => (IoNumeric::Uint, 16),
         Elem::I32 => (IoNumeric::Uint, 32),
@@ -984,6 +992,10 @@ pub fn select(cx: &mut SelectCx<'_>, _at: InstId, inst: &Inst) -> Result<MeshStr
                 &out.vertex
             };
             match data_output(cx, fields, slot, *ty, per_primitive)? {
+                Some(output) if ty.elem == Elem::I1 => MeshStrategy::Bool {
+                    output,
+                    lanes: u8::try_from(ty.lanes).map_err(|_| not_lowered())?,
+                },
                 Some(output) => MeshStrategy::Element { output },
                 None => MeshStrategy::GatedOff,
             }
@@ -1294,6 +1306,21 @@ pub fn emit(
                 }
                 _ => value,
             };
+            store_output(cx, fb, output, at, None, value)
+        }
+        MeshStrategy::Bool { output, lanes } => {
+            let at = arg(cx, fb, args, 2)?;
+            let value = arg(cx, fb, args, 3)?;
+            let form = Form {
+                held: Held::Int {
+                    bits: 32,
+                    container: 32,
+                },
+                lanes,
+            };
+            let one = ops::splat(fb, form, 1)?;
+            let zero = ops::splat(fb, form, 0)?;
+            let value = fb.select(value, one, zero)?;
             store_output(cx, fb, output, at, None, value)
         }
         MeshStrategy::PointSize {

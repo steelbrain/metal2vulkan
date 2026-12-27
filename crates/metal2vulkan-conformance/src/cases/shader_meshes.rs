@@ -9,6 +9,7 @@
 //! | [`AMPLIFIED`] | `[[amplification_id]]` and `[[amplification_count]]` of a draw of one view, and whether Metal makes the state for two |
 //! | [`LAYERED`] | a primitive's `[[render_target_array_index]]` and `[[viewport_array_index]]` |
 //! | [`TYPED`] | vertex and primitive data of one to four lanes of numbers of 16 and of 32 bits, and a slice and a viewport named by `uchar`s |
+//! | [`BOOLS`] | vertex and primitive data of `bool`s of one to three lanes |
 //! | [`SIMD`] | each thread's sum, prefix sum, ballot and shuffles over its simdgroup and its quads |
 //! | [`SIZES`] | the width an object function and the height and level count a mesh function ask of a texture, another's and the pass's own attachment |
 //! | [`PROVOKING`] | the flat inputs and the heaviest barycentric weight of a mesh's shuffled triangles and lines, by `setProvokingVertexMode:` |
@@ -38,6 +39,7 @@ pub const GATED: &str = "shader-mesh-gated-members";
 pub const AMPLIFIED: &str = "shader-mesh-amplification-inputs";
 pub const LAYERED: &str = "shader-mesh-slices-and-viewports";
 pub const TYPED: &str = "shader-mesh-output-types";
+pub const BOOLS: &str = "shader-mesh-bools";
 pub const SIMD: &str = "shader-mesh-simd-groups";
 pub const SIZES: &str = "shader-mesh-texture-sizes";
 pub const PROVOKING: &str = "shader-mesh-provoking-vertex";
@@ -52,6 +54,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(AMPLIFIED, amplified).announcing(&INTERPOLATED)),
         Box::new(Scene::new(LAYERED, layered).announcing(&INTERPOLATED)),
         Box::new(Scene::new(TYPED, typed)),
+        Box::new(Scene::new(BOOLS, bools)),
         Box::new(Scene::new(SIMD, simd)),
         Box::new(Scene::new(SIZES, sizes)),
         Box::new(Scene::new(PROVOKING, provoking).announcing(&INTERPOLATED)),
@@ -229,6 +232,25 @@ fn typed(b: &mut Bench<'_>) {
             );
         }
         Ok(())
+    });
+}
+
+fn bools(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "mesh_bools";
+    const SIDES: [u32; 2] = [16, 8];
+    b.row("draw", |b| {
+        let spec = MeshPipelineSpec::new(
+            StageFunction::named("mesh_bools"),
+            StageFunction::named("mesh_bools_fragment"),
+            &[WORDS],
+        );
+        let pipeline = b.mesh_pipeline_of(FIXTURE, &spec)?;
+        let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, SIDES))?;
+        let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]);
+        b.render(&[RenderWork::Pass(
+            pass.drawing(vec![RenderStep::Pipeline(pipeline), mesh(6)]),
+        )])?;
+        b.shows_texels("words", target, SIDES, Element::U32, 4)
     });
 }
 
