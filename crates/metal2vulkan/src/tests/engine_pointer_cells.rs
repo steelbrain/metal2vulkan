@@ -1480,7 +1480,9 @@ fn pointer_bits_copied_out_of_the_cells_are_data() {
 /// A null device pointer inserted into a struct (`fsSFBCompose*` builds its texture struct with
 /// null members) and extracted is the null pointer in the extraction's representation, as such a
 /// member of a member-wise phi is; parked in a cell, it reads back as null and compares equal to
-/// null, where the other member does not.
+/// null, where the other member does not. The members are read out of the struct before lowering, as
+/// where a pointer is stored in thread memory (`canon::members`), so lowering meets no struct of
+/// them; [`a_constant_base_s_member_is_its_constant`] holds what it does with one.
 #[test]
 fn a_null_pointer_member_is_the_null_pointer() {
     let text = kernel(
@@ -1522,7 +1524,8 @@ body:
     for stem in PROFILES {
         let (plan, _) =
             typed_module(&bc, "nullmember", &profile(stem).expect("profile")).expect("module");
-        assert_eq!(count(&plan, "arith.aggregate.null"), 1, "{stem}");
+        let mut structs = plan.census().into_keys();
+        assert!(!structs.any(|n| n.starts_with("arith.aggregate")), "{stem}");
     }
 }
 
@@ -1581,7 +1584,7 @@ fn a_constant_base_s_member_is_its_constant() {
 /// (the chain's `poison` base), each member extracted and spilled into a private struct. Those
 /// members are the null handle in their cells: a write through each, read back, is a switch with no
 /// texture to write (`texture.null.switch`). The texture read back from its own slot is its static
-/// handle. (Read back, the null members' stores are observed; unread, they would go with what
+/// handle. The members are read out of the struct before lowering (`canon::members`). (Read back, the null members' stores are observed; unread, they would go with what
 /// nothing observes.)
 #[test]
 fn null_texture_members_spilled_to_a_cell_are_null_handles() {
@@ -1637,7 +1640,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
                 uses("access.cell.load"),
                 uses("texture.null.switch"),
             ),
-            (3, 3, 3, 2),
+            (0, 3, 3, 2),
             "{stem}: {:?}",
             a.strategies.entries.keys().collect::<Vec<_>>()
         );

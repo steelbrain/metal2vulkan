@@ -74,8 +74,10 @@ fn table(param: u32, count: u32, role: impl FnOnce(Slot) -> ParamRole) -> ParamB
 }
 
 /// `kernel k(array<texture2d<float>, 3> ts, device uint *out)`: `ts[out[0]]` where `out[0]` is odd,
-/// else `ts[2]`, chosen between the integers of their bits, used as `used` says.
-fn integers(used: Use) -> String {
+/// else `ts[2]`, chosen between the integers of their bits, used as `used` says. The integers are loaded and
+/// stored with accesses that state `align` bytes.
+fn integers(used: Use, align: u64) -> String {
+    let stated = Align::from_bytes(align);
     let mut m = ModuleBuilder::new();
     let p = Parts::of(&mut m);
     let array = m.array(p.device, 3);
@@ -91,9 +93,9 @@ fn integers(used: Use) -> String {
     let odd = f.push(p.bit, InstKind::cast(CastOp::Trunc, index));
     let index = f.push(p.word, InstKind::cast(CastOp::ZExt, index));
     let from = element(&mut f, &p, array, arg(0), index);
-    let first = read(&mut f, p.word, from);
+    let first = f.push(p.word, InstKind::load(from, stated));
     let from = element(&mut f, &p, array, arg(0), two);
-    let last = read(&mut f, p.word, from);
+    let last = f.push(p.word, InstKind::load(from, stated));
     let kind = InstKind::Select {
         c: odd,
         t: first,
@@ -105,7 +107,7 @@ fn integers(used: Use) -> String {
         Use::Taken | Use::Observed => f.push(p.device, InstKind::cast(CastOp::IntToPtr, chosen)),
         Use::Kept => {
             let to = element(&mut f, &p, array, own, index);
-            write(&mut f, chosen, to);
+            f.push_void(InstKind::store(chosen, to, stated));
             let from = element(&mut f, &p, array, own, one);
             read(&mut f, p.device, from)
         }
@@ -144,19 +146,24 @@ fn count(text: &str, what: &str) -> usize {
     text.lines().filter(|l| l.contains(what)).count()
 }
 
-/// Bits that are only chosen, made a handle again and stored are the handle; bits the kernel computes
-/// with stay integers.
+/// Bits that are only chosen, made a handle again and stored are the handle, also where the accesses
+/// state 4 bytes, as those of a struct's copy do; bits the kernel computes with stay integers.
 #[test]
 fn a_handle_moved_as_an_integer_is_moved_as_a_pointer() {
-    for used in [Use::Taken, Use::Kept] {
-        let text = integers(used);
+    for (used, align) in [
+        (Use::Taken, 8),
+        (Use::Kept, 8),
+        (Use::Taken, 4),
+        (Use::Kept, 4),
+    ] {
+        let text = integers(used, align);
         assert_eq!(count(&text, "load i64"), 0, "{used:?}: {text}");
         assert_eq!(count(&text, "inttoptr"), 0, "{used:?}: {text}");
         let handles = 2 + usize::from(used == Use::Kept);
         let loads = count(&text, "load ptr addrspace(1)");
         assert_eq!(loads, handles, "{used:?}: {text}");
     }
-    let text = integers(Use::Observed);
+    let text = integers(Use::Observed, 8);
     assert_eq!(count(&text, "load i64"), 2, "{text}");
     assert_eq!(count(&text, "inttoptr"), 1, "{text}");
 }

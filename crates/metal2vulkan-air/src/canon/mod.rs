@@ -163,6 +163,7 @@ mod global_binding;
 mod global_builtin;
 mod group_copy;
 mod handle_choices;
+mod handle_fields;
 mod handle_words;
 mod inline;
 mod interface;
@@ -964,7 +965,9 @@ pub fn specialize_dynamic(
     let types = entry_params(&parts, func)?;
     let bound = ep.params.iter().chain(&absent);
     let arguments = handle_words::Arguments::of(&parts, types, bound, m)?;
-    handle_words::expand(&mut parts, func, &arguments, &samplers, m)?;
+    let fields = handle_fields::Fields::of(&structs, ep.params.iter().chain(&absent), m)?;
+    handle_words::expand(&mut parts, func, (&arguments, &fields), &samplers, m)?;
+    m.release(fields.bytes());
     // A texture or sampler table copied into thread memory is copied handle by handle, so lowering
     // follows each handle it stores; a removed table's handles included.
     let tables = ep.params.iter().chain(&absent);

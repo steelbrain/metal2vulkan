@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
-use crate::ir::{BlockId, Body, Call, Callee, Const, ConstExpr, Constant, FastMath, Idx};
+use crate::ir::{BlockId, Body, Call, Callee, CastOp, Const, ConstExpr, Constant, FastMath, Idx};
 use crate::ir::{Inst, InstId, InstKind, ModuleParts, Type, TypeId, TypeTable, Value};
 
 use super::devirt::{self, TableParam};
@@ -139,28 +139,49 @@ pub(super) fn read_all(
 
 /// [`read_all`], where `body` chooses between struct values that hold a pointer: a function that
 /// returns one of two structs of textures leaves a `select` or `phi` of them, and lowering follows a
-/// pointer through a choice of pointers. And where it reads a member of a struct too large for lowering
-/// to hold ([`oversized`]).
+/// pointer through a choice of pointers. Where a pointer read out of a struct value is one side of a
+/// choice, or the body also stores a pointer or takes one as an integer: a function that takes such a
+/// struct by value and writes a texture of it through a reference stores an `extractvalue`, where
+/// lowering writes the texture itself, and writes it as a number wherever that texture is read. And
+/// where it reads a member of a struct too large for lowering to hold ([`oversized`]).
 pub(super) fn chosen(
     body: Body,
     parts: &mut ModuleParts,
     params: &[TypeId],
     m: &mut Meter,
 ) -> Result<Body, Error> {
+    let pointer = |v: &Value| {
+        let Value::Inst(id) = v else { return None };
+        let inst = body.insts.get(*id)?;
+        matches!(parts.types.get(inst.ty), Some(Type::Ptr { .. })).then_some(inst)
+    };
+    let member =
+        |v: &Value| pointer(v).is_some_and(|i| matches!(i.kind, InstKind::ExtractValue { .. }));
+    let choice = |i: &Inst| holds_pointer(&parts.types, i.ty);
     // The struct read last, which is no large one: the members of one are read one after another.
     let mut held = None;
-    let mut any = false;
-    for i in body.insts.values() {
+    let (mut read, mut moved, mut any) = (false, false, false);
+    for (id, inst) in body.insts.iter() {
         m.tick(1)?;
-        any = match &i.kind {
-            InstKind::Select { .. } | InstKind::Phi { .. } => holds_pointer(&parts.types, i.ty),
-            InstKind::ExtractValue { agg, .. } => {
-                let ty = body.value_ty(&parts.consts, params, *agg);
-                ty != std::mem::replace(&mut held, ty)
-                    && ty.is_some_and(|ty| oversized(&parts.types, ty))
+        match &inst.kind {
+            InstKind::Select { t, f, .. } => any |= choice(inst) || member(t) || member(f),
+            InstKind::Phi { incoming, .. } => {
+                any |= choice(inst) || incoming.iter().any(|(v, _)| member(v));
             }
-            _ => false,
-        };
+            InstKind::ExtractValue { agg, .. } => {
+                read |= member(&Value::Inst(id));
+                let ty = body.value_ty(&parts.consts, params, *agg);
+                any |= ty != std::mem::replace(&mut held, ty)
+                    && ty.is_some_and(|ty| oversized(&parts.types, ty));
+            }
+            InstKind::Store { val: v, .. }
+            | InstKind::Cast {
+                op: CastOp::PtrToInt,
+                v,
+            } => moved |= pointer(v).is_some(),
+            _ => {}
+        }
+        any |= read && moved;
         if any {
             break;
         }

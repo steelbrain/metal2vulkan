@@ -10,13 +10,15 @@
 //! a plain aligned load, the `ptrtoint` of a pointer, or one of those choices, every use of which is
 //! another choice of the web, an `inttoptr`, or a plain aligned store of it. Where every pointer a
 //! web converts from or to has one address space, and one of its integers is a handle's for certain
-//! (an element of a texture or sampler table, an argument's or a `constexpr` sampler's, or one a
-//! texture or sampler operation takes), the web is
-//! made one of pointers: each load loads the pointer, each choice chooses between pointers, and each
-//! conversion is the pointer itself. The bits are the same, so every store writes what it did. A web
-//! with any other use (arithmetic, a compare) observes a handle's bits, and stays as it was. A body of
-//! no texture or sampler argument, no `constexpr` sampler and no `inttoptr` has no such web.
+//! (an element of a texture or sampler table, an argument's, an argument buffer's member's or a
+//! `constexpr` sampler's, one a texture or sampler operation takes, or one that choices or a place of
+//! thread memory hold beside such a one), the web is made one of pointers: each load loads the
+//! pointer, each choice chooses between pointers, and each conversion is the pointer itself. The bits
+//! are the same, so every store writes what it did. A web with any other use (arithmetic, a compare)
+//! observes a handle's bits, and stays as it was. A body of no texture or sampler argument, no
+//! argument buffer, no `constexpr` sampler and no `inttoptr` has no such web.
 
+use std::collections::btree_map::{BTreeMap, Entry};
 use std::collections::BTreeSet;
 
 use crate::abi::{ParamBinding, ParamRole};
@@ -24,14 +26,17 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{HandleKind, Operand};
 use crate::ir::gep::{self, Step};
-use crate::ir::{AddrSpace, ArgIdx, Body, Callee, CastOp, Const, ConstExpr, ConstId, ConstTable};
+use crate::ir::{
+    AddrSpace, Align, ArgIdx, Body, Callee, CastOp, Const, ConstExpr, ConstId, ConstTable,
+};
 use crate::ir::{
     Constant, FuncId, GlobalId, Idx, Inst, InstId, InstKind, ModuleParts, Type, TypeId,
 };
 use crate::ir::{TypeLayouts, Value};
 
 use super::forward::layout_bytes;
-use super::pieces::STEPS;
+use super::handle_fields::Fields;
+use super::pieces::{offset_from, STEPS};
 pub(super) use super::pointer_words::{aligned, POINTER_BYTES as HANDLE_BYTES};
 use super::rewrite::{entry_params, filled, invariant, push, rebuilt, scoped, BodyEdit};
 
@@ -176,10 +181,57 @@ pub(super) fn addressed(consts: &ConstTable, mut c: ConstId) -> Option<GlobalId>
 struct Web {
     /// The type of the pointers it converts from and to.
     pointer: Option<TypeId>,
-    /// One of its integers is a handle's for certain.
-    handle: bool,
     /// Something else observes one of its integers, or its pointers are of two types.
     observed: bool,
+}
+
+/// Disjoint sets of a body's instructions: per instruction, one of the same set nearer to the one that
+/// stands for it, itself for that one.
+struct Sets(Vec<InstId>);
+
+impl Sets {
+    /// Each of `body`'s instructions alone.
+    fn of(body: &Body, m: &mut Meter, held: &mut usize) -> Result<Sets, Error> {
+        let mut above = Vec::new();
+        m.hold::<InstId>(held, body.insts.len())?;
+        above.extend(body.insts.ids());
+        Ok(Sets(above))
+    }
+
+    /// The instruction that stands for the set of `i`, the path to it halved.
+    fn top(&mut self, mut i: InstId, m: &mut Meter) -> Result<InstId, Error> {
+        loop {
+            m.tick(1)?;
+            let up = self.0.get(i.index()).copied().unwrap_or(i);
+            if up == i {
+                return Ok(i);
+            }
+            let next = self.0.get(up.index()).copied().unwrap_or(up);
+            if let Some(slot) = self.0.get_mut(i.index()) {
+                *slot = next;
+            }
+            i = next;
+        }
+    }
+
+    /// Join the sets of `a` and `b`: the instruction that stands for both, and the one that did for
+    /// the other, where they were two.
+    fn join(
+        &mut self,
+        a: InstId,
+        b: InstId,
+        m: &mut Meter,
+    ) -> Result<Option<(InstId, InstId)>, Error> {
+        let (a, b) = (self.top(a, m)?, self.top(b, m)?);
+        let (up, down) = (a.min(b), a.max(b));
+        if up == down {
+            return Ok(None);
+        }
+        if let Some(slot) = self.0.get_mut(down.index()) {
+            *slot = up;
+        }
+        Ok(Some((up, down)))
+    }
 }
 
 /// The search for the webs of `body`.
@@ -190,37 +242,23 @@ struct Search<'a> {
     types: &'a [TypeId],
     layouts: &'a TypeLayouts,
     arguments: &'a Arguments,
+    fields: &'a Fields<'a>,
     samplers: &'a BTreeSet<GlobalId>,
-    /// The values some texture or sampler operation takes as one.
-    taken: BTreeSet<InstId>,
     /// The type of a 64-bit integer.
     word: TypeId,
-    /// Per instruction, one of the same web nearer to the one that stands for it, itself for that one.
-    above: Vec<InstId>,
-    /// Per instruction that stands for its web, the web.
+    /// The integers of one web, and per instruction that stands for its web, the web.
+    joined: Sets,
     webs: Vec<Web>,
+    /// The pointers and integers that are handles all if one is, and per instruction that stands for
+    /// such, whether one is for certain.
+    kinds: Sets,
+    handles: Vec<bool>,
 }
 
 impl Search<'_> {
-    /// The instruction that stands for the web of `i`, the path to it halved.
-    fn top(&mut self, mut i: InstId, m: &mut Meter) -> Result<InstId, Error> {
-        loop {
-            m.tick(1)?;
-            let up = self.above.get(i.index()).copied().unwrap_or(i);
-            if up == i {
-                return Ok(i);
-            }
-            let next = self.above.get(up.index()).copied().unwrap_or(up);
-            if let Some(slot) = self.above.get_mut(i.index()) {
-                *slot = next;
-            }
-            i = next;
-        }
-    }
-
     /// Note `what` of the web of `i`, an instruction the search follows; nothing of any other.
     fn note(&mut self, i: InstId, what: Web, m: &mut Meter) -> Result<(), Error> {
-        let top = self.top(i, m)?;
+        let top = self.joined.top(i, m)?;
         if let Some(web) = self.webs.get_mut(top.index()) {
             *web = web.with(what);
         }
@@ -229,23 +267,18 @@ impl Search<'_> {
 
     /// Join the webs of `a` and `b`.
     fn join(&mut self, a: InstId, b: InstId, m: &mut Meter) -> Result<(), Error> {
-        let (a, b) = (self.top(a, m)?, self.top(b, m)?);
-        let (up, down) = (a.min(b), a.max(b));
-        if up == down {
-            return Ok(());
+        if let Some((up, down)) = self.joined.join(a, b, m)? {
+            let under = self.webs.get(down.index()).copied().unwrap_or_default();
+            self.note(up, under, m)?;
         }
-        let under = self.webs.get(down.index()).copied().unwrap_or_default();
-        if let Some(slot) = self.above.get_mut(down.index()) {
-            *slot = up;
-        }
-        self.note(up, under, m)
+        Ok(())
     }
 
     fn ty_of(&self, v: Value) -> Option<TypeId> {
         self.body.value_ty(&self.parts.consts, self.types, v)
     }
 
-    /// Whether pointer `v` is a handle for certain.
+    /// Whether `v` is a handle by what it is alone.
     fn is_handle(&self, v: Value) -> bool {
         match v {
             Value::Arg(a) => self.arguments.space(a, false).is_some(),
@@ -253,7 +286,11 @@ impl Search<'_> {
                 addressed(&self.parts.consts, c).is_some_and(|g| self.samplers.contains(&g))
             }
             Value::Inst(i) => match self.body.insts.get(i).map(|i| &i.kind) {
-                Some(InstKind::Load { ptr, .. }) => self.element(*ptr).is_some(),
+                Some(InstKind::Load { ptr, .. }) => {
+                    let (body, parts) = (self.body, self.parts);
+                    self.element(*ptr).is_some()
+                        || self.fields.handle(body, parts, self.layouts, *ptr)
+                }
                 _ => false,
             },
         }
@@ -266,6 +303,30 @@ impl Search<'_> {
         self.parts.types.lookup(&Type::Ptr { space })
     }
 
+    /// Whether an access at address `v` that states `align` is aligned as a pointer's own: by what it
+    /// states, or as some whole number of handles into a table, an argument buffer or a stack
+    /// allocation that holds pointers. The compiler states 4 bytes where it turns a copy of a struct
+    /// so aligned into the accesses of its members.
+    fn aligned(&self, v: Value, align: Option<Align>) -> bool {
+        let (body, parts, layouts) = (self.body, self.parts, self.layouts);
+        if aligned(align)
+            || self.element(v).is_some()
+            || self.fields.handle(body, parts, layouts, v)
+        {
+            return true;
+        }
+        match whole_handles_from(body, parts, layouts, v) {
+            Some(Value::Arg(a)) => self.fields.contains(a),
+            Some(Value::Inst(i)) => match body.insts.get(i).map(|i| &i.kind) {
+                Some(InstKind::Alloca { ty, align, .. }) => {
+                    aligned(*align) || parts.types.holds_pointer(*ty)
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// What integer `v`, an operand of a choice, says of the choice's web, where it is no
     /// instruction.
     fn constant(&self, v: Value) -> Web {
@@ -276,12 +337,116 @@ impl Search<'_> {
         match bits {
             Some(Bits::Of(c)) => Web {
                 pointer: self.parts.consts.ty(c),
-                handle: self.is_handle(Value::Const(c)),
                 observed: false,
             },
             Some(Bits::None(_)) => Web::default(),
             None => Web::OBSERVED,
         }
+    }
+
+    /// Find which pointers and integers are handles for certain. Those that choices join, those a
+    /// conversion makes of each other and those one place in memory holds are of one kind: one of
+    /// them that is read out of a table or an argument buffer's member, or that a texture or sampler
+    /// operation takes, tells of all.
+    fn certain(&mut self, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
+        let (body, parts, layouts) = (self.body, self.parts, self.layouts);
+        // The first one met at each place, by what its address is made from and how far past it.
+        let mut places: BTreeMap<(Value, u64), InstId> = BTreeMap::new();
+        for (id, inst) in body.insts.iter() {
+            m.tick(1)?;
+            let mut place = None;
+            match &inst.kind {
+                InstKind::Store {
+                    val: Value::Inst(i),
+                    ptr,
+                    ..
+                } if self.holds(body.insts.get(*i).map(|i| i.ty)) => place = Some((*ptr, *i)),
+                InstKind::Call(call) => {
+                    let Callee::Air { op, .. } = &call.callee else {
+                        continue;
+                    };
+                    for (operand, &v) in op.signature().params().iter().zip(&call.args) {
+                        let handle = matches!(
+                            operand,
+                            Operand::Handle(HandleKind::Texture(_) | HandleKind::Sampler)
+                        );
+                        if let (true, Value::Inst(i)) = (handle, v) {
+                            self.tell(i, m)?;
+                        }
+                    }
+                }
+                _ if !self.holds(Some(inst.ty)) => {}
+                InstKind::Phi { incoming, .. } => {
+                    for (v, _) in incoming.iter() {
+                        self.alike(id, *v, m)?;
+                    }
+                }
+                InstKind::Select { t, f, .. } => {
+                    self.alike(id, *t, m)?;
+                    self.alike(id, *f, m)?;
+                }
+                InstKind::Freeze(v)
+                | InstKind::Cast {
+                    op: CastOp::PtrToInt | CastOp::IntToPtr,
+                    v,
+                } => self.alike(id, *v, m)?,
+                InstKind::Load { ptr, .. } => {
+                    if self.is_handle(Value::Inst(id)) {
+                        self.tell(id, m)?;
+                    }
+                    place = Some((*ptr, id));
+                }
+                _ => {}
+            }
+            let at = place.and_then(|(ptr, i)| Some((offset_from(body, parts, layouts, ptr)?, i)));
+            if let Some((at, i)) = at {
+                match places.entry(at) {
+                    Entry::Occupied(first) => self.alike(*first.get(), Value::Inst(i), m)?,
+                    Entry::Vacant(to) => {
+                        m.hold::<((Value, u64), InstId)>(held, 2)?;
+                        to.insert(i);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a value of type `ty` may hold a handle: a pointer, or an integer as wide.
+    fn holds(&self, ty: Option<TypeId>) -> bool {
+        ty.is_some_and(|ty| ty == self.word || self.parts.types.ptr_space(ty).is_some())
+    }
+
+    /// Note that `i` is a handle.
+    fn tell(&mut self, i: InstId, m: &mut Meter) -> Result<(), Error> {
+        let top = self.kinds.top(i, m)?;
+        if let Some(handle) = self.handles.get_mut(top.index()) {
+            *handle = true;
+        }
+        Ok(())
+    }
+
+    /// Note that `v` is a handle if `id` is.
+    fn alike(&mut self, id: InstId, v: Value, m: &mut Meter) -> Result<(), Error> {
+        let v = match v {
+            Value::Const(c) => match pointer_of(&self.parts.consts, c) {
+                Some(Bits::Of(p)) => Value::Const(p),
+                _ => v,
+            },
+            v => v,
+        };
+        let Value::Inst(i) = v else {
+            return match self.is_handle(v) {
+                true => self.tell(id, m),
+                false => Ok(()),
+            };
+        };
+        if let Some((up, down)) = self.kinds.join(id, i, m)? {
+            if self.handles.get(down.index()) == Some(&true) {
+                self.tell(up, m)?;
+            }
+        }
+        Ok(())
     }
 
     /// Find the webs of the body and what each is.
@@ -314,11 +479,10 @@ impl Search<'_> {
                     atomic,
                     ..
                 } if inst.ty == self.word => {
-                    let plain = !*volatile && atomic.is_none() && aligned(*align);
+                    let plain = !*volatile && atomic.is_none() && self.aligned(*ptr, *align);
                     let element = plain.then(|| self.element(*ptr)).flatten();
                     let web = Web {
                         pointer: element,
-                        handle: element.is_some(),
                         observed: !plain,
                     };
                     self.note(id, web, m)?;
@@ -330,7 +494,6 @@ impl Search<'_> {
                 } if inst.ty == self.word => {
                     let web = Web {
                         pointer: self.ty_of(*v),
-                        handle: self.is_handle(*v),
                         observed: false,
                     };
                     self.note(id, web, m)?;
@@ -342,7 +505,6 @@ impl Search<'_> {
                 } => {
                     let web = Web {
                         pointer: Some(inst.ty),
-                        handle: self.taken.contains(&id),
                         observed: false,
                     };
                     read[0] = (Some(*v), web);
@@ -353,7 +515,7 @@ impl Search<'_> {
                     align,
                     volatile: false,
                     atomic: None,
-                } if aligned(*align) => {
+                } if self.aligned(*ptr, *align) => {
                     read = [(Some(*val), Web::default()), (Some(*ptr), Web::OBSERVED)]
                 }
                 kind => {
@@ -390,16 +552,17 @@ impl Search<'_> {
 
     /// The pointer type of the web of handles `i` belongs to.
     fn pointer(&mut self, i: InstId, m: &mut Meter) -> Result<Option<TypeId>, Error> {
-        let top = self.top(i, m)?;
+        let top = self.joined.top(i, m)?;
         let web = self.webs.get(top.index()).copied().unwrap_or_default();
-        Ok(web.pointer.filter(|_| web.handle && !web.observed))
+        let kind = self.kinds.top(i, m)?;
+        let handle = self.handles.get(kind.index()) == Some(&true);
+        Ok(web.pointer.filter(|_| handle && !web.observed))
     }
 }
 
 impl Web {
     const OBSERVED: Web = Web {
         pointer: None,
-        handle: false,
         observed: true,
     };
 
@@ -408,7 +571,6 @@ impl Web {
         let two = matches!((self.pointer, other.pointer), (Some(a), Some(b)) if a != b);
         Web {
             pointer: self.pointer.or(other.pointer),
-            handle: self.handle || other.handle,
             observed: self.observed || other.observed || two,
         }
     }
@@ -437,12 +599,12 @@ fn pointer_of(consts: &ConstTable, c: ConstId) -> Option<Bits> {
 }
 
 /// Make each web of handles in the body of entry `func` one of pointers (module docs). `arguments`
-/// are the entry's, those the function constants removed included, and `samplers` its `constexpr`
-/// samplers' states.
+/// and `fields` are the entry's, those the function constants removed included, and `samplers` its
+/// `constexpr` samplers' states.
 pub(super) fn expand(
     parts: &mut ModuleParts,
     func: FuncId,
-    arguments: &Arguments,
+    (arguments, fields): (&Arguments, &Fields<'_>),
     samplers: &BTreeSet<GlobalId>,
     m: &mut Meter,
 ) -> Result<(), Error> {
@@ -452,6 +614,7 @@ pub(super) fn expand(
     };
     let entry = parts.funcs.get(func).and_then(|f| f.body.as_deref());
     if arguments.0.is_empty()
+        && fields.is_empty()
         && samplers.is_empty()
         && !entry.is_some_and(|b| b.insts.values().any(made))
     {
@@ -472,63 +635,21 @@ pub(super) fn expand(
         }
         let layouts = TypeLayouts::new(&parts.data_layout, &parts.types, m)?;
         *held += layout_bytes(parts);
-        let mut taken = BTreeSet::new();
-        for (_, inst) in body.insts.iter() {
-            m.tick(1)?;
-            let InstKind::Call(call) = &inst.kind else {
-                continue;
-            };
-            let Callee::Air { op, .. } = &call.callee else {
-                continue;
-            };
-            for (operand, &v) in op.signature().params().iter().zip(&call.args) {
-                let handle = matches!(
-                    operand,
-                    Operand::Handle(HandleKind::Texture(_) | HandleKind::Sampler)
-                );
-                if let (true, Value::Inst(i)) = (handle, v) {
-                    m.hold::<(InstId, InstId)>(held, 1)?;
-                    taken.insert(i);
-                }
-            }
-        }
-        // What a taken choice of handles chooses between is a handle too.
-        let mut left: Vec<InstId> = Vec::new();
-        m.hold::<InstId>(held, taken.len())?;
-        left.extend(&taken);
-        while let Some(i) = left.pop() {
-            m.tick(1)?;
-            let mut sides: Vec<Value> = Vec::new();
-            match body.insts.get(i).map(|i| &i.kind) {
-                Some(InstKind::Phi { incoming, .. }) => sides.extend(incoming.iter().map(|x| x.0)),
-                Some(InstKind::Select { t, f, .. }) => sides.extend([*t, *f]),
-                Some(InstKind::Freeze(v)) => sides.push(*v),
-                _ => {}
-            }
-            for v in sides {
-                if let Value::Inst(i) = v {
-                    m.hold::<(InstId, InstId, InstId)>(held, 1)?;
-                    if taken.insert(i) {
-                        left.push(i);
-                    }
-                }
-            }
-        }
-        let mut above: Vec<InstId> = Vec::new();
-        m.hold::<InstId>(held, body.insts.len())?;
-        above.extend(body.insts.ids());
         let mut search = Search {
             body,
             parts,
             types: &types,
             layouts: &layouts,
             arguments,
+            fields,
             samplers,
-            taken,
             word,
-            above,
+            joined: Sets::of(body, m, held)?,
             webs: filled(m, held, body.insts.len(), Web::default())?,
+            kinds: Sets::of(body, m, held)?,
+            handles: filled(m, held, body.insts.len(), false)?,
         };
+        search.certain(m, held)?;
         search.run(m)?;
         // Each instruction to make one of pointers, and their type.
         let mut found: Vec<(InstId, TypeId)> = Vec::new();
@@ -542,6 +663,14 @@ pub(super) fn expand(
                     Some(Bits::Of(p)) if search.is_handle(Value::Const(p)) => parts.consts.ty(p),
                     _ => None,
                 },
+                // Stated less aligned than the pointer it stores.
+                InstKind::Store {
+                    val: Value::Inst(i),
+                    align,
+                    ..
+                } if !aligned(*align) && body.insts.get(*i).is_some_and(|i| i.ty == word) => {
+                    search.pointer(*i, m)?
+                }
                 InstKind::Cast {
                     op: CastOp::IntToPtr,
                     v: Value::Inst(i),
@@ -594,6 +723,11 @@ pub(super) fn expand(
                 _ => {}
             }
             pointers?;
+            if let InstKind::Load { align, .. } | InstKind::Store { align, .. } = &mut kind {
+                if !aligned(*align) {
+                    *align = Align::from_bytes(HANDLE_BYTES);
+                }
+            }
             if !matches!(kind, InstKind::Store { .. }) {
                 edit.retype.insert(id, ty);
             }

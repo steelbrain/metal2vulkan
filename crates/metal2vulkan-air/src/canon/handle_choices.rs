@@ -20,9 +20,9 @@
 //! - Through a `select`, the read is two reads and a `select` of what they give, in its place.
 //! - A `phi`'s sides may be known only on their ways, so each way reads its side into a stack slot,
 //!   which the read then loads: the forwarding of stack memory ([`super::promote`]) makes that the
-//!   `phi` of the handles. Every way must lead nowhere else, and a side in a stack allocation must
-//!   still hold what it held on its way, so no way from the `phi` to the read may write what the sides
-//!   lie in.
+//!   `phi` of the handles. No way may lead to the read but through the `phi`, and a side in a stack
+//!   allocation must still hold what it held on its way, so no way from the `phi` to the read may
+//!   write what the sides lie in.
 //! - Where a `phi` is not read so, and each side is a constant distance into a table, a constant or a
 //!   stack allocation of the entry block, each way stores its number, and the read is a read of each
 //!   side and a choice between them by that number.
@@ -126,11 +126,43 @@ struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    /// The value a `phi` of one, which a branch the constants decide leaves, gives, or `v`.
+    fn one(&self, mut v: Value) -> Value {
+        for _ in 0..STEPS {
+            let Value::Inst(i) = v else { break };
+            let Some(InstKind::Phi { incoming, .. }) = self.body.insts.get(i).map(|i| &i.kind)
+            else {
+                break;
+            };
+            match incoming.first() {
+                Some(&(one, _)) if one != v && incoming.iter().all(|x| x.0 == one) => v = one,
+                _ => break,
+            }
+        }
+        v
+    }
+
+    /// The base `v` addresses and how far past it, as [`offset_from`] says, a `phi` of one value
+    /// being that value.
+    fn base(&self, v: Value) -> Option<(Value, u64)> {
+        let (mut base, mut past) = offset_from(self.body, self.parts, self.layouts, self.one(v))?;
+        for _ in 0..STEPS {
+            let one = self.one(base);
+            if one == base {
+                break;
+            }
+            let (next, more) = offset_from(self.body, self.parts, self.layouts, one)?;
+            (base, past) = (next, past.checked_add(more)?);
+        }
+        Some((base, past))
+    }
+
     /// What the handles `run` past `v` lie in, `None` where they may not be read whatever is chosen.
     /// Choices are followed `deep` deep.
     fn object(&self, v: Value, run: Run, deep: usize) -> Option<Object> {
         let (body, parts, layouts) = (self.body, self.parts, self.layouts);
-        let Some((base, past)) = offset_from(body, parts, layouts, v) else {
+        let v = self.one(v);
+        let Some((base, past)) = self.base(v) else {
             // An element only the run names, which lowering keeps inside its table or the function's
             // thread memory.
             return match whole_handles_from(body, parts, layouts, v).filter(|_| run.n == 1)? {
@@ -165,6 +197,13 @@ impl Cx<'_> {
                 self.object(*f, run, deep - 1)?;
                 Some(Object::Choice(i))
             }
+            InstKind::Phi { incoming, .. } if deep > 0 => {
+                let run = Run { at, ..run };
+                for (v, _) in incoming {
+                    self.object(*v, run, deep - 1)?;
+                }
+                Some(Object::Choice(i))
+            }
             _ => None,
         }
     }
@@ -192,7 +231,7 @@ impl Cx<'_> {
 
     /// What `v` lies in and how far past its start, where that is known everywhere in the function.
     fn fixed(&self, v: Value) -> Option<(Value, u64)> {
-        let (base, past) = offset_from(self.body, self.parts, self.layouts, v)?;
+        let (base, past) = self.base(v)?;
         let Value::Inst(i) = base else {
             return Some((base, past));
         };
@@ -223,8 +262,9 @@ impl Cx<'_> {
     /// The type of the pointer `at` bytes past `v`, an address [`Cx::object`] names.
     fn pointer(&self, v: Value, at: u64) -> Option<TypeId> {
         let (body, parts, layouts) = (self.body, self.parts, self.layouts);
+        let v = self.one(v);
         let handle = |space| parts.types.lookup(&Type::Ptr { space });
-        let known = offset_from(body, parts, layouts, v);
+        let known = self.base(v);
         let table = || Some((whole_handles_from(body, parts, layouts, v)?, 0));
         let (base, past) = known.or_else(table)?;
         let i = match base {
@@ -247,6 +287,13 @@ impl Cx<'_> {
             InstKind::Select { t, f, .. } => {
                 let one = self.pointer(*t, at)?;
                 (self.pointer(*f, at) == Some(one)).then_some(one)
+            }
+            // An unoptimized program's choice between a choice and another address. One a loop comes
+            // back to is no such choice (`Cx::object`).
+            InstKind::Phi { incoming, .. } if !incoming.iter().any(|(v, _)| *v == base) => {
+                let mut found = incoming.iter().map(|(v, _)| self.pointer(*v, at));
+                let one = found.next()??;
+                found.all(|ty| ty == Some(one)).then_some(one)
             }
             _ => None,
         }
@@ -313,13 +360,55 @@ impl Cx<'_> {
         }
     }
 
-    /// The ends of the `ways` to `phi`: `None` where some way leads elsewhere too.
-    fn ends(&self, ways: &[(Value, BlockId)]) -> Option<Vec<InstId>> {
-        let end = |&(_, b): &(Value, BlockId)| {
-            let (end, inst) = self.body.block_insts(b).last()?;
-            matches!(inst.kind, InstKind::Br { .. }).then_some(end)
-        };
-        ways.iter().map(end).collect()
+    /// The ends of the `ways` to a `phi` of block `home`, for a read in block `read`: `None` where some
+    /// way leads elsewhere too, and from there to the read not through `home`.
+    fn ends(
+        &self,
+        ways: &[(Value, BlockId)],
+        (home, read): (BlockId, BlockId),
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<Vec<InstId>>, Error> {
+        let mut ends = Vec::new();
+        for &(_, b) in ways {
+            let Some((end, inst)) = self.body.block_insts(b).last() else {
+                return Ok(None);
+            };
+            let one = matches!(inst.kind, InstKind::Br { .. });
+            if !one && self.leads(b, (home, read), m, held)? {
+                return Ok(None);
+            }
+            push(&mut ends, end, m, held)?;
+        }
+        Ok(Some(ends))
+    }
+
+    /// Whether some way from the end of block `from` leads to `to` not through `home`.
+    fn leads(
+        &self,
+        from: BlockId,
+        (home, to): (BlockId, BlockId),
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<bool, Error> {
+        let mut met = filled(m, held, self.body.blocks.len(), false)?;
+        let mut work = vec![from];
+        while let Some(b) = work.pop() {
+            for next in self.body.successors(b) {
+                m.tick(1)?;
+                if next == home {
+                    continue;
+                }
+                if next == to {
+                    return Ok(true);
+                }
+                if let Some(met) = met.get_mut(next.index()).filter(|met| !**met) {
+                    *met = true;
+                    push(&mut work, next, m, held)?;
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// The instructions that find what `objects` name as `phi` found it, its tables charged to `held`.
@@ -391,10 +480,11 @@ struct Unwritten {
 }
 
 impl Unwritten {
-    /// Whether instruction `at` of block `b` finds it so.
+    /// Whether instruction `at` of block `b` finds it so: the first write may be the copy that reads
+    /// it.
     fn holds(&self, b: BlockId, at: InstId) -> bool {
         let reach = self.reach.get(b.index());
-        reach == Some(&Reach::Unwritten) && self.ends.get(b.index()).is_some_and(|&end| at < end)
+        reach == Some(&Reach::Unwritten) && self.ends.get(b.index()).is_some_and(|&end| at <= end)
     }
 }
 
@@ -485,10 +575,13 @@ pub(super) fn apart(
             let Some((ptr, n, ty, to)) = read_of(parts, inst, word) else {
                 continue;
             };
-            let (at, past, steps) = match offset_from(&body, parts, &layouts, ptr) {
+            let (at, past, steps) = match cx.base(ptr) {
                 Some((Value::Inst(at), past)) => (at, past, Vec::new()),
                 None if n == 1 && to.is_none() => match cx.stepped(ptr) {
-                    Some((at, steps)) => (at, 0, steps),
+                    Some((at, steps)) => match cx.base(Value::Inst(at)) {
+                        Some((Value::Inst(at), past)) => (at, past, steps),
+                        _ => continue,
+                    },
                     None => continue,
                 },
                 _ => continue,
@@ -504,16 +597,21 @@ pub(super) fn apart(
                     kind: InstKind::Select { c, t, f, .. },
                     ..
                 }) if cx.two(&[*t, *f], run, to.is_none()).is_some() => {
-                    let sides = [*t, *f];
+                    let sides = [cx.one(*t), cx.one(*f)];
                     (Choice::Select { c: *c, sides }, types(&sides))
                 }
                 Some(Inst {
                     kind: InstKind::Phi { incoming, .. },
                     ..
                 }) => {
-                    let sides: Vec<Value> = incoming.iter().map(|x| x.0).collect();
+                    let sides: Vec<Value> = incoming.iter().map(|x| cx.one(x.0)).collect();
                     let objects = cx.two(&sides, run, to.is_none());
-                    let Some((objects, ends)) = objects.zip(cx.ends(incoming)) else {
+                    let (Some(objects), Some(home), Some(read)) =
+                        (objects, body.block_of(at), body.block_of(id))
+                    else {
+                        continue;
+                    };
+                    let Some(ends) = cx.ends(incoming, (home, read), m, held)? else {
                         continue;
                     };
                     let as_found = steps.is_empty() && {

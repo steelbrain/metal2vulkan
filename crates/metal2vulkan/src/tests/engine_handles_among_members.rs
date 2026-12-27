@@ -39,3 +39,23 @@ fn compiled(kernels: &[&str]) {
 fn a_choice_between_two_members_is_one_of_each() {
     compiled(&["one_member_or_another", "a_sampler_by_the_last_key"]);
 }
+
+/// Handles the compiler moves as 64-bit numbers, passes in structures by value, and reads through
+/// choices of the addresses of thread memory, of tables and of further choices.
+#[test]
+fn handles_moved_as_numbers_and_through_choices_of_choices_are_handles() {
+    compiled(&[
+        "structures_never_read",
+        "a_stack_turned_twice",
+        "a_pair_changed_in_rounds",
+        "members_of_two",
+        "a_bound_one_or_a_copy_s",
+        "a_choice_in_a_choice",
+        "a_texture_kept",
+        "a_texture_or_none",
+        "a_choice_decided",
+        "a_member_passed_and_kept",
+        "a_sheet_of_the_book_or_not",
+        "a_choice_left_with_one_side",
+    ]);
+}
