@@ -101,28 +101,46 @@ struct Stored {
     copies: Vec<(InstId, InstId)>,
 }
 
-/// Whether `body` compares two thread pointers for equality, which a function's is too.
+/// Whether `body` compares two thread pointers for equality, which a function's is too, where one can
+/// be a function's: a table can hold some (`any`), or `body` reads an entry of one, which is null
+/// where no function can be there.
 pub(super) fn compares(
     body: &Body,
     parts: &ModuleParts,
     params: &[TypeId],
+    any: bool,
     m: &mut Meter,
 ) -> Result<bool, Error> {
+    let (mut compared, mut read) = (false, any);
     for inst in body.insts.values() {
         m.tick(1)?;
-        if let InstKind::ICmp {
-            pred: IntPredicate::Eq | IntPredicate::Ne,
-            a,
-            ..
-        } = inst.kind
-        {
-            let ty = body.value_ty(&parts.consts, params, a);
-            if ty.is_some_and(|ty| is_fn_ptr(parts, ty)) {
-                return Ok(true);
+        match &inst.kind {
+            InstKind::ICmp {
+                pred: IntPredicate::Eq | IntPredicate::Ne,
+                a,
+                ..
+            } => {
+                let ty = body.value_ty(&parts.consts, params, *a);
+                compared |= ty.is_some_and(|ty| is_fn_ptr(parts, ty));
             }
+            kind => read |= reads_entry(kind),
+        }
+        if compared && read {
+            return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Whether `kind` reads an entry of a function table.
+fn reads_entry(kind: &InstKind) -> bool {
+    matches!(kind, InstKind::Call(call) if matches!(
+        call.callee,
+        Callee::Air {
+            op: AirIntrinsic::FunctionTable(FunctionTable::GetFunctionPointer),
+            ..
+        }
+    ))
 }
 
 /// The loads of `body` that are compared for equality and read thread memory that holds functions'
@@ -308,13 +326,7 @@ fn names_function(body: &Body, parts: &ModuleParts, params: &[TypeId], v: Value)
         return false;
     };
     match body.insts.get(i).map(|x| &x.kind) {
-        Some(InstKind::Call(call)) => matches!(
-            call.callee,
-            Callee::Air {
-                op: AirIntrinsic::FunctionTable(FunctionTable::GetFunctionPointer),
-                ..
-            }
-        ),
+        Some(kind) if reads_entry(kind) => true,
         Some(InstKind::Cast {
             op: CastOp::IntToPtr,
             v,

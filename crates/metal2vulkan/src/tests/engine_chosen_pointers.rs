@@ -590,6 +590,26 @@ fn a_tables_entry_kept_in_memory_is_called() {
     }
 }
 
+/// A table's entry that code compiled without optimization keeps in a variable is compared with none
+/// in a pipeline that links no function too, where no entry can be one, on every committed profile.
+#[test]
+fn a_tables_entry_kept_in_memory_is_compared_where_nothing_is_linked() {
+    let fx = (
+        engine_fixture("fpc_table_entries"),
+        engine_fixture(FUNCTIONS),
+    );
+    let table = FunctionTableWords::new(4).to_bytes();
+    let want: Vec<u32> = (0..N).map(|t| 40 + t).collect();
+    let kernel = "fpc_own_table_entry";
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let a = compile(&fx, kernel, linked_names(kernel), 1, &p)
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros()), (1, table.clone())]);
+        assert_eq!(le_words(&out[0])[..N as usize], want, "{stem}");
+    }
+}
+
 /// A function that recurses and passes on another function pointer each time calls, compares and
 /// tests the one each of its calls was given, on every committed profile's lowering: one chosen by
 /// the depth, two that change places, and one read from the thread's own array, which holds none

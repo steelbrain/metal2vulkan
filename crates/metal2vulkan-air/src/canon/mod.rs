@@ -1426,8 +1426,8 @@ fn inline_rounds(
 }
 
 /// `body` with its thread memory read as values ([`forward`]) where the program takes the address of
-/// a function of its own, or compares pointers beside functions that a table can hold: a function
-/// pointer it keeps in a variable, as every one is in a library compiled without optimization, is
+/// a function of its own, or compares pointers that can be a table's entries: a function pointer it
+/// keeps in a variable, as every one is in a library compiled without optimization, is
 /// devirtualized as the function stored there.
 fn held_functions(
     body: Body,
@@ -1436,7 +1436,7 @@ fn held_functions(
     m: &mut Meter,
 ) -> Result<Body, Error> {
     let held = promote::has_memory(&body)
-        && (words.taken() || words.any() && function_memory::compares(&body, parts, params, m)?);
+        && (words.taken() || function_memory::compares(&body, parts, params, words.any(), m)?);
     if !held {
         return Ok(body);
     }

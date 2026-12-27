@@ -214,6 +214,7 @@ fpc_constant_tables.ll 055f8b5a4123b7be
 fpc_frames.ll c1ab8d0e476cf28f
 fpc_passed_pointers.ll 7dc56d79fd1cb7b5
 fpc_pointer_functions.ll 9b62fc35f14ca07c
+fpc_table_entries.ll 55aef601d8b83003
 fpv_bfloat_textures.ll 46c337c11910d04c
 fpv_rgbx_textures.ll 247ccce6625f8d63
 fpv_srgb_draw_storage.ll 7f341bafe60d13f0
