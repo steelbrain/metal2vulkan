@@ -209,8 +209,9 @@ fn a_play_s_counts_are_these_lines() {
             " stream address_arguments=0 address_looking_words=0 blits=0 calls={calls} \
              commits={commits} compute_buffer_binds=0 compute_buffer_changes=0 \
              compute_offset_changes=0 dispatches=0 draws=0 encoders=0 misaligned_address_words=0 \
-             noted_words=0 relocated_words=0 render_buffer_binds=0 render_buffer_changes=0 \
-             render_offset_changes=0 texel_only_words=0 written_bytes=0"
+             noted_words=0 relocated_words=0 remembered_words=0 render_buffer_binds=0 \
+             render_buffer_changes=0 render_offset_changes=0 texel_only_words=0 \
+             words_moved_under_a_wait=0 written_bytes=0"
         )
     };
     // Each commit adds its step to each counter: a_first 5, barriers 3, pass 4, passes 2,

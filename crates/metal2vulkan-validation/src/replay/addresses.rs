@@ -102,6 +102,20 @@ impl AddressMap {
         }
     }
 
+    /// `object`'s live range.
+    pub fn range(&self, object: u64) -> Option<std::ops::Range<u64>> {
+        self.of.get(&object).map(|&(start, end)| start..end)
+    }
+
+    /// The objects whose live ranges hold `object`'s, outermost first, `object` left out.
+    pub fn around(&self, object: u64) -> impl Iterator<Item = u64> + '_ {
+        let range = self.range(object);
+        let holders = range.map(|range| (range.end, self.holders(range.start)));
+        holders.into_iter().flat_map(move |(end, holders)| {
+            holders.filter(move |&at| at != object && self.of[&at].1 >= end)
+        })
+    }
+
     /// Whether `object` has a live range.
     pub fn holds(&self, object: u64) -> bool {
         self.of.contains_key(&object)
@@ -154,27 +168,17 @@ impl AddressMap {
         )
     }
 
-    /// Move each 8-byte word of `bytes` at a multiple of 8 from the target's start (`bytes` starts
+    /// The 8-byte words of `bytes` at a multiple of 8 from the target's start (`bytes` starts
     /// `offset` bytes into the target) whose value lies in the live range of an object `noted`
-    /// holds, at any level, to where that value goes ([`relocated`](Self::relocated)): its
-    /// innermost live range's new address plus its offset into that range. The count is the words
-    /// moved, those whose new value is their own among them.
-    pub fn move_noted(&self, bytes: &mut [u8], offset: u64, noted: impl Fn(u64) -> bool) -> u64 {
-        let moves = self.noted(bytes, offset, noted);
-        for &(at, to) in &moves {
-            bytes[at..at + 8].copy_from_slice(&to.to_le_bytes());
-        }
-        moves.len() as u64
-    }
-
-    /// The words of `bytes` [`move_noted`](Self::move_noted) would move, counted, and none moved.
-    pub fn count_noted(&self, bytes: &[u8], offset: u64, noted: impl Fn(u64) -> bool) -> u64 {
-        self.noted(bytes, offset, noted).len() as u64
-    }
-
-    /// Each word of `bytes` [`move_noted`](Self::move_noted) moves: its index in `bytes` and where
-    /// it goes.
-    fn noted(&self, bytes: &[u8], offset: u64, noted: impl Fn(u64) -> bool) -> Vec<(usize, u64)> {
+    /// holds, at any level: each one's index in `bytes` and where its value goes
+    /// ([`relocated`](Self::relocated)): its innermost live range's new address plus its offset into
+    /// that range, its own value perhaps.
+    pub fn noted(
+        &self,
+        bytes: &[u8],
+        offset: u64,
+        noted: impl Fn(u64) -> bool,
+    ) -> Vec<(usize, u64)> {
         let first = ((8 - offset % 8) % 8) as usize;
         let mut moves = Vec::new();
         for at in (first..bytes.len().saturating_sub(7)).step_by(8) {

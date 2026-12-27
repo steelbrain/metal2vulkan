@@ -5241,6 +5241,200 @@ fn a_noted_buffer_s_address_in_written_bytes_moves_and_a_kernel_follows_it() {
     assert_eq!(report.first_skip, None);
 }
 
+/// Plain data that looks like a noted buffer's address, in a kernel's constants: the words
+/// `0x0800_0000` and 0, which are the address buffer #7 was recorded at. The runtime makes it
+/// elsewhere. `arp_fill` reads the two as numbers and writes its texture
+/// alone, which the runtime proves, so they play as recorded and texel `i` is `i` times the first.
+/// Moved, they would be another pair.
+#[test]
+fn data_that_looks_like_a_noted_buffer_s_address_plays_as_recorded() {
+    const FLAG: u32 = 0x0800_0000;
+    let dir = ScratchDir::new("rt-replay-looks-like-address").unwrap();
+    let path = written(&dir, |w| {
+        let ll = metal2vulkan_devtools::engine_dir().join("api_resources.ll");
+        opened(w)?;
+        functions(w, &library_of(&ll, &[("arp_fill", 2, 0)]), &["arp_fill"])?;
+        let made = "newComputePipelineStateWithFunction:error:";
+        w.call(made, 1, 5, &[Value::Object(4)], &[])?;
+        noted_block(w, u64::from(FLAG) - 0x100, 0x1_0000)?;
+        let words = [FLAG, 0].iter().flat_map(|word| word.to_le_bytes());
+        let words = Value::Bytes(words.collect());
+        w.call("m2v.write", 8, 0, &[Value::Uint(0), words], &[])?;
+        let descriptor = uints(&[
+            ("textureType", 2),
+            // R32Uint.
+            ("pixelFormat", 53),
+            ("width", 4),
+            ("height", 4),
+            ("usage", 2),
+            ("storageMode", 2),
+        ]);
+        w.call("newTextureWithDescriptor:", 1, 11, &[descriptor], &[])?;
+        w.call("commandBuffer", 2, 20, &[], &[])?;
+        w.call("computeCommandEncoder", 20, 21, &[], &[])?;
+        w.call("setComputePipelineState:", 21, 0, &[Value::Object(5)], &[])?;
+        let bind = [Value::Object(8), Value::Uint(0), Value::Uint(0)];
+        w.call("setBuffer:offset:atIndex:", 21, 0, &bind, &[])?;
+        let bind = [Value::Object(11), Value::Uint(0)];
+        w.call("setTexture:atIndex:", 21, 0, &bind, &[])?;
+        let size = |width, height| uints(&[("width", width), ("height", height), ("depth", 1)]);
+        let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
+        w.call(dispatch, 21, 0, &[size(1, 1), size(4, 4)], &[])?;
+        w.call("endEncoding", 21, 0, &[], &[])?;
+        w.call("blitCommandEncoder", 20, 22, &[], &[])?;
+        copied(w, 22, [11, 0], [9, 0])?;
+        finished(w, 22, 20)
+    });
+    let (report, lines, out) = play_then("looks-like-address", &path, |backend| {
+        backend.read(9).unwrap()
+    });
+    let filled = (0..4u32).flat_map(|y| (0..4).map(move |x| y * 8 + x));
+    let filled: Vec<u8> = filled
+        .flat_map(|i| i.wrapping_mul(FLAG).to_le_bytes())
+        .collect();
+    assert_eq!(out[..filled.len()], filled[..], "{lines:?}");
+    assert_eq!(report.total.stream["noted_words"], 0);
+    assert_eq!(report.total.stream["remembered_words"], 1);
+    assert_eq!(report.first_skip, None);
+}
+
+/// Block #6 of `length` bytes recorded at `address`, and its buffers #7 (word `i` holds
+/// `3 i + 1`), #8 and #9, of 0x100 bytes each, 0x100 apart from 0x100 on, all noted escaped.
+fn noted_block(w: &mut StreamWriter<File>, address: u64, length: u64) -> Written {
+    let at = |address: u64, length: u64| {
+        [
+            ("gpuAddress", Value::Address(address)),
+            ("gpuLength", Value::Uint(length)),
+        ]
+    };
+    let made = [Value::Uint(length), Value::Uint(0)];
+    let selector = "m2v.newBlockWithLength:storageMode:";
+    w.call(selector, 1, 6, &made, &at(address, length))?;
+    for (buffer, offset) in [(7, 0x100), (8, 0x200), (9, 0x300)] {
+        let inner = [
+            Value::Object(6),
+            Value::Uint(offset),
+            Value::Uint(0x100),
+            Value::Uint(0),
+        ];
+        let selector = "m2v.newBufferInBlock:offset:length:options:";
+        w.call(selector, 6, buffer, &inner, &at(address + offset, 0x100))?;
+    }
+    let data = (0..64u32).flat_map(|i| (3 * i + 1).to_le_bytes());
+    let data = [Value::Uint(0), Value::Bytes(data.collect())];
+    w.call("m2v.write", 7, 0, &data, &[])?;
+    for object in 7..10 {
+        w.call("m2v.bufferEscaped", object, 0, &[Value::Uint(0)], &[])?;
+    }
+    Ok(())
+}
+
+/// A true address handed on twice before a kernel follows it: the CPU writes buffer #7's recorded
+/// address plus 16 into #8, one command buffer copies it to #12, the next from there to #13, and
+/// `ab_address` (`out[i] = held.p[i]`) reads it in #13. The word moves before the first copy, so
+/// `out` holds #7's words from the fifth on.
+#[test]
+fn an_address_copied_twice_still_leads_to_its_buffer() {
+    const THREADS: u64 = 16;
+    let dir = ScratchDir::new("rt-replay-copied-address").unwrap();
+    let block = 1u64 << 46;
+    let path = written(&dir, |w| {
+        let ll = metal2vulkan_devtools::engine_dir().join("ab_pointers.ll");
+        opened(w)?;
+        functions(
+            w,
+            &library_of(&ll, &[("ab_address", 2, 0)]),
+            &["ab_address"],
+        )?;
+        let made = "newComputePipelineStateWithFunction:error:";
+        w.call(made, 1, 5, &[Value::Object(4)], &[])?;
+        noted_block(w, block, 0x1_0000)?;
+        let address = (block + 0x100 + 16).to_le_bytes().to_vec();
+        let write = [Value::Uint(0), Value::Bytes(address)];
+        w.call("m2v.write", 8, 0, &write, &[])?;
+        let length = [Value::Uint(0x100), Value::Uint(0)];
+        for (buffer, from, made) in [(12, 8, 20), (13, 12, 30)] {
+            w.call("newBufferWithLength:options:", 1, buffer, &length, &[])?;
+            w.call("commandBuffer", 2, made, &[], &[])?;
+            w.call("blitCommandEncoder", made, made + 1, &[], &[])?;
+            let copy = [
+                Value::Object(from),
+                Value::Uint(0),
+                Value::Object(buffer),
+                Value::Uint(0),
+                Value::Uint(16),
+            ];
+            let selector = "copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:";
+            w.call(selector, made + 1, 0, &copy, &[])?;
+            finished(w, made + 1, made)?;
+        }
+        w.call("commandBuffer", 2, 40, &[], &[])?;
+        w.call("computeCommandEncoder", 40, 41, &[], &[])?;
+        w.call("setComputePipelineState:", 41, 0, &[Value::Object(5)], &[])?;
+        for (buffer, index) in [(13, 0), (9, 1)] {
+            let bind = [Value::Object(buffer), Value::Uint(0), Value::Uint(index)];
+            w.call("setBuffer:offset:atIndex:", 41, 0, &bind, &[])?;
+        }
+        let size = |width| uints(&[("width", width), ("height", 1), ("depth", 1)]);
+        let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
+        w.call(dispatch, 41, 0, &[size(1), size(THREADS)], &[])?;
+        finished(w, 41, 40)
+    });
+    let (report, lines, out) =
+        play_then("copied-address", &path, |backend| backend.read(9).unwrap());
+    let followed = (4..4 + THREADS as u32).flat_map(|i| (3 * i + 1).to_le_bytes());
+    let followed: Vec<u8> = followed.collect();
+    assert_eq!(out[..followed.len()], followed[..], "{lines:?}");
+    assert_eq!(report.total.stream["noted_words"], 1);
+    assert_eq!(report.first_skip, None);
+}
+
+/// An address in a buffer no slot names, which a kernel reads as plain words through an address of
+/// that buffer: `ab_address` is bound #8, which holds the recorded address of byte 16 of #7, where
+/// the recorded address of #9 lies. The runtime does not prove its command buffer to stay within
+/// its slots, so the word in #7 moves too, and the kernel copies out what #7 then holds.
+#[test]
+fn an_address_in_a_buffer_no_slot_names_moves_before_a_kernel_that_loads_one() {
+    let dir = ScratchDir::new("rt-replay-unnamed-address").unwrap();
+    let block = 1u64 << 46;
+    let path = written(&dir, |w| {
+        let ll = metal2vulkan_devtools::engine_dir().join("ab_pointers.ll");
+        opened(w)?;
+        functions(
+            w,
+            &library_of(&ll, &[("ab_address", 2, 0)]),
+            &["ab_address"],
+        )?;
+        let made = "newComputePipelineStateWithFunction:error:";
+        w.call(made, 1, 5, &[Value::Object(4)], &[])?;
+        noted_block(w, block, 0x1_0000)?;
+        for (buffer, at, to) in [(7, 16, block + 0x300), (8, 0, block + 0x100 + 16)] {
+            let write = [Value::Uint(at), Value::Bytes(to.to_le_bytes().to_vec())];
+            w.call("m2v.write", buffer, 0, &write, &[])?;
+        }
+        let length = [Value::Uint(0x100), Value::Uint(0)];
+        w.call("newBufferWithLength:options:", 1, 12, &length, &[])?;
+        w.call("commandBuffer", 2, 20, &[], &[])?;
+        w.call("computeCommandEncoder", 20, 21, &[], &[])?;
+        w.call("setComputePipelineState:", 21, 0, &[Value::Object(5)], &[])?;
+        for (buffer, index) in [(8, 0), (12, 1)] {
+            let bind = [Value::Object(buffer), Value::Uint(0), Value::Uint(index)];
+            w.call("setBuffer:offset:atIndex:", 21, 0, &bind, &[])?;
+        }
+        let size = |width| uints(&[("width", width), ("height", 1), ("depth", 1)]);
+        let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
+        w.call(dispatch, 21, 0, &[size(1), size(2)], &[])?;
+        finished(w, 21, 20)
+    });
+    let (report, lines, (held, out)) = play_then("unnamed-address", &path, |backend| {
+        (backend.read(7).unwrap(), backend.read(12).unwrap())
+    });
+    assert_eq!(out[..8], held[16..24], "{lines:?}");
+    assert_ne!(out[..8], (block + 0x300).to_le_bytes(), "{lines:?}");
+    assert_eq!(report.total.stream["noted_words"], 2);
+    assert_eq!(report.first_skip, None);
+}
+
 /// A copy back to the guest's RAM plays in the host's one-copy form: one buffer copy of the whole
 /// words its runs span within the buffer into a scratch of the play's own, after its command
 /// buffer, which a wait for that command buffer waits for; then the CPU copies each run out of the

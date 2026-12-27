@@ -10,6 +10,7 @@ use super::binds::{Binds, BINDS};
 use super::covers::{self, Covers, SlotStage};
 use super::dumps::{self, Part};
 use super::heaps::{placement_heap, placement_offset, places_texture, relay, Layout, Placements};
+use super::held_words::{HeldWords, Word};
 use super::managed::ManagedRefusal;
 use super::prepass::{Ahead, Prepass};
 use super::stream::{Call, StreamError, StreamReader};
@@ -200,7 +201,7 @@ pub const GAUGE_FRAMES: [usize; 2] = [100, 200];
 /// calls set (`binds`), the address-looking words of the bytes it wrote and the 8-byte values at
 /// offsets 4 past a multiple of 8 that lie in a live range, the words of those it moved as noted,
 /// and the bytes it wrote.
-const FIXED: [&str; 19] = [
+const FIXED: [&str; 21] = [
     "calls",
     "commits",
     "encoders",
@@ -215,6 +216,8 @@ const FIXED: [&str; 19] = [
     BINDS[5],
     "address_looking_words",
     "noted_words",
+    "remembered_words",
+    "words_moved_under_a_wait",
     "texel_only_words",
     "misaligned_address_words",
     "written_bytes",
@@ -264,8 +267,15 @@ const BOUND: usize = fixed(BINDS[0]);
 /// recorded range: counted as the stream holds them (`docs/REPLAY-STREAM.md`, section 5).
 const ADDRESS_LOOKING_WORDS: usize = fixed("address_looking_words");
 /// Of those, the words whose value lies in the recorded range of a buffer the stream noted escaped
-/// (`m2v.bufferEscaped`), each moved to where the play put that range's object, plus its offset.
+/// (`m2v.bufferEscaped`), each moved to where the play put that range's object, plus its offset:
+/// as it was written, or before a command that may read it as an address (`held_words`).
 const NOTED_WORDS: usize = fixed("noted_words");
+/// Of the words in a noted buffer's range, those written as recorded and remembered
+/// (`held_words`). One that moved later is in [`NOTED_WORDS`] too; the others played as recorded.
+const REMEMBERED_WORDS: usize = fixed("remembered_words");
+/// The remembered words that moved while a committed command buffer waited on an event no record
+/// had signaled yet: it runs after the move, and read the moved word where it reads it.
+const MOVED_UNDER_A_WAIT: usize = fixed("words_moved_under_a_wait");
 /// The words that would be noted but lie in a buffer the stream reaches only as texels, through
 /// textures over it (`read_ahead`'s `texel_only`): no shader loads an address from it, and they
 /// play as recorded.
@@ -405,6 +415,26 @@ pub trait Backend {
     /// then counts no slot of the state written.
     fn texture_writes(&self, _pipeline: u64, _stage: SlotStage) -> Option<Vec<u64>> {
         None
+    }
+
+    /// Whether a command of `command_buffer`, not yet committed, may read or write memory through
+    /// anything but its bound slots: an address or a resource ID it loads, an argument buffer, an
+    /// indirect command buffer. The words the program may have written as addresses move before
+    /// such a command buffer (`held_words`). False must be proven.
+    fn reaches_past_slots(&self, _command_buffer: u64) -> bool {
+        true
+    }
+
+    /// Whether a function of pipeline state `pipeline` may write a buffer bound at its slots.
+    /// False must be proven.
+    fn writes_buffers(&self, _pipeline: u64) -> bool {
+        true
+    }
+
+    /// Put the 8 bytes `word` at `offset` of `target`, written before with another value, in each
+    /// copy the backend keeps of it, by the next command buffer that names the buffer.
+    fn move_word(&mut self, target: u64, offset: u64, word: [u8; 8]) -> Result<(), PlayError> {
+        self.write(target, offset, &word)
     }
 
     /// The `gpuResourceID` the program saw of `object`, which the next call makes, from the
@@ -1070,8 +1100,12 @@ pub struct Player<'b, B: Backend> {
     backend: &'b mut B,
     addresses: AddressMap,
     /// The live buffers the stream noted escaped (`m2v.bufferEscaped`), with the note's kind: a
-    /// written word whose value lies in one's range stops the play (section 5).
+    /// written word whose value lies in one's range may be its address (section 5).
     escaped: HashMap<u64, u64>,
+    /// The written words in a noted buffer's range that play as recorded so far.
+    held_words: HeldWords,
+    /// The live blocks.
+    blocks: HashSet<u64>,
     kinds: HashMap<u64, Kind>,
     /// Each live object's device and the number of objects made before it.
     owner: HashMap<u64, (u64, u64)>,
@@ -1334,6 +1368,8 @@ impl<'b, B: Backend> Player<'b, B> {
             backend,
             addresses: AddressMap::default(),
             escaped: HashMap::new(),
+            held_words: HeldWords::default(),
+            blocks: HashSet::new(),
             kinds: HashMap::new(),
             owner: HashMap::new(),
             dropped: HashSet::new(),
@@ -2019,6 +2055,10 @@ impl<'b, B: Backend> Player<'b, B> {
         let pending = self.pending.get_mut(&command_buffer);
         let pending = pending.ok_or_else(|| invalid("a commit of no command buffer"))?;
         pending.committed = true;
+        let past_slots =
+            !self.held_words.is_empty() && self.backend.reaches_past_slots(command_buffer);
+        let words = self.held_words.committing(command_buffer, past_slots);
+        self.move_words(words)?;
         self.committed.push(command_buffer);
         self.run(&own_call("commit", command_buffer, 0, &[]))?;
         self.fixed[COMMITS] += 1;
@@ -2115,7 +2155,7 @@ impl<'b, B: Backend> Player<'b, B> {
         self.fixed[ADDRESS_ARGUMENTS] += args.iter().map(addresses).sum::<u64>();
         if sets_bytes(&call.selector) {
             if let Some(Value::Bytes(data)) = args.first_mut() {
-                self.place_words(data, 0, None);
+                self.place_words(data, 0, None)?;
             }
         }
         let resolved = self.placed(Call { args, ..call });
@@ -2135,6 +2175,9 @@ impl<'b, B: Backend> Player<'b, B> {
         let backend = &*self.backend;
         let writes = |pipeline, stage| backend.texture_writes(pipeline, stage);
         self.covers.saw(&resolved, offset, size, writes);
+        let writes = |pipeline| backend.writes_buffers(pipeline);
+        let words = (self.held_words).saw(&resolved, &self.addresses, &self.binds, writes);
+        self.move_words(words)?;
         let object = resolved.result;
         if object == 0 {
             return Ok(());
@@ -2173,7 +2216,6 @@ impl<'b, B: Backend> Player<'b, B> {
         let Some(upload) = upload(&call)? else {
             return Ok(call);
         };
-        let censused = self.addresses.holds(upload.target);
         let Some(Value::List(entries)) = call.args.get_mut(PIECES) else {
             unreachable!("an upload's pieces");
         };
@@ -2184,9 +2226,7 @@ impl<'b, B: Backend> Player<'b, B> {
             let Value::Bytes(data) = &mut pair[1] else {
                 unreachable!("a piece's bytes");
             };
-            if censused {
-                self.place_words(data, at, Some(upload.target));
-            }
+            self.place_words(data, at, Some(upload.target))?;
             (self.covers).written(upload.target, Some((at, data.len() as u64)));
             self.fixed[WRITTEN_BYTES] += data.len() as u64;
         }
@@ -2222,6 +2262,9 @@ impl<'b, B: Backend> Player<'b, B> {
         };
         if marked {
             self.outside.insert(object);
+        }
+        if selector == "m2v.newBlockWithLength:storageMode:" {
+            self.blocks.insert(object);
         }
         if kind == Kind::Encoder {
             self.fixed[ENCODERS] += 1;
@@ -2306,9 +2349,7 @@ impl<'b, B: Backend> Player<'b, B> {
     /// count it: its address-looking words where the target answered a `gpuAddress`, and its
     /// bytes.
     fn put(&mut self, target: u64, offset: u64, mut data: Vec<u8>) -> Result<(), PlayError> {
-        if self.addresses.holds(target) {
-            self.place_words(&mut data, offset, Some(target));
-        }
+        self.place_words(&mut data, offset, Some(target))?;
         self.fixed[WRITTEN_BYTES] += data.len() as u64;
         self.covers
             .written(target, Some((offset, data.len() as u64)));
@@ -2316,28 +2357,126 @@ impl<'b, B: Backend> Player<'b, B> {
     }
 
     /// Count the address-looking words of `data`, which starts `offset` bytes into its target
-    /// (none for `set*Bytes` data), as the stream holds them (`AddressMap::census`); then move each
-    /// whose value lies in the range of a buffer the stream noted escaped to where the play put
-    /// the object of the range it lies in, plus its offset into it (`AddressMap::move_noted`),
-    /// counted: the word may be that buffer's address, which the program holds in memory. Into a
-    /// target the stream reaches only as texels (`texel_only`), those words play as recorded and
-    /// are counted apart: no shader loads an address from it.
-    fn place_words(&mut self, data: &mut [u8], offset: u64, target: Option<u64>) {
+    /// (none for `set*Bytes` data), as the stream holds them (`AddressMap::census`); a target with
+    /// no recorded range has none. Each whose value lies in the range of a buffer the stream noted
+    /// escaped may be that buffer's address, which the program holds in memory, or data that looks
+    /// like one: it is remembered and plays as recorded until a command may read it as an address
+    /// (`held_words`). It moves now, counted, to where the play put the object of the range it lies
+    /// in, plus its offset into it, where nothing says what reads it: `set*Bytes` data, a range
+    /// `held_words` does not hold, and any target while a committed command buffer waits on an
+    /// event. Into a target the stream reaches only as texels (`texel_only`), those words play as
+    /// recorded and are counted apart: no shader loads an address from it.
+    fn place_words(
+        &mut self,
+        data: &mut [u8],
+        offset: u64,
+        target: Option<u64>,
+    ) -> Result<(), PlayError> {
+        let range = target.and_then(|target| self.addresses.range(target));
+        if target.is_some() && range.is_none() {
+            return Ok(());
+        }
+        let target = target.zip(range);
+        if let Some((target, range)) = &target {
+            let start = range.start + offset;
+            let (others, parts) = self.held_words.written(*target, start, data);
+            self.move_words(others)?;
+            for word in parts {
+                let noted = |object| self.escaped.contains_key(&object);
+                let value = word.value.to_le_bytes();
+                for (_, to) in self.addresses.noted(&value, 0, noted) {
+                    self.held_words.hold(Word { to, ..word }, range);
+                }
+            }
+        }
         let (aligned, misaligned) = self.addresses.census(data, offset);
         self.fixed[ADDRESS_LOOKING_WORDS] += aligned;
         self.fixed[MISALIGNED_WORDS] += misaligned;
         if aligned == 0 || self.escaped.is_empty() {
-            return;
+            return Ok(());
         }
         let escaped = &self.escaped;
         let noted = |object| escaped.contains_key(&object);
-        if target.is_some_and(|target| self.texel_only_live.contains(&target)) {
-            let kept = self.addresses.count_noted(data, offset, noted);
-            self.fixed[TEXEL_ONLY_WORDS] += kept;
-            return;
+        let noted = self.addresses.noted(data, offset, noted);
+        let count = noted.len() as u64;
+        if (target.as_ref()).is_some_and(|(target, _)| self.texel_only_live.contains(target)) {
+            self.fixed[TEXEL_ONLY_WORDS] += count;
+            return Ok(());
         }
-        let moved = self.addresses.move_noted(data, offset, noted);
-        self.fixed[NOTED_WORDS] += moved;
+        let may_hold = target.as_ref().is_some_and(|(_, range)| {
+            let start = range.start + offset;
+            (self.held_words).may_hold(&(start..start + data.len() as u64))
+        });
+        match target {
+            Some((target, range)) if may_hold && self.committed.is_empty() => {
+                self.fixed[REMEMBERED_WORDS] += count;
+                for (at, to) in noted {
+                    let value = data[at..at + 8].try_into().expect("8 bytes");
+                    let word = Word {
+                        target,
+                        offset: offset + at as u64,
+                        value: u64::from_le_bytes(value),
+                        to,
+                    };
+                    self.held_words.hold(word, &range);
+                }
+            }
+            _ => {
+                self.fixed[NOTED_WORDS] += count;
+                for (at, to) in noted {
+                    data[at..at + 8].copy_from_slice(&to.to_le_bytes());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Move the remembered words `words`, counted. No command buffer reads one meanwhile: the
+    /// player waits for each at its commit, in every kind of play, and one that waits on an event
+    /// does not run.
+    fn move_words(&mut self, words: Vec<Word>) -> Result<(), PlayError> {
+        if words.is_empty() {
+            return Ok(());
+        }
+        assert!(
+            self.runnable().is_empty(),
+            "a word moved beside running command buffers"
+        );
+        self.fixed[NOTED_WORDS] += words.len() as u64;
+        if !self.committed.is_empty() {
+            self.fixed[MOVED_UNDER_A_WAIT] += words.len() as u64;
+        }
+        for Word {
+            target, offset, to, ..
+        } in words
+        {
+            let began = std::time::Instant::now();
+            let moved = self.backend.move_word(target, offset, to.to_le_bytes());
+            self.times.write += since(began);
+            moved?;
+        }
+        Ok(())
+    }
+
+    /// The words remembered in `object`, about to be released: they stay with the block it lies in,
+    /// go with its own memory, or move, where a command not yet run may still read them there.
+    fn release_words(&mut self, object: u64) -> Result<(), PlayError> {
+        let is_block = self.blocks.remove(&object);
+        if !self.held_words.releases(object) {
+            return Ok(());
+        }
+        let around: Vec<u64> = self.addresses.around(object).collect();
+        let block = around.iter().rev().find(|at| self.blocks.contains(at));
+        let block = block.and_then(|&block| Some((block, self.addresses.range(block)?)));
+        let mut uncommitted = (self.pending.iter()).filter(|(_, pending)| !pending.committed);
+        let read_on = is_block
+            || !around.is_empty()
+            || !self.addresses.holds(object)
+            || !self.committed.is_empty()
+            || self.binds.holds(object)
+            || uncommitted.any(|(&at, _)| self.backend.reaches_past_slots(at));
+        let words = self.held_words.released(object, block, read_on);
+        self.move_words(words)
     }
 
     /// `m2v.bufferEscaped`: the program may hold its receiver's address in memory, from then on
@@ -2430,6 +2569,7 @@ impl<'b, B: Backend> Player<'b, B> {
     }
 
     fn drop_object(&mut self, object: u64) -> Result<(), PlayError> {
+        self.release_words(object)?;
         self.covers.released(object);
         self.receivers.remove(&object);
         self.addresses.remove(object);

@@ -8,6 +8,7 @@ mod covers;
 mod dumps;
 mod handover;
 mod heaps;
+mod held_words;
 mod managed;
 mod new_runtime;
 mod player;

@@ -17,7 +17,7 @@ use super::value::{hex, Value};
 use crate::ScratchDir;
 use metal2vulkan_runtime as rt;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::PathBuf;
 
@@ -718,6 +718,10 @@ struct Kept {
     /// The word it reads first in each part of a texture here, in place of the texture's id; it
     /// reads a part as that word, then the part's level, slice and plane.
     texels: HashMap<u64, u64>,
+    /// The command buffers it proves to reach memory through their bound slots alone.
+    within_slots: HashSet<u64>,
+    /// The pipeline states it proves to write no buffer.
+    readers: HashSet<u64>,
 }
 
 impl Backend for Kept {
@@ -864,6 +868,14 @@ impl Backend for Kept {
 
     fn locate(&mut self, frame: u64, call: u64) {
         self.located.push((frame, call));
+    }
+
+    fn reaches_past_slots(&self, command_buffer: u64) -> bool {
+        !self.within_slots.contains(&command_buffer)
+    }
+
+    fn writes_buffers(&self, pipeline: u64) -> bool {
+        !self.readers.contains(&pipeline)
     }
 
     fn texture_writes(&self, pipeline: u64, stage: SlotStage) -> Option<Vec<u64>> {
@@ -1335,10 +1347,11 @@ fn a_typed_address_argument_moves_with_its_object() {
 }
 
 /// Once the stream notes a buffer escaped (`m2v.bufferEscaped`), a written word whose value lies in
-/// its recorded range moves to where the backend made the buffer, plus its offset, in an
-/// `m2v.write` and in `set*Bytes` data alike, and is counted as noted; the same word written
-/// before the note, and a word into a buffer with no note, play as written. A note of a kind past
-/// 3, or of an object no call made, is an invalid stream.
+/// its recorded range moves to where the backend made the buffer, plus its offset, and is counted
+/// as noted: one in `set*Bytes` data as it is set, one in an `m2v.write` before the first command
+/// buffer that may read it as an address. The same word written before the note, and a word into a
+/// buffer with no note, play as written. A note of a kind past 3, or of an object no call made, is
+/// an invalid stream.
 #[test]
 fn a_word_into_a_buffer_noted_escaped_moves_with_it() {
     let mut kept = Kept::default();
@@ -1362,7 +1375,10 @@ fn a_word_into_a_buffer_noted_escaped_moves_with_it() {
             Value::Uint(8),
             Value::Uint(0),
         ];
-        w.call("setBytes:length:atIndex:", 9, 0, &bytes, &[])
+        w.call("setBytes:length:atIndex:", 9, 0, &bytes, &[])?;
+        w.call("newCommandQueue", 1, 5, &[], &[])?;
+        w.call("commandBuffer", 5, 6, &[], &[])?;
+        w.call("commit", 6, 0, &[], &[])
     });
     ended.unwrap();
     // The backend made the noted buffer at 0x1000_0000.
@@ -1371,13 +1387,16 @@ fn a_word_into_a_buffer_noted_escaped_moves_with_it() {
         [
             (4, 0, word(noted + 0x10)),
             (4, 8, word(plain + 8)),
+            (4, 16, word(noted + 0x10)),
             (4, 16, word(0x1000_0010)),
         ]
     );
-    let constants = kept.args.last().and_then(|args| args.first());
+    let set = kept.calls.iter().position(|call| call.contains("setBytes"));
+    let constants = kept.args[set.unwrap()].first();
     assert_eq!(constants, Some(&Value::Bytes(word(0x1000_0020))));
     assert_eq!(report.total.stream["address_looking_words"], 4);
     assert_eq!(report.total.stream["noted_words"], 2);
+    assert_eq!(report.total.stream["remembered_words"], 1);
     assert_eq!(report.escape_notes, 1);
 
     for (receiver, kind) in [(2, 4), (9, 0)] {
@@ -1391,6 +1410,328 @@ fn a_word_into_a_buffer_noted_escaped_moves_with_it() {
         });
         assert!(matches!(ended, Err(PlayError::Invalid(_))), "{ended:?}");
     }
+}
+
+/// The address the backend made the first buffer at.
+const FIRST: u64 = 0x1000_0000;
+
+/// A stream for the remembered words: device #1, queue #2, buffer #3 noted escaped at [`BLOCK`],
+/// buffers #4 to #6 of 0x100 bytes at recorded addresses apart, and compute pipeline states #7 and
+/// #8, then `inside`.
+fn with_a_noted_buffer(
+    w: &mut StreamWriter<File>,
+    inside: impl FnOnce(&mut StreamWriter<File>) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+    w.call("newCommandQueue", 1, 2, &[], &[])?;
+    let length = [Value::Uint(0x100), Value::Uint(0)];
+    for (buffer, at) in (3..7).zip((BLOCK..).step_by(0x1_0000)) {
+        let made = "newBufferWithLength:options:";
+        w.call(made, 1, buffer, &length, &addressed(at, 0x100))?;
+    }
+    w.call("m2v.bufferEscaped", 3, 0, &[Value::Uint(0)], &[])?;
+    let made = "newComputePipelineStateWithFunction:error:";
+    w.call(made, 1, 7, &[Value::Nil], &[])?;
+    w.call(made, 1, 8, &[Value::Nil], &[])?;
+    inside(w)
+}
+
+/// `m2v.write` of the word `value` at `offset` of `target`.
+fn word_at(
+    w: &mut StreamWriter<File>,
+    target: u64,
+    offset: u64,
+    value: u64,
+) -> std::io::Result<()> {
+    let data = Value::Bytes(value.to_le_bytes().to_vec());
+    w.call("m2v.write", target, 0, &[Value::Uint(offset), data], &[])
+}
+
+/// Command buffer `made` of queue #2, whose compute encoder `made + 1` binds `buffers` at slots 0
+/// on, at offset 12, and dispatches `state`; committed.
+fn dispatched(
+    w: &mut StreamWriter<File>,
+    made: u64,
+    state: u64,
+    buffers: &[u64],
+) -> std::io::Result<()> {
+    w.call("commandBuffer", 2, made, &[], &[])?;
+    w.call("computeCommandEncoder", made, made + 1, &[], &[])?;
+    let state = [Value::Object(state)];
+    w.call("setComputePipelineState:", made + 1, 0, &state, &[])?;
+    for (index, &buffer) in (0..).zip(buffers) {
+        let bind = [Value::Object(buffer), Value::Uint(12), Value::Uint(index)];
+        w.call("setBuffer:offset:atIndex:", made + 1, 0, &bind, &[])?;
+    }
+    let one = map(&[
+        ("width", Value::Uint(1)),
+        ("height", Value::Uint(1)),
+        ("depth", Value::Uint(1)),
+    ]);
+    let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
+    w.call(dispatch, made + 1, 0, &[one.clone(), one], &[])?;
+    w.call("endEncoding", made + 1, 0, &[], &[])?;
+    w.call("commit", made, 0, &[], &[])
+}
+
+/// What a play of `inside` ([`with_a_noted_buffer`]) wrote: each word's target, offset and value.
+/// The backend proves that the command buffers `within_slots` reach memory through their slots
+/// alone, and that state #7 writes no buffer. With it the words moved, those remembered and those
+/// moved under a wait.
+fn words_written(
+    within_slots: &[u64],
+    inside: impl FnOnce(&mut StreamWriter<File>) -> std::io::Result<()>,
+) -> (Vec<(u64, u64, u64)>, [u64; 3]) {
+    let mut kept = Kept {
+        within_slots: within_slots.iter().copied().collect(),
+        readers: HashSet::from([7]),
+        ..Kept::default()
+    };
+    let (report, ended) = played(&mut kept, |w| with_a_noted_buffer(w, inside));
+    ended.unwrap();
+    let word = |bytes: &Vec<u8>| u64::from_le_bytes(bytes[..].try_into().expect("a word"));
+    let writes = kept.writes.iter();
+    let writes = writes.map(|(target, offset, bytes)| (*target, *offset, word(bytes)));
+    let counts = [
+        "noted_words",
+        "remembered_words",
+        "words_moved_under_a_wait",
+    ];
+    (
+        writes.collect(),
+        counts.map(|name| report.total.stream[name]),
+    )
+}
+
+/// A word that looks like a noted buffer's address plays as recorded through each command buffer
+/// proven to read it as plain data, and moves just before the first one that is not, wherever that
+/// one's buffers are.
+#[test]
+fn a_word_stays_as_recorded_until_a_command_buffer_may_read_it_as_an_address() {
+    let (writes, counts) = words_written(&[20, 30], |w| {
+        word_at(w, 4, 16, BLOCK + 0x10)?;
+        dispatched(w, 20, 7, &[4])?;
+        dispatched(w, 30, 7, &[4])
+    });
+    assert_eq!(writes, [(4, 16, BLOCK + 0x10)]);
+    assert_eq!(counts, [0, 1, 0]);
+
+    let (writes, counts) = words_written(&[20], |w| {
+        word_at(w, 4, 16, BLOCK + 0x10)?;
+        dispatched(w, 20, 7, &[4])?;
+        dispatched(w, 30, 7, &[5])?;
+        dispatched(w, 40, 7, &[4])
+    });
+    assert_eq!(writes, [(4, 16, BLOCK + 0x10), (4, 16, FIRST + 0x10)]);
+    assert_eq!(counts, [1, 1, 0]);
+}
+
+/// A word the program wrote over is gone: only the word that lies there last moves, or none where
+/// that is no address. The same bytes written through another object of the same recorded range
+/// move the older word first, so the later write lies over it.
+#[test]
+fn a_word_written_over_does_not_move() {
+    let (writes, counts) = words_written(&[], |w| {
+        word_at(w, 4, 16, BLOCK + 0x10)?;
+        word_at(w, 4, 16, 77)?;
+        word_at(w, 4, 24, BLOCK + 0x10)?;
+        word_at(w, 4, 24, BLOCK + 0x20)?;
+        dispatched(w, 20, 7, &[4])
+    });
+    let last = writes.last();
+    assert_eq!(last, Some(&(4, 24, FIRST + 0x20)));
+    assert_eq!(writes.len(), 5);
+    assert_eq!(counts, [1, 3, 0]);
+
+    let (writes, _) = words_written(&[], |w| {
+        word_at(w, 4, 16, BLOCK + 0x10)?;
+        let length = [Value::Uint(0x100), Value::Uint(0)];
+        let same = addressed(BLOCK + 0x1_0000, 0x100);
+        w.call("newBufferWithLength:options:", 1, 9, &length, &same)?;
+        word_at(w, 9, 16, 77)?;
+        dispatched(w, 20, 7, &[4])
+    });
+    let moved = (4, 16, FIRST + 0x10);
+    assert_eq!(writes, [(4, 16, BLOCK + 0x10), moved, (9, 16, 77)]);
+}
+
+/// A write over half a remembered word: the word is what the two writes make of it, and moves
+/// only if that is an address, by its value then.
+#[test]
+fn a_word_written_over_in_part_is_judged_by_its_new_value() {
+    let half = |w: &mut StreamWriter<File>, offset: u64, value: u32| {
+        let data = Value::Bytes(
+            [value, value]
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect(),
+        );
+        w.call("m2v.write", 4, 0, &[Value::Uint(offset), data], &[])
+    };
+    let (writes, counts) = words_written(&[], |w| {
+        word_at(w, 4, 16, BLOCK + 0x10)?;
+        half(w, 20, 7)?;
+        dispatched(w, 20, 7, &[4])
+    });
+    assert_eq!(writes, [(4, 16, BLOCK + 0x10), (4, 20, 0x7_0000_0007)]);
+    assert_eq!(counts, [0, 1, 0]);
+
+    let (writes, counts) = words_written(&[], |w| {
+        word_at(w, 4, 16, BLOCK + 0x10)?;
+        half(w, 12, (BLOCK + 0x20) as u32)?;
+        dispatched(w, 20, 7, &[4])
+    });
+    assert_eq!(writes.last(), Some(&(4, 16, FIRST + 0x20)));
+    assert_eq!(counts, [1, 1, 0]);
+}
+
+/// A true address is moved before a command hands it on, as nothing follows the copy: a buffer
+/// copy twice over, and a kernel proven to stay within its slots that may write a buffer. A kernel
+/// that writes no buffer, and a copy or a kernel that names other buffers, leave it.
+#[test]
+fn a_word_moves_before_a_command_may_hand_it_on() {
+    let copied = |w: &mut StreamWriter<File>, made: u64, from: u64, to: u64| {
+        w.call("commandBuffer", 2, made, &[], &[])?;
+        w.call("blitCommandEncoder", made, made + 1, &[], &[])?;
+        let copy = [
+            Value::Object(from),
+            Value::Uint(16),
+            Value::Object(to),
+            Value::Uint(32),
+            Value::Uint(8),
+        ];
+        let selector = "copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:";
+        w.call(selector, made + 1, 0, &copy, &[])?;
+        w.call("endEncoding", made + 1, 0, &[], &[])?;
+        w.call("commit", made, 0, &[], &[])
+    };
+    let (first, moved) = ((4, 16, BLOCK + 0x10), (4, 16, FIRST + 0x10));
+    let (writes, _) = words_written(&[20, 30], |w| {
+        word_at(w, 4, 16, BLOCK + 0x10)?;
+        copied(w, 20, 5, 6)?;
+        copied(w, 30, 4, 5)?;
+        word_at(w, 4, 24, BLOCK + 0x20)
+    });
+    let later = (4, 24, BLOCK + 0x20);
+    assert_eq!(writes, [first, moved, later], "a copy, and a word after it");
+    let (writes, _) = words_written(&[20], |w| {
+        word_at(w, 4, 16, BLOCK + 0x10)?;
+        copied(w, 20, 5, 6)
+    });
+    assert_eq!(writes, [first], "a copy of other buffers");
+    for (state, buffers, moves) in [(8, [4, 5], true), (8, [5, 6], false), (7, [4, 5], false)] {
+        let (writes, _) = words_written(&[20], |w| {
+            word_at(w, 4, 16, BLOCK + 0x10)?;
+            dispatched(w, 20, state, &buffers)
+        });
+        let expected = [first, moved];
+        let expected = &expected[..1 + usize::from(moves)];
+        assert_eq!(writes, expected, "state #{state} over {buffers:?}");
+    }
+    // Bound at 12: word 8 lies half before it, word 0 whole.
+    for (at, moves) in [(0, false), (8, true)] {
+        let (writes, _) = words_written(&[20], |w| {
+            word_at(w, 4, at, BLOCK + 0x10)?;
+            dispatched(w, 20, 8, &[4])
+        });
+        let expected = [(4, at, BLOCK + 0x10), (4, at, FIRST + 0x10)];
+        let expected = &expected[..1 + usize::from(moves)];
+        assert_eq!(writes, expected, "word {at} beside the bind's offset");
+    }
+}
+
+/// Where nothing says who writes a buffer's bytes later, its words move as they are written: a
+/// buffer a texture is made over that is bound too, and one a call this does not know named. The
+/// words there already move at that call.
+#[test]
+fn a_word_moves_at_once_in_a_buffer_with_other_writers() {
+    let over = |w: &mut StreamWriter<File>| {
+        w.call("m2v.textureDescriptor", 0, 9, &[map(&[])], &[])?;
+        let args = [Value::Object(9), Value::Uint(0), Value::Uint(0x40)];
+        w.call(
+            "newTextureWithDescriptor:offset:bytesPerRow:",
+            4,
+            10,
+            &args,
+            &[],
+        )
+    };
+    let named = |w: &mut StreamWriter<File>| {
+        let pass = [map(&[("visibilityResultBuffer", Value::Object(4))])];
+        w.call("m2v.setPass", 1, 0, &pass, &[])
+    };
+    type Named = fn(&mut StreamWriter<File>) -> std::io::Result<()>;
+    for call in [over as Named, named as Named] {
+        let (writes, counts) = words_written(&[20], |w| {
+            word_at(w, 4, 16, BLOCK + 0x10)?;
+            call(w)?;
+            word_at(w, 4, 24, BLOCK + 0x20)?;
+            dispatched(w, 20, 7, &[4])
+        });
+        let first = [(4, 16, BLOCK + 0x10), (4, 16, FIRST + 0x10)];
+        assert_eq!(writes, [first[0], first[1], (4, 24, FIRST + 0x20)]);
+        assert_eq!(counts, [2, 1, 0]);
+    }
+}
+
+/// While a committed command buffer waits on an event no record has signaled, a word written moves
+/// at once, as that command buffer reads it later, and one remembered before that a command buffer
+/// after it needs moves and is counted apart.
+#[test]
+fn a_word_moved_beside_a_command_buffer_that_waits_on_an_event_is_counted() {
+    let (writes, counts) = words_written(&[20], |w| {
+        word_at(w, 4, 16, BLOCK + 0x10)?;
+        w.call("newSharedEvent", 1, 9, &[], &[])?;
+        w.call("newCommandQueue", 1, 10, &[], &[])?;
+        w.call("commandBuffer", 10, 20, &[], &[])?;
+        let wait = [Value::Object(9), Value::Uint(1)];
+        w.call("encodeWaitForEvent:value:", 20, 0, &wait, &[])?;
+        w.call("commit", 20, 0, &[], &[])?;
+        word_at(w, 5, 16, BLOCK + 0x20)?;
+        dispatched(w, 30, 7, &[4])?;
+        w.call("setSignaledValue:", 9, 0, &[Value::Uint(1)], &[])
+    });
+    let expected = [
+        (4, 16, BLOCK + 0x10),
+        (5, 16, FIRST + 0x20),
+        (4, 16, FIRST + 0x10),
+    ];
+    assert_eq!(writes, expected);
+    assert_eq!(counts, [2, 1, 1]);
+}
+
+/// A released buffer's words go with its memory; where that memory is a block's they stay, and move
+/// through the block before a command buffer that may read them, whatever object lies there then.
+#[test]
+fn a_released_buffer_s_words_stay_with_its_block() {
+    let (writes, counts) = words_written(&[], |w| {
+        word_at(w, 4, 16, BLOCK + 0x10)?;
+        w.call("release", 4, 0, &[], &[])?;
+        dispatched(w, 20, 7, &[5])
+    });
+    assert_eq!(writes, [(4, 16, BLOCK + 0x10)]);
+    assert_eq!(counts, [0, 1, 0]);
+
+    let (writes, counts) = words_written(&[], |w| {
+        let block = [Value::Uint(0x1000), Value::Uint(0)];
+        let at = 1u64 << 45;
+        let made = "m2v.newBlockWithLength:storageMode:";
+        w.call(made, 1, 9, &block, &addressed(at, 0x1000))?;
+        let inner = [
+            Value::Object(9),
+            Value::Uint(0x100),
+            Value::Uint(0x100),
+            Value::Uint(0),
+        ];
+        let made = "m2v.newBufferInBlock:offset:length:options:";
+        w.call(made, 9, 10, &inner, &addressed(at + 0x100, 0x100))?;
+        word_at(w, 10, 16, BLOCK + 0x10)?;
+        w.call("release", 10, 0, &[], &[])?;
+        dispatched(w, 20, 7, &[5])
+    });
+    let expected = [(10, 16, BLOCK + 0x10), (9, 0x110, FIRST + 0x10)];
+    assert_eq!(writes, expected);
+    assert_eq!(counts, [1, 1, 0]);
 }
 
 /// A written word whose value lies in a buffer noted escaped plays as recorded where its target is
@@ -1701,6 +2042,8 @@ fn frames_releases_and_splits() {
         ("misaligned_address_words", 0),
         ("address_looking_words", 0),
         ("noted_words", 0),
+        ("remembered_words", 0),
+        ("words_moved_under_a_wait", 0),
         ("texel_only_words", 0),
         ("written_bytes", 0),
         ("address_arguments", 0),
@@ -1890,6 +2233,8 @@ fn the_stream_fixes_its_calls_commits_encoders_draws_dispatches_blits_and_binds(
             ("misaligned_address_words", 0),
             ("address_looking_words", 0),
             ("noted_words", 0),
+            ("remembered_words", 0),
+            ("words_moved_under_a_wait", 0),
             ("texel_only_words", 0),
             ("written_bytes", 0),
             ("address_arguments", 0),
@@ -1913,8 +2258,9 @@ fn the_stream_fixes_its_calls_commits_encoders_draws_dispatches_blits_and_binds(
         "completed #3 stream address_arguments=0 address_looking_words=0 blits=1 calls=23 \
          commits=1 compute_buffer_binds=5 compute_buffer_changes=2 compute_offset_changes=2 \
          dispatches=1 draws=2 encoders=3 misaligned_address_words=0 noted_words=0 \
-         relocated_words=0 render_buffer_binds=4 render_buffer_changes=3 render_offset_changes=1 \
-         texel_only_words=0 written_bytes=0 executed submissions=1"
+         relocated_words=0 remembered_words=0 render_buffer_binds=4 render_buffer_changes=3 \
+         render_offset_changes=1 texel_only_words=0 words_moved_under_a_wait=0 written_bytes=0 \
+         executed submissions=1"
     );
 }
 

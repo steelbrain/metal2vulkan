@@ -81,6 +81,19 @@ impl Binds {
         counts
     }
 
+    /// The buffers the slots of `encoder` hold, each with its offset.
+    pub(super) fn buffers(&self, encoder: u64) -> impl Iterator<Item = (u64, u64)> + '_ {
+        let slots = self.held.iter().filter(move |((of, ..), _)| *of == encoder);
+        slots
+            .map(|(_, &held)| held)
+            .filter(|&(buffer, _)| buffer != 0)
+    }
+
+    /// Whether a slot of a live encoder holds `buffer`.
+    pub(super) fn holds(&self, buffer: u64) -> bool {
+        self.held.values().any(|&(held, _)| held == buffer)
+    }
+
     /// `encoder` ended, or was released: its slots go.
     pub(super) fn ended(&mut self, encoder: u64) {
         self.held.retain(|&(of, ..), _| of != encoder);

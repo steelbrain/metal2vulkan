@@ -3611,6 +3611,43 @@ impl Backend for NewRuntime {
         self.videos.pages(buffer);
     }
 
+    fn reaches_past_slots(&self, command_buffer: u64) -> bool {
+        match self.objects.get(&command_buffer) {
+            Some(Object::CommandBuffer(at)) => at.reads_unbound() || at.writes_unbound(),
+            _ => true,
+        }
+    }
+
+    fn writes_buffers(&self, pipeline: u64) -> bool {
+        use rt::Stage::{Fragment, Mesh, Object as ObjectStage, Vertex};
+        let writes = |accesses: Vec<(u32, rt::BindingAccess)>| {
+            (accesses.iter()).any(|(_, access)| !matches!(access, rt::BindingAccess::ReadOnly))
+        };
+        match self.objects.get(&pipeline) {
+            Some(Object::ComputePipeline(state)) => writes(state.buffer_accesses()),
+            Some(Object::RenderPipeline(state)) => ([Vertex, Fragment, ObjectStage, Mesh].iter())
+                .any(|&stage| writes(state.buffer_accesses(stage))),
+            _ => true,
+        }
+    }
+
+    fn move_word(&mut self, target: u64, offset: u64, word: [u8; 8]) -> Result<(), PlayError> {
+        let end = offset + word.len() as u64;
+        self.write(target, offset, &word)?;
+        if !self.asides.has_two(target) || self.seconds.name(target, offset, end) {
+            return Ok(());
+        }
+        // The runtime's Managed buffer: its device copy takes the word too.
+        let Some(Object::Buffer(buffer, _)) = self.objects.get(&target) else {
+            return Ok(());
+        };
+        let did = buffer.did_modify_range(offset, end - offset);
+        did.map_err(|error| PlayError::Runtime {
+            selector: "a moved word".into(),
+            error: error.to_string(),
+        })
+    }
+
     fn texture_writes(&self, pipeline: u64, stage: SlotStage) -> Option<Vec<u64>> {
         let accesses = match (self.objects.get(&pipeline)?, stage) {
             (Object::ComputePipeline(state), SlotStage::Kernel) => state.texture_accesses(),
