@@ -1306,7 +1306,9 @@ pub fn declare(
     let named = (sampling.heap.iter()).map(|k| (k.group, k.compare));
     let chosen = (sampling.heap_arrays.iter()).map(|k| (k.group, k.compare));
     let heap_use = |k: (u32, bool)| sampling.heap_uses.get(&k).copied();
-    let face_uses = (plan.families.texture.slots.values()).filter_map(|s| s.face_sampler());
+    let texture = &plan.families.texture;
+    let face_uses = (texture.slots.values().filter_map(|s| s.face_sampler()))
+        .chain(texture.heap.values().filter_map(|h| h.face_sampler()));
     let uses = (held.filter_map(heap_use))
         .chain(sampling.sampled_slots().map(|(_, i)| i.use_))
         .chain(named.chain(chosen).filter_map(heap_use))

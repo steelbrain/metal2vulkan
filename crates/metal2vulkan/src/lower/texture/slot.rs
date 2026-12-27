@@ -338,6 +338,12 @@ pub struct HeapPlan {
 }
 
 impl HeapPlan {
+    /// The sampler use whose set-1 array's element 0 the group's reads by face sample through, as
+    /// [`SlotPlan::face_sampler`].
+    pub(crate) fn face_sampler(&self) -> Option<crate::metal::sampler::SamplerUse> {
+        read_by_face(self.uses, self.decl.as_ref())
+    }
+
     /// A group the function has not used yet, of members with `access`.
     pub fn new(access: ImageAccess) -> HeapPlan {
         HeapPlan {
@@ -369,8 +375,7 @@ impl HeapPlan {
 /// sampled through a separate heap sampler), checked on the profile: the descriptor-indexing
 /// features the heap array needs (a runtime array, partially bound, indexed non-uniformly, updated
 /// after bind), and a storage class's formatless access. What the profile lacks is one
-/// `Unsupported{ArgumentBufferTextures}` naming all of it, its cause `HeapFeatures`; a cube group
-/// read, written or updated by face is not implemented (`HeapCube`).
+/// `Unsupported{ArgumentBufferTextures}` naming all of it, its cause `HeapFeatures`.
 fn declare_heap(cx: &SelectCx<'_>, h: &HeapPlan, shape: ImageShape) -> Result<HeapDecl, Error> {
     if !(h.access == ImageAccess::Storage && h.uses.atomic) {
         return Ok((declare_heap_as(cx, h, shape, false)?, None));
@@ -409,14 +414,11 @@ fn declare_heap_as(
         // A texture buffer group is a texel-buffer class: a uniform texel buffer array where its
         // members are read only, a formatless storage texel buffer array where they are written.
         ImageDim::Buffer => Dim::Buffer,
-        // A cube group that is only sampled and queried is the sampled cube class, its members
-        // held through their cube views: a size, array-size, or level-count query is the cube
-        // view's own, as a slot cube's is (an arrayed cube's size counts cubes). A storage cube
-        // group's element is the 2D-array view of its faces, as a storage cube slot's is: its size
-        // is asked there. A cube read or written by face is not built.
-        ImageDim::Cube if h.uses.read || h.uses.write || h.uses.atomic => {
-            return Err(Unsupported::argument_buffer(ArgumentBufferCause::HeapCube).into())
-        }
+        // A sampled cube group is the sampled cube class, its members held through their cube
+        // views: a size, array-size, or level-count query is the cube view's own, as a slot cube's
+        // is (an arrayed cube's size counts cubes), and a read by face samples it
+        // ([`samples_cube_element`]). A storage cube group's element is the 2D-array view of its
+        // faces, as a storage cube slot's is.
         ImageDim::Cube if storage => Dim::D2,
         ImageDim::Cube => {
             if shape.array && !cx.profile.fields().images.cube_array {
@@ -1591,10 +1593,14 @@ impl SlotPlan {
     /// slot is a sampled cube or cube array that is read ([`samples_cube_element`]): its
     /// declaration is then its cube element, and nothing else declares a cube read.
     pub(crate) fn face_sampler(&self) -> Option<crate::metal::sampler::SamplerUse> {
-        let d = self.decl.as_ref()?;
-        (self.uses.read && d.dim == Dim::Cube && d.usage == ImageUsage::Sampled)
-            .then(|| face_sampler_use(d))
+        read_by_face(self.uses, self.decl.as_ref())
     }
+}
+
+/// The sampler use of a slot's or heap group's reads by face, of `uses` and declaration `decl`.
+fn read_by_face(uses: Uses, decl: Option<&ImageDecl>) -> Option<crate::metal::sampler::SamplerUse> {
+    let d = decl?;
+    (uses.read && d.dim == Dim::Cube && d.usage == ImageUsage::Sampled).then(|| face_sampler_use(d))
 }
 
 /// Under the identity domains, the class of the set-1 array whose elements texture slot

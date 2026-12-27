@@ -152,6 +152,15 @@ fn the_levels_of_written_textures_are_counted() {
     );
 }
 
+/// A cube and a cube array of an argument buffer, written, read and written, and read by face.
+#[test]
+fn an_argument_buffers_cubes_are_written_and_read_by_face() {
+    compiled_of(
+        "cube_members",
+        &["faces_written", "faces_changed", "faces_read"],
+    );
+}
+
 /// Members that are arrays of `array<texture2d, N>` or of `array<sampler, N>`: each element of each is
 /// a place of its own.
 #[test]

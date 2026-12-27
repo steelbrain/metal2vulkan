@@ -1567,8 +1567,8 @@ fn read(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<
     with_word(cx, fb, &r.result, texel)
 }
 
-/// Under the identity domains, read `r` of a sampled cube or cube array slot, a depth one's
-/// included, whose element `img` (declared `decl`) is the texture's cube view
+/// Under the identity domains, read `r` of a sampled cube or cube array slot or heap element, a
+/// depth one's included, whose element `img` (declared `decl`) is the texture's cube view
 /// (`slot::samples_cube_element`): the texel `(x, y)` of face `f` (of cube `c`) at level `l` is
 /// the sample of that view, a depth one's depth its first component, through element 0 of its
 /// numeric type's sampler array (`slot::face_sampler_use`), the default sampler (nearest, every
@@ -1803,7 +1803,6 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
     if decl.dim == Dim::Cube {
         let other = !r.checked()
             || volume
-            || r.image.heap()
             || r.through.is_some()
             || r.sample.is_some()
             || r.level_views

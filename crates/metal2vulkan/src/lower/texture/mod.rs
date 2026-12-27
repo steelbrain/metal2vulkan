@@ -2291,10 +2291,9 @@ fn select_read(
     // An extended-range texel is decoded from its raw code, so the device's out-of-bounds texel
     // (raw zero) is not Metal's (zero, measured): the shader selects it.
     let extended = extended_range(cx, image)?;
-    // A slot's read that samples its cube element is clamped by the sample, never left to the
-    // device's robustness.
-    let cube_element =
-        matches!(image, ImageRef::Slot(_)) && slot::samples_cube_element(storage, shape);
+    // A read that samples its cube element is clamped by the sample, never left to the device's
+    // robustness.
+    let cube_element = slot::samples_cube_element(storage, shape);
     let padded = image.heap() && float && padded_shape(cx.inputs, shape);
     let check = match slot::read_check(cx, shape.dim == ImageDim::Buffer) {
         ReadCheck::Device if extended.is_some() || cube_element => ReadCheck::Shader,

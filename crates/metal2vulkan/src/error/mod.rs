@@ -699,9 +699,6 @@ pub enum ArgumentBufferCause {
     /// casts, read through a merge of argument buffers' members or a run of members, or nested
     /// past the bound the translator follows.
     NestedAddress,
-    /// A cube texture loaded from an argument buffer that is read, written or updated atomically
-    /// (by face), or held as a storage texture.
-    HeapCube,
     /// The device lacks what the heap array of a texture loaded from an argument buffer needs: a
     /// descriptor-indexing feature (a runtime array, partially bound, indexed non-uniformly,
     /// updated after bind) or a storage class's access without a format.

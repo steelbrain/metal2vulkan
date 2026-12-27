@@ -348,13 +348,15 @@ fn each_argument_buffer_refusal_names_its_cause() {
         ("PointerRoots", "k_pointer_roots"),
         ("NotArgumentBuffer", "k_not_argument_buffer"),
         ("NestedAddress", "k_nested_address"),
-        ("HeapCube", "k_heap_cube"),
         ("HandleDefinition", "k_handle_definition"),
     ] {
         outcomes.push((cause, entry, compile(&text, entry, &m3).map(|_| ())));
     }
     if let Err(e) = compile(&ubt, "ubt_cast", &m3) {
         panic!("ubt_cast, a buffer of no layout read at a constant offset, is refused: {e}");
+    }
+    if let Err(e) = compile(&text, "k_heap_cube", &m3) {
+        panic!("an argument buffer's cube read by face is refused: {e}");
     }
     if let Err(e) = compile(&text, "k_slot_heap_sampler", &m3) {
         panic!("a bound texture through an argument buffer's sampler is refused: {e}");
