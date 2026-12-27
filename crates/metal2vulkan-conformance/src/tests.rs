@@ -585,18 +585,13 @@ fn a_refusal_at_a_step_of_a_program_is_refused_and_the_ledger_holds_it() {
     assert!(printed.contains("now matches"), "{printed}");
     assert!(printed.contains("drop the row"), "{printed}");
 
-    // A venue that lacks a feature the case needs ran nothing of it: the row no longer holds, and
-    // the report says why apart from a row that now matches.
+    // A venue that lacks a feature the case needs ran nothing of it, so it says nothing of the row,
+    // which names a driver whose other cards have the feature (the RX 550 beside the 7900 XTX).
     let mut lacking = passed.clone();
     lacking.verdict = Verdict::LacksFeature {
         needs: "a feature the venue lacks".to_owned(),
     };
-    let found = against(std::slice::from_ref(&lacking), &listed);
-    let [lacks @ Expectation::NoLongerHeld { now, .. }] = found.as_slice() else {
-        panic!("{found:?}");
-    };
-    assert_eq!(*now, Now::LacksFeature);
-    assert_eq!(lacks.class(), "now lacks the feature");
+    assert_eq!(against(std::slice::from_ref(&lacking), &listed), Vec::new());
 
     // And the row's identity is the step as well as the site: the same program refusing at
     // another step is another gap, so the listed row no longer holds and the new one is unlisted.
@@ -2332,7 +2327,7 @@ fn a_refusal_before_the_venues_own_gap_outranks_it() {
         assert_eq!(site, "case/swept");
         assert!(answer.contains("Error::Invalid"), "{answer}");
 
-        // The ledger can name it, in both directions, which is what being `Refused` buys.
+        // The ledger can name it, which is what being `Refused` buys.
         let rows = vec![replayed];
         let found = against(&rows, &[]);
         let [Expectation::Unlisted { expects, .. }] = found.as_slice() else {
@@ -2349,11 +2344,12 @@ fn a_refusal_before_the_venues_own_gap_outranks_it() {
                 .to_owned(),
         }];
         assert_eq!(against(&rows, &listed), Vec::new());
-        let found = against(std::slice::from_ref(&only_lacking), &listed);
-        let [gone @ Expectation::NoLongerHeld { .. }] = found.as_slice() else {
-            panic!("{found:?}");
-        };
-        assert!(gone.to_string().contains("drop the row"), "{gone}");
+        // A run that stopped at the venue's own gap compared too little to call the row fixed: a
+        // venue with the feature does.
+        assert_eq!(
+            against(std::slice::from_ref(&only_lacking), &listed),
+            Vec::new()
+        );
     }
 }
 

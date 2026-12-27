@@ -305,7 +305,8 @@ strength of a run whose case did not compare** — a run made off the recording 
 unless the fingerprint covers the difference between the two hosts. An `Unrecorded` case holds no
 verdict, so `replay` reads no row of it in either direction: it reports the case as one the ledger
 cannot carry, and says nothing about the rows. The row's own verdict is read where the case
-compares.
+compares. A case that lacks a feature on a card is read the same way: a row that names a driver covers
+every card of it, and one without the feature says nothing about the row.
 
 The venue is the other input, and it needs no warning: a notice a case does not declare is a real
 difference on that driver, and a row scoped to a venue holds only there.

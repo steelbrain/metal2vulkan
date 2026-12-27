@@ -531,9 +531,6 @@ pub enum Expectation {
 /// What a venue answers now at the site of a row it no longer holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Now {
-    /// The case read as lacking a device feature on the venue: it ran nothing there, so nothing of
-    /// the row can hold, and no row is written for a feature the venue lacks.
-    LacksFeature,
     /// The site holds no gap: our answer is Metal's there.
     Matches,
     /// The site holds another gap, which the run lists as unlisted beside this.
@@ -544,7 +541,6 @@ impl Now {
     /// The words a report states it in.
     pub fn words(self) -> &'static str {
         match self {
-            Now::LacksFeature => "now lacks the feature",
             Now::Matches => "now matches",
             Now::Differs => "now answers otherwise",
         }
@@ -849,7 +845,9 @@ pub fn against(rows: &[Replayed], ledger: &[KnownGap]) -> Vec<Expectation> {
     // run no longer holds is a gap that looks fixed, and the ledger has to lose it. Held per
     // venue, and only against the cases a run selected, so replaying one case does not read the
     // rest as fixed and a run on one venue does not read another venue's rows as fixed. A row of a
-    // driver that loses writes is held in neither direction (`crate::lost_writes`).
+    // driver that loses writes is held in neither direction (`crate::lost_writes`), and so is any
+    // row where the venue lacks a feature its case needs: a row that names a driver covers each of
+    // its cards, and one without the feature compared nothing the row speaks of.
     for gap in ledger.iter().filter(|gap| gap.of_every_case()) {
         let met = |(_, gaps): &(&Replayed, BTreeSet<Key>)| {
             gaps.iter().any(|(case, expects, site, answer)| {
@@ -874,9 +872,13 @@ pub fn against(rows: &[Replayed], ledger: &[KnownGap]) -> Vec<Expectation> {
             if row.case != gap.case || !gap.covers_venue(&row.venue) || !compared(row) {
                 continue;
             }
+            let lacking = matches!(row.verdict, Verdict::LacksFeature { .. });
+            if lacking && gap.expects != Expects::Ends {
+                continue;
+            }
             let still = match gap.expects {
                 // The case did not run, which is all the row states.
-                Expects::Ends => matches!(row.verdict, Verdict::LacksFeature { .. }),
+                Expects::Ends => lacking,
                 Expects::Refused | Expects::Divergent | Expects::Loses => {
                     gaps.iter().any(|(case, expects, site, answer)| {
                         gap.covers((case, *expects, site.as_str(), answer.as_str()))
@@ -884,9 +886,7 @@ pub fn against(rows: &[Replayed], ledger: &[KnownGap]) -> Vec<Expectation> {
                 }
             };
             if !still {
-                let now = if matches!(row.verdict, Verdict::LacksFeature { .. }) {
-                    Now::LacksFeature
-                } else if gaps.iter().any(|(_, _, site, _)| *site == gap.site) {
+                let now = if gaps.iter().any(|(_, _, site, _)| *site == gap.site) {
                     Now::Differs
                 } else {
                     Now::Matches
