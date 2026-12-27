@@ -1790,6 +1790,7 @@ impl CommandBuffer {
         // it keeps (`crate::reaching`).
         core.pool
             .committed(seq, gpu.unbound, state.times.kernel_start);
+        core.submit_calls.committed(gpu.recorder.is_some());
         let pending = Pending {
             seq,
             next: 0,
@@ -2526,7 +2527,11 @@ impl Building {
         }
         let recorder = match self.gpu.recorder.take() {
             Some(recorder) => recorder,
-            None => core.recorders.take(core)?,
+            None => {
+                let recorder = core.recorders.take(core)?;
+                core.submit_calls.records();
+                recorder
+            }
         };
         self.gpu.recorder.insert(recorder).next(core)
     }
@@ -5343,6 +5348,9 @@ impl Drop for CbInner {
             }
             let core = device.core();
             core.counters.add(&mut tally);
+            if gpu.recorder.is_some() && core.submit_calls.dropped() {
+                core.pool.nudge();
+            }
             gpu.clear().give_back(core);
             if let Some(pair) = stamps {
                 core.stamps.give_back(pair);

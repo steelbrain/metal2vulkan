@@ -441,25 +441,29 @@ in its memory.
   `Metrics::recorder_releases` counts the recorders reset so, those of a burst past the 48
   included.
 - An allocation (one of the pool, a texture's own, a parameter ring block, a staging region, the
-  zero source or an execution's preprocess region (Indirect command buffers); an import or an export
-  makes its call once) whose call in its own memory type fails for want of memory (out of device
-  memory; one the host maps, out of host memory too; or the device's `maxMemoryAllocationCount`
-  reached, below) first has the pool free its idle allocations whose work completed, at once,
-  whatever their age, each class's reserve kept and no work waited for, and what textures, surface
-  imports and the parameter ring gave back that the block-maker thread has not taken up. The call
-  frees them itself, on its own thread: on the consumer's thread, inside the consumer's call (a
-  take, a new texture, a `set_bytes`, a draw, a `replace_region`), and the block-maker thread's in
-  its own pass for its own makes; then it waits for the frees of the pool's that another thread had
-  begun to end, of idle memory or of memory given back to the block-maker thread. Where any free of
-  the pool's ended after the first call began (its own pass's, one in flight as it failed, or one
-  that ended between), the call is made once more in the same type (`Metrics::allocation_retries`,
-  and `allocation_retries_made` for those that went); only where that fails too does a Private
+  zero source or an execution's preprocess region (Indirect command buffers), or an import of host
+  memory) whose call in its own memory type fails for want of memory (out of device memory; one the
+  host maps, out of host memory too; or the device's `maxMemoryAllocationCount` reached, below)
+  first has the pool free its idle allocations whose work completed, at once, whatever their age,
+  each class's reserve kept and no work waited for, and what textures, surface imports, the
+  parameter ring and the consumer's imported and exported blocks gave back that no work uses and the
+  block-maker thread has not taken up (an import's `release` is left to that thread). An import and
+  an export free what was given back alone, and nothing idle of the pool's, whose
+  `BlockMappings::unmap` may take a lock their caller holds: one of host memory where its call
+  failed so, one of a dma-buf or a texture handle and an export, whose call is made once, ahead of
+  it, where the device's count of allocations is reached. The call frees them itself, on its own
+  thread: on the consumer's thread, inside the consumer's call (a take, a new texture, a
+  `set_bytes`, a draw, a `replace_region`), and the block-maker thread's in its own pass for its own
+  makes; then it waits for the frees of the pool's that another thread had begun to end, of idle
+  memory or of memory given back to the block-maker thread. Where any free of the pool's ended after
+  the first call began (its own pass's, one in flight as it failed, or one that ended between), the
+  call is made once more in the same type (`Metrics::allocation_retries`, and
+  `allocation_retries_made` for those that went); only where that fails too does a Private
   allocation, a parameter ring block or the zero source, out of device memory, spill (below), and
-  any other fail with the call's error. Where
-  none did, no second call is made. The consumer's call so spends its own thread on those frees,
-  each idle allocation's `BlockMappings::unmap` and `vkFreeMemory`, each free after the submits it
-  waits out as the block-maker thread's do (Known gaps of memory blocks), and only where its
-  allocation already failed.
+  any other fail with the call's error. Where none did, no second call is made. The consumer's call
+  so spends its own thread on those frees, each idle allocation's `BlockMappings::unmap` and
+  `vkFreeMemory`, each free after the submits it waits out as the block-maker thread's do (Known
+  gaps of memory blocks), and only where its allocation already failed.
 - A Private allocation takes the device-local Private type. Where that allocation itself fails
   out of device memory (never a budget poll), it takes the next memory type the resource allows,
   in the device's order: `BlockInfo::device_local` is false for such a block, and
@@ -672,6 +676,30 @@ in its memory.
   (`Error::NoSuchBlock`), and numbers are never reused during the device's life. The device's
   teardown frees every allocation, blocks still claimed included, each after the consumer's
   `BlockMappings::unmap` of it returned; a handle dropped after that does nothing.
+- The block-maker thread frees what was given back (an imported or an exported block's memory, a
+  released texture's own, a surface plane's import) at a moment when no command buffer records and
+  none committed is due to be submitted, as a driver may hold a submission made during a free for
+  the rest of it (Known gaps of memory blocks): right behind a submission in a program that draws
+  without a pause, and at once in one that records nothing. It frees one at a time and asks for the
+  moment again before each. The wait is bounded: a block whose last holder went a second ago, or any
+  while more than 64 MiB or more than 32 pieces wait, is freed at any moment
+  (`Metrics::frees_past_moment` counts them): the blocks first, then the rest, the oldest of each
+  first. The count is bounded as each live import costs every submission host time on Mesa's AMD
+  driver: 32 dma-bufs about 16 µs on a Radeon 780M, and 32 host pointers of 1 MiB each about 105 µs
+  (the table under Imported blocks).
+  **An import's pages so stay pinned, and its `release` waits, for up to a second after the block's
+  last holder went (a handle, a buffer or a command buffer that keeps it).** Where work that may
+  reach past what it keeps runs on past that second, they go as it ends, at any moment.
+  `Device::free_given_back()` ends the wait: from any thread, it frees what was given back and no
+  work uses, runs the releases on that thread, and waits for no GPU work. The device's drop and
+  `Device::quiesce` do too, and so does an allocation that fails for want of memory or meets the
+  device's count of allocations (above). What waits stays in the gauges of live memory
+  (`texture_own_bytes`, `import_bytes`, `host_bytes`, `blocks`) until its free, and
+  `Gauges::unfreed_bytes` is that part of them. The rule is one on every device and for every kind
+  of handle: the free of a host pointer costs by the byte on NVIDIA's driver (a median 0.5 ms for
+  1 MiB and 1.9 ms for 4 MiB on an RTX 2080), a dma-buf's of 4 MiB 0.26 ms there, and on a Radeon
+  RX 7900 XTX both take under 0.2 ms up to 64 MiB, so where a free is cheap the rule changes when it
+  happens and nothing else.
 - `Device::new_buffer(block, offset, length, zero_from)` makes a `Buffer`: a view of the range,
   with no Vulkan object of its own. Its `gpu_address` is the block's address plus the offset, and
   its `contents` the block's mapping plus the offset, or `None` in a Private block. `zero_from`
@@ -2446,7 +2474,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   | | 256 MiB | 51 ms on the 3090, 58 ms on the 2080 | 93 ms at the median, up to 207 ms on the 3090 and 242 ms on the 2080 |
 
   A free of a host-pointer import (`Device::import_host_memory`) took a median 0.65 to 0.77 ms and
-  up to about 22 ms on the RTX 3090, a median 1.9 to 2.9 ms from 4 MiB up.
+  up to about 22 ms on the RTX 3090, a median 1.9 to 2.9 ms from 4 MiB up. On an RTX 2080
+  (620.85.02) it took a median 0.49 ms for 1 MiB, 1.9 ms for 4 MiB, 7.8 ms for 16 MiB and 36 ms for
+  64 MiB, and a submit made meanwhile as long. Such a free waits for a moment behind a submit
+  (Memory blocks and buffers), so it still holds a submit where the program's next one comes sooner
+  than the free ends, as one of 64 MiB in a drawing program does, or where a command buffer always
+  records.
 
   A free of Shared memory costs by the byte on an RTX 2080 in a Thunderbolt enclosure (620.85.02).
   In one consumer's sessions with a game it took a median 0.4 ms for 0.5 MiB, 1.9 ms for 4.5 MiB,
@@ -2483,7 +2516,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 
   `Metrics::allocations_freed` counts the frees, `Metrics::submissions_during_frees` the submit
   calls that met one of the block-maker thread's, or one of an allocation's own pass, and
-  `Metrics::submit_call_nanos_during_frees` their time; `Metrics::maker_memory_calls` counts the
+  `Metrics::submit_call_nanos_during_frees` their time and
+  `Metrics::submit_call_during_frees_max_nanos` the longest; `Metrics::frees_past_moment` counts the
+  frees of memory given back made at no moment clear of a submit, and
+  `Metrics::maker_memory_calls` counts the
   thread's calls, `maker_yields` the ones after which it waited, and `maker_yield_nanos` the time.
 - On AMD cards under Linux (RADV, Mesa 26.3.2, Linux 7.3.8) a submit waits while the kernel moves
   pages together for an allocation of Shared memory. The kernel driver asks for a buffer's host

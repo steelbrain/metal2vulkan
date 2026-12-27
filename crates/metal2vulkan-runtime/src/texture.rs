@@ -2324,6 +2324,10 @@ impl Image {
         let every = vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE;
         let barrier = |old, new| moved(self.image, whole(self.aspects), old, new);
         let Some(zero) = self.zero else {
+            // Over a buffer's memory the bytes are the buffer's, which a change of layout keeps
+            // (section 7.1.1) but a driver may write anew, beside what the host writes. By Mesa
+            // 26.3.1's source RADV writes nothing for a linear image, nor does ANV up to Gfx12;
+            // what ANV does on Xe2, and NVIDIA's driver, is not read.
             let first = barrier(first, self.home)
                 .src_stage_mask(vk::PipelineStageFlags2::NONE)
                 .src_access_mask(vk::AccessFlags2::NONE)

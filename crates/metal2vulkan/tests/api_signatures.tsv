@@ -3275,6 +3275,7 @@ macro-member	metal2vulkan-runtime::Metrics::first_use_wait_nanos	first_use_wait_
 macro-member	metal2vulkan-runtime::Metrics::first_use_waits	first_use_waits: u64,
 macro-member	metal2vulkan-runtime::Metrics::fragment_lowering_nanos	fragment_lowering_nanos: u64 = FragmentLoweringNanos,
 macro-member	metal2vulkan-runtime::Metrics::fragment_lowerings	fragment_lowerings: u64 = FragmentLowerings,
+macro-member	metal2vulkan-runtime::Metrics::frees_past_moment	frees_past_moment: u64 = FreesPastMoment,
 macro-member	metal2vulkan-runtime::Metrics::front_libraries_found	front_libraries_found: u64 = FrontLibrariesFound,
 macro-member	metal2vulkan-runtime::Metrics::front_libraries_made	front_libraries_made: u64 = FrontLibrariesMade,
 macro-member	metal2vulkan-runtime::Metrics::front_library_max_nanos	front_library_max_nanos: u64 = FrontLibraryMaxNanos,
@@ -3451,6 +3452,7 @@ macro-member	metal2vulkan-runtime::Metrics::stencil_bit_draws	stencil_bit_draws:
 macro-member	metal2vulkan-runtime::Metrics::submissions	submissions: u64 = Submissions,
 macro-member	metal2vulkan-runtime::Metrics::submissions_during_frees	submissions_during_frees: u64 = SubmissionsDuringFrees,
 macro-member	metal2vulkan-runtime::Metrics::submit_barriers	submit_barriers: u64 = SubmitBarriers,
+macro-member	metal2vulkan-runtime::Metrics::submit_call_during_frees_max_nanos	submit_call_during_frees_max_nanos: u64 = SubmitCallDuringFreesMaxNanos,
 macro-member	metal2vulkan-runtime::Metrics::submit_call_max_nanos	submit_call_max_nanos: u64 = SubmitCallMaxNanos,
 macro-member	metal2vulkan-runtime::Metrics::submit_call_nanos	submit_call_nanos: u64 = SubmitCallNanos,
 macro-member	metal2vulkan-runtime::Metrics::submit_call_nanos_during_frees	submit_call_nanos_during_frees: u64 = SubmitCallNanosDuringFrees,
@@ -6411,6 +6413,7 @@ method	metal2vulkan-runtime::Device::features	pub fn features(&self) -> &[Consum
 method	metal2vulkan-runtime::Device::fill_guessed_stage	pub fn fill_guessed_stage(&self, request: &StageRequest, to_helper: impl Write, from_helper: impl Read) -> Result<StageSpans, StageFill>
 method	metal2vulkan-runtime::Device::fill_stage	pub fn fill_stage(&self, request: &StageRequest, to_helper: impl Write, from_helper: impl Read) -> Result<StageSpans, StageFill>
 method	metal2vulkan-runtime::Device::forget_idle_contents	pub fn forget_idle_contents(&self, idle: Duration) -> usize
+method	metal2vulkan-runtime::Device::free_given_back	pub fn free_given_back(&self) -> usize
 method	metal2vulkan-runtime::Device::grant_indices	pub fn grant_indices(&self, class: IndexClass, first: u32, count: u32) -> Result<IndexGrant, Error>
 method	metal2vulkan-runtime::Device::has_unified_memory	pub fn has_unified_memory(&self) -> bool
 method	metal2vulkan-runtime::Device::heap_buffer_size_and_align	pub fn heap_buffer_size_and_align(&self, length: u64, _options: u64) -> SizeAndAlign

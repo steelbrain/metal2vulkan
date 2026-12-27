@@ -140,6 +140,24 @@ pub(crate) const IDLE_LONG_BYTES: u64 = 256 << 20;
 /// while such a block is the oldest owned one given back.
 const BIND_POLL_NANOS: u64 = 1_000_000;
 
+/// The bound on the wait for a moment, in nanoseconds of [`host_time`](crate::host_time): a
+/// second. Memory given back to the block-maker thread (an imported or exported block, once the
+/// last work that may use it retired, or [`Loose`] memory) is freed at a moment no submit is near
+/// ([`SubmitCalls::moment`]): a driver may hold a submission made during a free for the rest of it,
+/// and the free of an import of host memory costs by the byte there. A program that always has a
+/// command buffer recording gives no such moment, so what was given back this long ago is freed at
+/// any time ([`Metrics::frees_past_moment`](crate::Metrics::frees_past_moment)).
+const MOMENT_NANOS: u64 = 1_000_000_000;
+
+/// The bytes given back and not yet freed ([`Gauge::UnfreedBytes`]) past which the block-maker
+/// thread waits for no moment ([`MOMENT_NANOS`]): 64 MiB, four units.
+const MOMENT_BYTES: u64 = 64 << 20;
+
+/// The pieces of memory given back and not yet freed, owned blocks and [`Loose`] memory together,
+/// past which the block-maker thread waits for no moment ([`MOMENT_NANOS`]): on Mesa's AMD
+/// driver each live import costs every submission host time (the README's Memory imports).
+const MOMENT_PIECES: usize = 32;
+
 /// How soon after a free of its class and length, in nanoseconds of
 /// [`host_time`](crate::host_time), an allocation of the pool is counted as one remade
 /// ([`Metrics::shared_remade_after_frees`](crate::Metrics::shared_remade_after_frees)): a second.
@@ -1044,6 +1062,13 @@ struct Given {
     bind: u64,
     /// The number of the making it waits to see settled ([`crate::settle::Settle`]), else 0.
     made: u64,
+    /// When it was given back, on the idle rule's clock ([`Pool::clock`]), for [`MOMENT_NANOS`].
+    at: u64,
+    /// Since when it was seen to wait for its sparse bind ([`bound`]), in nanoseconds of
+    /// [`host_time`](crate::host_time), where it was: recorded in
+    /// [`Metrics::sparse_bind_pending_max_nanos`](crate::Metrics::sparse_bind_pending_max_nanos)
+    /// as it is freed.
+    bind_since: Option<u64>,
 }
 
 impl Drop for Block {
@@ -1061,6 +1086,8 @@ impl Drop for Block {
                 release: self.release.take(),
                 bind: *self.bind.get_mut(),
                 made: if held { self.made } else { 0 },
+                at: self.core.pool.clock(),
+                bind_since: None,
             });
         } else {
             self.core.pool.give_back(self.memory);
@@ -1400,6 +1427,9 @@ pub(crate) enum GateAt {
     /// An imported or exported block's memory freed ([`free_own`]), before the allocation leaves the
     /// count of those live.
     Counted,
+    /// An imported or exported block given back that waits for its sparse bind or the submission
+    /// that settles it ([`given_step`]), before it goes back into the queue.
+    PutBack,
     /// A wait for no command buffer in flight ([`Pool::await_retired`]), as it begins.
     Retired,
     /// The release of an object the function holds true for ([`Pool::release_marked`]), as it
@@ -1642,8 +1672,12 @@ struct State {
     /// thread to free, each with its [`Wait`].
     owned: VecDeque<(Given, Wait)>,
     /// Memory of its own other threads' objects held, given back for the block-maker thread to
-    /// free.
-    loose: VecDeque<Loose>,
+    /// free, each with when it was given back, on the idle rule's clock ([`Pool::clock`]).
+    loose: VecDeque<(Loose, u64)>,
+    /// The releases of imports freed on another thread than the block-maker, in an allocation's
+    /// own pass ([`free_idle_inline`]), for that thread to run: each counts as a release waiting
+    /// until it returned.
+    releases: VecDeque<Release>,
     /// Objects and indices released while work was in flight, each with its [`Wait`], in the
     /// order of those, for the block-maker thread to hand to the reaper ([`Pool::release`]).
     held: VecDeque<(Free, Wait)>,
@@ -1879,6 +1913,7 @@ impl Pool {
                 allocations: [Vec::new(), Vec::new()],
                 owned: VecDeque::new(),
                 loose: VecDeque::new(),
+                releases: VecDeque::new(),
                 held: VecDeque::new(),
                 handing_off_release: false,
                 unmade: [None; 2],
@@ -3244,7 +3279,7 @@ impl Pool {
         self.counters.rise(Gauge::ReleasesWaiting);
         self.counters.given_back(loose.bytes());
         let mut state = self.lock();
-        state.loose.push_back(loose);
+        state.loose.push_back((loose, self.clock()));
         self.wake(&mut state);
     }
 
@@ -3741,11 +3776,6 @@ pub(crate) fn run(core: Arc<Core>) {
     let pool = &core.pool;
     let mut state = pool.lock();
     state.maker = Maker::Passing;
-    // Since when the oldest imported block given back has waited for its sparse bind ([`bound`]),
-    // in nanoseconds of [`host_time`](crate::host_time), where it has: recorded in
-    // [`Metrics::sparse_bind_pending_max_nanos`](crate::Metrics::sparse_bind_pending_max_nanos)
-    // as it is freed.
-    let mut bind_since = None;
     'pass: loop {
         // A free whose wait is not over holds, and a retirement round wakes it then.
         let mut held = false;
@@ -3817,11 +3847,16 @@ pub(crate) fn run(core: Arc<Core>) {
             pool.changed.notify_all();
             continue;
         }
-        // Whether the oldest imported block given back waits for its sparse bind ([`bound`]), or
-        // for the submission that settles it ([`crate::settle`]), which no retirement round may
-        // follow: the thread looks again within [`BIND_POLL_NANOS`].
-        let mut binding = false;
-        let mut settling = false;
+        // An import's release an allocation's own pass left this thread comes before every free:
+        // its memory went already.
+        if let Some(release) = state.releases.pop_front() {
+            pool.tell(&state);
+            drop(state);
+            release();
+            core.counters.fall(Gauge::ReleasesWaiting);
+            state = pool.lock();
+            continue;
+        }
         // The objects held for work first, every one whose wait is over: they go to the reaper with
         // no free here, so no make and no free of memory holds them. No more than were there as the
         // pass came to them, and the look that finds the next one waiting, so the pass goes on to
@@ -3872,45 +3907,62 @@ pub(crate) fn run(core: Arc<Core>) {
             continue;
         }
         // One piece of memory given back a pass, at most, and none in a pass that handed objects
-        // on: the owned blocks first, then the loose memory. The idle rule takes its turn in the
-        // same pass, so idle memory goes while releases keep coming.
+        // on: the owned blocks first, then the loose memory. Each only at a moment no submit is
+        // near ([`SubmitCalls::moment`]), asked again before each one, or past the bound on its
+        // wait ([`MOMENT_NANOS`], [`MOMENT_BYTES`], [`MOMENT_PIECES`]). The idle rule takes its turn
+        // in the same pass, so idle memory goes while releases keep coming.
+        //
+        // Whether the oldest owned one, freed otherwise, waits for its sparse bind or the
+        // submission that settles it ([`Look::Waits`]), which no retirement round may follow: the
+        // thread looks again within [`BIND_POLL_NANOS`]. And when the oldest that waits for a
+        // moment was given back.
+        let mut polling = false;
+        let mut waiting: Option<u64> = None;
+        let moment = core.submit_calls.moment();
+        let full = core.counters.live(Gauge::UnfreedBytes) > MOMENT_BYTES
+            || state.owned.len() + state.loose.len() > MOMENT_PIECES;
+        let due = |at: u64| moment || full || clock >= at.saturating_add(MOMENT_NANOS);
         let gave = 'given: {
             if handed {
                 break 'given true;
             }
             let oldest = state.owned.front().map(|&(_, wait)| wait);
             if oldest_over(&core, &mut state, oldest, OWNED, &mut held) {
-                // A free in flight from this hold of the lock, which takes it out: this thread
-                // alone takes from the queue, so it goes back first where it is not freed.
-                let (given, wait) = state.owned.pop_front().expect("the oldest is over");
-                let free = Freeing::begin(pool, &mut state);
-                drop(state);
-                binding = !bound(&core, given.bind);
-                settling = !binding && !core.settle.over(&core, given.made);
-                if binding {
-                    core.counters.count(Metric::SparseBindReads);
-                    bind_since.get_or_insert_with(crate::host_time);
-                }
-                if !binding && !settling {
-                    if let Some(since) = bind_since.take() {
-                        let nanos = crate::host_time().saturating_sub(since);
-                        (core.counters).most(Metric::SparseBindPendingMaxNanos, nanos);
+                let at = state.owned.front().expect("the oldest is over").0.at;
+                if due(at) {
+                    let look;
+                    (state, look) = given_step(&core, state);
+                    match look {
+                        Look::Freed(release) => {
+                            drop(state);
+                            if !moment {
+                                core.counters.count(Metric::FreesPastMoment);
+                            }
+                            if let Some(release) = release {
+                                release();
+                            }
+                            core.counters.fall(Gauge::ReleasesWaiting);
+                            state = pool.lock();
+                            break 'given true;
+                        }
+                        Look::Waits => (polling, held) = (true, true),
                     }
-                    let len = given.memory.len;
-                    free_own(&core, given, Some(free));
-                    core.counters.fall(Gauge::ReleasesWaiting);
-                    core.counters.fall_by(Gauge::UnfreedBytes, len);
-                    state = pool.lock();
-                    break 'given true;
+                } else {
+                    waiting = Some(at);
                 }
-                drop(free);
-                held = true;
-                state = pool.lock();
-                state.owned.push_front((given, wait));
             }
-            let freed;
-            (state, freed) = loose_step(&core, state);
-            freed
+            let Some(&(_, at)) = state.loose.front() else {
+                break 'given false;
+            };
+            if !due(at) {
+                waiting = Some(waiting.map_or(at, |other| other.min(at)));
+                break 'given false;
+            }
+            if !moment {
+                core.counters.count(Metric::FreesPastMoment);
+            }
+            (state, _) = loose_step(&core, state);
+            true
         };
         // The idle rule. Quiet, everything idle is due but the reserve of a class that holds a
         // block.
@@ -3930,7 +3982,13 @@ pub(crate) fn run(core: Arc<Core>) {
             Idle::Freed => continue,
             Idle::Wake(wake) => wake,
         };
-        if binding || settling {
+        if let Some(at) = waiting {
+            wake = wake.min(Wake {
+                at: Some(at.saturating_add(MOMENT_NANOS)),
+                events: None,
+            });
+        }
+        if polling {
             wake = wake.min(Wake {
                 at: Some(clock.saturating_add(BIND_POLL_NANOS)),
                 events: None,
@@ -3975,6 +4033,11 @@ pub(crate) fn run(core: Arc<Core>) {
         // `Reaching::over` read, so a round before that store is seen by that read, and a round
         // after it takes the lock in `Pool::retired` and wakes the thread, counted.
         pool.awaiting.store(held, Ordering::SeqCst);
+        // Nor does one that waits for a moment sleep through one: it looks once more after its
+        // mark, which the thread that brings the moment reads after it.
+        if core.submit_calls.sleeps(waiting.is_some()) {
+            continue;
+        }
         // A class whose make the host-memory limit refused is looked at again as the device's work
         // ends: what the work held may have left the charge.
         let limited =
@@ -4265,6 +4328,56 @@ impl Drop for Freeing<'_> {
     }
 }
 
+/// What a look at the oldest imported or exported block given back did ([`given_step`]).
+enum Look {
+    /// It freed it: an import's release, still to run, after which the caller counts one release
+    /// fewer waiting.
+    Freed(Option<Release>),
+    /// It waits for its sparse bind ([`bound`]) or for the submission that settles it
+    /// ([`crate::settle`]), and is back in its place. Off the block-maker thread the caller wakes
+    /// that thread, which may have found the queue without it and gone to sleep.
+    Waits,
+}
+
+/// The oldest imported or exported block given back, whose wait is over ([`oldest_over`]), freed
+/// with the pool's lock `state` dropped, a free in flight from the hold of the lock that takes it
+/// out ([`Freeing`]); or put back, where its sparse bind or its settling submission is still
+/// pending. On the block-maker thread ([`run`]), in the pass of a call short of memory
+/// ([`free_idle_inline`]) and in the consumer's call ([`free_given_back_now`]).
+fn given_step<'a>(
+    core: &'a Core,
+    mut state: MutexGuard<'a, State>,
+) -> (MutexGuard<'a, State>, Look) {
+    let pool = &core.pool;
+    let (mut given, wait) = state.owned.pop_front().expect("the oldest is over");
+    let free = Freeing::begin(pool, &mut state);
+    drop(state);
+    let binding = !bound(core, given.bind);
+    if binding || !core.settle.over(core, given.made) {
+        if binding {
+            core.counters.count(Metric::SparseBindReads);
+            given.bind_since.get_or_insert_with(crate::host_time);
+        }
+        drop(free);
+        // The device tests' gate ahead of the give-back's return to the queue, where they set one.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        pool.meet(|at| matches!(at, GateAt::PutBack));
+        let mut state = pool.lock();
+        // Another thread may have put one back meanwhile: the waits rise along the queue.
+        let at = (state.owned).partition_point(|&(_, other)| other < wait);
+        state.owned.insert(at, (given, wait));
+        return (state, Look::Waits);
+    }
+    if let Some(since) = given.bind_since {
+        let nanos = crate::host_time().saturating_sub(since);
+        (core.counters).most(Metric::SparseBindPendingMaxNanos, nanos);
+    }
+    let len = given.memory.len;
+    let release = free_own(core, given, Some(free));
+    core.counters.fall_by(Gauge::UnfreedBytes, len);
+    (pool.lock(), Look::Freed(release))
+}
+
 /// The oldest memory given back that waits for nothing ([`Loose`]), freed with the pool's lock
 /// `state` dropped: true where there was one. On the block-maker thread ([`run`]), and in the pass
 /// of a call short of memory ([`free_idle_inline`]).
@@ -4272,7 +4385,7 @@ fn loose_step<'a>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,
 ) -> (MutexGuard<'a, State>, bool) {
-    let Some(loose) = state.loose.pop_front() else {
+    let Some((loose, _)) = state.loose.pop_front() else {
         return (state, false);
     };
     let free = Freeing::begin(&core.pool, &mut state);
@@ -4303,15 +4416,12 @@ pub(crate) fn free_ahead_of_retry(core: &Core) {
 /// ([`OwnBuffer::make`](crate::own_buffer::OwnBuffer::make)) on the consumer's thread,
 /// the block-maker thread's for its makes and each class's first allocation in the device's making;
 /// and a submission's or a recording's on the submit thread ([`free_ahead_of_retry`]). It frees
-/// here, at once, the memory given back that waits for nothing and that the block-maker thread has
-/// not taken up ([`loose_step`]), then each idle preprocess region, parameter ring block and
-/// staging region past the first and each idle allocation the idle rule weighs whose wait is over,
-/// whatever their age
-/// ([`Pass::Short`]); the reserves stay, and no work is waited for. The imported and exported
-/// blocks given back stay the block-maker thread's, which alone runs an import's release. A stopped
-/// pool frees nothing here: where the consumer's unmap panicked, the allocation it kept must stay
-/// until teardown. Each of its frees waits out the submit calls inside the driver as the previous
-/// memory call returned, as the block-maker thread's do ([`Paced`]), and counts in
+/// here, at once, what was given back ([`given_back_step`]), then each idle preprocess region,
+/// parameter ring block and staging region past the first and each idle allocation the idle rule
+/// weighs whose wait is over, whatever their age ([`Pass::Short`]); the reserves stay, and no work is
+/// waited for. A stopped pool frees nothing here: where the consumer's unmap panicked, the allocation it kept
+/// must stay until teardown. Each of its frees waits out the submit calls inside the driver as the
+/// previous memory call returned, as the block-maker thread's do ([`Paced`]), and counts in
 /// [`Pool::frees_done`] as it ends. The caller holds neither the pool's lock nor the work lock,
 /// which a step takes to look at the staging regions ([`crate::submit::Work::idle_region`]); each
 /// free, and its wait for the submit calls, runs with the pool's lock dropped ([`idle_step`]).
@@ -4321,7 +4431,7 @@ fn free_idle_inline(core: &Core) {
     let mut held = false;
     while !state.stop {
         let freed;
-        (state, freed) = loose_step(core, state);
+        (state, freed) = given_back_step(core, state, &mut held);
         if freed {
             continue;
         }
@@ -4331,6 +4441,53 @@ fn free_idle_inline(core: &Core) {
             return;
         }
     }
+}
+
+/// The pass of an import or an export ([`make_room`], [`import_retried`]): of what
+/// [`free_idle_inline`] frees, what was given back alone ([`given_back_step`]). Nothing idle of the
+/// pool's goes, whose free first tells the consumer that its mapping ends ([`BlockMappings::unmap`]):
+/// the consumer may hold in its call the lock its `unmap` takes.
+fn free_given_back_inline(core: &Core) {
+    let _paced = Paced::here(core);
+    let mut state = core.pool.lock();
+    let mut held = false;
+    let mut freed = true;
+    while freed && !state.stop {
+        (state, freed) = given_back_step(core, state, &mut held);
+    }
+}
+
+/// One free on this thread of what was given back and waits for nothing, whatever moment it waits
+/// for: the oldest memory the block-maker thread has not taken up ([`loose_step`]), else the oldest
+/// imported or exported block whose wait is over ([`given_step`]). True where there was one. An
+/// import's release is left to the block-maker thread ([`State::releases`]), as it is the consumer's
+/// code and this may run inside the consumer's call; `held` as [`oldest_over`] has it.
+fn given_back_step<'a>(
+    core: &'a Core,
+    state: MutexGuard<'a, State>,
+    held: &mut bool,
+) -> (MutexGuard<'a, State>, bool) {
+    let (mut state, freed) = loose_step(core, state);
+    if freed {
+        return (state, true);
+    }
+    let oldest = state.owned.front().map(|&(_, wait)| wait);
+    if !oldest_over(core, &mut state, oldest, OWNED, held) {
+        return (state, false);
+    }
+    let (mut state, look) = given_step(core, state);
+    let Look::Freed(release) = look else {
+        core.pool.wake(&mut state);
+        return (state, false);
+    };
+    match release {
+        Some(release) => {
+            state.releases.push_back(release);
+            core.pool.wake(&mut state);
+        }
+        None => core.counters.fall(Gauge::ReleasesWaiting),
+    }
+    (state, true)
 }
 
 /// On the block-maker thread: makes `internal` with the function a call that needs it makes it
@@ -4419,6 +4576,25 @@ fn charge_host(core: &Core, bytes: u64) -> Result<(), Error> {
 pub(crate) fn allocate_retried<T>(
     core: &Core,
     class: MemoryClass,
+    call: impl FnMut() -> Result<T, Error>,
+) -> Result<T, Error> {
+    retried(core, class, free_idle_inline, call)
+}
+
+/// `call`, one import of host memory, as [`allocate_retried`] has an allocation of Shared memory, but
+/// that its pass frees what was given back alone ([`free_given_back_inline`]).
+pub(crate) fn import_retried<T>(
+    core: &Core,
+    call: impl FnMut() -> Result<T, Error>,
+) -> Result<T, Error> {
+    retried(core, MemoryClass::Shared, free_given_back_inline, call)
+}
+
+/// [`allocate_retried`], its pass between the two calls `pass`.
+fn retried<T>(
+    core: &Core,
+    class: MemoryClass,
+    pass: fn(&Core),
     mut call: impl FnMut() -> Result<T, Error>,
 ) -> Result<T, Error> {
     // The frees done before the first call: one that ends after it gives this call its second.
@@ -4430,7 +4606,7 @@ pub(crate) fn allocate_retried<T>(
     // The device tests' gate between the failure and the pass, where they set one.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     core.pool.meet(|at| matches!(at, GateAt::Failed));
-    free_idle_inline(core);
+    pass(core);
     if !core.pool.await_frees(done) {
         return result;
     }
@@ -4519,6 +4695,24 @@ pub(crate) unsafe fn allocate_spilling(
         result = call(&next, true);
     }
     result
+}
+
+/// Ahead of an import or an export, whose call is made once as the driver may take its handle even
+/// where it fails: where the device's `maxMemoryAllocationCount` are live, a pass that frees what was
+/// given back ([`free_given_back_inline`]) and the wait for the frees in flight, so what was given
+/// back, deferred to a moment, never refuses it. One load otherwise. Answers that count, the `max` of
+/// [`allocate`]. The caller holds none of the locks [`allocate_retried`]'s holds none of.
+pub(crate) fn make_room(core: &Core) -> u32 {
+    #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+    let max = core.max_allocations;
+    // The device tests' device at its count: their lower cap, where they set one.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    let max = core.spill_max_allocations();
+    if core.counters.live(Gauge::Blocks) >= u64::from(max) {
+        free_given_back_inline(core);
+        core.pool.await_frees(0);
+    }
+    max
 }
 
 /// `vkAllocateMemory`, every allocation the runtime makes: one more live allocation in
@@ -5072,7 +5266,7 @@ pub(crate) unsafe fn allocate_exportable(
     if dedicated.is_some() {
         info = info.push_next(&mut resource);
     }
-    let max = core.max_allocations;
+    let max = make_room(core);
     // SAFETY: the caller's.
     unsafe { allocate(&core.device, &core.counters, max, &info, None) }
 }
@@ -5197,12 +5391,12 @@ pub(crate) unsafe fn export_surface(
 /// ([`Freeing`]), ends once the allocation has left the count of those live, which a call at the
 /// device's `maxMemoryAllocationCount` waits for ([`Pool::await_frees`]), and before the release
 /// runs, which may wait for that call's thread.
-fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
+fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) -> Option<Release> {
     let Given {
         memory,
         release,
-        bind: _,
         made,
+        ..
     } = given;
     (core.spans).freed(memory.buffer, core.pool.in_flight(), None);
     // SAFETY: no GPU work that uses the block is pending (a command buffer or upload that uses it
@@ -5217,8 +5411,10 @@ fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
     }
     // The imports beneath a block of dma-bufs free its memory. A null handle is that block's.
     if memory.memory != vk::DeviceMemory::null() {
-        // SAFETY: as above; nothing else is bound to the memory: each buffer that was, was
-        // destroyed before this, or a completed bind bound it to other memory.
+        // SAFETY: as above; no work uses what else is bound to the memory: a buffer that was is
+        // destroyed, or another thread that took it out of the queue before this destroys it now,
+        // or a completed bind bound it to other memory. Memory may be freed ahead of an object
+        // bound to it that nothing uses again.
         unsafe { free(&core.device, memory.memory) };
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         core.pool.meet(|at| matches!(at, GateAt::Counted));
@@ -5235,9 +5431,8 @@ fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
         freeing.ended();
     }
     // The last to hold it runs it.
-    if let Some(Ending(release)) = release.and_then(Arc::into_inner) {
-        (release.into_inner().unwrap_or_else(PoisonError::into_inner))();
-    }
+    let Ending(release) = release.and_then(Arc::into_inner)?;
+    Some(release.into_inner().unwrap_or_else(PoisonError::into_inner))
 }
 
 /// Whether an imported or exported block given back may be freed as far as Vulkan's own work on it
@@ -5337,12 +5532,69 @@ fn free_allocation(core: &Core, allocation: Allocation) {
     (core.counters).fall_by(Gauge::HostBytes, allocation.charged);
 }
 
+/// [`Device::free_given_back`](crate::Device::free_given_back): frees now, on this thread, each
+/// imported or exported block given back whose wait is over and each piece of [`Loose`] memory
+/// that the block-maker thread has not taken up, whatever moment it waits for ([`MOMENT_NANOS`]),
+/// an import's release right after its free, those of an allocation's own pass included; then waits
+/// for the frees another thread has in flight ([`Pool::await_frees`]). Answers how many it freed.
+/// Paced as every free of the runtime's ([`Paced`]). The caller holds no lock.
+pub(crate) fn free_given_back_now(core: &Core) -> usize {
+    let paced = Paced::here(core);
+    let mut freed = 0;
+    let mut state = core.pool.lock();
+    let mut held = false;
+    loop {
+        let loose;
+        (state, loose) = loose_step(core, state);
+        if loose {
+            freed += 1;
+            continue;
+        }
+        let oldest = state.owned.front().map(|&(_, wait)| wait);
+        if !oldest_over(core, &mut state, oldest, OWNED, &mut held) {
+            break;
+        }
+        let look;
+        (state, look) = given_step(core, state);
+        let Look::Freed(release) = look else {
+            core.pool.wake(&mut state);
+            break;
+        };
+        freed += 1;
+        if let Some(release) = release {
+            drop(state);
+            release();
+            state = core.pool.lock();
+        }
+        core.counters.fall(Gauge::ReleasesWaiting);
+    }
+    drop(state);
+    drop(paced);
+    run_releases(core);
+    core.pool.await_frees(0);
+    freed
+}
+
+/// Runs, on this thread, the releases of imports an allocation's own pass freed and left to the
+/// block-maker thread ([`free_idle_inline`]) that it has not taken up.
+fn run_releases(core: &Core) {
+    loop {
+        let Some(release) = core.pool.lock().releases.pop_front() else {
+            return;
+        };
+        release();
+        core.counters.fall(Gauge::ReleasesWaiting);
+    }
+}
+
 /// As the device is quiesced, its threads ended and every command buffer retired: frees the
 /// imported and exported blocks given back that the block-maker thread had not freed as it
-/// stopped, on this thread, and runs the imports' releases. One given back later goes at teardown
-/// ([`free_all`]), as does one whose sparse bind is pending or whose settling submission has not
-/// completed by `deadline` ([`crate::settle`]), and those after it.
+/// stopped, on this thread, and runs the imports' releases, those left to that thread first. One
+/// given back later goes at teardown ([`free_all`]), as does one whose sparse bind is pending or
+/// whose settling submission has not completed by `deadline` ([`crate::settle`]), and those after
+/// it.
 pub(crate) fn free_given_back(core: &Core, deadline: Option<Instant>) {
+    run_releases(core);
     loop {
         let (given, wait) = {
             let mut state = core.pool.lock();
@@ -5361,7 +5613,9 @@ pub(crate) fn free_given_back(core: &Core, deadline: Option<Instant>) {
             return;
         }
         let len = given.memory.len;
-        free_own(core, given, None);
+        if let Some(release) = free_own(core, given, None) {
+            release();
+        }
         core.counters.fall(Gauge::ReleasesWaiting);
         core.counters.fall_by(Gauge::UnfreedBytes, len);
     }
@@ -5387,17 +5641,20 @@ pub(crate) fn free_all(core: &mut Core) {
         core.counters.fall(Gauge::ReleasesWaiting);
         crate::reaper::free(core, object);
     }
+    run_releases(core);
     let (owned, loose): (Vec<Given>, Vec<Loose>) = {
         let state = (core.pool.state.get_mut()).unwrap_or_else(PoisonError::into_inner);
         (
             state.owned.drain(..).map(|(own, _)| own).collect(),
-            state.loose.drain(..).collect(),
+            state.loose.drain(..).map(|(loose, _)| loose).collect(),
         )
     };
     for given in owned {
         core.settle.now(core, given.made, None);
         let len = given.memory.len;
-        free_own(core, given, None);
+        if let Some(release) = free_own(core, given, None) {
+            release();
+        }
         core.counters.fall(Gauge::ReleasesWaiting);
         core.counters.fall_by(Gauge::UnfreedBytes, len);
     }

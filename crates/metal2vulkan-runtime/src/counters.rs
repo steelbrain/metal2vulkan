@@ -3312,6 +3312,17 @@ counted! {
     /// return, in total: the time the driver may have held them behind the frees, with their own
     /// time in the driver. Each call's time is added as it returns.
     submit_call_nanos_during_frees: u64 = SubmitCallNanosDuringFrees,
+    /// The longest of those calls, in nanoseconds: the most one submission may have waited out of a
+    /// free. A maximum since the device was made, so the difference of two reads does not apply to
+    /// it.
+    submit_call_during_frees_max_nanos: u64 = SubmitCallDuringFreesMaxNanos,
+    /// The block-maker thread's frees of memory given back (imported and exported blocks, released
+    /// textures' own allocations, surface planes' imports) made at no moment clear of a submit:
+    /// with a command buffer recording, or one committed and due to be submitted. Each had waited
+    /// for such a moment for a second since it was given back, or went as more than 64 MiB
+    /// ([`Gauges::unfreed_bytes`]) or more than 32 pieces waited. A program that leaves such moments
+    /// counts none.
+    frees_past_moment: u64 = FreesPastMoment,
     /// Allocations of the pool's Shared class, unit or long, made within a second after an idle
     /// allocation of the class and of the same length was freed, which would have served the takes
     /// of this one: memory given back and taken again, the pool looping. Each free counts one such

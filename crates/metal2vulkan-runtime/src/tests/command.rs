@@ -755,8 +755,10 @@ pub(crate) mod on_device {
             None => "completion pairings".to_owned(),
         };
         let lost = Arc::clone(&device.core().stands.lost);
+        let calls = Arc::clone(&device.core().submit_calls);
         body(name, instance, device);
         within("the teardown", || counters.gauges() == Gauges::default());
+        assert_eq!(calls.recording(), 0, "{name}: command buffers recording");
         let metrics = counters.metrics();
         assert_eq!(
             metrics.waits_behind_counter, 0,

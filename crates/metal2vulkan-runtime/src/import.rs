@@ -811,13 +811,17 @@ impl Device {
     ///
     /// The block lives until its last handle and its last buffer, command buffer or upload are
     /// gone. The block-maker thread then frees its memory, which ends the import, and runs
-    /// `release`, Metal's deallocator, once after that: on the block-maker thread, in
-    /// [`Device::quiesce`] on the thread that calls it, or at the device's teardown on the thread
-    /// that ends it. `release` makes no call into the runtime and drops no runtime handle. An
-    /// allocation short of memory waits for frees, never for `release`, which may so wait for a
-    /// lock that a thread inside [`Device::take_block`] holds. It waits for nothing that needs the
-    /// block-maker thread, which does nothing else until it returns: another import's release,
-    /// [`Device::quiesce`], the device's end, or the device's first commands, those after a replay
+    /// `release`, Metal's deallocator, once after that: at the next moment when no command buffer
+    /// records and none committed is due to be submitted, as a driver may hold a submission made
+    /// during the free, and at any time from a second after the block's last holder went (a handle,
+    /// a buffer, or a command buffer that keeps it). `release` runs on the block-maker thread, in
+    /// [`Device::free_given_back`], which frees it at once, and in [`Device::quiesce`] on the
+    /// thread that calls it, or at the device's teardown on the thread that ends it. `release`
+    /// makes no call into the runtime and drops no runtime handle. An allocation short of memory
+    /// waits for frees, never for `release`, which may so wait for a lock that a thread inside
+    /// [`Device::take_block`] holds. It waits for nothing that needs the block-maker thread, which
+    /// does nothing else until it returns: another import's release, [`Device::quiesce`], the
+    /// device's end, or the device's first commands, those after a replay
     /// ([`Device::take_block_replayed`]) included. On an `Err` it is dropped without running.
     /// [`BlockMappings::unmap`](crate::BlockMappings::unmap) never runs for an imported block. Each
     /// import is one `VkDeviceMemory` allocation and counts against the device's
@@ -895,7 +899,7 @@ impl Device {
             bytes: len,
             bound: Err(unreplayable),
         };
-        let max = core.max_allocations;
+        let max = memory::make_room(core);
         // SAFETY: a type the dma-buf's query offered and its buffers can use.
         let import = || unsafe { import_fd(core, max, fd, (len, index), None) };
         // SAFETY: as above.
@@ -1287,8 +1291,9 @@ impl Device {
         let mut made = Vec::with_capacity(chunks.len());
         let mut rest = chunks.into_iter();
         for (fd, chunk) in rest.by_ref() {
+            let max = memory::make_room(core);
             // SAFETY: a type the dma-buf's query offered and the sparse buffer takes.
-            match unsafe { import_fd(core, core.max_allocations, fd, (chunk, index), None) } {
+            match unsafe { import_fd(core, max, fd, (chunk, index), None) } {
                 Ok(memory) => {
                     core.counters.imported(chunk);
                     made.push((memory, chunk));
@@ -1436,10 +1441,17 @@ impl Device {
             .memory_type_index(index)
             .push_next(&mut import)
             .push_next(&mut flags);
-        let (device, counters, max) = (&core.device, &core.counters, core.max_allocations);
-        // SAFETY: an import of the caller's memory, at the device's alignment, into a type its
-        // query offered and its buffers can use.
-        let import = || unsafe { memory::allocate(device, counters, max, &info, None) };
+        let max = memory::make_room(core);
+        let (device, counters) = (&core.device, &core.counters);
+        // Made once more where it fails for want of memory and a free of the runtime's gives some
+        // back: the pointer stays the caller's either way.
+        let import = || {
+            memory::import_retried(core, || {
+                // SAFETY: an import of the caller's memory, at the device's alignment, into a type
+                // its query offered and its buffers can use.
+                unsafe { memory::allocate(device, counters, max, &info, None) }
+            })
+        };
         // SAFETY: as above.
         let memory = unsafe {
             memory::import(

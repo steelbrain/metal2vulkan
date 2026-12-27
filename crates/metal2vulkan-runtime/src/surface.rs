@@ -1550,7 +1550,7 @@ impl Device {
             // SAFETY: a type both take, at least the image's requirement and its stated rows, the
             // image alone bound to it.
             let imported = unsafe {
-                let max = core.max_allocations;
+                let max = memory::make_room(core);
                 let raw = import_fd(core, max, fd, (size, taken), Some(image))?;
                 OwnedMemory::import(core, raw, size)
             };

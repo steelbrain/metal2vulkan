@@ -4187,6 +4187,9 @@ pub(crate) fn run(core: Arc<Core>) {
         // Asleep, the thread is busy with nothing.
         if !state.dirty {
             state.busy = None;
+            if core.submit_calls.rests() {
+                core.pool.nudge();
+            }
         }
         while !state.dirty {
             let limit = work.room_limit();
@@ -4206,6 +4209,7 @@ pub(crate) fn run(core: Arc<Core>) {
             };
         }
         state.dirty = false;
+        core.submit_calls.looks();
         // For the device tests: a pause holds the thread here, between passes (`Work::pause`).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
@@ -5131,6 +5135,7 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<bool, (vk::Re
         }
         core.counters
             .count_by(Metric::SubmitCallNanosDuringFrees, nanos);
+        (core.counters).most(Metric::SubmitCallDuringFreesMaxNanos, nanos);
     }
     result
         .map(|()| {

@@ -15,10 +15,17 @@
 //! of memory, the frees of its own pass of the pool's idle memory are made as the block-maker
 //! thread makes its own (`crate::memory::free_idle_inline`), as are the submit thread's ahead of
 //! a retry.
+//!
+//! A free of what was given back does not only wait for the submits it met: it begins at a moment
+//! no submit is near ([`SubmitCalls::moment`]), while no command buffer records and the submit
+//! thread has nothing to look at, so right behind a submit in a program that draws without a
+//! pause. The one submit it can still meet is that of a command buffer begun after it.
 
 use crate::counters::Counters;
 use crate::device::lock;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed, Ordering::Release, Ordering::SeqCst,
+};
 use std::sync::{Condvar, Mutex, PoisonError};
 
 /// The device's submit calls inside the driver, the ones the block-maker thread's last memory call
@@ -36,6 +43,14 @@ pub(crate) struct SubmitCalls {
     /// The paced `vkFreeMemory` calls begun: a submit call that sees it change from its entry to
     /// its return met a free that began beside it.
     frees_begun: AtomicU64,
+    /// The command buffers recording: each from its first begin to its commit, or to its drop
+    /// where it is never committed.
+    recording: AtomicU64,
+    /// The submit thread has something to look at: from a commit, or whatever else woke it, to
+    /// its next sleep.
+    due: AtomicBool,
+    /// The block-maker thread sleeps until a moment for a free ([`moment`](Self::moment)).
+    wanted: AtomicBool,
     /// The device's counters: the block-maker thread's calls and its waits.
     counters: Counters,
     /// For the device tests: while set, the block-maker thread waits inside each of its frees,
@@ -112,10 +127,73 @@ impl SubmitCalls {
             returned: Condvar::new(),
             freeing: AtomicU32::new(0),
             frees_begun: AtomicU64::new(0),
+            recording: AtomicU64::new(0),
+            due: AtomicBool::new(false),
+            wanted: AtomicBool::new(false),
             counters,
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             hold_frees: Mutex::new(false),
         }
+    }
+
+    /// A command buffer begins to record: its recording took its recorder, which it holds until
+    /// its commit or its drop, one of [`committed`](Self::committed) and
+    /// [`dropped`](Self::dropped). Relaxed, as a free that began a moment before it is one that met
+    /// nothing yet.
+    pub(crate) fn records(&self) {
+        self.recording.fetch_add(1, Relaxed);
+    }
+
+    /// A command buffer is committed, `recorded` where it had begun to record: a submit is due
+    /// before the recording ends, so no moment lies between the two. Called under the work lock,
+    /// as [`rests`](Self::rests) is. The count falls with release order, so the block-maker thread
+    /// that reads none recording reads the submit due.
+    pub(crate) fn committed(&self, recorded: bool) {
+        self.due.store(true, Relaxed);
+        if recorded {
+            self.recording.fetch_sub(1, Release);
+        }
+    }
+
+    /// A command buffer that had begun to record is dropped uncommitted: true where that is the
+    /// moment the block-maker thread sleeps for, which the caller then wakes. In one order with
+    /// that thread's mark and its last look ([`sleeps`](Self::sleeps)), as [`rests`](Self::rests)
+    /// is, so one of the two sees the other.
+    pub(crate) fn dropped(&self) -> bool {
+        self.recording.fetch_sub(1, SeqCst);
+        self.wanted.load(SeqCst) && self.moment()
+    }
+
+    /// The submit thread looks for something to submit, under the work lock.
+    pub(crate) fn looks(&self) {
+        self.due.store(true, Relaxed);
+    }
+
+    /// The submit thread found nothing more to submit and is about to sleep, under the work lock:
+    /// true as [`dropped`](Self::dropped). What it holds for an event's value or for room is not
+    /// due.
+    pub(crate) fn rests(&self) -> bool {
+        self.due.store(false, SeqCst);
+        self.wanted.load(SeqCst) && self.moment()
+    }
+
+    /// Whether now is a moment for a free of what was given back: no command buffer records, and
+    /// no submit is due.
+    pub(crate) fn moment(&self) -> bool {
+        self.recording.load(SeqCst) == 0 && !self.due.load(SeqCst)
+    }
+
+    /// For the device tests: the command buffers recording, none once the device is gone.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn recording(&self) -> u64 {
+        self.recording.load(SeqCst)
+    }
+
+    /// The block-maker thread is about to sleep, `wants` where a free waits for a moment: true
+    /// where one came meanwhile, whose thread may have read the mark before this set it.
+    pub(crate) fn sleeps(&self, wants: bool) -> bool {
+        self.wanted.store(wants, SeqCst);
+        wants && self.moment()
     }
 
     /// Counts in a `vkQueueSubmit2` call made at once after this: it is counted out as the

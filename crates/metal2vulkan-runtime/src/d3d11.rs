@@ -340,7 +340,7 @@ impl Device {
             .memory_type_index(index)
             .push_next(&mut import)
             .push_next(&mut dedicated);
-        let max = core.max_allocations;
+        let max = memory::make_room(core);
         // SAFETY: an import of the handle, dedicated to the image, of a type both list.
         let memory = unsafe { memory::allocate(device, &core.counters, max, &allocate, None) }?;
         let made = SurfaceImage {
