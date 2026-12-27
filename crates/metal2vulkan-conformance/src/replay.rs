@@ -6,7 +6,7 @@
 
 use crate::allowance::{Justification, Offered};
 use crate::case::{inputs_node, Case, MetalSource, Side, Venue, INPUTS_SITE};
-use crate::compare::{compare_run, Unfired};
+use crate::compare::{compare_run, Unfired, Used};
 use crate::diff::{Divergence, DivergenceKind};
 use crate::recording::{self, Answer, Lookup, Recording};
 use crate::transcript::{Node, Sites, Transcript};
@@ -44,6 +44,8 @@ pub struct Allowances {
     pub named: usize,
     /// The ones no site of this run needed.
     pub unfired: Vec<Unfired>,
+    /// What the run used of each, in the order the case names them.
+    pub used: Vec<Used>,
 }
 
 impl Allowances {
@@ -256,6 +258,7 @@ fn verdict_over(
         let used = Allowances {
             named: found.named,
             unfired: found.unfired.clone(),
+            used: found.used.clone(),
         };
         best = Some(better(best, (Verdict::of(&found, &answer.validated), used)));
     }

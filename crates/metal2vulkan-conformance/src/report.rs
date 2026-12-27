@@ -3,7 +3,7 @@
 //! Errors are counted apart from verdicts. A stale recording is not a verdict, and printing it as
 //! one would let it read as coverage.
 
-use crate::compare::Unfired;
+use crate::compare::{Unfired, Used};
 use crate::known_gaps::{against, Expectation, Expects, KnownGap};
 use crate::lost_writes::{Suspect, MOST_CASES};
 use crate::replay::{ReplayError, Replayed};
@@ -277,24 +277,6 @@ impl Report {
             .collect()
     }
 
-    /// Each case's allowances, as (fired, named, never fired), for the cases that named any.
-    ///
-    /// Per case rather than only in total, because the total says a number and this says which
-    /// case's claim it is. A case appearing once per venue is summed over its venues.
-    pub fn allowances_by_case(&self) -> BTreeMap<&str, (usize, usize, usize)> {
-        let mut by_case: BTreeMap<&str, (usize, usize, usize)> = BTreeMap::new();
-        for row in &self.rows {
-            if row.allowances.named == 0 {
-                continue;
-            }
-            let held = by_case.entry(row.case.as_str()).or_default();
-            held.0 += row.allowances.fired();
-            held.1 += row.allowances.named;
-            held.2 += row.allowances.unfired.len();
-        }
-        by_case
-    }
-
     /// How many of the report's rows were answered from a chip that is not the oracle's: a carried
     /// measurement taken on a machine this round cannot re-record on.
     pub fn carried_from_another_chip(&self) -> BTreeMap<&str, usize> {
@@ -342,6 +324,7 @@ impl Report {
             out.push_str(&format!("  {:<14} {}\n", "errors", self.errors.len()));
         }
         out.push_str(&self.allowances_section());
+        out.push_str(&self.uses_section());
         let carried = self.carried_from_another_chip();
         if !carried.is_empty() {
             out.push_str("\ncarried from another chip\n");
@@ -441,12 +424,46 @@ impl Report {
                  did not need rather than claims nothing stands behind\n"
             ));
         }
-        out.push_str("  by case, fired of named:\n");
-        for (case, (fired, named, never)) in self.allowances_by_case() {
-            if never == 0 {
+        out
+    }
+
+    /// What each row used of its case's allowances, a line a row: those of one bound and one
+    /// justification together, how many of them the run needed, and the largest difference they let
+    /// through in the bound's own measure; where it needed none, the first one's path. A bound every
+    /// venue stays far under, or never needs, is wider than its case has a reason for.
+    pub fn uses_section(&self) -> String {
+        let mut out = String::new();
+        for row in &self.rows {
+            let mut groups: Vec<(String, Vec<&Used>)> = Vec::new();
+            for used in &row.allowances.used {
+                let words = format!("{} by {}", used.how.describe(), used.justified_by);
+                match groups.iter_mut().find(|(held, _)| *held == words) {
+                    Some((_, held)) => held.push(used),
+                    None => groups.push((words, vec![used])),
+                }
+            }
+            if groups.is_empty() {
                 continue;
             }
-            out.push_str(&format!("    {case:<44} {fired} of {named}\n"));
+            let groups: Vec<String> = (groups.into_iter())
+                .map(|(words, held)| {
+                    let used = held.iter().filter(|used| used.count > 0);
+                    let count = used.clone().count();
+                    let largest = used.filter_map(|used| used.largest).reduce(f64::max);
+                    let most = match largest {
+                        Some(largest) => format!(", at most {largest}"),
+                        None if count == 0 => format!(", the first at {}", held[0].path),
+                        None => String::new(),
+                    };
+                    format!("{words}: {count} of {} used{most}", held.len())
+                })
+                .collect();
+            let device = &row.venue.device;
+            out.push_str(&format!(
+                "allowed: {} on {device}: {}\n",
+                row.case,
+                groups.join("; ")
+            ));
         }
         out
     }

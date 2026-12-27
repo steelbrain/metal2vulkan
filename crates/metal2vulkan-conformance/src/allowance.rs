@@ -339,6 +339,16 @@ pub struct Allowance {
     pub justified_by: Justification,
 }
 
+impl Loosening {
+    /// What the report prints for it: a list of values by its length.
+    pub fn describe(&self) -> String {
+        match self {
+            Loosening::AnyOf(values) => format!("AnyOf({} values)", values.len()),
+            how => format!("{how:?}"),
+        }
+    }
+}
+
 impl Allowance {
     /// An allowance of `loosening` at `path`, justified by `justified_by`.
     pub fn new(path: impl Into<String>, loosening: Loosening, justified_by: Justification) -> Self {
@@ -390,14 +400,26 @@ impl Allowance {
                 };
                 matches!((zero(expected), zero(actual)), (Some(a), Some(b)) if a == b)
             }
-            Loosening::SrgbCodes(codes) => pair(expected, actual).is_some_and(|(a, b)| {
-                let unit = 0.0..=1.0;
-                unit.contains(&a)
-                    && unit.contains(&b)
-                    && (srgb_code(a) - srgb_code(b)).abs() <= *codes
-            }),
-            Loosening::Ulps(ulps) => within_ulps(expected, actual, *ulps),
-            Loosening::Absolute(bound) => within_absolute(expected, actual, *bound),
+            Loosening::SrgbCodes(codes) => {
+                srgb_codes_apart(expected, actual).is_some_and(|apart| apart <= *codes)
+            }
+            Loosening::Ulps(ulps) => {
+                ulps_apart(expected, actual).is_some_and(|apart| apart <= u128::from(*ulps))
+            }
+            Loosening::Absolute(bound) => {
+                difference(expected, actual).is_some_and(|apart| apart <= *bound)
+            }
+        }
+    }
+
+    /// How far `actual` is from `expected` in the measure the allowance states its bound in, where
+    /// it states one: units in the last place, sRGB codes, or the numbers' difference. Beside the
+    /// bound it says how much of the allowance a run used.
+    pub fn apart(&self, expected: &Value, actual: &Value) -> Option<f64> {
+        match &self.loosening {
+            Loosening::Ulps(_) => ulps_apart(expected, actual).map(|apart| apart as f64),
+            Loosening::SrgbCodes(_) => srgb_codes_apart(expected, actual),
+            _ => difference(expected, actual),
         }
     }
 }
@@ -411,9 +433,16 @@ fn srgb_code(linear: f64) -> f64 {
     encoded * 255.0
 }
 
-/// Whether two floats of one width are within `ulps` of each other, counting across zero: a NaN is
-/// within only of a NaN, and an infinity only of itself.
-fn within_ulps(expected: &Value, actual: &Value, ulps: u32) -> bool {
+/// The sRGB codes between two linear values, where both are from 0 to 1.
+fn srgb_codes_apart(expected: &Value, actual: &Value) -> Option<f64> {
+    let (a, b) = pair(expected, actual)?;
+    let unit = 0.0..=1.0;
+    (unit.contains(&a) && unit.contains(&b)).then(|| (srgb_code(a) - srgb_code(b)).abs())
+}
+
+/// The units in the last place between two floats of one width, counting across zero: none where
+/// either is a NaN or an infinity, but 0 where both are the same bits.
+fn ulps_apart(expected: &Value, actual: &Value) -> Option<u128> {
     let (
         Value::Float { bits: a, width },
         Value::Float {
@@ -422,10 +451,10 @@ fn within_ulps(expected: &Value, actual: &Value, ulps: u32) -> bool {
         },
     ) = (expected, actual)
     else {
-        return false;
+        return None;
     };
     if width != other {
-        return false;
+        return None;
     }
     let (mantissa, exponent) = match width {
         FloatWidth::Half => (10, 5),
@@ -436,7 +465,7 @@ fn within_ulps(expected: &Value, actual: &Value, ulps: u32) -> bool {
     let magnitude = sign - 1;
     let finite = |bits: u64| (bits & magnitude) >> mantissa != (1u64 << exponent) - 1;
     if !finite(*a) || !finite(*b) {
-        return a == b;
+        return (a == b).then_some(0);
     }
     // Map each float onto a monotone ordering so the count crosses zero once.
     let ordered = |bits: u64| -> i128 {
@@ -447,7 +476,7 @@ fn within_ulps(expected: &Value, actual: &Value, ulps: u32) -> bool {
             -value
         }
     };
-    (ordered(*a) - ordered(*b)).unsigned_abs() <= u128::from(ulps)
+    Some((ordered(*a) - ordered(*b)).unsigned_abs())
 }
 
 /// The number a value is, where it is one.
@@ -472,11 +501,6 @@ pub fn difference(expected: &Value, actual: &Value) -> Option<f64> {
 /// Two values as numbers, where both are numbers.
 fn pair(expected: &Value, actual: &Value) -> Option<(f64, f64)> {
     number(expected).zip(number(actual))
-}
-
-/// Whether two numbers of one kind are within `bound` of each other.
-fn within_absolute(expected: &Value, actual: &Value, bound: f64) -> bool {
-    difference(expected, actual).is_some_and(|apart| apart <= bound)
 }
 
 /// A half's value, as a double.

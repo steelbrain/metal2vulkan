@@ -5458,7 +5458,10 @@ fn an_allowance_no_site_needed_is_counted_and_named_rather_than_silently_kept() 
         rendered.contains(Degradation::DeviceArithmetic.code()),
         "{rendered}"
     );
-    assert!(rendered.contains("words                "), "{rendered}");
+    assert!(
+        rendered.contains(": 0 of 1 used, the first at case/"),
+        "{rendered}"
+    );
 }
 
 #[test]
@@ -5495,7 +5498,14 @@ fn an_allowance_that_fires_is_not_counted_as_unfired() {
     let mut report = Report::new();
     report.add(replayed);
     assert!(report.unfired_everywhere().is_empty());
-    assert!(report.render().contains("2 named, 2 fired, 0 never fired"));
+    let rendered = report.render();
+    assert!(rendered.contains("2 named, 2 fired, 0 never fired"));
+    // How much of the bound of 8 the run used stands beside it.
+    let used = format!(
+        "Absolute(8.0) by {}: 1 of 1 used, at most 7",
+        Justification::notice(Degradation::DeviceArithmetic).describe()
+    );
+    assert!(rendered.contains(&used), "{rendered}");
 }
 
 #[test]

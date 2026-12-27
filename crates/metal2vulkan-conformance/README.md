@@ -49,6 +49,11 @@ A tolerance may name one element of a byte region rather than the whole site: th
 the site's and its byte offset in the region, `case/pass-0/words/24`; every other element of the
 region still compares exactly.
 
+The replay's report says what each row used of its case's allowances, a line a row
+(`allowed: CASE on DEVICE: ...`): for each bound and its justification, how many of the case's sites
+needed it, and the largest difference it let through. A bound no venue needs goes, and one that is
+wider than its documented bound comes down to it, never to the number one run gave.
+
 A site where plain Metal answered a call and we returned a typed error is a **refusal**, and no
 allowance can make it anything else: it counts in its own verdict and is never compliant.
 
