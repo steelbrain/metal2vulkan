@@ -85,14 +85,15 @@ pub mod zero_minus;
 #[cfg(test)]
 mod tests;
 
+use crate::air::abi::{Builtin, ParamRole};
 use crate::air::intrinsics::{
     AirIntrinsic, Convert, LlvmFloatOp, LlvmIntOp, LlvmIntrinsic, MathFn, NumKind, Pack, PackDir,
     PackFormat, Sign as AirSign,
 };
 use crate::air::intrinsics::{Elem, Math};
 use crate::air::ir::{
-    BinOp as AirBin, CastOp, Const, FastMath, FloatPredicate, Inst, InstId, InstKind, IntFlags,
-    IntPredicate, Type, TypeId as AirTypeId, Value, ValueId,
+    ArgIdx, BinOp as AirBin, CastOp, Const, FastMath, FloatPredicate, Inst, InstId, InstKind,
+    IntFlags, IntPredicate, Type, TypeId as AirTypeId, Value, ValueId,
 };
 use crate::air::Entry;
 use crate::budget::Meter;
@@ -103,6 +104,7 @@ use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::strategy::FamilyStrategy;
 use crate::pipeline::artifact::PrecisionNote;
+use crate::pipeline::sym::Stage;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder, QuantizeForm};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, FuncId, TypeId, Value as SValue};
@@ -471,6 +473,10 @@ impl FamilyStrategy for ArithStrategy {
                 kind: ConvertKind::ToInt { .. },
                 ..
             } => "arith.convert.saturating",
+            S::Convert {
+                kind: ConvertKind::PixelToInt { .. },
+                ..
+            } => "arith.convert.pixel",
             S::Convert {
                 kind:
                     ConvertKind::ToFloat {
@@ -2536,11 +2542,21 @@ fn select_convert(
             saturate: None,
         },
     };
-    let kind = honored(cx.inputs.open_cl_mode, c, kind, from, to);
+    let kind = match honored(cx.inputs.open_cl_mode, c, kind, from, to) {
+        ConvertKind::ToInt {
+            signed,
+            round: None,
+        } if to.bits() >= 16 && from.float_fmt() == Some(FloatFmt::F32) && of_pixel(cx, x) => {
+            ConvertKind::PixelToInt { signed }
+        }
+        kind => kind,
+    };
     let consistent = match kind {
         ConvertKind::Float => from.is_float() && to.is_float(),
         ConvertKind::ToFloat { .. } => !from.is_float() && to.is_float(),
-        ConvertKind::ToInt { .. } => from.is_float() && to.is_int(),
+        ConvertKind::ToInt { .. } | ConvertKind::PixelToInt { .. } => {
+            from.is_float() && to.is_int()
+        }
         ConvertKind::Int { .. } => !from.is_float() && to.is_int(),
         ConvertKind::FromFp8(_)
         | ConvertKind::Fp8ToInt { .. }
@@ -2557,6 +2573,34 @@ fn select_convert(
         _ => None,
     };
     Ok(with_nan(cx, s, nan))
+}
+
+/// Whether every lane of `x` is a fragment function's `[[position]]`'s x or y itself: lanes 0 and 1
+/// of the parameter, taken out by an extract of a constant lane or by a shuffle, with nothing
+/// computed between. A position's z or w, and a value computed from x or y, are not.
+fn of_pixel(cx: &SelectCx<'_>, x: Value) -> bool {
+    let position = |v: Value| match v {
+        Value::Arg(arg) if cx.stage == Stage::Fragment => (cx.entry.ep.params.iter()).any(|b| {
+            matches!(b.role, ParamRole::Builtin(Builtin::Position(_)))
+                && ArgIdx::new(b.param) == arg
+        }),
+        _ => false,
+    };
+    let Value::Inst(i) = x else {
+        return false;
+    };
+    match cx.body.insts.get(i).map(|inst| &inst.kind) {
+        Some(InstKind::ExtractElement { vec, idx }) => {
+            position(*vec) && cx.entry.module.int(*idx).is_some_and(|lane| lane < 2)
+        }
+        // Both sources are a `float4` where one is the position.
+        Some(InstKind::ShuffleVector { a, b, mask }) => mask.iter().all(|lane| {
+            lane.is_some_and(|lane| {
+                (lane < 2 && position(*a)) || ((4..6).contains(&lane) && position(*b))
+            })
+        }),
+        _ => false,
+    }
 }
 
 /// `kind`, the conversion `c`'s types name, with the suffix `c` spells where the pipeline honors

@@ -2729,6 +2729,13 @@ pub enum ConvertKind {
         signed: bool,
         round: Option<Rounding>,
     },
+    /// `[[position]]`'s x or y in a fragment function, itself, to an integer of 16 bits or more
+    /// ([`of_pixel`]): the center of a pixel inside the render targets, so finite and below 16,384,
+    /// or of a helper invocation's beside them, at least `-0.5`. The device's truncation, which
+    /// nothing of it saturates and which takes `-0.5` to 0 as Metal's conversion does.
+    ///
+    /// [`of_pixel`]: super::of_pixel
+    PixelToInt { signed: bool },
     /// Integer (`signed` source) to integer, wrapping; where `saturate` names the destination's
     /// signedness (`.sat`, honored in OpenCL mode), clamped to the destination's range first
     /// ([`saturation_bounds`]).
@@ -2853,6 +2860,15 @@ pub fn convert(
                 return Ok(x);
             }
             cast(fb, c, from, to, x)
+        }
+        ConvertKind::PixelToInt { signed } => {
+            let t = ty(fb, to)?;
+            let op = if signed {
+                ConvOp::ConvertFToS
+            } else {
+                ConvOp::ConvertFToU
+            };
+            fb.convert(op, x, t)
         }
         ConvertKind::ToInt { signed, round } => {
             let n = u32::from(to.bits());

@@ -3,12 +3,13 @@
 //! A runtime that serves a draw's read of a texture its own render pass renders through a copy
 //! needs to copy only the texels the draw can read. A fragment reads at its own pixel when every
 //! texel access of the slot is an `OpImageFetch` of a single-sampled, non-arrayed 2D image at level
-//! 0, with no offset, whose coordinate is, lane for lane, Metal's saturating `uint(x)` of
+//! 0, with no offset, whose coordinate is, lane for lane, Metal's `uint(x)` of
 //! `FragCoord`'s x and y, or that clamped below the image's level-0 size less one (the shader's
 //! containment, `lower::texture`'s `clamp_below`, where the device's robustness does not return
 //! Metal's out-of-bounds texel; its level clamp `UMin(0, levels - 1)` is level 0).
 //!
-//! - **The conversion** is the one `lower::arith::math`'s `ToInt` emits for `uint(x)`:
+//! - **The conversion** is one of the two `lower::arith::math` emits for `uint(x)`: `PixelToInt`'s
+//!   `ConvertFToU(x)` alone, or `ToInt`'s saturating one:
 //!   `ConvertFToU(NClamp(x, 0, largest float below 2^32))`, then, where they are emitted, the
 //!   maximum selected where `x >= 2^32` and 0 where `x` is a NaN (`lower::arith::nan`'s
 //!   `is_nan`: `OpIsNan`, or `(bits(x) & 0x7fffffff) > 0x7f800000`); or for `ushort(x)`, whose
@@ -24,9 +25,11 @@
 //!   pixels a side, which the fact presumes (Metal's largest texture is 16384 pixels a side; a
 //!   runtime checks its render area): there neither select takes its other arm, the clamp takes
 //!   the coordinate to `max(x, 0)`, and the conversion truncates it to `max(p, 0)`. The
-//!   conversion to 16 bits (`ushort2(FragCoord.xy)`) clamps to the largest float below `2^16`,
-//!   and the mask of its 16 bits, or any whose low 16 bits are ones, keeps that index. A bare
-//!   `OpConvertFToU`, undefined at a helper's negative coordinate, leaves the slot out.
+//!   conversion alone truncates it to the same index: a helper's coordinate left of or above the
+//!   framebuffer is its pixel's center, `-0.5` (lowering reads `FragCoord` as that under sample
+//!   shading too, `pixel_center`), and `OpConvertFToU` rounds toward 0 before it asks whether the
+//!   type holds the value. The conversion to 16 bits (`ushort2(FragCoord.xy)`) clamps to the largest float below `2^16`,
+//!   and the mask of its 16 bits, or any whose low 16 bits are ones, keeps that index.
 //! - **The texels read.** A fragment exists only inside its draw's scissors (`[x0, x1)` on an
 //!   axis), and a helper beside one, so each read lies in `[max(x0 - 1, 0), x1 + 1)`, or under
 //!   the shader's clamp below the level's width `w`,
@@ -874,35 +877,35 @@ impl<'m> Trace<'m> {
                 op: UnOp::CopyObject,
                 a,
             } => self.lanes(*a, next, memo)?,
-            // Metal's saturating conversion's core (`lower::arith::math`'s `ToInt`):
-            // `ConvertFToU(NClamp(x, 0, hi))`, `hi` the largest float below 2^32, or below 2^16 for
-            // a 16-bit result, the pixel's index (0 for a helper invocation's left of or above the
-            // framebuffer). A bare `OpConvertFToU` is undefined at such a helper's negative
-            // coordinate: it leaves the slot out.
+            // `ConvertFToU(x)` (`lower::arith::math`'s `PixelToInt`), or the core of Metal's
+            // saturating conversion (its `ToInt`): `ConvertFToU(NClamp(x, 0, hi))`, `hi` the
+            // largest float below 2^32, or below 2^16 for a 16-bit result. Each is the pixel's
+            // index, 0 for a helper invocation's left of or above the framebuffer.
             Inst::Convert {
                 op: ConvOp::ConvertFToU,
                 a,
                 ..
-            } => match self.def(*a) {
-                Some(Inst::Glsl {
-                    op: GlslOp::NClamp,
-                    args,
-                    ..
-                }) => match args.as_ref() {
-                    [x, lo, hi] if self.all_zero(*lo)? && self.at_least_bound(*hi)? => {
-                        let lanes = self.lanes(*x, next, memo)?;
-                        lanes
-                            .into_iter()
-                            .map(|lane| match lane {
-                                Lane::Pixel(axis) => Lane::Index(axis),
-                                _ => Lane::Other,
-                            })
-                            .collect()
-                    }
-                    _ => other,
-                },
-                _ => other,
-            },
+            } => {
+                let clamped = match self.def(*a) {
+                    Some(Inst::Glsl {
+                        op: GlslOp::NClamp,
+                        args,
+                        ..
+                    }) => match args.as_ref() {
+                        [x, lo, hi] if self.all_zero(*lo)? && self.at_least_bound(*hi)? => *x,
+                        _ => return Ok(other),
+                    },
+                    _ => *a,
+                };
+                let lanes = self.lanes(clamped, next, memo)?;
+                lanes
+                    .into_iter()
+                    .map(|lane| match lane {
+                        Lane::Pixel(axis) => Lane::Index(axis),
+                        _ => Lane::Other,
+                    })
+                    .collect()
+            }
             Inst::Convert {
                 op: ConvOp::UConvert | ConvOp::SConvert | ConvOp::Bitcast,
                 a,

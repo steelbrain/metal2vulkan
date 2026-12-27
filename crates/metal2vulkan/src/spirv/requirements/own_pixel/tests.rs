@@ -20,6 +20,8 @@ use crate::spirv::ir::{
 /// them changed in one step.
 #[derive(Clone, Copy, Debug)]
 struct Saturation {
+    /// The conversion alone, with none of the parts below but the mask.
+    alone: bool,
     /// The NaN test: `(bits(x) & nan_mask) > 0x7f800000`.
     nan_mask: u64,
     lo: f32,
@@ -33,6 +35,7 @@ struct Saturation {
 
 /// The conversion to 32 bits.
 const METAL: Saturation = Saturation {
+    alone: false,
     nan_mask: 0x7fff_ffff,
     lo: 0.0,
     hi: 4_294_967_040.0,
@@ -46,6 +49,12 @@ const METAL_SHORT: Saturation = Saturation {
     hi: 65_535.996,
     limit: None,
     mask: Some([0xffff; 2]),
+    ..METAL
+};
+
+/// The conversion of the fragment's own position (`PixelToInt`): the truncation alone.
+const PIXEL: Saturation = Saturation {
+    alone: true,
     ..METAL
 };
 
@@ -98,12 +107,17 @@ fn splat(f: &mut FunctionBuilder<'_>, ty: TypeId, elem: TypeId, bits: &[u64]) ->
 
 /// Metal's saturating conversion of the float `x` to unsigned as `lower::arith::math` lowers it,
 /// of the parts `how` states: `NClamp` into `[0, largest float below 2^32]`, `OpConvertFToU`, the
-/// maximum where `x >= 2^32`, and 0 where `x` is a NaN; then the mask of a narrower result.
+/// maximum where `x >= 2^32`, and 0 where `x` is a NaN, or the conversion alone; then the mask of
+/// a narrower result.
 fn saturating(f: &mut FunctionBuilder<'_>, x: Value, t: Types, how: Saturation) -> Value {
     let floats = |f: &mut FunctionBuilder<'_>, v: f32| {
         splat(f, t.float, t.f32_, &vec![u64::from(v.to_bits()); t.lanes])
     };
     let uints = |f: &mut FunctionBuilder<'_>, v: u64| splat(f, t.uint, t.u32_, &vec![v; t.lanes]);
+    if how.alone {
+        let r = f.convert(ConvOp::ConvertFToU, x, t.uint).expect("convert");
+        return masked(f, r, t, how.mask);
+    }
     let lo = floats(f, how.lo);
     let hi = floats(f, how.hi);
     let clamped = f.glsl(GlslOp::NClamp, &[x, lo, hi]).expect("clamp");
@@ -131,7 +145,12 @@ fn saturating(f: &mut FunctionBuilder<'_>, x: Value, t: Types, how: Saturation) 
         false => f.select(nan, zeros, r).expect("nan select"),
         true => f.select(nan, r, zeros).expect("nan select"),
     };
-    match how.mask {
+    masked(f, r, t, how.mask)
+}
+
+/// `r` through `mask`, where there is one.
+fn masked(f: &mut FunctionBuilder<'_>, r: Value, t: Types, mask: Option<[u64; 2]>) -> Value {
+    match mask {
         Some(mask) => {
             let mask = splat(
                 f,
@@ -412,16 +431,31 @@ fn under_the_identity_domains_a_slots_element_is_its_binding() {
 
 /// A coordinate converted to 16 bits (`ushort2(FragCoord.xy)`) is the fragment's own pixel as one
 /// converted to 32 bits is: the clamp below `2^16` changes no pixel's coordinate, nor does a mask
-/// whose low 16 bits are ones, whatever else it holds, after either conversion. A clamp at 255 or
-/// at 65534, a mask that drops one of the low 16 bits on either axis, a lower bound of 1, a
-/// maximum selected from 255 up, a NaN test that takes a negative number for one, and its select's
-/// arms the other way round each leave the slot out.
+/// whose low 16 bits are ones, whatever else it holds, after either conversion, or after the
+/// truncation alone. A clamp at 255 or at 65534, a mask that drops one of the low 16 bits on
+/// either axis, a lower bound of 1, a maximum selected from 255 up, a NaN test that takes a
+/// negative number for one, and its select's arms the other way round each leave the slot out.
 #[test]
 fn a_coordinate_of_sixteen_bits_or_more_is_the_fragments_own_pixel() {
     let short = METAL_SHORT;
     for (conversion, own) in [
         (METAL, true),
         (short, true),
+        (PIXEL, true),
+        (
+            Saturation {
+                mask: Some([0xffff; 2]),
+                ..PIXEL
+            },
+            true,
+        ),
+        (
+            Saturation {
+                mask: Some([0xff; 2]),
+                ..PIXEL
+            },
+            false,
+        ),
         (
             Saturation {
                 mask: None,
