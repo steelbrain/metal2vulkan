@@ -2714,7 +2714,6 @@ fn draws(
         || draws.stencil_bit.is_some());
     draws.plain = draws.lasts
         && draws.fetched.is_empty()
-        && draws.in_place_colors.is_empty()
         && draws.offsets.is_some()
         && !(draws.writes_unbound || draws.unbound_storage || draws.writes_memory)
         && !(draws.planes || draws.inputs || draws.records || mesh)
@@ -3764,12 +3763,11 @@ impl RenderCompiled {
     }
 
     /// Whether a draw through handles still runs this content, of the kinds `held`, and its plain
-    /// `VkPipeline`: what lives on the device now, a texture declared written through its storage
-    /// alias (`aliased`) and a heap declared (`heaps`) ask nothing else.
-    pub(crate) fn stands(&self, held: Kinds, aliased: bool, heaps: bool) -> bool {
+    /// `VkPipeline`: what lives on the device now and a heap declared (`heaps`) ask nothing else.
+    pub(crate) fn stands(&self, held: Kinds, heaps: bool) -> bool {
         let through = self.draws.through_handles();
         let words = self.word_handles && self.own.words.is_some();
-        Kinds::reached(&self.core.counters, through, aliased).reads_under(held)
+        Kinds::reached(&self.core.counters, through, false).reads_under(held)
             && WordsRun::of(&self.core, false, words, heaps) == WordsRun::Plain
     }
 

@@ -6286,8 +6286,7 @@ impl RenderCommandEncoder {
         // vertex buffers alone. The facts are of the buffers, whole: a Managed one's device copy,
         // what the commit names of it and of a Shared one, and the copies its textures owe reach
         // every offset, a buffer bound was kept at its bind, and what a draw looks at again it
-        // looks at below. A slot the draw writes, and a draw that reads an attachment, whose push
-        // bytes each draw fills, find theirs again.
+        // looks at below. A slot the draw writes finds its again.
         if self.dirty_offsets != [0; TABLES] {
             let patches = matches!(
                 call,
@@ -7596,13 +7595,14 @@ impl RenderCommandEncoder {
 
     /// Whether what the draw may reach through a handle asks the last draw's content and its plain
     /// `VkPipeline` still ([`RenderCompiled::stands`](crate::render::RenderCompiled::stands)).
+    ///
+    /// A texture declared written through its storage alias is asked for as the content is bound
+    /// ([`bind_content`](Self::bind_content)): the first such declaration has the next draw find its
+    /// facts ([`use_resource`](Self::use_resource)), and none is taken back.
     fn handles_stand(&self) -> bool {
-        let (aliased, heaps) = (
-            self.declared.all.alias_write.is_some(),
-            !self.declared.heaps.is_empty(),
-        );
+        let heaps = !self.declared.heaps.is_empty();
         (self.pipeline.as_ref())
-            .is_some_and(|state| (state.inner.compiled).stands(self.chroma.kinds, aliased, heaps))
+            .is_some_and(|state| (state.inner.compiled).stands(self.chroma.kinds, heaps))
     }
 
     /// Takes the offsets moved and the buffers replaced since the last draw into the push bytes and
@@ -7613,7 +7613,7 @@ impl RenderCommandEncoder {
         let last = &mut recording(&mut self.building).last_draw;
         let layout = (self.pipeline.as_ref())
             .and_then(|state| state.inner.compiled.draws.offsets.as_ref())
-            .filter(|_| self.facts.held && self.push_filled && !self.facts.attachments);
+            .filter(|_| self.facts.held && self.push_filled);
         let taken = layout.is_some_and(|layout| {
             !layout.writes(self.dirty_offsets)
                 && update_offsets(
@@ -9847,6 +9847,13 @@ impl RenderCommandEncoder {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn aliases_for_test(&mut self) -> ([u64; 2], usize) {
         self.building().aliases_for_test()
+    }
+
+    /// For the device tests: whether a command of its command buffer since the last barrier that
+    /// reaches the host wrote memory the host may read.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn wrote_host_for_test(&mut self) -> bool {
+        self.building().wrote_host_for_test()
     }
 
     /// For the device tests: whether its last draw's look at the heap placements it uses stands for

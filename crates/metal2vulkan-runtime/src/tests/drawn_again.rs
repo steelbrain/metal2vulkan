@@ -193,6 +193,8 @@ struct Scene {
     arguments: Buffer,
     /// What the writing state writes, and what the steps declare.
     words: Buffer,
+    /// A Shared buffer alone in its block.
+    alone: Buffer,
     /// A texture buffer of a format every device but one that reads it holds as words.
     worded: Texture,
     counts: Buffer,
@@ -447,6 +449,7 @@ impl Scene {
             indices: [(); 2].map(|()| of(&indices)),
             arguments: of(&words(&[3, 1, 0, 0, 0, 3, 1, 0, 0])),
             words: written,
+            alone: Buffers::sized(&device, 4).of(&device, &[0; 4]),
             worded: worded.unwrap_or_else(|e| ok(e)),
             counts: of(&vec![0; 8 * STEPS as usize]),
             queue: device.new_command_queue(4).unwrap_or_else(|e| ok(e)),
@@ -573,6 +576,9 @@ impl Scene {
                     Err(error) => format!("step {at}: {error}"),
                 });
                 made.noted(&mut encoder);
+                // Whether the segment's end reaches the host.
+                let host = encoder.wrote_host_for_test();
+                note(|| format!("the host's {host}"));
             }
             // The end's sums read counts the GPU has yet to write, whose bytes are any.
             note(|| END.into());
@@ -892,7 +898,6 @@ impl Scene {
                     e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)?;
                     e.memory_barrier()?;
                     e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)?;
-                    e.memory_barrier()?;
                 }
                 "a memory barrier"
             }
@@ -1556,6 +1561,46 @@ fn every_device_records_a_draw_after_another_as_one_that_asks_everything() {
                     asked != drawn
                 });
                 assert!(differs, "{name}: {left:?} left out, and no encoder tells");
+            }
+        });
+    });
+}
+
+/// A buffer put at a slot its draws write counts as written ([`CommandBuffer::wrote_block`]) behind
+/// the next draw, and not before: that draw takes no other's facts for it.
+///
+/// [`CommandBuffer::wrote_block`]: crate::CommandBuffer::wrote_block
+#[test]
+fn every_device_counts_a_buffer_put_at_a_slot_drawn_to_as_written() {
+    of_devices_made_in(|| {
+        each_device_in_both_forms(|name, _, device| {
+            let scene = Scene::new(name, device);
+            let triangle = |encoder: &mut RenderCommandEncoder| {
+                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+            };
+            for (form, states) in scene.states.iter().enumerate() {
+                let calls = |encoder: &mut RenderCommandEncoder, draws: bool| {
+                    scene.bind(encoder, states)?;
+                    encoder.set_render_pipeline_state(&states[WRITES])?;
+                    triangle(encoder)?;
+                    triangle(encoder)?;
+                    encoder.set_fragment_buffer(Some(&scene.alone), 0, 1)?;
+                    match draws {
+                        true => triangle(encoder),
+                        false => Ok(()),
+                    }
+                };
+                let written = [false, true].map(|draws| {
+                    let command_buffer = scene.queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&scene.pass(form)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    calls(&mut encoder, draws).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    encoder.end_encoding();
+                    let written = command_buffer.wrote_block(scene.alone.held().0.memory.id);
+                    ran(name, &command_buffer);
+                    written
+                });
+                assert_eq!(written, [false, true], "{name}: form {form}");
             }
         });
     });

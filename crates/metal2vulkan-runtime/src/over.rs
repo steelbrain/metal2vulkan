@@ -491,11 +491,9 @@ impl Overs {
                         return plane.in_place_span().is_none_or(clear);
                     }
                     let id = plane.id();
-                    (self.used.iter().rfind(|used| used.texture == id)).is_some_and(|held| {
-                        let memory = held.copy.memory;
-                        !held.image_stale
-                            && !ahead(&|used| used.texture != id && used.copy.memory.meets(memory))
-                    })
+                    // Its image is stale since any write of another over the same bytes.
+                    (self.used.iter().rfind(|used| used.texture == id))
+                        .is_some_and(|held| !held.image_stale)
                 })
             })
     }

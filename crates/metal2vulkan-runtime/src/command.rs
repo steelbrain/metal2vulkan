@@ -3614,6 +3614,13 @@ impl Building {
         self.host_written = true;
     }
 
+    /// For the device tests: whether [`wrote_host`](Self::wrote_host) was called since the last
+    /// barrier that reaches the host.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn wrote_host_for_test(&self) -> bool {
+        self.host_written
+    }
+
     /// What it holds of Shared memory, where the device's Shared type is not host-coherent: a
     /// range its commands may write, named there, is settled before the host sees its progress,
     /// widened to the atom it holds (`crate::coherence`). `None` where the type is host-coherent,

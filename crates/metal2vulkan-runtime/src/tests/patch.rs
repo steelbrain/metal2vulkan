@@ -1638,6 +1638,19 @@ BUFFER_META"#;
                 refused(Refusal::PatchDraw),
                 "a patch draw of a plain state",
             );
+            // The second goes on from the first, as the next one would.
+            for case in ["a plain draw", "a plain draw behind it"] {
+                let drawn = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+                same(drawn, Ok(()), case);
+            }
+            encoder
+                .set_render_pipeline_state(&patch_state)
+                .expect("a state");
+            same(
+                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0),
+                refused(Refusal::PatchDraw),
+                "a plain draw of a patch state behind plain draws",
+            );
             encoder.end_encoding();
             ran(name, &command_buffer);
             println!("{name}: each patch draw refused by kind");
