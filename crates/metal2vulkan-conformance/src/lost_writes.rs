@@ -30,8 +30,10 @@
 //! is the report's last line on such a venue, whether or not it is 0.
 //!
 //! `conformance repeat` reads the same rows: it holds a case against its own first answer, some tens
-//! of times on one device, and at most [`MOST_REPEATED`] of those answers may differ as the first
-//! point says, none at an element another differed at.
+//! of times on one device, and one in [`ONE_IN`] of those answers, or two of fewer, may differ as the
+//! first point says. Over so many answers an element may differ twice: the driver loses some writes
+//! rather than others, and on an RX 7900 XTX the same few words of `large-stencil-counted-up` came
+//! back again and again, each with the value it had before.
 //!
 //! The cases show a picture as sums over its tiles, so a word says that its tile differs and not what
 //! its texels held: that they held the clear colour or an older one is not judged.
@@ -50,9 +52,9 @@ pub const MOST_WORDS: usize = 2;
 /// The most cases of one replay that may come to a loss.
 pub const MOST_CASES: usize = 2;
 
-/// The most answers of a case repeated on one device that may have lost a write: a case loses one in
-/// some hundreds of its runs, and a device repeats it some tens of times.
-pub const MOST_REPEATED: usize = 2;
+/// Of how many answers of a case repeated on one device one may have lost a write. With eight devices
+/// at work an RX 7900 XTX lost one in some 130 answers, and one in 19 of a case at worst.
+pub const ONE_IN: usize = 10;
 
 /// How often a case that may have lost a write is replayed again, unless a replay ends the judgement.
 pub const AGAIN: usize = 4;
@@ -65,7 +67,7 @@ const MOST_SHOWN: usize = 6;
 
 /// An element of a case's row: the row, then the element's image, row and index. The looks of a row
 /// that differ at one element are one place.
-pub(crate) type Place = (Option<String>, u32, u32, u32);
+type Place = (Option<String>, u32, u32, u32);
 
 /// A case that differed from Metal as a lost write does, and what the replays after it answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,19 +170,18 @@ fn differed(verdict: &Verdict) -> Option<BTreeSet<Place>> {
     let Verdict::Divergent { found, refused } = verdict else {
         return None;
     };
-    places(found).filter(|_| refused.is_empty())
-}
-
-/// Every place `found` names, where each of them differs by no more than a lost write does.
-pub(crate) fn places(found: &[Divergence]) -> Option<BTreeSet<Place>> {
-    let few = |divergence: &Divergence| matches!(&divergence.kind, DivergenceKind::Element { count, .. } if *count <= MOST_WORDS);
-    found.iter().all(few).then(|| {
+    (refused.is_empty() && few(found)).then(|| {
         (found.iter())
             .flat_map(|divergence| {
                 (elements(divergence).into_iter()).map(|element| place(divergence, element))
             })
             .collect()
     })
+}
+
+/// Whether each of `found` differs by no more than a lost write does.
+pub(crate) fn few(found: &[Divergence]) -> bool {
+    (found.iter()).all(|divergence| matches!(&divergence.kind, DivergenceKind::Element { count, .. } if *count <= MOST_WORDS))
 }
 
 /// What `verdict` answered, in one line: each site that differs, and the elements it names with both

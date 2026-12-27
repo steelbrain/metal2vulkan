@@ -100,8 +100,8 @@ fn pictures(loses: bool, answers: &[[u32; 4]]) -> Repeats {
 }
 
 /// On a venue whose driver loses colour writes now and then, an answer that differs as a lost write
-/// does is counted and is no move, the first answer's own loss too. A word that differs twice, a third
-/// such answer, three words of one and any other venue are moves.
+/// does is counted and is no move, the first answer's own loss and one word lost twice too. More such
+/// answers than a driver loses, three words of one and any other venue are moves.
 #[test]
 fn a_colour_write_the_driver_lost_is_counted_and_nothing_else_passes_for_one() {
     const RIGHT: [u32; 4] = [1, 2, 3, 4];
@@ -112,6 +112,10 @@ fn a_colour_write_the_driver_lost_is_counted_and_nothing_else_passes_for_one() {
         (&[RIGHT, RIGHT, LOST, RIGHT][..], "\n1 lost colour write\n"),
         (
             &[RIGHT, RIGHT, LOST, RIGHT, ELSEWHERE],
+            "\n2 lost colour writes\n",
+        ),
+        (
+            &[RIGHT, RIGHT, LOST, RIGHT, LOST],
             "\n2 lost colour writes\n",
         ),
         (&[LOST, RIGHT, RIGHT, RIGHT], "\n1 lost colour write\n"),
@@ -128,14 +132,29 @@ fn a_colour_write_the_driver_lost_is_counted_and_nothing_else_passes_for_one() {
         assert!(!pictures(false, answers).is_steady(), "{answers:?}");
     }
     for answers in [
-        &[RIGHT, RIGHT, LOST, LOST][..],
-        &[RIGHT, RIGHT, LOST, RIGHT, LOST],
+        &[RIGHT, RIGHT, LOST, LOST, LOST][..],
         &[RIGHT, LOST, RIGHT, LOST, RIGHT],
         &[RIGHT, RIGHT, LOST, ELSEWHERE, LAST],
         &[RIGHT, RIGHT, [9, 9, 9, 4]],
     ] {
         assert!(!pictures(true, answers).is_steady(), "{answers:?}");
     }
+    // One answer in ten may have lost a write, and no more: of thirty, three and not four.
+    let thirty = |lost: usize| {
+        let mut answers = [RIGHT; 30];
+        for at in 1..=lost {
+            answers[5 * at] = LOST;
+        }
+        pictures(true, &answers)
+    };
+    assert!(thirty(3).is_steady(), "{}", thirty(3).render());
+    assert!(!thirty(4).is_steady());
+    let told = thirty(4).render();
+    assert!(
+        told.starts_with("moved: one-case: 4 of 30 answers differ as a lost colour write does"),
+        "{told}"
+    );
+
     let steady = pictures(true, &[RIGHT, RIGHT]).render();
     assert!(steady.starts_with("0 lost colour writes\n"), "{steady}");
 }

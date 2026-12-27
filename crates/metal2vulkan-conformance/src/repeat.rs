@@ -14,22 +14,21 @@
 //! 5080 did for the bits of a NaN widened from `half`. The texels a case leaves unchecked
 //! ([`Loosening::Unchecked`]) are not compared here either.
 //!
-//! A driver may lose a colour write now and then, never the same one ([`crate::lost_writes`]). Where a
-//! `loses` row of the known gaps names the case and the venue, an answer that differs as such a loss
-//! does is printed and counted, and is no move.
+//! A driver may lose a colour write now and then ([`crate::lost_writes`]). Where a `loses` row of the
+//! known gaps names the case and the venue, an answer that differs as such a loss does is printed and
+//! counted, and is no move, while they are few.
 
 use crate::allowance::{Allowance, Loosening, Offered};
 use crate::case::{Abort, Case};
 use crate::compare::compare_run;
 use crate::device::Venues;
 use crate::known_gaps::ledger;
-use crate::lost_writes::{self, Place, MOST_REPEATED};
+use crate::lost_writes::{self, ONE_IN};
 use crate::rt_side::{RtDevice, RtSide};
 use crate::run::selected;
 use crate::transcript::{Sites, Transcript};
 use crate::watch::{Watcher, Watching};
 use std::cell::Cell;
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -96,16 +95,14 @@ struct Held {
     agreed: bool,
     /// The device's age at each answer that lost a colour write, and what it differs by.
     lost: Vec<(Duration, Vec<String>)>,
-    /// The places those differ at.
-    places: BTreeSet<Place>,
 }
 
 /// How one answer of a case differs from its first.
 struct Differs {
     /// A line for each thing that differs.
     by: Vec<String>,
-    /// The places that differ, where a lost colour write could be the whole of it.
-    places: Option<BTreeSet<Place>>,
+    /// Whether a lost colour write could be the whole of it.
+    as_a_loss: bool,
 }
 
 impl Held {
@@ -127,7 +124,6 @@ impl Held {
             loses: false,
             agreed: false,
             lost: Vec::new(),
-            places: BTreeSet::new(),
         }
     }
 
@@ -143,28 +139,34 @@ impl Held {
             self.agreed = true;
             return;
         }
-        let Differs { by, places } = self.differences(again);
+        let Differs { by, as_a_loss } = self.differences(again);
         if by.is_empty() {
             self.agreed = true;
             return;
         }
-        // Until an answer is the first's again, the first may be the one that lost the write: the
-        // later of the two then stands for it.
-        let once = |places: &BTreeSet<Place>| !self.agreed || places.is_disjoint(&self.places);
-        if let Some(places) = places.filter(|places| self.loses && once(places)) {
-            if self.lost.len() < MOST_REPEATED {
-                if !self.agreed {
-                    self.first = again.clone();
-                }
-                self.places.extend(places);
-                self.lost.push((age, by));
-                return;
+        if self.loses && as_a_loss {
+            // Until an answer is the first's again, the first may be the one that lost the write: the
+            // later of the two then stands for it.
+            if !self.agreed {
+                self.first = again.clone();
             }
+            self.lost.push((age, by));
+            return;
         }
         if self.moved.is_empty() {
             self.by = by;
         }
         self.moved.push(age);
+    }
+
+    /// Whether the case answered as it first did, but for what the driver may have lost.
+    fn is_steady(&self) -> bool {
+        self.moved.is_empty() && !self.loses_too_many()
+    }
+
+    /// Whether more answers lost a colour write than a driver loses.
+    fn loses_too_many(&self) -> bool {
+        self.lost.len() > 2.max(self.taken as usize / ONE_IN)
     }
 
     /// What `again` differs from the first answer by, but at the sites not compared.
@@ -200,7 +202,7 @@ impl Held {
         let alone = lines.len() == found.divergences.len();
         Differs {
             by: lines,
-            places: lost_writes::places(&found.divergences).filter(|_| alone),
+            as_a_loss: alone && lost_writes::few(&found.divergences),
         }
     }
 }
@@ -216,7 +218,7 @@ pub struct Repeats {
 impl Repeats {
     /// Whether every case answered as it first did.
     pub fn is_steady(&self) -> bool {
-        self.held.iter().all(|held| held.moved.is_empty())
+        self.held.iter().all(Held::is_steady)
     }
 
     /// The cases that moved, with when and where, and how much was repeated.
@@ -248,6 +250,16 @@ impl Repeats {
             }
         }
         for held in &self.held {
+            if held.loses_too_many() {
+                let _ = writeln!(
+                    out,
+                    "moved: {}: {} of {} answers differ as a lost colour write does, more than a \
+                     driver loses",
+                    held.case,
+                    held.lost.len(),
+                    held.taken
+                );
+            }
             for (age, by) in &held.lost {
                 let (case, age) = (held.case, age.as_secs_f64());
                 let _ = writeln!(out, "lost colour write: {case}: the device {age:.2} s old");
@@ -271,7 +283,7 @@ impl Repeats {
             self.held.len(),
             self.devices,
             AGE.as_secs(),
-            moved.len()
+            (self.held.iter()).filter(|held| !held.is_steady()).count()
         );
         out
     }
