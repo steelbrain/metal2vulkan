@@ -4080,6 +4080,13 @@ impl Building {
         self.tally.count_by(metric, n);
     }
 
+    /// For the device tests: how many of `metric` its commands so far counted.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn counted_for_test(&self, metric: Metric) -> u64 {
+        let counts = self.tally.counts();
+        (counts.iter().find(|(at, _)| *at == metric as usize)).map_or(0, |(_, count)| *count)
+    }
+
     /// An encoder of `before`'s command buffer goes on in this one
     /// (`RenderCommandEncoder::continue_in`): the fences `before` waits on and updates and the
     /// blocks it keeps are this one's too, and, where the encoder's tables hold bytes in `before`'s

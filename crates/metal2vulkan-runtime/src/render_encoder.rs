@@ -9827,6 +9827,12 @@ impl RenderCommandEncoder {
         split.and(recorded)
     }
 
+    /// For the device tests: the barriers inside a rendering its command buffer recorded so far.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn in_pass_barriers_for_test(&mut self) -> u64 {
+        self.building().counted_for_test(Metric::InPassBarriers)
+    }
+
     /// For the device tests: the room of the lists its draws fill, the vertex buffers' and the push
     /// bytes'.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

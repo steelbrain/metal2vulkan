@@ -687,6 +687,95 @@ declare { <4 x i32>, i8 } @air.read_texture_2d.u.v4i32(ptr addrspace(1) readonly
         });
     }
 
+    /// A read that leaves its barrier owed may have a later one record it, which one barrier for
+    /// each read that owes one would have spared. So the barriers are counted at every read of
+    /// pseudo-random passes, whose memory barriers stand apart from their reads: a pass never holds
+    /// more of them than with one at each read that owed one by then, though some read records one
+    /// that owed none, and over all the passes it holds fewer. A texture's read comes only where no
+    /// draw since the last memory barrier rendered near it, so Metal orders all it reads.
+    #[test]
+    fn at_no_read_has_a_pass_recorded_more_barriers_than_one_for_each_that_owed_one() {
+        const PASSES: u32 = 48;
+        const DRAWS: u32 = 60;
+        each_device(|name, _, device| {
+            if without_the_loop(name, &device) {
+                return;
+            }
+            let tiled = device.core().capabilities.tile_image_color_read;
+            let (states, resources) = (States::new(name, &device), Resources::new(name, &device));
+            let targets = targets(name, &device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut random = Random(0x2545_f491_4f6c_dd1d);
+            let (mut total, mut every, mut moved) = (0, 0, 0);
+            for round in 0..PASSES {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = ok(name, command_buffer.render_command_encoder(&pass(&targets)));
+                ok(name, e.set_fragment_texture(Some(&targets[0]), 0));
+                ok(name, e.set_fragment_buffer(Some(&resources.fast), 0, 0));
+                let mut want = vec![[0; 4]; (SIDE * SIDE) as usize];
+                // Where the draws since the last memory barrier rendered; whether a read owes a
+                // barrier; and the barriers of one at each read that owes one.
+                let mut since: Vec<Rect> = Vec::new();
+                let (mut owed, mut each, mut held) = (false, 0u64, 0u64);
+                for draw in 0..DRAWS {
+                    let mut span = || {
+                        let first = random.below(u64::from(SIDE)) as u32;
+                        [first, (first + 1 + random.below(24) as u32).min(SIDE)]
+                    };
+                    let at = [span(), span()];
+                    let ordered = !since.iter().any(|&drawn| near(at, drawn));
+                    // The first reads through the texture, which moves the image.
+                    let kind = if draw == 0 { 2 } else { random.below(4) };
+                    if kind == 3 {
+                        ok(name, e.memory_barrier());
+                        since.clear();
+                        owed = true;
+                    }
+                    let state = match kind {
+                        1 => &states.fetch,
+                        2 if ordered => &states.read,
+                        _ => &states.solid,
+                    };
+                    ok(name, e.set_render_pipeline_state(state));
+                    e.set_scissor_rect(scissor(at));
+                    triangle(name, &mut e);
+                    let reads = kind == 1 || kind == 2 && ordered;
+                    if draw != 0 && reads && !(kind == 1 && tiled) {
+                        let owes = std::mem::take(&mut owed) || kind == 1;
+                        each += u64::from(owes);
+                        let barriers = e.in_pass_barriers_for_test();
+                        assert!(
+                            barriers <= each,
+                            "{name}: pass {round}, draw {draw}: {barriers} barriers, {each} for \
+                             each read that owed one"
+                        );
+                        moved += u64::from(barriers > held && !owes);
+                        held = barriers;
+                    }
+                    since.push(at);
+                    pixels(at).for_each(|at| {
+                        want[at] = if reads { counted(want[at]) } else { SOLID };
+                    });
+                }
+                e.end_encoding();
+                ran(name, &command_buffer);
+                let got = words(&targets[0]);
+                let wrong = got.iter().zip(&want).filter(|(a, b)| a != b).count();
+                assert_eq!(wrong, 0, "{name}: pass {round}: texels wrong");
+                (total, every) = (total + held, every + each);
+            }
+            println!(
+                "loop_regions: {name}: {PASSES} passes: {total} barriers, {every} at one a read \
+                 that owed one; {moved} at a read that owed none"
+            );
+            assert!(total < every, "{name}: {total} barriers for {every}");
+            assert!(
+                tiled || moved > 0,
+                "{name}: no read recorded another's barrier"
+            );
+        });
+    }
+
     /// Past eight rectangles the one that bounds them stands for them: a draw near none of them but
     /// inside it waits, once, as the barrier it waits on orders all of them.
     #[test]
