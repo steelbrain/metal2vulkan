@@ -182,7 +182,8 @@ pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr] = &[
 /// barrier and no end of the rendering. Device creation enables it, with its colour read feature
 /// (`shaderTileImageColorReadAccess`), where the device has the attachment feedback loop
 /// (`Capabilities::feedback_loop`), lists it, reports that feature and reports
-/// `shaderTileImageCoherentReadAccelerated`, and not otherwise
+/// `shaderTileImageCoherentReadAccelerated`, on a driver without
+/// [`DriverBug::ShaderTileImageColorRead`], and not otherwise
 /// (`Capabilities::tile_image_color_read`). A device without it reads through the feedback loop,
 /// ordered between draws alone, or without that through a render pass object's input attachments,
 /// ordered within a draw too where [`RASTER_ORDER_EXTENSIONS`] is enabled
@@ -1277,7 +1278,7 @@ pub(crate) const BARYCENTRICS: &[Feature] =
 
 /// The colour read feature of `VK_EXT_shader_tile_image` ([`TILE_IMAGE_EXTENSIONS`]): enabled
 /// where the device lists the extension, reports it and accelerates coherent reads, on a device
-/// with the feedback loop.
+/// with the feedback loop and a driver without [`DriverBug::ShaderTileImageColorRead`].
 pub(crate) const TILE_IMAGE: &[Feature] = &[feature!(
     tile_image.shader_tile_image_color_read_access => ShaderTileImageColorReadAccess
 )];
@@ -1411,6 +1412,9 @@ pub(crate) const GROUPS: &[Group] = &[
     Group(TILE_IMAGE_EXTENSIONS, TILE_IMAGE, |device| {
         device.offers(ATTACHMENT_READ_EXTENSIONS, ATTACHMENT_READS)
             && (device.tile_image).shader_tile_image_coherent_read_accelerated == vk::TRUE
+            && !device
+                .driver_bugs
+                .contains(&DriverBug::ShaderTileImageColorRead)
     }),
     Group(UNIFIED_LAYOUT_EXTENSIONS, UNIFIED_LAYOUTS, |_| true),
     Group(PIPELINE_LIBRARY_EXTENSIONS, PIPELINE_LIBRARIES, |device| {
@@ -1678,6 +1682,15 @@ pub enum DriverBug {
     /// host's, where the driver compresses nothing. No read of that form was measured on an
     /// affected driver.
     OpaqueSurfaceCompression,
+    /// ARM's proprietary Mali driver (`VK_DRIVER_ID_ARM_PROPRIETARY`), every version:
+    /// `VK_EXT_shader_tile_image`'s `OpColorAttachmentReadEXT` silently corrupts colour reads when
+    /// used across multiple attachment formats, both through a shared `VkPipelineCache` and with
+    /// `VK_NULL_HANDLE` once earlier pipelines and images are destroyed. Measured on a Mali-G720
+    /// MC7 at v1.r49p1 (`0x0c401000`); every other version is unmeasured and no fixed driver is
+    /// known. There [`Capabilities::tile_image_color_read`] is false and device creation enables
+    /// neither [`TILE_IMAGE_EXTENSIONS`] nor `shaderTileImageColorReadAccess`, so attachment reads
+    /// stay on the feedback loop.
+    ShaderTileImageColorRead,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.
@@ -1874,7 +1887,8 @@ pub struct Capabilities {
     pub depth_clip_control: bool,
     /// [`feedback_loop`](Self::feedback_loop) holds and the device lists
     /// [`TILE_IMAGE_EXTENSIONS`], reports `shaderTileImageColorReadAccess` and reports
-    /// `shaderTileImageCoherentReadAccelerated`: a fragment function's `[[color(n)]]` read of a
+    /// `shaderTileImageCoherentReadAccelerated`, and its driver is not one of
+    /// [`DriverBug::ShaderTileImageColorRead`]: a fragment function's `[[color(n)]]` read of a
     /// single-plane colour attachment whose image holds its format, or its alpha in red,
     /// reads it through its tile image, coherent, so a fetching draw neither ends the rendering
     /// nor records a barrier. Where it does not hold, such a read goes through the feedback loop,

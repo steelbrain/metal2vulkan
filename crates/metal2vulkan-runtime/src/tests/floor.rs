@@ -2725,6 +2725,23 @@ fn shader_tile_image_color_read_requires_feedback_loop_and_coherent_acceleration
     device
         .tile_image
         .shader_tile_image_coherent_read_accelerated = vk::TRUE;
+    device.driver_bugs = vec![DriverBug::ShaderTileImageColorRead];
+    let buggy = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(!buggy.tile_image_color_read);
+    assert!(buggy.feedback_loop);
+    assert!(!buggy
+        .extensions
+        .contains(&ash::ext::shader_tile_image::NAME));
+    assert_eq!(
+        buggy
+            .features
+            .tile_image
+            .shader_tile_image_color_read_access,
+        vk::FALSE
+    );
+    assert_eq!(buggy.driver_bugs, [DriverBug::ShaderTileImageColorRead]);
+
+    device.driver_bugs.clear();
     device
         .features
         .feedback_loop
