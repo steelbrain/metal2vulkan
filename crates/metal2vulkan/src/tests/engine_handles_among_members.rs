@@ -17,25 +17,39 @@ fn compiled(kernels: &[&str]) {
 
 /// The same of `fixture`.
 fn compiled_of(fixture: &str, kernels: &[&str]) {
+    compiled_library(fixture, kernels);
+    compiled_library(&format!("{fixture}_unoptimized"), kernels);
+}
+
+/// The same of `library` alone.
+fn compiled_library(library: &str, kernels: &[&str]) {
     let profiles = ["amd-780m-radv", "intel-irisxe-anv", "nvidia-rtx50-linux"];
     let profiles = profiles.map(|stem| (stem, profile(stem).expect("profile")));
     let mut refused = Vec::new();
-    for library in [fixture.to_string(), format!("{fixture}_unoptimized")] {
-        let path = engine_dir().join(format!("../shader_programs/{library}.ll"));
-        let bc = llvm_assemble(&path);
-        for kernel in kernels {
-            for (stem, p) in &profiles {
-                let what = format!("{stem} {library} {kernel}");
-                match compile(&bc, kernel, p) {
-                    Ok(a) => {
-                        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-                    }
-                    Err(e) => refused.push(format!("{what}: {e}")),
+    let path = engine_dir().join(format!("../shader_programs/{library}.ll"));
+    let bc = llvm_assemble(&path);
+    for kernel in kernels {
+        for (stem, p) in &profiles {
+            let what = format!("{stem} {library} {kernel}");
+            match compile(&bc, kernel, p) {
+                Ok(a) => {
+                    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
                 }
+                Err(e) => refused.push(format!("{what}: {e}")),
             }
         }
     }
     assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+/// A handle read where its ways have met, past a product and a sum. Without fast math those are one
+/// call of an intrinsic, which writes no memory, so the read still finds what each way held.
+#[test]
+fn a_handle_chosen_before_a_fused_product_is_read_after_it() {
+    compiled_library(
+        "handles_of_two_objects_without_fast_math",
+        &["an_element_of_either", "an_element_through_a_reference"],
+    );
 }
 
 /// A choice between two members, each at an index the run decides: the memory plan joins the places

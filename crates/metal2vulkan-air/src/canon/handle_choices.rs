@@ -331,7 +331,8 @@ impl Cx<'_> {
 
     /// Whether `inst` may write some of what `objects` name: it does not where it computes a value,
     /// writes other memory or another stack allocation, or is an intrinsic given no address in thread
-    /// memory but such an allocation's.
+    /// memory but such an allocation's: none by itself, and none in a vector or an aggregate. No
+    /// intrinsic writes at an address it is given as an integer.
     fn writes(&self, objects: &BTreeSet<Object>, inst: &Inst) -> bool {
         let own = |v: Value| {
             let to = self.allocation(v).map(Object::Stack);
@@ -349,11 +350,11 @@ impl Cx<'_> {
         match &inst.kind {
             InstKind::Store { ptr, .. } => written(*ptr),
             InstKind::Call(call) => match call.callee {
-                Callee::Air { .. } => call.args.iter().any(|&v| written(v)),
                 Callee::Llvm {
                     op: LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memset { .. },
                     ..
                 } => call.args.first().is_none_or(|&v| written(v)),
+                Callee::Air { .. } | Callee::Llvm { .. } => call.args.iter().any(|&v| written(v)),
                 _ => true,
             },
             kind => !kind.is_terminator() && !is_pure(kind),

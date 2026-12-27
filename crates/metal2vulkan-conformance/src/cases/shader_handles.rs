@@ -18,12 +18,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 32] {
+pub fn all() -> [ShaderPrograms; 33] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 32] = [
+const CASES: [ShaderPrograms; 33] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -96,7 +96,12 @@ const CASES: [ShaderPrograms; 32] = [
     },
     ShaderPrograms {
         name: "handles-of-two-objects",
-        rows: constants_and_objects,
+        rows: || constants_and_objects("shader_programs/handles_of_two_objects"),
+        allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "handles-of-two-objects-without-fast-math",
+        rows: || constants_and_objects("shader_programs/handles_of_two_objects_without_fast_math"),
         allowances: both_samplers,
     },
     ShaderPrograms {
@@ -390,8 +395,7 @@ fn of_objects(fixture: &'static str, entries: &'static [&'static str]) -> Row {
 
 /// [`two_objects`], and a program-scope sampler or an argument's element, which Metal makes a pipeline
 /// of from an optimized library alone.
-fn constants_and_objects() -> Vec<Row> {
-    let fixture = "shader_programs/handles_of_two_objects";
+fn constants_and_objects(fixture: &'static str) -> Vec<Row> {
     let run = |entries| of_objects(fixture, entries);
     let mut rows = vec![
         run(&["a_constant_or_an_element"]),
