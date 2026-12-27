@@ -7,8 +7,8 @@ use crate::spirv::builder::module::{ModuleBuilder, NarrowFmt, NotedBits, StructO
 use crate::spirv::error::{BResult, BuildError, ControlRule, Dangling, OperandRule, TypeRule};
 use crate::spirv::ids::{BlockId, ConstId, FuncId, TypeId, Value, VarId};
 use crate::spirv::ir::{
-    Inst, InstNode, LocalVar, MemAccess, Merge, Shape, StorageClass, Terminator, Type, TypeFacts,
-    ValueOrigin,
+    ConstKind, Constant, Inst, InstNode, LocalVar, MemAccess, Merge, Shape, StorageClass,
+    Terminator, Type, TypeFacts, ValueOrigin,
 };
 
 /// The most struct constructs, inserts and extracts [`FunctionBuilder::member_source`] follows
@@ -253,6 +253,35 @@ impl<'m> FunctionBuilder<'m> {
     /// `OpCompositeConstruct`, in lane order: each dominates `y`.
     pub fn vector_parts(&self, y: Value) -> Option<Vec<Value>> {
         self.m.vector_parts.get(&y).map(|parts| parts.to_vec())
+    }
+
+    /// Record which lanes of `y`, a vector of 64-bit integers, are constants, where any is
+    /// ([`FunctionBuilder::long_lanes`]).
+    pub(super) fn note_long_lanes(&mut self, y: Value, lanes: [Option<u64>; 4]) {
+        if lanes != [None; 4] {
+            self.m.long_lanes.insert(y, lanes);
+        }
+    }
+
+    /// The constant each lane of the 64-bit integer, or vector of them, `y` is: of a constant, and of a
+    /// vector the builder made by `OpCompositeConstruct` or `OpCompositeInsert`. `None` of any other
+    /// lane.
+    pub(super) fn long_lanes(&self, y: Value) -> BResult<[Option<u64>; 4]> {
+        let mut lanes = [None; 4];
+        let ValueOrigin::Const(c) = self.origin(y)? else {
+            return Ok(self.m.long_lanes.get(&y).copied().unwrap_or(lanes));
+        };
+        let consts = self.mb().consts();
+        match &consts.get(c)?.kind {
+            ConstKind::Plain(Constant::Scalar { bits, .. }) => lanes[0] = Some(bits.0),
+            ConstKind::Plain(Constant::Composite { parts, .. }) => {
+                for (lane, part) in lanes.iter_mut().zip(parts.iter()) {
+                    *lane = consts.scalar_bits(*part).map(|b| b.0);
+                }
+            }
+            _ => {}
+        }
+        Ok(lanes)
     }
 
     /// Record how struct `y` holds its members, or which member of a struct it reads

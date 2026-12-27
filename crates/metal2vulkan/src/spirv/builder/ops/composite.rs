@@ -23,11 +23,15 @@ impl FunctionBuilder<'_> {
         }
         let ty_def = self.mb().types().get(ty)?.clone();
         let is_struct = matches!(ty_def, Type::Struct { .. });
-        let f32_lanes = match ty_def {
+        let (f32_lanes, longs) = match ty_def {
             Type::Vector { elem, .. } => {
-                matches!(self.mb().types().get(elem)?, Type::Float { width: 32 })
+                let elem = self.mb().types().get(elem)?;
+                (
+                    matches!(elem, Type::Float { width: 32 }),
+                    matches!(elem, Type::Int { width: 64, .. }),
+                )
             }
-            _ => false,
+            _ => (false, false),
         };
         let expected: Vec<TypeId> = match ty_def {
             Type::Vector { elem, len } => {
@@ -80,6 +84,15 @@ impl FunctionBuilder<'_> {
             self.note_struct(y, StructOp::Construct(parts.into()));
         } else if f32_lanes {
             self.note_vector_parts(y, parts);
+        } else if longs {
+            let mut lanes = Vec::with_capacity(4);
+            for (&part, &ty) in parts.iter().zip(&part_tys) {
+                let n = self.num_of(ty)?.map_or(1, |x| usize::from(x.n));
+                lanes.extend(self.long_lanes(part)?.into_iter().take(n));
+            }
+            let mut held = [None; 4];
+            held.iter_mut().zip(lanes).for_each(|(to, k)| *to = k);
+            self.note_long_lanes(y, held);
         }
         Ok(y)
     }
@@ -165,7 +178,17 @@ impl FunctionBuilder<'_> {
             },
             ty,
         )?;
-        if matches!(self.mb().types().get(ty)?, Type::Struct { .. }) {
+        let of = self.mb().types().get(ty)?;
+        if let (&Type::Vector { elem, .. }, &[lane]) = (of, indices) {
+            if matches!(self.mb().types().get(elem)?, Type::Int { width: 64, .. }) {
+                let mut lanes = self.long_lanes(composite)?;
+                let k = self.long_lanes(object)?[0];
+                if let Some(to) = lanes.get_mut(lane as usize) {
+                    *to = k;
+                }
+                self.note_long_lanes(y, lanes);
+            }
+        } else if matches!(of, Type::Struct { .. }) {
             let indices = indices.into();
             self.note_struct(
                 y,

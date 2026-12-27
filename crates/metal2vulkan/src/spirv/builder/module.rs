@@ -127,6 +127,10 @@ pub struct ModuleBuilder {
     /// The heap bytes of [`ModuleBuilder::vector_parts`]' part lists, for
     /// [`ModuleBuilder::footprint`].
     pub(super) vector_part_bytes: usize,
+    /// The constant lanes of each vector of 64-bit integers the builder made one lane at a time of
+    /// constants and other values, by result (`FunctionBuilder::long_lanes`). Nothing here changes the
+    /// IR.
+    pub(super) long_lanes: HashMap<Value, [Option<u64>; 4]>,
     /// The value and constant each 32-bit unsigned sum of a value and a constant the lowering
     /// noted adds (`FunctionBuilder::note_sum`). Nothing here changes the IR.
     pub(super) sums: HashMap<Value, (Value, u32)>,
@@ -346,6 +350,7 @@ impl ModuleBuilder {
             + self.top_clear.capacity() * std::mem::size_of::<Value>()
             + map_bytes(&self.vector_parts)
             + self.vector_part_bytes
+            + map_bytes(&self.long_lanes)
             + map_bytes(&self.sums)
             + map_bytes(&self.structs)
             + self.struct_bytes

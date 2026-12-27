@@ -207,10 +207,7 @@ impl FunctionBuilder<'_> {
         if matches!(op, BinOp::UMulExtended | BinOp::SMulExtended)
             && self.num(a)?.is_some_and(|n| n.width == 64)
         {
-            return match self.long_product_of_constants(op, a, b, ty)? {
-                Some(product) => Ok(product),
-                None => self.mul_extended_from_halves(op, a, b, ty),
-            };
+            return self.long_product(op, a, b, ty);
         }
         if matches!(op, BinOp::IAdd | BinOp::ISub) {
             if let Some(r) = self.sum_by_words(op, a, b)? {
@@ -306,47 +303,62 @@ impl FunctionBuilder<'_> {
         })
     }
 
-    /// `OpUMulExtended` or `OpSMulExtended` (`op`) of the 64-bit constants `a` and `b`, of the struct
-    /// type `ty`: each lane's exact product as two constants. `None` for any other operands.
+    /// `OpUMulExtended` or `OpSMulExtended` (`op`) of the 64-bit lanes `a` and `b`, of the struct type
+    /// `ty`: the exact product of each lane of two constants as two constants, and of every other lane
+    /// from its halves ([`mul_extended_from_halves`](Self::mul_extended_from_halves)).
     ///
     /// NVIDIA's Linux driver (615.71.09 on an RTX 5080) computes the sums and shifts of the halves of
-    /// two constants wrongly: 0x7ffffffdfffffffe for the high word of the most `u64` squared.
-    fn long_product_of_constants(
-        &mut self,
-        op: BinOp,
-        a: Value,
-        b: Value,
-        ty: TypeId,
-    ) -> BResult<Option<Value>> {
+    /// two constants wrongly, beside a computed lane too: 0x7ffffffdfffffffe for the high word of the
+    /// most `u64` squared.
+    fn long_product(&mut self, op: BinOp, a: Value, b: Value, ty: TypeId) -> BResult<Value> {
         let x = self.want(op.to_spirv(), 0, a, Num::is_int)?;
-        let (Some(xs), Some(ys)) = (self.const_lanes(a)?, self.const_lanes(b)?) else {
-            return Ok(None);
-        };
-        let mut words = Vec::with_capacity(2);
-        for half in [0, 64] {
-            let mut lanes = Vec::with_capacity(xs.len());
-            for (&x64, &y64) in xs.iter().zip(&ys) {
-                let product = match op {
-                    BinOp::SMulExtended => {
-                        (i128::from(x64 as i64) * i128::from(y64 as i64)) as u128
-                    }
-                    _ => u128::from(x64) * u128::from(y64),
-                };
-                lanes.push(self.module().constant(Constant::Scalar {
-                    ty: x.elem,
-                    bits: ConstBits((product >> half) as u64),
-                })?);
-            }
-            let word = match lanes[..] {
-                [one] if !x.is_vector() => one,
-                _ => self.module().constant(Constant::Composite {
-                    ty: x.ty,
-                    parts: lanes.into(),
-                })?,
-            };
-            words.push(self.module().const_value(word)?);
+        let (xs, ys) = (self.long_lanes(a)?, self.long_lanes(b)?);
+        let products: Vec<Option<u128>> = (xs.into_iter().zip(ys))
+            .take(usize::from(x.n))
+            .map(|(x, y)| {
+                let (x, y) = (x?, y?);
+                Some(match op {
+                    BinOp::SMulExtended => (i128::from(x as i64) * i128::from(y as i64)) as u128,
+                    _ => u128::from(x) * u128::from(y),
+                })
+            })
+            .collect();
+        if products.iter().all(Option::is_none) {
+            return self.mul_extended_from_halves(op, a, b, ty);
         }
-        self.composite_construct(ty, &words).map(Some)
+        let word = |product: u128, half: u32| ConstBits((product >> (64 * half)) as u64);
+        let mut words = Vec::with_capacity(2);
+        if let Some(products) = products.iter().copied().collect::<Option<Vec<u128>>>() {
+            for half in 0..2 {
+                let mut lanes = Vec::with_capacity(products.len());
+                for &product in &products {
+                    let (ty, bits) = (x.elem, word(product, half));
+                    lanes.push(self.module().constant(Constant::Scalar { ty, bits })?);
+                }
+                let all = match lanes[..] {
+                    [one] if !x.is_vector() => one,
+                    _ => {
+                        let (ty, parts) = (x.ty, lanes.into());
+                        self.module().constant(Constant::Composite { ty, parts })?
+                    }
+                };
+                words.push(self.module().const_value(all)?);
+            }
+            return self.composite_construct(ty, &words);
+        }
+        let computed = self.mul_extended_from_halves(op, a, b, ty)?;
+        for half in 0..2 {
+            let mut all = self.composite_extract(computed, &[half])?;
+            for (lane, product) in (0u32..).zip(&products) {
+                let Some(product) = *product else { continue };
+                let (ty, bits) = (x.elem, word(product, half));
+                let k = self.module().constant(Constant::Scalar { ty, bits })?;
+                let k = self.module().const_value(k)?;
+                all = self.composite_insert(k, all, &[lane])?;
+            }
+            words.push(all);
+        }
+        self.composite_construct(ty, &words)
     }
 
     /// `OpUMulExtended` or `OpSMulExtended` (`op`) of the 64-bit lanes `a` and `b`, of the struct
