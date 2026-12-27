@@ -40,6 +40,7 @@ mod interpolant_choice;
 mod live_blocks;
 mod merged_calls;
 mod opencl;
+mod payloads;
 mod private_memory;
 mod private_reach;
 mod promoted_fields;

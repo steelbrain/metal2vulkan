@@ -6,6 +6,7 @@
 //! | [`ORDER`] | the primitives that covered each pixel, one after another, by the id the mesh function gave them and by `[[primitive_id]]`: under an object function and without one, some culled, and fewer counted than written |
 //! | [`GRIDS`] | how often an object function ran, at which positions, and the grid and the threads it read; and an object function that launches nothing |
 //! | [`MEMORY`] | the payload words an object function's 16 threads made of threadgroup memory whose lengths the encoder sets, beside an array of its own |
+//! | [`STRUCTS`] | the structs and words of a payload that an object function stored whole and through pointers, read by value and through a pointer a loop moves, with optimization and without |
 //! | [`CONSTANTS`] | a triangle a constant's value scales, in the mesh threadgroups another's counts |
 //!
 //! No row makes a state of a function that declares constants and was made without values, where Metal
@@ -14,8 +15,8 @@
 //! # Why this family is safe
 //!
 //! Every draw is of at most sixty object threadgroups, which launch at most two mesh threadgroups
-//! each, a mesh of at most four vertices and four primitives, every one it counts written. No
-//! fixture loops.
+//! each, a mesh of at most four vertices and four primitives, every one it counts written. The one
+//! loop, of [`STRUCTS`], has three rounds.
 
 use crate::case::{Abort, Case};
 use crate::degradation::Degradation;
@@ -32,6 +33,7 @@ use metal2vulkan::metal::{DataType, PixelFormat};
 pub const ORDER: &str = "shader-mesh-primitive-order";
 pub const GRIDS: &str = "shader-object-grids";
 pub const MEMORY: &str = "shader-object-threadgroup-memory";
+pub const STRUCTS: &str = "shader-mesh-payload-structs";
 pub const CONSTANTS: &str = "shader-mesh-function-constants";
 
 /// The notices of [`ORDER`]'s fragment function, which reads interpolated values and its attachment.
@@ -46,6 +48,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(ORDER, order).announcing(&ORDERED)),
         Box::new(Scene::new(GRIDS, grids)),
         Box::new(Scene::new(MEMORY, memory)),
+        Box::new(Scene::new(STRUCTS, structs)),
         Box::new(Scene::new(CONSTANTS, constants)),
     ]
 }
@@ -237,6 +240,52 @@ fn memory(b: &mut Bench<'_>) {
         b.shows("payload", held, Element::U32, 4);
         Ok(())
     });
+}
+
+fn structs(b: &mut Bench<'_>) {
+    const FRAGMENT: (&str, &str) = ("mesh_object_grid", "mesh_object_grid_fragment");
+    const SIZE: [u32; 2] = [4, 4];
+    const OPTIMIZED: &str = "shader_programs/payload_structs";
+    const UNOPTIMIZED: &str = "shader_programs/payload_structs_unoptimized";
+    for (name, fixture, mesh) in [
+        ("structs", OPTIMIZED, "payload_structs_mesh"),
+        ("structs-unoptimized", UNOPTIMIZED, "payload_structs_mesh"),
+        ("words", OPTIMIZED, "payload_words_mesh"),
+        ("words-unoptimized", UNOPTIMIZED, "payload_words_mesh"),
+    ] {
+        b.row(name, |b| {
+            let fragment = StageFunction::of(b.library(FRAGMENT.0)?, FRAGMENT.1);
+            let colors = [ColorState::new(PixelFormat::RGBA32Uint)];
+            let spec = MeshPipelineSpec::new(StageFunction::named(mesh), fragment, &colors)
+                .launched_by(StageFunction::named("payload_structs_object"));
+            let pipeline = b.mesh_pipeline_of(fixture, &spec)?;
+            let input = b.words(&[0x0001_2345, 0x0089_abc0, 77, 0xfedc_ba98])?;
+            let words = b.words(&[0; 8])?;
+            let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, SIZE))?;
+            let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]);
+            b.render(&[RenderWork::Pass(pass.drawing(vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::ObjectBuffer {
+                    buffer: input,
+                    offset: 0,
+                    index: 0,
+                },
+                RenderStep::MeshBuffer {
+                    buffer: words,
+                    offset: 0,
+                    index: 0,
+                },
+                RenderStep::DrawObjectThreadgroups {
+                    groups: [1; 3],
+                    object: [4, 1, 1],
+                    mesh: [4, 1, 1],
+                },
+            ]))])?;
+            let held = b.read(words, 32)?;
+            b.shows("words", held, Element::U32, 4);
+            Ok(())
+        });
+    }
 }
 
 fn constants(b: &mut Bench<'_>) {
