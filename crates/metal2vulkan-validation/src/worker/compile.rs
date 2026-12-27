@@ -1173,6 +1173,16 @@ mod tests {
                     // the allocator's budget can refuse these.
                     let admitted = std::hint::black_box(vec![0u8; limit - 64 * MIB]);
                     eprintln!("admitted {} bytes", admitted.len());
+                    #[cfg(unix)]
+                    {
+                        let mut core = libc::rlimit {
+                            rlim_cur: 1,
+                            rlim_max: 1,
+                        };
+                        // SAFETY: `core` is written during the call alone.
+                        let read = unsafe { libc::getrlimit(libc::RLIMIT_CORE, &mut core) };
+                        eprintln!("core file: {read} {} {}", core.rlim_cur, core.rlim_max);
+                    }
                     let refused = std::hint::black_box(vec![0u8; 128 * MIB]);
                     eprintln!("the budget admitted {} more bytes", refused.len());
                 }
@@ -1307,7 +1317,8 @@ mod tests {
     }
 
     /// The compile worker enables its 500-MiB allocator budget before serving: an allocation
-    /// within it is admitted, one past it aborts the worker, a `worker_exit` stop.
+    /// within it is admitted, one past it aborts the worker, a `worker_exit` stop, with no core
+    /// file, whose writing the parent would wait for.
     #[cfg(unix)]
     #[test]
     fn the_compile_worker_budgets_its_allocations() {
@@ -1320,6 +1331,7 @@ mod tests {
                     "{message}"
                 );
                 assert!(!message.contains("more bytes"), "{message}");
+                assert!(message.contains("core file: 0 0 0"), "{message}");
                 assert_eq!(failure.outcome().key(), "worker_exit");
             }
             other => panic!("{other:?}"),

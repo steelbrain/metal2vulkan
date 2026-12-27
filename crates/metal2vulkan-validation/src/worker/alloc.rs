@@ -153,12 +153,30 @@ pub fn peak_bytes() -> Option<u64> {
 /// worker calls this once at startup, so its fixed runtime state is not charged to the budget; the
 /// same state is the baseline [`peak_bytes`] is reported above, whose high-water mark restarts
 /// here.
+///
+/// An allocation past the budget aborts the worker, whose message says why. It leaves no core file:
+/// the system writes one before the process ends, and on a loaded machine half a gibibyte took
+/// longer than the worker's deadline.
 pub fn enable_budget(bytes: u64) {
+    #[cfg(unix)]
+    leave_no_core_file();
     let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
     let baseline = live_bytes();
     BUDGET_BASELINE_BYTES.store(baseline, Ordering::Relaxed);
     HIGH_WATER_BYTES.store(baseline, Ordering::Relaxed);
     LIMIT_BYTES.store(baseline.saturating_add(bytes), Ordering::Relaxed);
+}
+
+/// Limits this process's core file to 0 bytes.
+#[cfg(unix)]
+fn leave_no_core_file() {
+    let none = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `none` is a limit, read during the call alone. A lower limit needs no right, so the
+    // call has nothing to refuse, and a core file kept all the same costs time alone.
+    let _ = unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) };
 }
 
 /// Run `body` and return its result with the peak live bytes attributable to it (the peak during
