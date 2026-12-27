@@ -195,6 +195,12 @@ is a sum over a tile, so nothing here judges which colour its texels held; `lost
 could hide. The replay's last line on such a venue is the count, 0 included, and a venue whose driver is of
 another version than the rows' is named above it, so that somebody looks again.
 
+One answer is the host's and no verdict: the translator's deadline, 20 seconds of wall time, met by a
+thread the host held up (an error of `Retry::Later`, which the runtime keeps nowhere). `replay` runs such a
+case once more, whose answer is then the row, and its last lines name the case, the wall time and its
+thread's CPU time, and count such cases. A first run of more than 5 seconds of CPU time is not run again
+and fails, as do more than two such cases in one replay (`late`).
+
 A row may also name the **venue** it is expected on, because a gap can be one venue's and not
 another's: a pipeline the runtime refuses on MoltenVK for a structural reason can translate on
 lavapipe, and a global row would then fail the lavapipe run for existing. The field is held, without
@@ -440,6 +446,7 @@ one.
 | `cut_work` | Every case replayed with its work cut into more command buffers than it made |
 | `moved_blocks` | Every case replayed with its Shared buffers' memory moved ahead of each commit |
 | `second_process` | Every case replayed in a second process, over the first one's cache directory |
+| `late` | The translations the host held up past the translator's deadline, and the one more run their case gets |
 | `lost_writes` | The colour writes a driver loses now and then, and which difference passes for one |
 | `record`, `replay` | Taking Metal's answer, and comparing a run against it |
 | `report` | Verdict counts and the matrix of case against venue |

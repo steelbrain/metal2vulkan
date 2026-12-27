@@ -5,6 +5,7 @@
 
 use crate::compare::{Unfired, Used};
 use crate::known_gaps::{against, Expectation, Expects, KnownGap};
+use crate::late::Late;
 use crate::lost_writes::{Suspect, MOST_CASES};
 use crate::replay::{ReplayError, Replayed};
 use crate::verdict::Verdict;
@@ -20,6 +21,8 @@ pub struct Report {
     held: Vec<(String, Vec<String>)>,
     /// The cases that differed as a lost colour write does, a loss or not ([`crate::lost_writes`]).
     suspects: Vec<Suspect>,
+    /// The cases whose first run met a translation not made in its time ([`crate::late`]).
+    late: Vec<Late>,
 }
 
 impl Report {
@@ -88,6 +91,16 @@ impl Report {
             }
         }
         out
+    }
+
+    /// Add a case whose first run met a translation not made in its time.
+    pub fn late(&mut self, late: Late) {
+        self.late.push(late);
+    }
+
+    /// The cases whose first run met a translation not made in its time.
+    pub fn late_cases(&self) -> &[Late] {
+        &self.late
     }
 
     /// The rows.

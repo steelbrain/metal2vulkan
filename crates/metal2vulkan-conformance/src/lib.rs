@@ -81,6 +81,7 @@ pub mod host_writes;
 pub mod indirect_commands;
 pub mod known_gaps;
 pub mod lacked_features;
+pub mod late;
 pub mod library_facts;
 pub mod linked_runs;
 pub mod lost_writes;

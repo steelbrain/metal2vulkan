@@ -216,7 +216,10 @@ fn command() -> Result<bool, String> {
                     println!("not what it lacked: {why}");
                 }
             }
-            if unexpected.is_empty() && lacked.is_empty() && steady {
+            // The cases the host held a translation of up, which fail the run where they are many.
+            let late = metal2vulkan_conformance::late::lines(report.late_cases());
+            let few = metal2vulkan_conformance::late::few(report.late_cases());
+            if unexpected.is_empty() && lacked.is_empty() && steady && few {
                 let expected = ledger
                     .iter()
                     .filter(|known| {
@@ -232,7 +235,7 @@ fn command() -> Result<bool, String> {
                          expects on this venue, each one a bug with a todo behind it"
                     );
                 }
-                print!("{lost}");
+                print!("{lost}{late}");
                 return Ok(true);
             }
             // Grouped by what each is, each group under its count: a gap with no row for this
@@ -273,7 +276,7 @@ fn command() -> Result<bool, String> {
                     println!("{row}");
                 }
             }
-            print!("{lost}");
+            print!("{lost}{late}");
             Ok(false)
         }
         "repeat" => {

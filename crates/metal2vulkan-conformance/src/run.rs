@@ -102,7 +102,15 @@ pub fn replay_rt_on_under(
             let before = counters.metrics();
             let gauges_before = counters.gauges();
             let mut side = crate::rt_side::RtSide::new(&device);
-            let result = replay(case.as_ref(), &mut side);
+            // Asked again, on a side of its own, where the host held a translation of it up.
+            let (result, late) = crate::late::asked(case.name(), crate::late::thread_cpu, || {
+                side = crate::rt_side::RtSide::new(&device);
+                replay(case.as_ref(), &mut side)
+            });
+            if let Some(late) = late {
+                eprintln!("{late}");
+                report.late(late);
+            }
             let colours = crate::diagnosis::colours(case.as_ref(), &mut side);
             drop(side);
             let after = counters.metrics();

@@ -539,6 +539,9 @@ impl Failure {
     /// The functions a refused pipeline state names are the case's own, a diagnostic: the failure
     /// holds the error's text without them.
     pub fn of_rt(error: &metal2vulkan_runtime::Error) -> Self {
+        if let metal2vulkan_runtime::Error::Translation { error, .. } = error {
+            crate::late::meets(error);
+        }
         let text = match error {
             metal2vulkan_runtime::Error::Translation { error, .. } => {
                 let unnamed = metal2vulkan_runtime::Error::Translation {
@@ -570,6 +573,7 @@ impl Failure {
     /// library itself: recorded as the runtime's `Error::Translation` of it, the form the runtime
     /// gives it in.
     pub fn of_translation(error: &metal2vulkan::error::Error) -> Self {
+        crate::late::meets(error);
         let lacks = match error {
             metal2vulkan::error::Error::Unsupported(unsupported) => device_gap_of(unsupported),
             _ => None,
