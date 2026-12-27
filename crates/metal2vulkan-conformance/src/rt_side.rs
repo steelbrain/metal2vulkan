@@ -678,6 +678,26 @@ impl<'a> RtSide<'a> {
         let _ = wait;
     }
 
+    /// How many command buffers the case's work was cut into so far, but for those it commits itself.
+    fn pieces_so_far(&self) -> usize {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(cuts) = &self.cuts {
+            return cuts.pieces_so_far();
+        }
+        0
+    }
+
+    /// Those of them from the place `first` on, in the order of the work: of a command buffer the case
+    /// encoded since, what lies ahead of the part it commits itself.
+    fn pieces_from(&self, first: usize) -> Vec<rt::CommandBuffer> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(cuts) = &self.cuts {
+            return cuts.pieces_from(first);
+        }
+        let _ = first;
+        Vec::new()
+    }
+
     /// Ahead of a case's own commit: commits those that waited for it.
     fn pieces_go(&self) -> Answer<()> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

@@ -79,11 +79,24 @@ fn written_by_the_host(piece: &RenderWork) -> bool {
     )
 }
 
+/// What the encoding of a case's command buffer came to.
+struct Encoded {
+    /// Why each piece of the work was refused, where one was.
+    refused: Vec<Option<Failure>>,
+    /// The command buffers that hold the work ahead of what the case commits itself, in its order:
+    /// none, but where a test has the work cut.
+    ahead: Vec<rt::CommandBuffer>,
+}
+
 /// What a committed command buffer ended with, waited for within [`WAIT`]. Behind the pieces'
-/// refusals come those of the executions it left for its commit, which had answered `Ok`.
-fn ended(command_buffer: &rt::CommandBuffer, mut refused: Vec<Option<Failure>>) -> PassOutcome {
-    let late = command_buffer.take_refused_executions();
-    refused.extend(late.iter().map(|error| Some(Failure::of_rt(error))));
+/// refusals come those of the executions it left for its commit, which had answered `Ok`: of the
+/// command buffers its work was cut into, each holds its own.
+fn ended(command_buffer: &rt::CommandBuffer, encoded: Encoded) -> PassOutcome {
+    let Encoded { mut refused, ahead } = encoded;
+    for held in ahead.iter().chain([command_buffer]) {
+        let late = held.take_refused_executions();
+        refused.extend(late.iter().map(|error| Some(Failure::of_rt(error))));
+    }
     let Some(word) = waited_for(command_buffer, WAIT) else {
         return PassOutcome {
             refused,
@@ -576,14 +589,12 @@ impl RtSide<'_> {
         let queue = self.queue()?.clone();
         let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
         self.pieces_wait(work.iter().any(written_by_the_host));
-        let refused = on_a_thread(self.encodes_elsewhere(), || {
-            self.encode_work(&queue, &mut command_buffer, work, None)
-        });
+        let encoded = self.encode_list(&queue, &mut command_buffer, work, None);
         {
             self.ahead_of_the_commits()?;
             command_buffer.commit().map_err(of_rt)?;
         }
-        Ok(ended(&command_buffer, refused))
+        Ok(ended(&command_buffer, encoded))
     }
 
     /// [`crate::case::Side::render_on_queues`].
@@ -610,9 +621,7 @@ impl RtSide<'_> {
                     (queued.iter()).any(|queued| queued.work.iter().any(written_by_the_host))
                 }
             });
-            let refused = on_a_thread(self.encodes_elsewhere(), || {
-                self.encode_work(&queue, &mut command_buffer, work, Some(&event))
-            });
+            let encoded = self.encode_list(&queue, &mut command_buffer, work, Some(&event));
             if commits == CommitsAt::AsEncoded {
                 self.ahead_of_the_commits()?;
                 command_buffer.commit().map_err(of_rt)?;
@@ -620,7 +629,7 @@ impl RtSide<'_> {
             if commits == CommitsAt::AfterTheLast {
                 self.takes_its_place(&command_buffer)?;
             }
-            made.push((command_buffer, refused));
+            made.push((command_buffer, encoded));
         }
         if commits == CommitsAt::AfterTheLast {
             self.ahead_of_the_commits()?;
@@ -629,8 +638,26 @@ impl RtSide<'_> {
             }
         }
         Ok((made.into_iter())
-            .map(|(command_buffer, refused)| ended(&command_buffer, refused))
+            .map(|(command_buffer, encoded)| ended(&command_buffer, encoded))
             .collect())
+    }
+
+    /// Encodes `work` into `command_buffer`, on a thread of its own where a test has it so.
+    fn encode_list(
+        &mut self,
+        queue: &rt::CommandQueue,
+        command_buffer: &mut rt::CommandBuffer,
+        work: &[RenderWork],
+        event: Option<&rt::SharedEvent>,
+    ) -> Encoded {
+        let first = self.pieces_so_far();
+        let refused = on_a_thread(self.encodes_elsewhere(), || {
+            self.encode_work(queue, command_buffer, work, event)
+        });
+        Encoded {
+            refused,
+            ahead: self.pieces_from(first),
+        }
     }
 
     /// Encodes `work` in order: why each piece was refused, where one was. `event` is the one its

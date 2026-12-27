@@ -235,6 +235,16 @@ impl Cuts {
         self.made().goes_on_in(next, command_buffer)
     }
 
+    /// How many pieces there are.
+    pub(crate) fn pieces_so_far(&self) -> usize {
+        self.made().pieces.len()
+    }
+
+    /// The pieces from the place `first` on, in their order.
+    pub(crate) fn pieces_from(&self, first: usize) -> Vec<rt::CommandBuffer> {
+        self.made().pieces[first..].to_vec()
+    }
+
     /// The pieces of the cuts from here on wait for the case's own commit ([`go`](Self::go)) where
     /// the case has them wait, or the way has all of them.
     pub(crate) fn wait(&self, wait: bool) {
@@ -546,3 +556,107 @@ parts!(
     part_6 = 6,
     part_7 = 7
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::case::{Abort, PassOutcome, Side as _};
+    use crate::indirect_commands::{ComputeCommandStep, EncodedCommand, IcbDescriptor};
+    use crate::render::{CommitsAt, PassColor, Queued, RenderPass, RenderWork, TargetSpec};
+    use crate::scene::{on_side, Bench};
+    use crate::transcript::Sites;
+    use metal2vulkan::metal::{IndirectCommandType, PixelFormat};
+
+    /// A list of two executions around a pass that draws. Behind them it encodes what they run: a
+    /// dispatch of `size` threads a threadgroup and one of one more, past what any device takes,
+    /// which the commit finds.
+    fn refusing(b: &mut Bench<'_>, size: u32) -> Result<Vec<RenderWork>, Abort> {
+        let pipeline = b.kernel_for_commands("icb_replay_template", "icb_replay_template")?;
+        let of = |command_types| IcbDescriptor {
+            command_types,
+            ..IcbDescriptor::new()
+        };
+        let dispatches = of(IndirectCommandType::CONCURRENT_DISPATCH_THREADS);
+        let none = || EncodedCommand::Compute(Vec::new());
+        let commands = b.commands(&dispatches, &[none(), none()])?;
+        let draws = of(IndirectCommandType::DRAW);
+        let undrawn = b.commands(&draws, &[EncodedCommand::Render(Vec::new())])?;
+        let screen = b.target(&TargetSpec::read(PixelFormat::RGBA8Unorm, [4, 4]))?;
+        let executed = |first| RenderWork::ComputeCommands {
+            commands,
+            first,
+            count: 1,
+            used: Vec::new(),
+        };
+        let color = PassColor::cleared(screen, [0.0; 4]);
+        let drawn = RenderStep::ExecuteCommands {
+            commands: undrawn,
+            first: 0,
+            count: 1,
+        };
+        let pass = RenderPass::clearing(vec![color]).drawing(vec![drawn]);
+        let mut work = vec![executed(0), RenderWork::Pass(pass), executed(1)];
+        work.extend([(0, size), (1, size + 1)].map(|(at, size)| {
+            let steps = vec![
+                ComputeCommandStep::Pipeline(pipeline),
+                ComputeCommandStep::DispatchThreads {
+                    threads: [size, 1, 1],
+                    per_group: [size, 1, 1],
+                },
+            ];
+            RenderWork::EncodeCommand {
+                commands,
+                at,
+                command: EncodedCommand::Compute(steps),
+            }
+        }));
+        Ok(work)
+    }
+
+    /// The bug class: an execution refused as its command buffer commits was asked of the last of
+    /// the command buffers a list was cut into alone, so that a cut replay read the words nothing
+    /// wrote where the whole one read the refusal. Whatever the cut, each list answers its own
+    /// refusals, in the order of its work.
+    #[test]
+    fn a_cut_list_answers_the_executions_its_pieces_refused() {
+        let device = RtDevice::open(VENUE).unwrap();
+        let answered = |ahead: Option<Ahead>, commits: CommitsAt| {
+            let mut side = RtSide::new(&device);
+            side.cuts = ahead.map(Cuts::new);
+            let mut queued = Vec::new();
+            let mut sites = Sites::default();
+            on_side(&mut side, &mut sites, |b| {
+                b.row("made", |b| {
+                    for size in [1 << 20, 1 << 21] {
+                        let work = refusing(b, size)?;
+                        queued.push(Queued { other: false, work });
+                    }
+                    Ok(())
+                });
+            });
+            assert_eq!(queued.len(), 2, "{sites:?}");
+            let outcomes = side.render_on_queues(&queued, commits).unwrap();
+            let refused = |of: PassOutcome| Vec::from_iter(of.refused.into_iter().flatten());
+            let cuts = side.cuts.map_or(0, |cuts| cuts.pieces_so_far());
+            assert_eq!(cuts > 0, ahead.is_some(), "{ahead:?}: {cuts} cuts");
+            Vec::from_iter(outcomes.into_iter().map(refused))
+        };
+        for commits in [CommitsAt::AsEncoded, CommitsAt::AfterTheLast] {
+            let whole = answered(None, commits);
+            let counts = Vec::from_iter(whole.iter().map(Vec::len));
+            assert_eq!(counts, [2, 2], "{whole:?}");
+            for ahead in [
+                Ahead::Draws,
+                Ahead::EveryStep,
+                Ahead::Encoders,
+                Ahead::Elsewhere,
+            ] {
+                assert_eq!(
+                    answered(Some(ahead), commits),
+                    whole,
+                    "{ahead:?}, {commits:?}"
+                );
+            }
+        }
+    }
+}
