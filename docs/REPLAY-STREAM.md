@@ -244,7 +244,11 @@ and the (name id, value) answer pairs.
     `writes_unbound`): one of its functions loads an address or a resource ID, reads an argument
     buffer or cannot be seen into, or it executes an indirect command buffer;
   - the words of every buffer bound for a draw or dispatch whose pipeline state may write a
-    buffer, by the runtime's interface of the state, from the bind's offset on;
+    buffer, by the runtime's interface of the state, from the bind's offset on, or only those in
+    the bytes the translator proves a kernel to reach (a `constant T &`'s object, constant offsets
+    into a pointer). For those bytes the player translates each compute pipeline state that may
+    write a buffer once more, at its first dispatch, in the frame's `player` time (section 10); the
+    report's `kernel windows N translated again, NANOS ns, longest NANOS ns` line names the cost;
   - the words of every buffer a copy or a fill names, but the source of a copy to a texture.
 
   A noted word moves as it is written where nothing says who reads or writes its bytes later: in
@@ -1306,7 +1310,8 @@ the executed counter `commit_lock_wait_nanos` gives the waits by frame, summed),
 translation the play's draws and dispatches waited for on the encoding thread; the executed counter
 `translations_at_encode` gives their count by frame, and `content_lookups_at_encode` the encoders'
 lookups of the device's map of contents, `Metrics::content_lookups_at_encode`, by frame), its
-`loss CALL RESULT` where the device was lost (`Device::loss`: the first loss's call and result,
+`kernel windows N translated again, NANOS ns, longest NANOS ns` (the player's own translations,
+section 5), its `loss CALL RESULT` where the device was lost (`Device::loss`: the first loss's call and result,
 then, where the runtime read the driver's fault report, `; fault "DESCRIPTION"` and an
 `; access KIND ADDRESS precision P PLACES`, `; instruction KIND ADDRESS precision P` or
 `; vendor "DESCRIPTION" code C data D` for each of its records, as the driver gave them; an

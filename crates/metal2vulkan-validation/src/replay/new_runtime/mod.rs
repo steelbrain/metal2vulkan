@@ -88,6 +88,7 @@ pub use judged::{gauge_records, judged_records, HELD};
 use super::args::{arg, data, metal, narrow, option_sets, refuse, uint, variant, Fields};
 use super::covers::SlotStage;
 use super::dumps::Part;
+use super::held_words::Windows;
 use super::managed::{ManagedCopies, ManagedSetting};
 use super::player::{Backend, CounterRead, Gauges, Made, PlayError, ReadCopy, Shape};
 use super::prepass::{Ahead, AheadGrid};
@@ -99,7 +100,8 @@ use crate::gpu::wait::SubmissionBackend;
 use crate::gpu::DeviceType;
 use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::sampler::SamplerWord;
-use metal2vulkan::pipeline::{LinkedFunction, LinkedFunctions};
+use metal2vulkan::pipeline::{LinkedFunction, LinkedFunctions, SlotClass, SlotInterface, Window};
+use metal2vulkan::Budget;
 use metal2vulkan_runtime as rt;
 use places::{class_index, granule, Place, Places};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -737,6 +739,11 @@ pub struct NewRuntime {
     /// Each compute pipeline state made, in order, and the kernels made so far.
     creations: Vec<Creation>,
     kernels: HashSet<Kernel>,
+    /// The descriptor of each live compute pipeline state that may write a buffer, for its
+    /// kernel's windows (`Backend::writer`).
+    kernel_descriptors: HashMap<u64, rt::ComputePipelineDescriptor>,
+    /// The nanoseconds of each translation made for a kernel's windows.
+    windows_nanos: Vec<u64>,
     /// Where each pipeline state's making went: the translator's, the driver's and the rest.
     makes: makes::Makes,
     /// The runtime's stage histograms as each frame ended, read as the next frame's first call
@@ -1152,6 +1159,8 @@ impl NewRuntime {
             block_bytes: [0; 2],
             creations: Vec::new(),
             kernels: HashSet::new(),
+            kernel_descriptors: HashMap::new(),
+            windows_nanos: Vec::new(),
             makes: makes::Makes::default(),
             frame_stages: Vec::new(),
             states: states::States::default(),
@@ -2077,7 +2086,33 @@ impl NewRuntime {
             nanos,
             new_kernel: self.kernels.insert(kernel),
         });
+        if (state.buffer_accesses().iter()).any(|(_, by)| *by != rt::BindingAccess::ReadOnly) {
+            let descriptor = descriptor.clone();
+            self.kernel_descriptors.insert(call.result, descriptor);
+        }
         unaddressed(Object::ComputePipeline(state))
+    }
+
+    /// The buffer slots the kernel of `descriptor` is proven to reach only within some bytes of,
+    /// with those bytes, from the translator's interface of it: none where it is refused.
+    fn windows(&self, descriptor: &rt::ComputePipelineDescriptor) -> Windows {
+        let made =
+            (self.device.translator()).compile_compute_pipeline(descriptor, &Budget::standard());
+        let slots = made.map_or_else(|_| BTreeMap::new(), |made| made.interface.slots);
+        let slots = slots
+            .into_iter()
+            .filter(|(slot, _)| slot.class == SlotClass::Buffer);
+        let windows = slots.filter_map(|(slot, used)| match used {
+            SlotInterface::Buffer(buffer) => match buffer.window {
+                Window::Bounded { start, len } => {
+                    let bytes = start..start.saturating_add_unsigned(len);
+                    Some((u64::from(slot.index), bytes))
+                }
+                _ => None,
+            },
+            _ => None,
+        });
+        windows.collect()
     }
 
     /// `newComputePipelineStateWithDescriptor:options:reflection:error:`'s descriptor, and its
@@ -2862,6 +2897,7 @@ impl Backend for NewRuntime {
             self.substitutes.live.remove(&call.receiver);
             self.unrecorded_tessellation.released(call.receiver);
             self.skips.roots.remove(&call.receiver);
+            self.kernel_descriptors.remove(&call.receiver);
             match self.objects.remove(&call.receiver) {
                 // Its place and its device copy's, where it has them: a no-copy buffer's memory
                 // is an import, and one in a block or heap the stream's.
@@ -3462,6 +3498,12 @@ impl Backend for NewRuntime {
         lines.push(format!("commit lock wait longest {longest} ns"));
         let longest = metrics.translation_at_encode_max_nanos;
         lines.push(format!("translation at encode longest {longest} ns"));
+        lines.push(format!(
+            "kernel windows {} translated again, {} ns, longest {} ns",
+            self.windows_nanos.len(),
+            self.windows_nanos.iter().sum::<u64>(),
+            self.windows_nanos.iter().max().unwrap_or(&0)
+        ));
         if let Some(loss) = self.device.loss() {
             let live: Vec<faulted::Span> = (self.objects.iter())
                 .filter_map(|(&object, held)| match held {
@@ -3618,17 +3660,27 @@ impl Backend for NewRuntime {
         }
     }
 
-    fn writes_buffers(&self, pipeline: u64) -> bool {
+    fn writer(&mut self, pipeline: u64) -> Option<Windows> {
         use rt::Stage::{Fragment, Mesh, Object as ObjectStage, Vertex};
         let writes = |accesses: Vec<(u32, rt::BindingAccess)>| {
             (accesses.iter()).any(|(_, access)| !matches!(access, rt::BindingAccess::ReadOnly))
         };
-        match self.objects.get(&pipeline) {
+        let writes = match self.objects.get(&pipeline) {
             Some(Object::ComputePipeline(state)) => writes(state.buffer_accesses()),
             Some(Object::RenderPipeline(state)) => ([Vertex, Fragment, ObjectStage, Mesh].iter())
                 .any(|&stage| writes(state.buffer_accesses(stage))),
             _ => true,
+        };
+        if !writes {
+            return None;
         }
+        let Some(kernel) = self.kernel_descriptors.get(&pipeline) else {
+            return Some(Windows::new());
+        };
+        let began = std::time::Instant::now();
+        let windows = self.windows(kernel);
+        self.windows_nanos.push(began.elapsed().as_nanos() as u64);
+        Some(windows)
     }
 
     fn move_word(&mut self, target: u64, offset: u64, word: [u8; 8]) -> Result<(), PlayError> {

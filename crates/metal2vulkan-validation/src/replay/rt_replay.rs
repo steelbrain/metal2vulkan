@@ -5298,6 +5298,52 @@ fn data_that_looks_like_a_noted_buffer_s_address_plays_as_recorded() {
     assert_eq!(report.first_skip, None);
 }
 
+/// Plain data behind a kernel's constants in the buffer they lie in: `scale_offset` writes a buffer
+/// and is bound #8 at 0 for its `constant float2 &`, which it is proven to read 8 bytes of. The
+/// word at 16, whose value is the address buffer #7 was recorded at, plays as recorded, and the
+/// one in the constants moves: the state may copy that one.
+#[test]
+fn data_beside_a_writing_kernel_s_constants_plays_as_recorded() {
+    let dir = ScratchDir::new("rt-replay-beside-constants").unwrap();
+    let block = 1u64 << 46;
+    let path = written(&dir, |w| {
+        let ll = metal2vulkan_devtools::fixtures_dir().join("harness/workloads.ll");
+        opened(w)?;
+        let library = library_of(&ll, &[("scale_offset", 2, 0)]);
+        functions(w, &library, &["scale_offset"])?;
+        let made = "newComputePipelineStateWithFunction:error:";
+        w.call(made, 1, 5, &[Value::Object(4)], &[])?;
+        noted_block(w, block, 0x1_0000)?;
+        let address = (block + 0x100).to_le_bytes();
+        for at in [0, 16] {
+            let write = [Value::Uint(at), Value::Bytes(address.to_vec())];
+            w.call("m2v.write", 8, 0, &write, &[])?;
+        }
+        w.call("commandBuffer", 2, 20, &[], &[])?;
+        w.call("computeCommandEncoder", 20, 21, &[], &[])?;
+        w.call("setComputePipelineState:", 21, 0, &[Value::Object(5)], &[])?;
+        for (buffer, index) in [(7, 0), (9, 1), (8, 2)] {
+            let bind = [Value::Object(buffer), Value::Uint(0), Value::Uint(index)];
+            w.call("setBuffer:offset:atIndex:", 21, 0, &bind, &[])?;
+        }
+        let one = uints(&[("width", 1), ("height", 1), ("depth", 1)]);
+        let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
+        w.call(dispatch, 21, 0, &[one.clone(), one], &[])?;
+        finished(w, 21, 20)
+    });
+    let (report, lines, held) = play_then("beside-constants", &path, |backend| {
+        backend.read(8).unwrap()
+    });
+    let recorded = (block + 0x100).to_le_bytes();
+    assert_ne!(held[..8], recorded, "the constants: {lines:?}");
+    let asked = (lines.iter()).any(|line| line.starts_with("kernel windows 1 translated again, "));
+    assert!(asked, "{lines:?}");
+    assert_eq!(held[16..24], recorded, "beside them: {lines:?}");
+    assert_eq!(report.total.stream["noted_words"], 1);
+    assert_eq!(report.total.stream["remembered_words"], 2);
+    assert_eq!(report.first_skip, None);
+}
+
 /// Block #6 of `length` bytes recorded at `address`, and its buffers #7 (word `i` holds
 /// `3 i + 1`), #8 and #9, of 0x100 bytes each, 0x100 apart from 0x100 on, all noted escaped.
 fn noted_block(w: &mut StreamWriter<File>, address: u64, length: u64) -> Written {

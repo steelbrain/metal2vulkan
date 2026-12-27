@@ -10,7 +10,7 @@ use super::binds::{Binds, BINDS};
 use super::covers::{self, Covers, SlotStage};
 use super::dumps::{self, Part};
 use super::heaps::{placement_heap, placement_offset, places_texture, relay, Layout, Placements};
-use super::held_words::{HeldWords, Word};
+use super::held_words::{HeldWords, Windows, Word};
 use super::managed::ManagedRefusal;
 use super::prepass::{Ahead, Prepass};
 use super::stream::{Call, StreamError, StreamReader};
@@ -425,10 +425,10 @@ pub trait Backend {
         true
     }
 
-    /// Whether a function of pipeline state `pipeline` may write a buffer bound at its slots.
-    /// False must be proven.
-    fn writes_buffers(&self, _pipeline: u64) -> bool {
-        true
+    /// Whether a function of pipeline state `pipeline` may write a buffer bound at its slots:
+    /// `None` where it is proven to write none, and otherwise the windows of a compute state's.
+    fn writer(&mut self, _pipeline: u64) -> Option<Windows> {
+        Some(Windows::new())
     }
 
     /// Put the 8 bytes `word` at `offset` of `target`, written before with another value, in each
@@ -2175,8 +2175,9 @@ impl<'b, B: Backend> Player<'b, B> {
         let backend = &*self.backend;
         let writes = |pipeline, stage| backend.texture_writes(pipeline, stage);
         self.covers.saw(&resolved, offset, size, writes);
-        let writes = |pipeline| backend.writes_buffers(pipeline);
-        let words = (self.held_words).saw(&resolved, &self.addresses, &self.binds, writes);
+        let backend = &mut *self.backend;
+        let writer = |pipeline| backend.writer(pipeline);
+        let words = (self.held_words).saw(&resolved, &self.addresses, &self.binds, writer);
         self.move_words(words)?;
         let object = resolved.result;
         if object == 0 {

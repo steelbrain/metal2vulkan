@@ -7,7 +7,8 @@
 //! - every remembered word, where the backend does not prove that the command buffer reaches
 //!   memory through its bound slots alone ([`Backend::reaches_past_slots`]);
 //! - the words of each buffer bound for a draw or dispatch whose state may write a buffer
-//!   ([`Backend::writes_buffers`]), from its bind's offset on: it may copy one, or write over it;
+//!   ([`Backend::writer`]), from its bind's offset on, or in the bytes a kernel is proven to reach
+//!   ([`Windows`]): it may copy one, or write over it;
 //! - the words of each buffer a copy or a fill names, but a copy's source that lands in a texture.
 //!
 //! A word moves at once, as it is written, where its later readers or writers are not such
@@ -18,7 +19,7 @@
 //! object of the same memory (a block, a buffer made over a released one).
 //!
 //! [`Backend::reaches_past_slots`]: super::player::Backend::reaches_past_slots
-//! [`Backend::writes_buffers`]: super::player::Backend::writes_buffers
+//! [`Backend::writer`]: super::player::Backend::writer
 
 use super::addresses::AddressMap;
 use super::binds::Binds;
@@ -38,6 +39,11 @@ pub(super) struct Word {
     pub(super) to: u64,
 }
 
+/// The buffer slots a kernel is proven to reach only within some bytes of (a `constant T &`'s
+/// object, constant offsets into a pointer), with those bytes, counted from the bind's offset. It
+/// may reach another slot's buffer anywhere from there to its end.
+pub type Windows = Vec<(u64, Range<i64>)>;
+
 #[derive(Default)]
 pub(super) struct HeldWords {
     /// The remembered words, by the recorded address each lies at.
@@ -46,8 +52,8 @@ pub(super) struct HeldWords {
     targets: HashMap<u64, Range<u64>>,
     /// Each open encoder's command buffer and pipeline state (0 for none).
     encoders: HashMap<u64, (u64, u64)>,
-    /// Whether each live pipeline state drawn or dispatched may write a buffer.
-    writers: HashMap<u64, bool>,
+    /// What each live pipeline state drawn or dispatched may write (`Backend::writer`).
+    writers: HashMap<u64, Option<Windows>>,
     /// For each command buffer not yet committed, the recorded ranges whose words move before it.
     reached: HashMap<u64, Vec<Range<u64>>>,
     /// The recorded ranges whose words move as they are written, by start, apart from each other.
@@ -153,14 +159,14 @@ impl HeldWords {
         self.take(range)
     }
 
-    /// Follow `call`, just played: the words to move now. `writes` says whether a pipeline state's
-    /// functions may write a buffer.
+    /// Follow `call`, just played: the words to move now. `writer` says what a pipeline state's
+    /// functions may write (`Backend::writer`).
     pub(super) fn saw(
         &mut self,
         call: &Call,
         addresses: &AddressMap,
         binds: &Binds,
-        writes: impl Fn(u64) -> bool,
+        writer: impl FnOnce(u64) -> Option<Windows>,
     ) -> Vec<Word> {
         let selector = &*call.selector;
         if makes_texture_over_buffer(selector) {
@@ -185,13 +191,21 @@ impl HeldWords {
             encoder,
             selector.starts_with("draw") || selector.starts_with("dispatch"),
         ) {
-            if *self.writers.entry(state).or_insert_with(|| writes(state)) {
+            let writer = self.writers.entry(state).or_insert_with(|| writer(state));
+            if let Some(windows) = writer {
                 let bound = binds.buffers(call.receiver);
-                let bound = bound.filter_map(|(buffer, offset)| {
+                let bound = bound.filter_map(|(slot, buffer, offset)| {
                     let range = addresses.range(buffer)?;
+                    let at = range.start + offset;
+                    let window = windows.iter().find(|(of, _)| *of == slot);
+                    let reach = window.map_or(at..range.end, |(_, window)| {
+                        let to = |by| at.saturating_add_signed(by);
+                        to(window.start)..to(window.end)
+                    });
                     // A word reaches 7 bytes past its start.
-                    let start = (range.start + offset).saturating_sub(7).max(range.start);
-                    Some(range.end.min(start)..range.end)
+                    let end = reach.end.min(range.end);
+                    let start = reach.start.saturating_sub(7).max(range.start);
+                    (start < end).then_some(start..end)
                 });
                 self.reached
                     .entry(command_buffer)

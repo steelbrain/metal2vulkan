@@ -4,6 +4,7 @@
 use super::addresses::AddressMap;
 use super::covers::SlotStage;
 use super::dumps::{compare_dumps, CommandBufferList, Difference, Part};
+use super::held_words::Windows;
 use super::new_runtime::indices::Indices;
 use super::new_runtime::places::Waiting;
 use super::new_runtime::second::merge;
@@ -874,8 +875,12 @@ impl Backend for Kept {
         !self.within_slots.contains(&command_buffer)
     }
 
-    fn writes_buffers(&self, pipeline: u64) -> bool {
-        !self.readers.contains(&pipeline)
+    fn writer(&mut self, pipeline: u64) -> Option<Windows> {
+        // Pipeline state #8 reaches bytes 8 to 24 of slot 1, from the bind's offset.
+        (!self.readers.contains(&pipeline)).then(|| match pipeline {
+            8 => vec![(1, 8..24)],
+            _ => Vec::new(),
+        })
     }
 
     fn texture_writes(&self, pipeline: u64, stage: SlotStage) -> Option<Vec<u64>> {
@@ -1637,6 +1642,16 @@ fn a_word_moves_before_a_command_may_hand_it_on() {
         let expected = [(4, at, BLOCK + 0x10), (4, at, FIRST + 0x10)];
         let expected = &expected[..1 + usize::from(moves)];
         assert_eq!(writes, expected, "word {at} beside the bind's offset");
+    }
+    // Slot 1 of state #8, bound at 12, whose window is bytes 20 to 36: word 16 lies half in it.
+    for (at, moves) in [(8, false), (16, true), (24, true), (32, true), (40, false)] {
+        let (writes, _) = words_written(&[20], |w| {
+            word_at(w, 4, at, BLOCK + 0x10)?;
+            dispatched(w, 20, 8, &[5, 4])
+        });
+        let expected = [(4, at, BLOCK + 0x10), (4, at, FIRST + 0x10)];
+        let expected = &expected[..1 + usize::from(moves)];
+        assert_eq!(writes, expected, "word {at} beside a window");
     }
 }
 
