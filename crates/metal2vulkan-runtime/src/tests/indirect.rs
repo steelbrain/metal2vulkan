@@ -171,6 +171,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         levels: Vec::new(),
         bindings: Vec::new(),
         strides: false,
+        mesh_records: false,
         rotated_blend_color: false,
         early: None,
         reads_unbound: false,
@@ -521,8 +522,8 @@ pub(crate) mod on_device {
     }
 
     /// A buffer of command types the runtime does not build is refused naming the descriptor's
-    /// types, so that a log line of the refusal says which: dispatches beside a draw, and a mesh
-    /// draw beside a plain draw.
+    /// types, so that a log line of the refusal says which: dispatches beside a draw, and beside a
+    /// mesh draw. A mesh draw beside a plain draw, which Metal takes, is a refusal of its own.
     #[test]
     fn every_device_names_the_command_types_it_refuses() {
         each_form(|name, _, device| {
@@ -532,7 +533,7 @@ pub(crate) mod on_device {
             }
             for types in [
                 IndirectCommandType::DRAW | IndirectCommandType::CONCURRENT_DISPATCH,
-                IndirectCommandType::DRAW | IndirectCommandType::DRAW_MESH_THREADS,
+                IndirectCommandType::DRAW_MESH_THREADS | IndirectCommandType::CONCURRENT_DISPATCH,
             ] {
                 let mut d = descriptor(1, 0);
                 d.command_types = types;
@@ -542,6 +543,14 @@ pub(crate) mod on_device {
                     })) if named == types => {}
                     other => panic!("{name}: {types:?}: {other:?}"),
                 }
+            }
+            let mut d = descriptor(1, 0);
+            d.command_types = IndirectCommandType::DRAW | IndirectCommandType::DRAW_MESH_THREADS;
+            match device.new_indirect_command_buffer(&d, N).err() {
+                Some(Error::Unsupported(Gap::IndirectCommandBuffers {
+                    kind: IndirectCommandsKind::DrawsAndMeshDraws,
+                })) => {}
+                other => panic!("{name}: draws and mesh draws: {other:?}"),
             }
             println!("{name}: a refusal of command types names them");
         });

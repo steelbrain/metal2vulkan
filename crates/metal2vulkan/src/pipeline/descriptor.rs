@@ -740,7 +740,8 @@ pub struct MeshPipelineDescriptor {
     /// `alphaToOneEnabled`, as a render pipeline's.
     pub alpha_to_one: bool,
     /// `supportIndirectCommandBuffers`: an indirect command buffer's render commands may set the
-    /// state, as a render pipeline's (the runtime's; the compile ignores it).
+    /// state, as a render pipeline's: its functions read a command's buffers and threadgroup sizes
+    /// from the command's record (`LoweringInputs::mesh_records`).
     pub support_indirect_command_buffers: bool,
     /// `textureWriteRoundingMode` (Apple SPI), as a render pipeline's: the fragment function's
     /// `float` outputs to half-float color attachments round by it.

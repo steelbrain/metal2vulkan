@@ -6,12 +6,12 @@
     {
       "fixture": "icb_object_threadgroup.ll",
       "entry": "icb_object_threadgroup_mesh",
-      "source_sha256": "162e104621a6700d4cf37716055430a8771ca35eab22655fdd87a00e0ea31a50"
+      "source_sha256": "3580836e7b2d21ad45cbc5df43e107216626bf35d63f64084ab68a9d998f6a7d"
     },
     {
       "fixture": "icb_object_threadgroup.air.ll",
       "entry": "icb_object_threadgroup_mesh",
-      "source_sha256": "b8e8812af584ea3db369df115f4af02c4f4e4deedcd69e451260411bfbcc2f44"
+      "source_sha256": "50e74bbdfa4fca769173b0300bb55d94d370dad7f90c26b0eeba94ade9b59f7a"
     }
   ],
   "answers": [
@@ -47,7 +47,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "162e104621a6700d4cf37716055430a8771ca35eab22655fdd87a00e0ea31a50"
+                          "hex": "3580836e7b2d21ad45cbc5df43e107216626bf35d63f64084ab68a9d998f6a7d"
                         }
                       }
                     },
@@ -57,7 +57,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "b8e8812af584ea3db369df115f4af02c4f4e4deedcd69e451260411bfbcc2f44"
+                          "hex": "50e74bbdfa4fca769173b0300bb55d94d370dad7f90c26b0eeba94ade9b59f7a"
                         }
                       }
                     },
@@ -77,7 +77,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "29f17cf11e78ccd4654ac790c69666aa3ebc23509f652f478a1785c16e6faa4e"
+                          "hex": "01f53101c053e5efa17f889b1b8c6df0a41704f02bae5527c90c8f57073983e3"
                         }
                       }
                     },
@@ -97,7 +97,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925"
+                          "hex": "e5ff67b129ca2cfdc20109b68ed9b728eb83842713c517cc9f96e95288b11dc6"
                         }
                       }
                     },
@@ -411,7 +411,7 @@
                   "name": "out",
                   "observed": {
                     "value": {
-                      "bytes": "CwAAAAoAAAAAAAAAAAAAAAoAAAAAAAAAAAAAAAAAAAA="
+                      "bytes": "gIAAALIPAAAAAQAABAAAAAoAAACAZgUABAAAAAABAAA="
                     },
                     "shape": {
                       "bytes": {

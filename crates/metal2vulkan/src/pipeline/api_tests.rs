@@ -275,6 +275,7 @@ mod serde_round_trips {
             depth_range_fold: true,
             viewport_fold: true,
             indirect_records: true,
+            mesh_records: true,
             push_base: 24,
             word_bound_buffers: BTreeSet::from([slot(Stage::Kernel, SlotClass::Buffer, 2)]),
             stated_alignments: true,

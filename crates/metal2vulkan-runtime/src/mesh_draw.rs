@@ -26,11 +26,20 @@
 //! `vkCmdDrawMeshTasksIndirectEXT` of the arguments themselves, whose layout is Vulkan's record's;
 //! Vulkan leaves one past the device's task limits undefined, as it does an indirect dispatch
 //! past its own. Nothing here reads a GPU word, and no draw splits its pass.
+//!
+//! **A command of an indirect command buffer** (`metal2vulkan`'s `IndirectMeshLayout`) holds its
+//! draw in both forms ([`command_draw`]), as the state it draws with may be the executing encoder's:
+//! the object threadgroups with an object function, and the launcher's one workgroup with its mesh
+//! grid without. An execution draws each command by one `vkCmdDrawMeshTasksIndirectEXT` of the
+//! counts its record holds, and its functions read its buffers and regions there. So does the draw
+//! an encoder records with such a state, of a record of its own in the ring.
 
 use crate::error::{Error, Limit, Refusal};
 use crate::render::MeshThreads;
 use crate::ring::CHUNK;
-use metal2vulkan::pipeline::{nonuniform_region_bytes, region_bytes, total_count, Stage};
+use metal2vulkan::pipeline::{
+    nonuniform_region_bytes, region_bytes, total_count, IndirectMeshLayout, Stage,
+};
 
 /// The bytes of one record of `vkCmdDrawMeshTasksIndirectEXT`
 /// (`VkDrawMeshTasksIndirectCommandEXT`: three group counts), its records' stride.
@@ -137,6 +146,47 @@ impl MeshCall {
             launch,
             empty,
         })
+    }
+}
+
+/// What a command's record holds of its mesh draw.
+pub(crate) struct CommandDraw {
+    /// The regions it starts with.
+    pub(crate) regions: [u8; IndirectMeshLayout::REGION_BYTES as usize],
+    /// Its counts (`IndirectMeshLayout::counts`).
+    pub(crate) counts: [u8; IndirectMeshLayout::COUNT_BYTES as usize],
+    /// Its object threadgroups.
+    pub(crate) objects: [u32; 3],
+}
+
+/// What a command's record holds of its mesh draw of `grid`, with `object` threads per object
+/// threadgroup and `mesh` threads per mesh threadgroup, for a state with an object function and one
+/// without. A form of a threadgroup no region holds, which an execution
+/// refuses, draws nothing.
+pub(crate) fn command_draw(grid: MeshGrid, object: [u32; 3], mesh: [u32; 3]) -> CommandDraw {
+    let mesh_region = region_bytes([0; 3], [0; 3], mesh);
+    let (objects, object_region, meshes) = match grid {
+        MeshGrid::Threadgroups(groups) => (groups, region_bytes([0; 3], [0; 3], object), groups),
+        MeshGrid::Threads(t) => {
+            let ragged = (0..3).any(|axis| t[axis] % object[axis].max(1) != 0);
+            let region = match ragged {
+                true => nonuniform_region_bytes([0; 3], t, object),
+                false => region_bytes([0; 3], t, object),
+            };
+            let objects = [0, 1, 2].map(|axis| t[axis].div_ceil(object[axis].max(1)));
+            let meshes = [0, 1, 2].map(|axis| t[axis] / mesh[axis].max(1));
+            (objects, region, meshes)
+        }
+        MeshGrid::Indirect => ([0; 3], None, [0; 3]),
+    };
+    // Its mesh function runs in either form.
+    let objects = object_region.and(mesh_region).map_or([0; 3], |_| objects);
+    let meshes = mesh_region.map_or([0; 3], |_| meshes);
+    let regions = [object_region, mesh_region].map(|region| region.unwrap_or([0; 32]));
+    CommandDraw {
+        regions: IndirectMeshLayout::region_bytes(regions),
+        counts: IndirectMeshLayout::count_bytes(objects, meshes),
+        objects,
     }
 }
 

@@ -182,6 +182,7 @@ mod managed_settle;
 mod memory;
 mod memory_after_reads;
 mod memoryless;
+mod mesh_commands;
 mod mesh_draw;
 mod mesh_state;
 mod min_lod;

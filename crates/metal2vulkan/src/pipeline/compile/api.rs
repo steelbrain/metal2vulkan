@@ -719,6 +719,7 @@ impl Device {
             Some(o) => {
                 let mut inputs = v.lowering_inputs(Stage::Object);
                 inputs.object_payload = payload_length;
+                inputs.mesh_records = d.support_indirect_command_buffers;
                 Some(self.stage(o, InputsFrom::Given(&inputs), m)?)
             }
             None => None,
@@ -730,6 +731,7 @@ impl Device {
             Some(o) => o.artifact().interface.payload,
             None => payload_length,
         };
+        mesh_inputs.mesh_records = d.support_indirect_command_buffers;
         // It writes a primitive ID only for a fragment function that reads it: the fragment
         // entry specialized for that is the one its compile reads.
         let entries = StageEntries::new();

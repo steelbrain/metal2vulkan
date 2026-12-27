@@ -122,8 +122,8 @@ pub(crate) struct Written {
 impl Written {
     /// The encoder that records into `building` declares `commands` written (`useResource:usage:`).
     ///
-    /// Err: [`Refusal::OtherDevice`]; as [`encode`](Self::encode), of what the encoder's functions
-    /// encoded before.
+    /// Err: [`Refusal::OtherDevice`]; [`IndirectCommandsKind::EncodedMeshes`] for a buffer of mesh
+    /// draws; as [`encode`](Self::encode), of what the encoder's functions encoded before.
     pub(crate) fn declare(
         &mut self,
         building: &mut Building,
@@ -131,6 +131,11 @@ impl Written {
     ) -> Result<(), Error> {
         if !commands.is_of(building.device.core()) {
             return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        if commands.meshes().is_ok() {
+            return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                kind: IndirectCommandsKind::EncodedMeshes,
+            }));
         }
         let by = building.uncommitted();
         joins(by, commands, self.dispatches.as_ref(), self.draws)?;

@@ -246,14 +246,16 @@ impl CommandRecords {
     /// The draws copied, in order, read from `bytes`, the [`length`](Self::length) bytes the
     /// copy wrote, which the program reads of its buffer once the command buffer completed.
     ///
-    /// Err: [`Refusal::CommandKind`] for commands that dispatch; [`Refusal::CommandRange`] for
+    /// Err: [`Refusal::CommandKind`] for commands that dispatch or draw meshes; [`Refusal::CommandRange`] for
     /// another number of bytes.
     pub fn commands(&self, bytes: &[u8]) -> Result<Vec<CommandRecord>, Error> {
         match self.layout {
             Records::Draws(layout) => self.each(bytes, |n, record, run| {
                 self.command(layout, (bytes, n, record), run)
             }),
-            Records::Dispatches(_) => Err(Error::Refused(Refusal::CommandKind)),
+            Records::Dispatches(_) | Records::Meshes(_) => {
+                Err(Error::Refused(Refusal::CommandKind))
+            }
         }
     }
 
@@ -269,7 +271,7 @@ impl CommandRecords {
             Records::Dispatches(layout) => {
                 self.each(bytes, |_, record, run| self.dispatch(layout, record, run))
             }
-            Records::Draws(_) => Err(Error::Refused(Refusal::CommandKind)),
+            Records::Draws(_) | Records::Meshes(_) => Err(Error::Refused(Refusal::CommandKind)),
         }
     }
 

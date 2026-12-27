@@ -519,6 +519,8 @@ fn refusals(
             Some(Error::Unsupported(Gap::IndirectCommandBuffers { kind: made })),
             Some(Error::Unsupported(Gap::IndirectCommandBuffers { kind: sized })),
         ) if made == sized => {}
+        // A device with the mesh stages places them.
+        (None, None) => {}
         other => panic!("{name}: commands of mesh draws: {other:?}"),
     }
 }

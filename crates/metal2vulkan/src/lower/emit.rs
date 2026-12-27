@@ -815,12 +815,15 @@ impl<'a> EmitCx<'a> {
     }
 
     /// Push field `field` as the push block or the stage's `ArgumentTable` holds it, whatever the
-    /// function derives it from ([`EmitCx::derives`]).
+    /// function derives it from ([`EmitCx::derives`]); a mesh command's region, as its record does.
     pub(crate) fn held_push_field(
         &mut self,
         fb: &mut FunctionBuilder<'_>,
         field: PushField,
     ) -> BResult<SValue> {
+        if field == PushField::DispatchRegion && stage_io::record::reads_mesh_region(self) {
+            return stage_io::record::mesh_region(self, fb);
+        }
         let member = self.decl.push.iter().find(|m| m.field == field).copied();
         let (Some(member), Some(g)) = (member, self.decl.push_global) else {
             // A field the push block does not hold is in the stage's `ArgumentTable`, which the

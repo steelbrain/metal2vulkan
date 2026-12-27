@@ -483,9 +483,11 @@ pub enum Refusal {
     /// a buffer holds must be a multiple of 4 bytes).
     CommandRange,
     /// A render command, or a render encoder's execution, of an indirect command buffer of
-    /// dispatches; a compute command, or a compute encoder's execution, of one of draws; a copy
-    /// between one of each; or commands copied out that are read as the other kind
-    /// ([`CommandRecords`](crate::CommandRecords)).
+    /// dispatches; a compute command, or a compute encoder's execution, of one of draws; a mesh
+    /// draw, or an object or mesh function's buffer or threadgroup memory, of a command of one of
+    /// other draws, and another draw, or a vertex function's buffer, of one of mesh draws; a copy
+    /// between two of different kinds; or commands copied out that are read as another kind
+    /// ([`CommandRecords`](crate::CommandRecords), which reads no mesh draw).
     ///
     /// Basis: metal-documented (a buffer holds the command types its descriptor names, and each
     /// kind has the encoder that executes it).
@@ -493,14 +495,15 @@ pub enum Refusal {
     /// A copy between two indirect command buffers
     /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer))
     /// whose commands hold different numbers of buffer slots (`maxVertexBufferBindCount`,
-    /// `maxFragmentBufferBindCount` or `maxKernelBufferBindCount`), or, of draws, of which
+    /// `maxFragmentBufferBindCount`, `maxKernelBufferBindCount`, `maxObjectBufferBindCount` or
+    /// `maxMeshBufferBindCount`), or, of draws, of which
     /// one's alone hold a stride for each (`supportDynamicAttributeStride`).
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: a copy between buffers of different
     /// descriptors writes garbled commands, and Metal's validation does not stop it).
     CommandSlots {
-        /// The source's vertex and fragment buffer slots a command, or its kernel buffer slots and
-        /// 0.
+        /// The source's vertex and fragment buffer slots a command, its kernel buffer slots and
+        /// 0, or its object and mesh buffer slots together and its fragment buffer slots.
         source: [u32; 2],
         /// The destination's.
         destination: [u32; 2],
@@ -535,13 +538,14 @@ pub enum Refusal {
     /// pipeline that is not a tessellation one, its validation off; Metal's validation stops a
     /// draw of primitives with a tessellation pipeline).
     PatchDraw,
-    /// A draw of primitives or patches, or an execution of an indirect command buffer's commands,
-    /// with a mesh render pipeline state
+    /// A draw of primitives or patches, or an execution of an indirect command buffer's commands
+    /// of them or such a command's own state, with a mesh render pipeline state
     /// ([`Device::new_mesh_render_pipeline_state`](crate::Device::new_mesh_render_pipeline_state)),
     /// whose functions only a mesh draw runs: Vulkan's vertex draws take no pipeline with a task or
     /// mesh stage (`VUID-vkCmdDraw-stage-06481`); or a mesh draw
     /// ([`RenderCommandEncoder::draw_mesh_threadgroups`](crate::RenderCommandEncoder::draw_mesh_threadgroups),
-    /// [`draw_mesh_threads`](crate::RenderCommandEncoder::draw_mesh_threads)) with a state of a
+    /// [`draw_mesh_threads`](crate::RenderCommandEncoder::draw_mesh_threads)), or an execution of
+    /// an indirect command buffer's, or such a command's own state, with a state of a
     /// vertex function, which Vulkan's mesh draws take no pipeline of
     /// (`VUID-vkCmdDrawMeshTasksEXT-stage-06480`).
     ///
@@ -2295,18 +2299,27 @@ pub enum IndirectCommandsKind {
     /// without `multiDrawIndirect` or `drawIndirectCount`, by which the commands run as multi-draws
     /// over their records.
     Extension,
-    /// Command types other than draws (`MTLIndirectCommandTypeDraw`,
-    /// `MTLIndirectCommandTypeDrawIndexed`, `MTLIndirectCommandTypeDrawPatches` and
-    /// `MTLIndirectCommandTypeDrawIndexedPatches`, one or several) or dispatches
-    /// (`MTLIndirectCommandTypeConcurrentDispatch`,
-    /// `MTLIndirectCommandTypeConcurrentDispatchThreads` or both), or none: mesh draws
-    /// (`MTLIndirectCommandTypeDrawMeshThreadgroups`, `MTLIndirectCommandTypeDrawMeshThreads`),
-    /// which take a command layout of their own; and draws beside dispatches, which no encoder
-    /// executes together.
+    /// No command type, a type past Metal's, or dispatches (`MTLIndirectCommandTypeConcurrentDispatch`,
+    /// `MTLIndirectCommandTypeConcurrentDispatchThreads`) beside any other type, which Metal's
+    /// header forbids (`MTLIndirectCommandBuffer.h`, `commandTypes`).
     CommandTypes {
         /// The descriptor's `commandTypes`, Metal's bits.
         types: IndirectCommandType,
     },
+    /// Draws (`MTLIndirectCommandTypeDraw`, `MTLIndirectCommandTypeDrawIndexed`,
+    /// `MTLIndirectCommandTypeDrawPatches`, `MTLIndirectCommandTypeDrawIndexedPatches`) and mesh
+    /// draws (`MTLIndirectCommandTypeDrawMeshThreadgroups`, `MTLIndirectCommandTypeDrawMeshThreads`)
+    /// in one buffer, which Metal takes. The commands of a buffer have one record layout, and the
+    /// two have each their own.
+    DrawsAndMeshDraws,
+    /// Mesh draws (`MTLIndirectCommandTypeDrawMeshThreadgroups`,
+    /// `MTLIndirectCommandTypeDrawMeshThreads`) on a device without the mesh stages
+    /// (`VK_EXT_mesh_shader`), where a mesh render pipeline state is refused too.
+    MeshStages,
+    /// A buffer of mesh draws an encoder declares written (`useResource:usage:`): a function
+    /// encodes none of them (`render_command::draw_mesh_threadgroups`), and one that wrote one of
+    /// another kind there would leave its record torn.
+    EncodedMeshes,
     /// Patch draws (`MTLIndirectCommandTypeDrawPatches`) or indexed patch draws
     /// (`MTLIndirectCommandTypeDrawIndexedPatches`), at the buffer's making where it holds no
     /// other kind and else at an execution of them, on a device whose
@@ -2345,8 +2358,9 @@ pub enum IndirectCommandsKind {
     /// pipeline state between them, or one of them has a kernel buffer's stride, an imageblock size
     /// or more workgroups than the device dispatches: no record holds those.
     CommandCopies,
-    /// More than 31 vertex, fragment or kernel buffers a command binds (`maxVertexBufferBindCount`,
-    /// `maxFragmentBufferBindCount` or `maxKernelBufferBindCount`).
+    /// More than 31 vertex, fragment, kernel, object or mesh buffers a command binds
+    /// (`maxVertexBufferBindCount`, `maxFragmentBufferBindCount`, `maxKernelBufferBindCount`,
+    /// `maxObjectBufferBindCount` or `maxMeshBufferBindCount`).
     BindCount,
     /// On a device that runs generated commands, a command count past its most commands of one
     /// execution (`maxIndirectSequenceCount`).
@@ -4071,8 +4085,8 @@ impl fmt::Display for Refusal {
             ),
             Refusal::CommandKind => f.write_str(
                 "a render command or encoder is given an indirect command buffer of dispatches, a \
-                 compute one a buffer of draws, a copy one of each, or commands copied out are read as \
-                 the other kind",
+                 compute one a buffer of draws, a command another kind of draw than its buffer's, a \
+                 copy two of different kinds, or commands copied out are read as another kind",
             ),
             Refusal::CommandSlots {
                 source: [vertex, fragment],
@@ -4100,8 +4114,8 @@ impl fmt::Display for Refusal {
                  only with one",
             ),
             Refusal::MeshDraw => f.write_str(
-                "a mesh render pipeline state draws only mesh draws, not primitives, patches or \
-                 an indirect command buffer's commands",
+                "a mesh render pipeline state draws only mesh draws, and a mesh draw takes only \
+                 such a state",
             ),
             Refusal::NoTessellationFactorBuffer => {
                 f.write_str("a draw of patches needs a tessellation factor buffer")
@@ -4585,7 +4599,9 @@ impl fmt::Display for Gap {
             // The command types stay out of the text, which the conformance ledger's rows record.
             Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::CommandTypes { .. },
-            } => f.write_str("indirect command buffers of CommandTypes are not built"),
+            } => f.write_str(
+                "indirect command buffers of CommandTypes are not built: no type, or dispatches beside another, which Metal forbids",
+            ),
             Gap::IndirectCommandBuffers { kind } => {
                 write!(f, "indirect command buffers of {kind:?} are not built")
             }

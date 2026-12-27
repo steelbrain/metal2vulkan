@@ -33,7 +33,7 @@ use std::sync::Arc;
 use metal2vulkan::pipeline::RuntimeFact;
 
 use crate::command_functions::{Encoded, Named};
-use crate::command_states::{CommandStates, Uncommitted};
+use crate::command_states::{set_length, CommandStates, Uncommitted};
 use crate::{Error, Gap, IndirectCommandsKind};
 
 /// What a kernel of these facts encodes.
@@ -127,8 +127,8 @@ fn what_two_kernels_encode_joins_by_size_and_index() {
     both.known_lengths().expect("lengths the kernels name");
     let own = |length| {
         let mut own = own.clone();
-        own.set_length(length, 0);
-        own.set_length(8, 2);
+        set_length(&mut own.lengths, length, 0);
+        set_length(&mut own.lengths, 8, 2);
         own
     };
     assert_eq!(both.lengths(&own(32)), [(0, 64), (2, 8)]);

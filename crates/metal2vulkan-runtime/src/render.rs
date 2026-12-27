@@ -721,6 +721,9 @@ pub(crate) struct Draws {
     /// Whether a function reads its command's record (`PushField::IndirectRecords`,
     /// `crate::indirect::RecordDraws`), which a direct draw supplies too.
     pub(crate) records: bool,
+    /// Whether each function of a mesh state that reads its region or a buffer slot reads its
+    /// command's record (`LoweringInputs::mesh_records`), as one the consumer compiled does not.
+    pub(crate) mesh_records: bool,
     /// Whether it does so for patches, whose record holds their addresses.
     pub(crate) patch_records: bool,
     /// Whether the vertex function writes `[[viewport_array_index]]`
@@ -2520,12 +2523,10 @@ fn draws(
                 PushField::IndirectBase if at == VERTEX => FieldValue::IndirectBase,
                 // The records of an execution's commands that such a state's functions read where
                 // the device runs them as multi-draws.
-                PushField::IndirectRecords if at == VERTEX || at == FRAGMENT => {
-                    FieldValue::IndirectRecords
-                }
-                PushField::IndirectLayout if at == VERTEX || at == FRAGMENT => {
-                    FieldValue::IndirectLayout
-                }
+                // As a mesh pipeline's do, whose record is their own command's, and a direct
+                // draw's too.
+                PushField::IndirectRecords => FieldValue::IndirectRecords,
+                PushField::IndirectLayout => FieldValue::IndirectLayout,
                 // Where such a vertex function finds the strides its command binds buffers with.
                 PushField::CommandStrides if at == VERTEX => FieldValue::CommandStrides,
                 // And, where the function's push window does not hold every slot's word, the words
@@ -2613,6 +2614,13 @@ fn draws(
         )
     });
     let addresses = Addresses::of(&fields);
+    let mesh_records = mesh
+        && (fields.iter()).all(|&(_, table, value)| match value {
+            FieldValue::DispatchRegion => false,
+            FieldValue::BufferAddress { .. } => (fields.iter())
+                .any(|&(_, of, value)| of == table && matches!(value, FieldValue::IndirectRecords)),
+            _ => true,
+        });
     let pushed = blocks == [None; TABLES];
     let offsets = pushed.then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
     let ids = pushed.then(|| Box::new(IdLayout::new(&fields, &usages, &in_place_textures)));
@@ -2678,6 +2686,7 @@ fn draws(
                 t.control_point_index_type
             }),
         records: pushes(pipeline, PushField::IndirectRecords),
+        mesh_records,
         patch_records: pushes(pipeline, PushField::IndirectRecords)
             && pipeline.graphics.tessellation.is_some(),
         selects_viewport: pipeline.graphics.writes_viewport_index,
@@ -3190,6 +3199,12 @@ fn requires_ordered_input(pipeline: &RenderPipeline) -> bool {
 }
 
 impl RenderCompiled {
+    /// Whether a mesh draw of an indirect command buffer runs with it: a mesh state made with
+    /// `supportIndirectCommandBuffers`, whose functions read their command's record.
+    pub(crate) fn reads_mesh_records(&self) -> bool {
+        self.indirect && self.draws.mesh_records
+    }
+
     /// The translation of `lowered`, a descriptor whose `Function` stages are lowered
     /// ([`lower_stages`], [`recorded`]) for `content` ([`content`](Self::content)), its fragment
     /// function fetching the colours of its first through elements holding 2D array views

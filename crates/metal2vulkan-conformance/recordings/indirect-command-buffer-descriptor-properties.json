@@ -130,6 +130,26 @@
                       }
                     },
                     {
+                      "name": "descriptor:draws-and-mesh-draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "67485dda27c4fce9b9b5870b44566dfdb0fe09932e70129b12fd584beef18cfa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "descriptor:draws-and-dispatches",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "942121ae089aa21d1688d59e05dfcb0a54e50e48341de4af4462b62b879e88a7"
+                        }
+                      }
+                    },
+                    {
                       "name": "commands",
                       "observed": {
                         "value": "absent",
@@ -431,6 +451,70 @@
                 },
                 {
                   "name": "inherit-pipeline-state-and-buffers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "size",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": {
+                              "uint": 2
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "draws-and-mesh-draws",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "size",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": {
+                              "uint": 2
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "draws-and-dispatches",
                   "observed": {
                     "value": "absent"
                   },

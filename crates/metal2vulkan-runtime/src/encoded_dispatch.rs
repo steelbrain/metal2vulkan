@@ -11,7 +11,7 @@ use metal2vulkan::pipeline::{
 };
 
 use crate::buffer::Buffer;
-use crate::command_states::Dispatched;
+use crate::command_states::{set_length, Dispatched};
 use crate::encoded::words;
 use crate::encoder::{attribute_stride, imageblock_checked, Direct};
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
@@ -165,7 +165,7 @@ impl IndirectComputeCommand {
         if index >= most.min(crate::encoder::BUFFER_SLOTS) {
             return Err(Error::Refused(Refusal::BufferIndex { index }));
         }
-        self.change(|dispatched| dispatched.set_length(length, index))
+        self.change(|dispatched| set_length(&mut dispatched.lengths, length, index))
     }
 
     /// `setImageblockWidth:height:`, as

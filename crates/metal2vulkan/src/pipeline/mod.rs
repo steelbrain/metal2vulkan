@@ -79,6 +79,7 @@ pub(crate) mod facts;
 pub(crate) mod graphics;
 mod indirect_dispatches;
 mod indirect_draws;
+mod indirect_meshes;
 pub(crate) mod interface;
 pub(crate) mod layout;
 pub(crate) mod link;
@@ -113,6 +114,7 @@ pub use graphics::{BlendState, ColorAttachmentState, GraphicsState, Tessellation
 pub use indirect_dispatches::IndirectDispatchLayout;
 pub use indirect_draws::IndirectDrawLayout;
 pub(crate) use indirect_draws::{type_word, TypeWord};
+pub use indirect_meshes::IndirectMeshLayout;
 pub use interface::{
     AccessSet, AttributeFetch, BufferForm, BufferKind, BufferSlot, NumberedSampler, PatchDomain,
     PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerSlot, SlotInterface,

@@ -1,8 +1,9 @@
 // Owned fixture: a mesh render pipeline whose object function has threadgroup memory arguments 0
-// and 1, for the lengths an executed indirect command's mesh draw runs it with. Its thread 0
-// writes 0xb into b[0], then 0xa into a[0] to a[63], then b[0] into word 0 of object buffer 0
-// and a[63] into word 1: where argument 0 is shorter than 256 bytes, a's writes reach b, which
-// follows it. It launches no mesh threadgroup.
+// and 1, for the lengths an executed indirect command's mesh draw runs it with. Words 2 and 3 of
+// object buffer 0 say how many words of each its command gives. Its thread 0 writes every word of
+// both, a[i] = 1 + i and b[i] = 1000 + 3 * i, then adds up a into word 0 of the buffer and b into
+// word 1: a length that is not the command's puts one array over the other. It launches no mesh
+// threadgroup. Each loop is bounded by 256 words.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -23,14 +24,23 @@ using ObjectTgMesh = metal::mesh<ObjectTgVertex, void, 3, 1, topology::triangle>
                                               threadgroup uint *b [[threadgroup(1)]],
                                               uint index [[thread_index_in_threadgroup]]) {
     if (index == 0) {
-        b[0] = 0xb;
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        for (uint i = 0; i < 64; i++) {
-            a[i] = 0xa;
+        uint first = min(out[2], 256u), second = min(out[3], 256u);
+        for (uint i = 0; i < first; i++) {
+            a[i] = 1 + i;
+        }
+        for (uint i = 0; i < second; i++) {
+            b[i] = 1000 + 3 * i;
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        out[0] = b[0];
-        out[1] = a[63];
+        uint sums[2] = {0, 0};
+        for (uint i = 0; i < first; i++) {
+            sums[0] += a[i];
+        }
+        for (uint i = 0; i < second; i++) {
+            sums[1] += b[i];
+        }
+        out[0] = sums[0];
+        out[1] = sums[1];
     }
     grid.set_threadgroups_per_grid(uint3(0, 0, 0));
 }

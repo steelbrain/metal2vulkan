@@ -6008,8 +6008,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   device's limit holds every one so rounded, and else none is; 0 stays 0. A program may set a
   threadgroup memory length a little below what its kernel reaches. AMD's GFX7 to GFX12 hand the
   memory out in steps of 512 bytes (LLVM 23.1.5, `LDS_SIZE`), so there the kernel reaches the rest
-  of the step, where past the length it would meet the sink here. The rounding changes no refusal
-  and no answer: the limit above counts the lengths rounded to 16. A length whose step passes the limit
+  of the step, where past the length it would meet the sink here. The rounding changes no refusal,
+  as the limit above counts the lengths rounded to 16, and no answer of an access inside its
+  argument's length; one past it, which Metal leaves undefined, may stay in the rest of the step here.
+  A length whose step passes the limit
   runs at its own bytes, and a function's own threadgroup variables are not rounded, as no call sets
   their sizes. Tests: `tests::threadgroup_step`.
 - A threadgroup access whose index the translation does not prove in range at the dispatch's
@@ -10595,7 +10597,9 @@ patch draws (`MTLIndirectCommandTypeDrawPatches`) and indexed patch draws
 draw with the executing encoder's pipeline state (`inheritPipelineState`) or each with its own, and
 either bind their own vertex and fragment buffers, at most 31 of each stage, or draw with the
 encoder's (`inheritBuffers`). It builds the dispatches a kernel or the CPU encodes in a buffer of
-dispatches alone, too, in one form on every device (Dispatches, below). What a draw writes into the commands, an execution in a later encoder
+dispatches alone, too, in one form on every device (Dispatches, below), and the mesh draws the CPU
+encodes in a buffer of mesh draws alone, in one form on every device with the mesh stages (Mesh draw
+commands, below). What a draw writes into the commands, an execution in a later encoder
 of its command buffer reads: a render pass's end orders its writes before every later command.
 
 - The floor enables the two extensions where the device reports both features, the Vulkan index
@@ -10940,6 +10944,32 @@ of the record's address, on every device: no extension, and no kernel beside the
   RTX 5080 Laptop and 552 us on an Iris Xe, where 1,000 direct dispatches of it take 32, 59 and 413 us
   (medians of 41, a standalone program of the two forms' Vulkan calls).
 
+### Mesh draw commands
+
+A buffer whose `commandTypes` are `MTLIndirectCommandTypeDrawMeshThreadgroups`,
+`MTLIndirectCommandTypeDrawMeshThreads` or both holds mesh draws, which the CPU encodes through
+`IndirectCommandBuffer::indirect_render_command` and a render encoder executes, on every device with
+the mesh stages (`VK_EXT_mesh_shader`), whichever form its other draws take.
+
+- A command's record is `metal2vulkan::pipeline::IndirectMeshLayout`: behind the header a buffer of
+  draws has, the draw's group counts, for a state with an object function and for one without, the
+  object and the mesh function's threadgroup sizes, and a word a buffer slot of the object, the mesh
+  and the fragment function (856 bytes at most).
+- A mesh render pipeline state made with `supportIndirectCommandBuffers` has one set of functions,
+  which read their buffers' addresses and threadgroup sizes in a record. An encoder's own draw of the
+  state writes them such a record into the command buffer's ring, 112 bytes a draw, where a state
+  made without the flag takes the counts alone there, 12 bytes, and the sizes as push bytes.
+- An execution draws each command as a draw of its own, in the commands' order: a push of its
+  record's address, then one `vkCmdDrawMeshTasksIndirectEXT` of the counts in the record. So a
+  command's fragments are ordered after the earlier commands', and nothing else is, as Metal's: a
+  command with a barrier (`IndirectRenderCommand::set_barrier`) is drawn after the encoder's
+  `memory_barrier`.
+- The state, the threads per threadgroup and the object threadgroup memory lengths lie beside the
+  records, on the CPU, by command, as a draw's state does, and are checked at an execution, once for
+  each run of neighbours alike in them (`indirect_state_runs`), as a direct draw's are.
+- Over a range a buffer holds, the range kernel of the dispatches (above) writes each command's
+  counts ahead of the draws, which read those: the rendering ends once for it.
+
 ### Known gaps of indirect command buffers
 
 - A device that lists `VK_EXT_device_generated_commands` and `VK_KHR_maintenance5` and falls short of
@@ -11016,6 +11046,15 @@ of the record's address, on every device: no extension, and no kernel beside the
   more past that buffer reads past its zeros, and a write through it lands in them.
 - A state made with `supportIndirectCommandBuffers` pays one 8-byte load a vertex on its direct
   draws too: its vertex function reads the execution range.
+- A mesh render pipeline state made with `supportIndirectCommandBuffers` pays CPU work on an
+  encoder's own draws too, each of which writes a record (Mesh draw commands, above): 3,492
+  user-space instructions a draw against 3,352 without an object function, and 3,996 against 3,802
+  with one (4.1 and 5.1% more); from an indirect buffer 3,560 against 3,379, and 4,102 against
+  3,865 (5.4 and 6.1%). What it buys is one set of functions and one pipeline for the state's draws
+  and commands, compiled once. A state made without the flag pays 12 instructions a mesh draw for
+  there being a second kind of state (3,364 against 3,352, 0.4%). An execution takes 3,370 a
+  command without an object function and 3,754 with one, the command's own encoding not counted. (A
+  release build on a Radeon 780M, medians of 18 runs, against a build without mesh draw commands.)
 - An execution over a range a buffer holds takes a preprocess region for the buffer's whole
   capacity, whatever the range, held until the command buffer completes: 17 tokens take about 592
   bytes a command on NVIDIA's driver (an RTX 2080) and 776 on RADV (a Radeon 780M), at 1,024
@@ -11190,9 +11229,11 @@ of the record's address, on every device: no extension, and no kernel beside the
 - A device that offers neither generated commands nor both features of the draws over the records
   refuses an indirect command buffer (`Gap::IndirectCommandBuffers`,
   `IndirectCommandsKind::Extension`).
-- Refused by `Gap::IndirectCommandBuffers`, naming its `IndirectCommandsKind`: command types other
-  than the four draws or the two dispatches, a draw beside a dispatch, or none (`CommandTypes`,
-  which names the descriptor's types), patch draws of
+- Refused by `Gap::IndirectCommandBuffers`, naming its `IndirectCommandsKind`: no command type,
+  or dispatches beside any other type, which Metal's header forbids (`CommandTypes`, which names the
+  descriptor's types), draws and mesh draws in one buffer, which Metal takes (`DrawsAndMeshDraws`:
+  the commands of a buffer have one record layout, and draws and mesh draws have each their own),
+  mesh draws on a device without the mesh stages (`MeshStages`), patch draws of
   either kind on a device
   whose `supportedIndirectCommandsShaderStages` lacks the tessellation control or evaluation stage,
   or, as draws over the records, on KosmicKrisp, by the driver-bug row
@@ -11272,12 +11313,15 @@ of the record's address, on every device: no extension, and no kernel beside the
   ran on Metal can hold such a state.
 - A function's `set_vertex_buffer` with an attribute stride other than the pipeline's own is the
   translator's refusal.
-- Mesh draw commands (`MTLIndirectCommandTypeDrawMeshThreadgroups` and
-  `MTLIndirectCommandTypeDrawMeshThreads`, alone or beside other types) are refused as
-  `CommandTypes`. They need a record of their own (each draw's group counts, threadgroup sizes,
-  object threadgroup memory and the buffers of three stages), object and mesh functions that read
-  their buffers from it, and an execution that draws the records
-  (`vkCmdDrawMeshTasksIndirectEXT`).
+- A function encodes no mesh draw (`render_command::draw_mesh_threadgroups`,
+  `render_command::draw_mesh_threads`), which the translator refuses, and a buffer of mesh draws an
+  encoder declares written (`useResource:usage:`) is refused as `EncodedMeshes`.
+- A mesh draw command whose object threadgroups are more than one draw of the device launches
+  (`maxTaskWorkGroupCount`, `maxTaskWorkGroupTotalCount`) is refused at its execution
+  (`Limit::ObjectThreadgroups`), where an encoder's own draw runs them in pieces: its counts lie in
+  its record, which one draw reads.
+- A mesh render pipeline state made with `supportIndirectCommandBuffers` of a function the consumer
+  compiled draws no command (`UnflaggedState`): such a function reads no record.
 
 ## Presenting
 

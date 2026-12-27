@@ -35,6 +35,7 @@
 //!   `validated::Announcing`. (A resource ID is a device-local 64-bit value and must never enter a
 //!   transcript; it is an input to the kernel and nothing else.)
 
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{
     Abort, Case, CommandDraw, Failure, Input, MeshCommand, MeshFunctions, MetalSource, Side,
     TARGET_TEXEL,
@@ -319,9 +320,13 @@ impl Case for MeshCommands {
 ///
 /// The whole attachment is a site of the transcript, so the recording holds **Metal's own
 /// texels** for every one of the 30 runs, and the next macOS is read against them instead of
-/// against a memory of them. The case loosens nothing: `docs/API.md` section 10 holds no accepted
-/// difference for the order, as the runtime draws no mesh.
+/// against a memory of them. The replay leaves that site unchecked, by `docs/API.md` section 10's
+/// accepted difference of the order (`UNORDERED`), and compares the texel both orders cover and
+/// everything else.
 pub const UNORDERED_DRAWS: &str = "mesh-commands-unordered-draws";
+
+/// The accepted difference the order of the racy row's commands is.
+const UNORDERED: &str = "two-mesh-draws-of-an-indirect-command-buffer-with-no-barrier-between-them-reach-a-buffer-in-the-device-s-own-order";
 
 /// The owned fixture the racy row runs: `mesh_barrier`'s writer and object reader, the same
 /// functions `mesh_barriers` uses.
@@ -453,6 +458,14 @@ impl Case for UnorderedDraws {
 
     fn record_runs(&self) -> u32 {
         UNORDERED_RUNS
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        vec![Allowance::new(
+            format!("case/{UNORDERED_ROW}/{ATTACHMENT_SITE}"),
+            Loosening::Unchecked,
+            Justification::accepted(UNORDERED),
+        )]
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

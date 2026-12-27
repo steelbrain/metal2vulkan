@@ -5,36 +5,83 @@ target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f3
 target triple = "air64_v28-apple-macosx26.0.0"
 
 ; Function Attrs: convergent mustprogress nounwind
-define void @icb_object_threadgroup_object(ptr addrspace(6) noundef readnone align 4 captures(none) dereferenceable(4) %0, ptr addrspace(3) %1, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %2, ptr addrspace(3) noundef captures(none) "air-buffer-no-alias" %3, ptr addrspace(3) noundef captures(none) "air-buffer-no-alias" %4, i32 noundef %5) local_unnamed_addr #0 {
+define void @icb_object_threadgroup_object(ptr addrspace(6) noundef readnone align 4 captures(none) dereferenceable(4) %0, ptr addrspace(3) %1, ptr addrspace(1) noundef captures(none) "air-buffer-no-alias" %2, ptr addrspace(3) noundef captures(none) "air-buffer-no-alias" %3, ptr addrspace(3) noundef captures(none) "air-buffer-no-alias" %4, i32 noundef %5) local_unnamed_addr #0 {
   %7 = icmp eq i32 %5, 0
-  br i1 %7, label %8, label %20
+  br i1 %7, label %8, label %56
 
 8:                                                ; preds = %6
-  store i32 11, ptr addrspace(3) %4, align 4, !tbaa !34, !alias.scope !38, !noalias !41
-  tail call void @air.wg.barrier(i32 2, i32 1) #5
-  br label %14
+  %9 = getelementptr inbounds i32, ptr addrspace(1) %2, i64 2
+  %10 = load i32, ptr addrspace(1) %9, align 4, !tbaa !34, !alias.scope !38, !noalias !41
+  %11 = tail call i32 @air.min.u.i32(i32 %10, i32 256) #6
+  %12 = getelementptr inbounds i32, ptr addrspace(1) %2, i64 3
+  %13 = load i32, ptr addrspace(1) %12, align 4, !tbaa !34, !alias.scope !38, !noalias !41
+  %14 = tail call i32 @air.min.u.i32(i32 %13, i32 256) #6
+  %15 = icmp eq i32 %11, 0
+  br i1 %15, label %16, label %18
 
-9:                                                ; preds = %14
-  tail call void @air.wg.barrier(i32 2, i32 1) #5
-  %10 = load i32, ptr addrspace(3) %4, align 4, !tbaa !34, !alias.scope !38, !noalias !41
-  store i32 %10, ptr addrspace(1) %2, align 4, !tbaa !34, !alias.scope !44, !noalias !45
-  %11 = getelementptr inbounds i32, ptr addrspace(3) %3, i64 63
-  %12 = load i32, ptr addrspace(3) %11, align 4, !tbaa !34, !alias.scope !46, !noalias !47
-  %13 = getelementptr inbounds i32, ptr addrspace(1) %2, i64 1
-  store i32 %12, ptr addrspace(1) %13, align 4, !tbaa !34, !alias.scope !44, !noalias !45
-  br label %20
+16:                                               ; preds = %18, %8
+  %17 = icmp eq i32 %14, 0
+  br i1 %17, label %24, label %25
 
-14:                                               ; preds = %14, %8
-  %15 = phi i32 [ 0, %8 ], [ %18, %14 ]
-  %16 = zext i32 %15 to i64
-  %17 = getelementptr inbounds i32, ptr addrspace(3) %3, i64 %16
-  store i32 10, ptr addrspace(3) %17, align 4, !tbaa !34, !alias.scope !46, !noalias !47
-  %18 = add nuw nsw i32 %15, 1
-  %19 = icmp eq i32 %18, 64
-  br i1 %19, label %9, label %14, !llvm.loop !48
+18:                                               ; preds = %18, %8
+  %19 = phi i32 [ %20, %18 ], [ 0, %8 ]
+  %20 = add nuw i32 %19, 1
+  %21 = zext i32 %19 to i64
+  %22 = getelementptr inbounds i32, ptr addrspace(3) %3, i64 %21
+  store i32 %20, ptr addrspace(3) %22, align 4, !tbaa !34, !alias.scope !44, !noalias !45
+  %23 = icmp eq i32 %20, %11
+  br i1 %23, label %16, label %18, !llvm.loop !46
 
-20:                                               ; preds = %9, %6
-  tail call void @air.set_threadgroups_per_grid_mesh_properties(ptr addrspace(3) captures(none) %1, <3 x i32> zeroinitializer) #6
+24:                                               ; preds = %25, %16
+  tail call void @air.wg.barrier(i32 2, i32 1) #7
+  br i1 %15, label %33, label %35
+
+25:                                               ; preds = %25, %16
+  %26 = phi i32 [ %31, %25 ], [ 0, %16 ]
+  %27 = mul i32 %26, 3
+  %28 = add i32 %27, 1000
+  %29 = zext i32 %26 to i64
+  %30 = getelementptr inbounds i32, ptr addrspace(3) %4, i64 %29
+  store i32 %28, ptr addrspace(3) %30, align 4, !tbaa !34, !alias.scope !48, !noalias !49
+  %31 = add nuw i32 %26, 1
+  %32 = icmp eq i32 %31, %14
+  br i1 %32, label %24, label %25, !llvm.loop !50
+
+33:                                               ; preds = %35, %24
+  %34 = phi i32 [ 0, %24 ], [ %41, %35 ]
+  br i1 %17, label %44, label %47
+
+35:                                               ; preds = %35, %24
+  %36 = phi i32 [ %42, %35 ], [ 0, %24 ]
+  %37 = phi i32 [ %41, %35 ], [ 0, %24 ]
+  %38 = zext i32 %36 to i64
+  %39 = getelementptr inbounds i32, ptr addrspace(3) %3, i64 %38
+  %40 = load i32, ptr addrspace(3) %39, align 4, !tbaa !34, !alias.scope !44, !noalias !45
+  %41 = add i32 %40, %37
+  %42 = add nuw i32 %36, 1
+  %43 = icmp eq i32 %42, %11
+  br i1 %43, label %33, label %35, !llvm.loop !51
+
+44:                                               ; preds = %47, %33
+  %45 = phi i32 [ 0, %33 ], [ %53, %47 ]
+  store i32 %34, ptr addrspace(1) %2, align 4, !tbaa !34, !alias.scope !38, !noalias !41
+  %46 = getelementptr inbounds i32, ptr addrspace(1) %2, i64 1
+  store i32 %45, ptr addrspace(1) %46, align 4, !tbaa !34, !alias.scope !38, !noalias !41
+  br label %56
+
+47:                                               ; preds = %47, %33
+  %48 = phi i32 [ %54, %47 ], [ 0, %33 ]
+  %49 = phi i32 [ %53, %47 ], [ 0, %33 ]
+  %50 = zext i32 %48 to i64
+  %51 = getelementptr inbounds i32, ptr addrspace(3) %4, i64 %50
+  %52 = load i32, ptr addrspace(3) %51, align 4, !tbaa !34, !alias.scope !48, !noalias !49
+  %53 = add i32 %52, %49
+  %54 = add nuw i32 %48, 1
+  %55 = icmp eq i32 %54, %14
+  br i1 %55, label %44, label %47, !llvm.loop !52
+
+56:                                               ; preds = %44, %6
+  tail call void @air.set_threadgroups_per_grid_mesh_properties(ptr addrspace(3) captures(none) %1, <3 x i32> zeroinitializer) #8
   ret void
 }
 
@@ -48,19 +95,24 @@ define <4 x i32> @icb_object_threadgroup_fragment() local_unnamed_addr #2 {
   ret <4 x i32> splat (i32 1)
 }
 
+; Function Attrs: mustprogress nofree nosync nounwind willreturn memory(none)
+declare i32 @air.min.u.i32(i32, i32) local_unnamed_addr #3
+
 ; Function Attrs: convergent mustprogress nounwind willreturn
-declare void @air.wg.barrier(i32, i32) local_unnamed_addr #3
+declare void @air.wg.barrier(i32, i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nounwind willreturn memory(argmem: readwrite)
-declare void @air.set_threadgroups_per_grid_mesh_properties(ptr addrspace(3) captures(none), <3 x i32>) local_unnamed_addr #4
+declare void @air.set_threadgroups_per_grid_mesh_properties(ptr addrspace(3) captures(none), <3 x i32>) local_unnamed_addr #5
 
 attributes #0 = { convergent mustprogress nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="96" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { mustprogress nofree norecurse nosync nounwind willreturn memory(none) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #2 = { mustprogress nofree norecurse nosync nounwind willreturn memory(none) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #3 = { convergent mustprogress nounwind willreturn }
-attributes #4 = { mustprogress nounwind willreturn memory(argmem: readwrite) }
-attributes #5 = { convergent nounwind willreturn }
-attributes #6 = { nounwind willreturn memory(argmem: readwrite) }
+attributes #3 = { mustprogress nofree nosync nounwind willreturn memory(none) }
+attributes #4 = { convergent mustprogress nounwind willreturn }
+attributes #5 = { mustprogress nounwind willreturn memory(argmem: readwrite) }
+attributes #6 = { nounwind willreturn memory(none) }
+attributes #7 = { convergent nounwind willreturn }
+attributes #8 = { nounwind willreturn memory(argmem: readwrite) }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
 !air.object = !{!9}
@@ -71,7 +123,7 @@ attributes #6 = { nounwind willreturn memory(argmem: readwrite) }
 !air.version = !{!32}
 !air.language_version = !{!33}
 
-!0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 0]}
+!0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
 !2 = !{i32 7, !"frame-pointer", i32 2}
 !3 = !{i32 7, !"air.max_device_buffers", i32 31}
@@ -102,7 +154,7 @@ attributes #6 = { nounwind willreturn memory(argmem: readwrite) }
 !28 = !{!"air.compile.denorms_disable"}
 !29 = !{!"air.compile.fast_math_enable"}
 !30 = !{!"air.compile.framebuffer_fetch_enable"}
-!31 = !{!"Apple metal version 32023.921 (metalfe-32023.921.6)"}
+!31 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
 !32 = !{i32 2, i32 8, i32 0}
 !33 = !{!"Metal", i32 4, i32 0, i32 0}
 !34 = !{!35, !35, i64 0}
@@ -110,14 +162,17 @@ attributes #6 = { nounwind willreturn memory(argmem: readwrite) }
 !36 = !{!"omnipotent char", !37, i64 0}
 !37 = !{!"Simple C++ TBAA"}
 !38 = !{!39}
-!39 = distinct !{!39, !40, !"air-alias-scope-arg(4)"}
+!39 = distinct !{!39, !40, !"air-alias-scope-arg(2)"}
 !40 = distinct !{!40, !"air-alias-scopes(icb_object_threadgroup_object)"}
 !41 = !{!42, !43}
-!42 = distinct !{!42, !40, !"air-alias-scope-arg(2)"}
-!43 = distinct !{!43, !40, !"air-alias-scope-arg(3)"}
+!42 = distinct !{!42, !40, !"air-alias-scope-arg(3)"}
+!43 = distinct !{!43, !40, !"air-alias-scope-arg(4)"}
 !44 = !{!42}
-!45 = !{!43, !39}
-!46 = !{!43}
-!47 = !{!42, !39}
-!48 = distinct !{!48, !49}
-!49 = !{!"llvm.loop.mustprogress"}
+!45 = !{!39, !43}
+!46 = distinct !{!46, !47}
+!47 = !{!"llvm.loop.mustprogress"}
+!48 = !{!43}
+!49 = !{!39, !42}
+!50 = distinct !{!50, !47}
+!51 = distinct !{!51, !47}
+!52 = distinct !{!52, !47}

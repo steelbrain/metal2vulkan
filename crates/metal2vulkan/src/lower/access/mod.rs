@@ -1516,8 +1516,8 @@ fn unaliased_slots(
 /// (`bind::mesh_arguments`), before its slots' forms are chosen: neither a stage-input descriptor
 /// or fetch (`sources`) nor a tile function's attachments. It reads its draw's group counts at
 /// `GroupCountsAddress` and the rest of its region from its own `DispatchRegion`, whatever builtins
-/// it reads ([`object_region`]); its workgroups past Metal's last threadgroup return early as
-/// wholes.
+/// it reads ([`object_region`]), or from its command's record (`stage_io::record::plan_own`); its
+/// workgroups past Metal's last threadgroup return early as wholes.
 fn plan_regions(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error> {
     if !sources.is_empty()
         || cx.inputs.stage_input.is_some()
@@ -1525,7 +1525,9 @@ fn plan_regions(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error>
     {
         return Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into());
     }
-    cx.push.insert(PushField::DispatchRegion);
+    if cx.families.stage_io.record.is_none() {
+        cx.push.insert(PushField::DispatchRegion);
+    }
     cx.push.insert(PushField::GroupCountsAddress);
     Ok(())
 }

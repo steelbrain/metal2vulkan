@@ -172,6 +172,8 @@ rt:Limit	NoCaptureReplay	consumer
 rt:Limit	ReplayAddress	consumer
 rt:Gap	IndirectCommandBuffers:Extension	host	Every test device has `VK_EXT_device_generated_commands`, or `multiDrawIndirect` and `drawIndirectCount`
 rt:Gap	IndirectCommandBuffers:CommandTypes	case indirect-command-buffer-descriptor-properties
+rt:Gap	IndirectCommandBuffers:DrawsAndMeshDraws	case indirect-command-buffer-descriptor-properties
+rt:Gap	IndirectCommandBuffers:MeshStages	none	A program that makes such a buffer makes a mesh pipeline state first, which the device refuses as `MeshShading`
 rt:Gap	IndirectCommandBuffers:TessellationStages	case indirect-commands-copied-by-a-blit-indexed-patch-draws
 rt:Gap	IndirectCommandBuffers:StateAfterExecution	case commands-set-again-behind-their-execution
 rt:Gap	IndirectCommandBuffers:CommandCopies	case kernel-commands-beside-the-hosts

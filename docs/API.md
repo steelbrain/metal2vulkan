@@ -492,6 +492,17 @@ the runtime's, the command line's, the compile worker's and every validation too
   parameter block `pipeline::RangeDispatches` lays out; and where commands are of several
   threadgroup sizes, 0 too for a command whose record holds another size than the block's
   (`RangeDispatches::SIZE_AT`).
+  A buffer of mesh draws holds the records `pipeline::IndirectMeshLayout` states, which a host
+  writes: no function's `draw_mesh_threadgroups` or `draw_mesh_threads` of a `render_command` is
+  lowered. A mesh pipeline whose descriptor has `support_indirect_command_buffers` is compiled once,
+  each `Function` stage under `LoweringInputs::mesh_records`: it finds the buffers its command binds
+  and its `PushField::DispatchRegion` in the record at `PushField::IndirectRecords`, its own command's,
+  as `PushField::IndirectLayout` (`IndirectMeshLayout::push_word`) says. A caller draws a command by
+  one `vkCmdDrawMeshTasksIndirectEXT` of the counts its record holds, with
+  `PushField::GroupCountsAddress` its grid's there, both of which depend on whether the state has an
+  object function (`IndirectMeshLayout::draw`, `IndirectMeshLayout::grid`). A direct draw of such a
+  pipeline is pushed a record of a draw alone (`IndirectMeshLayout::draw_bytes`) and a layout word
+  of 0. The range kernel above writes these counts over a range too, of any size.
 - **A blit's copy between a buffer and a multisample texture's samples.** No Vulkan copy command
   takes a multisample image, so a runtime moves a colour's, a stencil's or a 16-bit depth's samples with
   modules built from no Metal function, in Metal's layout as measured (copy unit `i` of a row of
@@ -4109,6 +4120,13 @@ named states the rule in full.
   `[[sample_mask]]` and does nothing across its quad after it, one for each discarded sample, and
   drops them where a derivative follows the discard. Here they are dropped in both. The conformance
   case `draw-facts-sample-passes` compares the second, and writes ahead of its other discards.
+- **Two mesh draws of an indirect command buffer with no barrier between them reach a buffer in the
+  device's own order.** Metal orders the memory of two draws of a pass by a barrier alone
+  (`MTLIndirectRenderCommand`'s `setBarrier`), so what the second one's object function reads of
+  what the first one's mesh function stores is defined on neither side. An Apple M3 Max reads the
+  words from before both in each of 30 runs, and a device that finishes the first draw first reads
+  the first one's. The conformance case `mesh-commands-unordered-draws` compares every word but the
+  target's under this entry; those with a barrier compare all of them.
 - **A `Boolean` visibility result is any nonzero word.** Metal documents a
   nonzero result where a sample passed the depth and stencil tests and 0 where none did
   (`MTLVisibilityResultModeBoolean`); an Apple M3 Max writes 1. Here a `Boolean` mode writes what
@@ -4774,6 +4792,9 @@ named states the rule in full.
     (a 32,768-byte arena on a device whose limit is 32,768, lavapipe's and MoltenVK's) holds its
     sink in its own last 32 or 16 bytes: a store past its end may change them, and a load past it
     reads them. 32,768 is a multiple of 64, so the rounding adds nothing there.
+  - `metal2vulkan-runtime` rounds each length set up to a multiple of 512 bytes where the device has
+    room for all of them so rounded (its README, Limits), so a store past an argument's length may
+    lie between it and the next argument, which Metal's store reaches.
   - Metal allocates nothing for an argument the function does not use (its reflection's `isUsed`
     is false: measured, a kernel that uses only a length-0 argument keeps no write at all), where
     the arena holds every argument the function declares at its length. A write past a used

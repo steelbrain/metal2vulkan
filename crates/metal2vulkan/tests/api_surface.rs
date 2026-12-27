@@ -418,6 +418,7 @@ surface! {
         struct FunctionHandle O;
         struct IndirectDrawLayout O;
         struct IndirectDispatchLayout O;
+        struct IndirectMeshLayout O;
         struct RenderPipelineKeys N;
         struct RenderStageInputs N;
         enum RuntimeFact N;

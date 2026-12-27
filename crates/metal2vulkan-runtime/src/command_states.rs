@@ -254,19 +254,42 @@ impl Dispatched {
     fn runs_nothing(&self, inherits: bool) -> bool {
         self.size.is_none() || !inherits && self.state.is_none()
     }
+}
 
-    /// Makes `length` its threadgroup memory length at `index`.
-    pub(crate) fn set_length(&mut self, length: u32, index: u32) {
-        let at = self.lengths.binary_search_by_key(&index, |&(at, _)| at);
-        match (at, length) {
-            (Ok(at), 0) => {
-                self.lengths.remove(at);
-            }
-            (Ok(at), length) => self.lengths[at].1 = length,
-            (Err(_), 0) => {}
-            (Err(at), length) => self.lengths.insert(at, (index, length)),
+/// Makes `length` the threadgroup memory length at `index` of those a command holds, by index, in
+/// index order, those that are not 0.
+pub(crate) fn set_length(lengths: &mut Vec<(u32, u32)>, length: u32, index: u32) {
+    let at = lengths.binary_search_by_key(&index, |&(at, _)| at);
+    match (at, length) {
+        (Ok(at), 0) => {
+            lengths.remove(at);
         }
+        (Ok(at), length) => lengths[at].1 = length,
+        (Err(_), 0) => {}
+        (Err(at), length) => lengths.insert(at, (index, length)),
     }
+}
+
+/// What the CPU encoded of a mesh draw that an execution asks its pipeline state for, and that no
+/// record says to it.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Meshed {
+    /// Its threads per object and per mesh threadgroup; none where no draw was encoded.
+    pub(crate) sizes: Option<[[u32; 3]; 2]>,
+    /// Its object threadgroups, where one draw of the device launches no such grid.
+    pub(crate) beyond: Option<[u32; 3]>,
+    /// The threadgroup memory lengths of its object function by index, in index order, those that
+    /// are not 0.
+    pub(crate) lengths: Vec<(u32, u32)>,
+}
+
+impl Meshed {
+    /// That of a command nothing was set of.
+    const NONE: Meshed = Meshed {
+        sizes: None,
+        beyond: None,
+        lengths: Vec::new(),
+    };
 }
 
 /// Neighbouring commands an execution runs alike.
@@ -292,6 +315,8 @@ pub(crate) enum Other {
     Types(Vec<Primitives>),
     /// Dispatches.
     Dispatches(Dispatches),
+    /// Mesh draws.
+    Meshes(Meshed),
 }
 
 /// What a run of dispatches runs.
@@ -341,6 +366,14 @@ impl Run {
         }
     }
 
+    /// What the CPU encoded of its mesh draws; none for other commands.
+    pub(crate) fn meshed(&self) -> Option<&Meshed> {
+        match self.other.as_deref() {
+            Some(Other::Meshes(meshed)) => Some(meshed),
+            _ => None,
+        }
+    }
+
     /// Takes `command`, of `look`, the one after its last, where it draws as the run's do. Answers
     /// whether it did.
     fn takes(&mut self, command: u32, look: &Look<'_>) -> bool {
@@ -355,6 +388,7 @@ impl Run {
             }
             (own, _) => own.is_none(),
         };
+        let dispatched = dispatched && self.meshed() == look.meshed;
         let takes = state && dispatched && !look.barrier && self.primitives.alike(look.primitives);
         if takes {
             if self.primitives.indices.is_none() {
@@ -373,8 +407,9 @@ pub(crate) struct CommandStates {
     /// Whether a list of [`States`] holds one: what the CPU set of a command then goes with a copy
     /// of it.
     kept: AtomicBool,
-    /// Whether they are dispatches: the lists hold one from the buffer's making on.
-    dispatches: bool,
+    /// Whether they are draws of primitives or patches. The lists of dispatches and of mesh draws
+    /// hold one from the buffer's making on.
+    draws: bool,
     /// Whether the CPU, or a function that declared it, drew triangles since the buffer was made,
     /// or since the CPU last reset every command with no function that may write them running.
     triangles: AtomicBool,
@@ -393,6 +428,9 @@ struct States {
     barriers: Vec<bool>,
     /// By command: what it dispatches. Empty where the commands draw.
     dispatched: Vec<Dispatched>,
+    /// By command: what its mesh draw asks of a pipeline state. Empty where the commands are no
+    /// mesh draws.
+    meshed: Vec<Meshed>,
     /// The kernel buffer slots of a dispatch.
     slots: usize,
     /// The buffer's commands.
@@ -504,12 +542,13 @@ struct Look<'a> {
     strides: &'a [u32],
     barrier: bool,
     dispatched: Option<&'a Dispatched>,
+    meshed: Option<&'a Meshed>,
 }
 
 impl Look<'_> {
     /// Whether the command runs nothing in an execution of commands that `inherits` the encoder's
-    /// pipeline state: one with no state of its own where each sets its own, and one no dispatch
-    /// was encoded of.
+    /// pipeline state: one with no state of its own where each sets its own, and one no dispatch or
+    /// mesh draw was encoded of.
     ///
     /// Where functions may have `encoded` dispatches, any command may hold one, and the pipeline
     /// state of one a kernel copied.
@@ -519,12 +558,49 @@ impl Look<'_> {
                 !inherits && dispatched.state.is_none() && !encoded.is_some_and(Encoded::has_state)
             }
             Some(dispatched) => dispatched.runs_nothing(inherits),
-            None => !inherits && self.state.is_none(),
+            None => {
+                !inherits && self.state.is_none()
+                    || self.meshed.is_some_and(|meshed| meshed.sizes.is_none())
+            }
         }
     }
 }
 
+/// The pipeline states of `commands` new commands that set their own where not `inherits`.
+fn no_states(commands: u32, inherits: bool) -> Vec<Option<RenderPipelineState>> {
+    match inherits {
+        true => Vec::new(),
+        false => vec![None; commands as usize],
+    }
+}
+
 impl States {
+    /// Those of `commands` commands of `slots` kernel buffers each of which nothing is set.
+    fn none(commands: u32, slots: usize) -> States {
+        States {
+            of: Vec::new(),
+            primitives: Vec::new(),
+            strides: Vec::new(),
+            barriers: Vec::new(),
+            dispatched: Vec::new(),
+            meshed: Vec::new(),
+            slots,
+            commands: commands as usize,
+            read: Vec::new(),
+            sweep: SWEEP,
+            deferred: Vec::new(),
+            types: Types::default(),
+            encoded: None,
+            copied: None,
+            held: None,
+            running: Vec::new(),
+            sweep_running: SWEEP,
+            gathered: None,
+            #[cfg(test)]
+            looked: 0,
+        }
+    }
+
     /// Asked before each change of what the CPU set of commands `range`: whether they may change,
     /// as no command buffer not yet committed, other than `but`, reads or copies over one of them.
     /// Where they may, the runs gathered of them before go.
@@ -669,6 +745,7 @@ impl States {
             && self.primitives.is_empty()
             && self.strides.is_empty()
             && self.barriers.is_empty()
+            && self.meshed.is_empty()
     }
 
     /// What `command` draws with.
@@ -686,6 +763,7 @@ impl States {
             },
             barrier: self.barriers.get(command).copied().unwrap_or(false),
             dispatched: self.dispatched.get(command),
+            meshed: self.meshed.get(command),
         }
     }
 }
@@ -706,57 +784,40 @@ impl CommandStates {
     /// Those of a new buffer of `commands` draws, which inherit the encoder's pipeline state where
     /// `inherits` says so: none set.
     pub(crate) fn new(commands: u32, inherits: bool) -> CommandStates {
-        let of = match inherits {
-            true => Vec::new(),
-            false => vec![None; commands as usize],
+        let states = States {
+            of: no_states(commands, inherits),
+            ..States::none(commands, 0)
         };
-        CommandStates::with(of, Vec::new(), (commands, 0), inherits)
+        CommandStates::with(states, inherits, true)
     }
 
     /// Those of a new buffer of `commands` dispatches of `slots` kernel buffers, as
     /// [`new`](Self::new): none encoded.
     pub(crate) fn of_dispatches(commands: u32, slots: u32, inherits: bool) -> CommandStates {
-        let dispatched = vec![Dispatched::NONE; commands as usize];
-        CommandStates {
-            // Of no command too.
-            kept: AtomicBool::new(true),
-            dispatches: true,
-            ..CommandStates::with(Vec::new(), dispatched, (commands, slots), inherits)
-        }
+        let states = States {
+            dispatched: vec![Dispatched::NONE; commands as usize],
+            ..States::none(commands, slots as usize)
+        };
+        CommandStates::with(states, inherits, false)
     }
 
-    fn with(
-        of: Vec<Option<RenderPipelineState>>,
-        dispatched: Vec<Dispatched>,
-        (commands, slots): (u32, u32),
-        inherits: bool,
-    ) -> CommandStates {
+    /// Those of a new buffer of `commands` mesh draws, as [`new`](Self::new): none encoded.
+    pub(crate) fn of_meshes(commands: u32, inherits: bool) -> CommandStates {
+        let states = States {
+            of: no_states(commands, inherits),
+            meshed: vec![Meshed::NONE; commands as usize],
+            ..States::none(commands, 0)
+        };
+        CommandStates::with(states, inherits, false)
+    }
+
+    fn with(states: States, inherits: bool, draws: bool) -> CommandStates {
         CommandStates {
             inherits,
-            kept: AtomicBool::new(!inherits || !dispatched.is_empty()),
-            dispatches: !dispatched.is_empty(),
+            kept: AtomicBool::new(!inherits || !draws),
+            draws,
             triangles: AtomicBool::new(false),
-            states: Mutex::new(States {
-                of,
-                primitives: Vec::new(),
-                strides: Vec::new(),
-                barriers: Vec::new(),
-                dispatched,
-                slots: slots as usize,
-                commands: commands as usize,
-                read: Vec::new(),
-                sweep: SWEEP,
-                deferred: Vec::new(),
-                types: Types::default(),
-                encoded: None,
-                copied: None,
-                held: None,
-                running: Vec::new(),
-                sweep_running: SWEEP,
-                gathered: None,
-                #[cfg(test)]
-                looked: 0,
-            }),
+            states: Mutex::new(states),
         }
     }
 
@@ -783,10 +844,11 @@ impl CommandStates {
         self.inherits
     }
 
-    /// Whether the buffer keeps something of its render commands here, which a function's copy of
-    /// one takes where its encoder declares the buffer (`crate::command_functions`).
+    /// Whether the buffer keeps something of its draws of primitives or patches here, which a
+    /// function's copy of one takes where its encoder declares the buffer
+    /// (`crate::command_functions`).
     pub(crate) fn kept_of_draws(&self) -> bool {
-        !self.dispatches && self.kept()
+        self.draws && self.kept()
     }
 
     /// Whether the buffer keeps something of its commands here.
@@ -829,6 +891,24 @@ impl CommandStates {
         }
         states.gathered = None;
         states.dispatched[command as usize] = changed;
+        Ok(())
+    }
+
+    /// Changes what the mesh draw of `command`, one of a buffer of them, asks of a pipeline state.
+    /// A change of its grid alone, among those the device launches, is its record's.
+    ///
+    /// Err: [`IndirectCommandsKind::StateAfterExecution`].
+    pub(crate) fn mesh(&self, command: u32, change: impl FnOnce(&mut Meshed)) -> Result<(), Error> {
+        let mut states = lock(&self.states);
+        let mut changed = states.meshed[command as usize].clone();
+        change(&mut changed);
+        if states.meshed[command as usize] == changed {
+            return Ok(());
+        }
+        if !states.change(&(command..command + 1), None) {
+            return after_execution();
+        }
+        states.meshed[command as usize] = changed;
         Ok(())
     }
 
@@ -955,6 +1035,9 @@ impl CommandStates {
         }
         if !states.dispatched.is_empty() {
             states.dispatched[at.clone()].fill(Dispatched::NONE);
+        }
+        if !states.meshed.is_empty() {
+            states.meshed[at.clone()].fill(Meshed::NONE);
         }
         if !states.strides.is_empty() {
             let slots = states.slots;
@@ -1238,7 +1321,8 @@ impl CommandStates {
             look.state = look.state.or(copied_state);
             look.barrier |= copied.is_some_and(|copied| copied.barrier);
             if !all && look.runs_nothing(self.inherits, dispatches) {
-                barrier |= look.dispatched.is_some() && look.barrier;
+                let mends = look.dispatched.is_some() || look.meshed.is_some();
+                barrier |= mends && look.barrier;
                 awaits |= dispatches.is_none();
                 continue;
             }
@@ -1250,13 +1334,14 @@ impl CommandStates {
                     state: look.state.cloned(),
                     primitives: look.primitives.clone(),
                     barrier: look.barrier,
-                    other: look.dispatched.map(|dispatched| {
-                        Box::new(Other::Dispatches(Dispatches {
+                    other: match (look.dispatched, look.meshed) {
+                        (Some(dispatched), _) => Some(Box::new(Other::Dispatches(Dispatches {
                             dispatched: dispatched.clone(),
                             strides: look.strides.to_vec(),
                             encoded: encoded.clone(),
-                        }))
-                    }),
+                        }))),
+                        (_, meshed) => meshed.map(|own| Box::new(Other::Meshes(own.clone()))),
+                    },
                 });
             }
         }
@@ -1303,7 +1388,7 @@ impl CommandStates {
         if let Some(encoded) = encoded {
             lock(&destination.states).join(by, &encoded)?;
         }
-        let mut first = !source.dispatches && destination.join_draws(by, types)?;
+        let mut first = source.draws && destination.join_draws(by, types)?;
         if source.triangles.load(Ordering::Relaxed) {
             destination.takes_triangles(by)?;
         }
@@ -1311,39 +1396,7 @@ impl CommandStates {
             first |= destination.copied_to(by, &held)?;
         }
         if source.kept() || destination.kept() {
-            let (of, primitives, strides, barriers, dispatched) = {
-                let states = lock(&source.states);
-                let at = places(&range);
-                let slots = at.start * states.slots..at.end * states.slots;
-                (
-                    states.of.get(at.clone()).map(<[_]>::to_vec),
-                    states.primitives.get(at.clone()).map(<[_]>::to_vec),
-                    states.strides.get(slots).map(<[_]>::to_vec),
-                    states.barriers.get(at.clone()).map(<[_]>::to_vec),
-                    states.dispatched.get(at).map(<[_]>::to_vec),
-                )
-            };
-            let copied = States {
-                of: of.unwrap_or_default(),
-                primitives: primitives.unwrap_or_default(),
-                strides: strides.unwrap_or_default(),
-                barriers: barriers.unwrap_or_default(),
-                dispatched: dispatched.unwrap_or_default(),
-                slots: lock(&source.states).slots,
-                commands: range.len(),
-                read: Vec::new(),
-                sweep: SWEEP,
-                deferred: Vec::new(),
-                types: Types::default(),
-                encoded: None,
-                copied: None,
-                held: None,
-                running: Vec::new(),
-                sweep_running: SWEEP,
-                gathered: None,
-                #[cfg(test)]
-                looked: 0,
-            };
+            let copied = lock(&source.states).part(&range);
             let mut states = lock(&destination.states);
             let kept = (0..places(&into).len()).all(|at| {
                 let (old, new) = (states.look(into.start as usize + at), copied.look(at));
@@ -1358,6 +1411,7 @@ impl CommandStates {
                 };
                 state
                     && dispatched
+                    && old.meshed == new.meshed
                     && old.primitives == new.primitives
                     && old.strides == new.strides
                     && old.barrier == new.barrier
@@ -1377,6 +1431,24 @@ impl CommandStates {
 }
 
 impl States {
+    /// What the CPU set of commands `range`.
+    fn part(&self, range: &Range<u32>) -> States {
+        fn of<T: Clone>(list: &[T], at: Range<usize>) -> Vec<T> {
+            list.get(at).map(<[T]>::to_vec).unwrap_or_default()
+        }
+        let at = places(range);
+        let slots = at.start * self.slots..at.end * self.slots;
+        States {
+            of: of(&self.of, at.clone()),
+            primitives: of(&self.primitives, at.clone()),
+            strides: of(&self.strides, slots),
+            barriers: of(&self.barriers, at.clone()),
+            dispatched: of(&self.dispatched, at.clone()),
+            meshed: of(&self.meshed, at),
+            ..States::none(range.end - range.start, self.slots)
+        }
+    }
+
     /// Commands `into`, of `commands`, take what `copied`'s commands hold, in order.
     fn take(&mut self, copied: &States, into: Range<usize>, commands: usize) {
         if !copied.of.is_empty() {
@@ -1384,6 +1456,9 @@ impl States {
         }
         if !copied.dispatched.is_empty() {
             self.dispatched[into.clone()].clone_from_slice(&copied.dispatched);
+        }
+        if !copied.meshed.is_empty() {
+            self.meshed[into.clone()].clone_from_slice(&copied.meshed);
         }
         if !copied.primitives.is_empty() && self.primitives.is_empty() {
             self.primitives = vec![Primitives::TRIANGLES; commands];

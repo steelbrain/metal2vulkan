@@ -2557,6 +2557,15 @@ impl Side for RtSide<'_> {
         self.mesh_commands(commands)
     }
 
+    fn execute_mesh_commands(
+        &mut self,
+        targets: &[Handle],
+        commands: Handle,
+        used: &[Handle],
+    ) -> Answer<crate::case::PassOutcome> {
+        self.run_mesh_commands(targets, commands, used)
+    }
+
     fn visible_function_table(
         &mut self,
         caller: Handle,

@@ -37,8 +37,8 @@ Its limits, measured rather than asserted:
 | share of the reachable exercised | 100% |
 | of those exercised, compared: our side answers some case of a family that reaches it | 762 |
 | of those exercised, recorded and refused by our side in every such case | 2 |
-| of those exercised, no case reaching it loosens anything | 348 |
-| of those exercised, a case reaching it loosens some site | 416 |
+| of those exercised, no case reaching it loosens anything | 326 |
+| of those exercised, a case reaching it loosens some site | 438 |
 | case modules | 455 |
 | committed recordings | 3632 |
 | of those, our side answers nothing of the case on any venue | 150 |
@@ -387,8 +387,8 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `metal_run` | 3518 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
-| modules that loosen a measured value | 39 |
-| tolerances in all | 44 |
+| modules that loosen a measured value | 40 |
+| tolerances in all | 45 |
 | modules declaring a notice (loosening no value) | 94 |
 | loosenings used | `AnyOf`, `Absolute`, `Unchecked`, `Nonzero`, `Ulps`, `Between` |
 | justifications named | `AcceptedDifference`, `Degradation`, `any_notice` |
@@ -610,7 +610,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `memory_probes` | 10 | 10 | 0 | every field | 145 |
 | `mesh_barriers` | 2 | 2 | 0 | every field | 70 |
 | `mesh_clip_distances` | 1 | 1 | 0 | every field | 134 |
-| `mesh_commands` | 2 | 2 | 0 | every field | 77 |
+| `mesh_commands` | 2 | 2 | 0 | 1 tolerance(s): `AcceptedDifference` | 77 |
 | `mesh_depth_bias` | 1 | 1 | 0 | every field | 157 |
 | `mesh_draws` | 6 | 6 | 0 | every field | 68 |
 | `mesh_frames` | 4 | 4 | 0 | every field | 101 |

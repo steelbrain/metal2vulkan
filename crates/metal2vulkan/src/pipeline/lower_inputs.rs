@@ -271,6 +271,16 @@ pub struct LoweringInputs {
     /// dispatch's.
     #[cfg_attr(feature = "serde", serde(default))]
     pub indirect_records: bool,
+    /// The object, mesh or fragment function of a mesh render pipeline made for indirect command
+    /// buffers reads what its command states from the command's own record
+    /// (`IndirectMeshLayout`), pushed at `PushField::IndirectRecords` with
+    /// `PushField::IndirectLayout`: a buffer slot the command binds itself is at the record's word,
+    /// any other at its pushed one, and an object or mesh function's region is the record's, with
+    /// no `PushField::DispatchRegion`. A direct draw is pushed a record of its own and a layout
+    /// word of 0. `Device::compile_mesh_pipeline` sets it for each `Function` stage of a
+    /// descriptor with `support_indirect_command_buffers`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub mesh_records: bool,
     /// How each color attachment of the fragment function's render pipeline holds what the function
     /// writes there, by color index ([`HeldColor`]): an attachment the function writes as its
     /// output is, with no rule, has no entry. So pipelines that differ only in what changes no word

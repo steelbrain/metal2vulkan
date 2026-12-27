@@ -1135,3 +1135,78 @@ fn builtin_input_reads(words: &[u32]) -> Result<usize, String> {
     }
     Ok(reads)
 }
+
+/// A mesh render pipeline made for indirect command buffers reads what a command states in the
+/// command's record (`LoweringInputs::mesh_records`): each of its functions that takes a region or a
+/// buffer is pushed the record's address and layout word and no region, one that takes neither is
+/// pushed nothing of it, the grid stays at its own address, and every stage passes L3. One made
+/// without is pushed its regions. On every committed profile with the mesh stages, with an object
+/// function and without.
+#[test]
+fn a_mesh_pipeline_made_for_commands_reads_them_in_their_records() {
+    use crate::budget::Budget;
+    use crate::library::Library;
+    use crate::pipeline::descriptor::{
+        ColorAttachmentDescriptor, FunctionDescriptor, MeshPipelineDescriptor, StageSource,
+    };
+    use crate::pipeline::sym::Stage;
+    use crate::spirv::testing::check_words_valid;
+    let library = Library::from_air(&engine_fixture("mesh_barrier")).expect("library");
+    let stage = |name: &str| {
+        StageSource::Function(FunctionDescriptor::new(
+            library.function(name).expect("function"),
+        ))
+    };
+    let stems = threadgroup_profiles().expect("committed profiles");
+    let stems = (stems.into_iter().map(|(stem, _)| stem)).filter(|stem| lists_mesh_shader(stem));
+    let mut compiled = 0;
+    for stem in stems {
+        let dev = device(&stem);
+        for (object, mesh, fragment) in [
+            (
+                Some("mesh_barrier_object"),
+                "mesh_barrier_mesh",
+                "mesh_barrier_fragment_writer",
+            ),
+            (None, "mesh_barrier_grid", "mesh_barrier_fragment"),
+        ] {
+            for commands in [false, true] {
+                let what = format!("{stem} {object:?} commands {commands}");
+                let mut d = MeshPipelineDescriptor::new(stage(mesh));
+                d.object = object.map(stage);
+                d.fragment = Some(stage(fragment));
+                d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(
+                    crate::metal::PixelFormat::RGBA32Uint,
+                ));
+                d.support_indirect_command_buffers = commands;
+                let p = (dev.compile_mesh_pipeline(&d, &Budget::standard()))
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                for m in &p.stages {
+                    check_words_valid(&m.spirv, &p.requirements, dev.profile())
+                        .unwrap_or_else(|e| panic!("{what} {:?}: L3: {e}", m.stage));
+                }
+                for (of, region, buffers) in [
+                    (Stage::Object, object.is_some(), object.is_some()),
+                    (Stage::Mesh, true, object.is_none()),
+                    (Stage::Fragment, false, object.is_some()),
+                ] {
+                    let fields = pushed(&p, of);
+                    let has = |field: &str| fields.iter().any(|f| f == field);
+                    let records = commands && (region || buffers);
+                    assert_eq!(
+                        (
+                            has("IndirectRecords"),
+                            has("IndirectLayout"),
+                            has("DispatchRegion"),
+                            has("GroupCountsAddress"),
+                        ),
+                        (records, records, region && !commands, of == Stage::Object),
+                        "{what} {of:?}: {fields:?}"
+                    );
+                }
+                compiled += 1;
+            }
+        }
+    }
+    assert!(compiled > 0, "no committed profile lists the extension");
+}

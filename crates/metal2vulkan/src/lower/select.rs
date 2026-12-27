@@ -1558,8 +1558,9 @@ fn finish(
 
     // An object function's partial threadgroups read its region; so do a kernel's under its input.
     mesh::plan_partial_groups(&mut cx)?;
-    // A kernel an indirect command dispatches reads its regions of its command's record.
-    stage_io::record::plan_kernel(&mut cx);
+    // A kernel an indirect command dispatches, and a mesh render pipeline's function one draws
+    // with, reads its regions of its command's record.
+    stage_io::record::plan_own(&mut cx);
     let slots = access::finish_slots(&mut cx, m)?;
     if let Some(body) = (cx.entry.module.func(cx.entry.func)).and_then(|f| f.body.as_ref()) {
         cx.families.access.joined = access::joined::plan(&cx, &sel.strategy, body, m)?;

@@ -1,8 +1,7 @@
 //! The rt side's mesh render pipeline calls: a state of a case's object, mesh and fragment
 //! functions over its targets, with or without `supportIndirectCommandBuffers`; one pass of a
 //! case's mesh steps; what a made state answers of its limits; a mesh descriptor read back before
-//! any state is made; and an indirect command buffer of mesh commands, which the runtime refuses
-//! by its command types.
+//! any state is made; and an indirect command buffer of mesh commands and a pass that executes it.
 //!
 //! The runtime takes Metal's mesh descriptor as the translator's
 //! ([`rt::MeshPipelineDescriptor`]), so a descriptor is stated and read through the walk both
@@ -12,8 +11,8 @@
 use super::states::refuses_as_metal;
 use super::{keep, waited_for, RtSide, WAIT};
 use crate::case::{
-    Answer, Failure, Field, Handle, MeshCommand, MeshFunctions, MeshSlots, MeshStage, MeshStep,
-    PassOutcome,
+    Answer, CommandDraw, Failure, Field, Handle, MeshCommand, MeshFunctions, MeshSlots, MeshStage,
+    MeshStep, PassOutcome,
 };
 use crate::descriptor_reads;
 use crate::mesh_descriptors::{DescriptorSpec, MeshDescriptorFacts};
@@ -110,23 +109,7 @@ impl RtSide<'_> {
         depth: Option<Handle>,
         steps: &[MeshStep],
     ) -> Answer<PassOutcome> {
-        let mut pass = rt::RenderPassDescriptor::default();
-        for (at, &target) in targets.iter().enumerate() {
-            let texture = self.held_texture(target)?.clone();
-            let attachment = (pass.color_attachments.get_mut(at))
-                .ok_or_else(|| Failure::named("NoSuchAttachment", format!("color {at}")))?;
-            attachment.texture = Some(texture);
-            attachment.load_action = rt::LoadAction::Clear;
-            attachment.clear_color = rt::ClearColor::new(0.0, 0.0, 0.0, 0.0);
-            attachment.store_action = rt::StoreAction::Store;
-        }
-        if let Some(depth) = depth {
-            let attachment = &mut pass.depth_attachment;
-            attachment.texture = Some(self.held_texture(depth)?.clone());
-            attachment.load_action = rt::LoadAction::Clear;
-            attachment.clear_depth = 1.0;
-            attachment.store_action = rt::StoreAction::Store;
-        }
+        let pass = self.mesh_targets(targets, depth)?;
         let queue = self.queue()?.clone();
         let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
         let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
@@ -159,18 +142,7 @@ impl RtSide<'_> {
                 _ => {}
             }
         }
-        let Some(word) = waited_for(&command_buffer, WAIT) else {
-            return Ok(PassOutcome {
-                refused,
-                status: Value::Nothing(Negative::NeverReturned),
-                error: None,
-            });
-        };
-        Ok(PassOutcome {
-            refused,
-            status: Value::unit_variant(word),
-            error: (command_buffer.error()).map(|error| Value::unit_variant(format!("{error:?}"))),
-        })
+        Ok(mesh_outcome(refused, &command_buffer))
     }
 
     /// A range setter of the object or the mesh stage: the runtime's setter of one slot, once a
@@ -226,6 +198,33 @@ impl RtSide<'_> {
             self.mesh_step(encoder, step)?;
         }
         Ok(())
+    }
+
+    /// The pass over `targets`, each cleared to zero and stored, and `depth`, cleared to 1 and
+    /// stored.
+    fn mesh_targets(
+        &self,
+        targets: &[Handle],
+        depth: Option<Handle>,
+    ) -> Answer<rt::RenderPassDescriptor> {
+        let mut pass = rt::RenderPassDescriptor::default();
+        for (at, &target) in targets.iter().enumerate() {
+            let texture = self.held_texture(target)?.clone();
+            let attachment = (pass.color_attachments.get_mut(at))
+                .ok_or_else(|| Failure::named("NoSuchAttachment", format!("color {at}")))?;
+            attachment.texture = Some(texture);
+            attachment.load_action = rt::LoadAction::Clear;
+            attachment.clear_color = rt::ClearColor::new(0.0, 0.0, 0.0, 0.0);
+            attachment.store_action = rt::StoreAction::Store;
+        }
+        if let Some(depth) = depth {
+            let attachment = &mut pass.depth_attachment;
+            attachment.texture = Some(self.held_texture(depth)?.clone());
+            attachment.load_action = rt::LoadAction::Clear;
+            attachment.clear_depth = 1.0;
+            attachment.store_action = rt::StoreAction::Store;
+        }
+        Ok(pass)
     }
 
     /// One step of a mesh pass on `encoder`.
@@ -430,24 +429,98 @@ impl RtSide<'_> {
     }
 
     /// [`crate::case::Side::mesh_command_buffer`]: the runtime's indirect command buffer of both
-    /// mesh draw kinds, each command setting its own state and buffers, which the runtime refuses
-    /// by its command types before it makes anything. Were one made, its commands could not be
-    /// encoded: the runtime encodes no command on the CPU.
+    /// mesh draw kinds, each command, which the CPU encodes, setting its own state and buffers.
     pub(super) fn mesh_commands(&mut self, commands: &[MeshCommand]) -> Answer<Handle> {
         let mut descriptor = rt::IndirectCommandBufferDescriptor::new();
         descriptor.command_types = rt::IndirectCommandType::DRAW_MESH_THREADGROUPS
             | rt::IndirectCommandType::DRAW_MESH_THREADS;
         descriptor.inherit_pipeline_state = false;
         descriptor.inherit_buffers = false;
+        descriptor.max_object_buffer_bind_count = 1;
+        descriptor.max_mesh_buffer_bind_count = 1;
         let count = u32::try_from(commands.len().max(1))
             .map_err(|_| Failure::named("TooManyCommands", format!("{}", commands.len())))?;
-        match self
-            .on
-            .device
-            .new_indirect_command_buffer(&descriptor, count)
-        {
-            Err(error) => Err(self.on.failure(&error)),
-            Ok(_) => Err(Failure::unavailable("indirectRenderCommandAtIndex:")),
+        let on = self.on;
+        let made = (on.device.new_indirect_command_buffer(&descriptor, count))
+            .map_err(|error| on.failure(&error))?;
+        for (at, command) in (0..).zip(commands) {
+            let encoded = made.indirect_render_command(at).map_err(of_rt)?;
+            let state =
+                (self.render_pipelines.get(command.pipeline.0 as usize)).ok_or_else(|| {
+                    Failure::named(
+                        "NoSuchHandle",
+                        format!("mesh pipeline {}", command.pipeline.0),
+                    )
+                })?;
+            encoded.set_render_pipeline_state(state).map_err(of_rt)?;
+            for &(buffer, index) in &command.object_buffers {
+                let buffer = Some(self.held(buffer)?);
+                encoded.set_object_buffer(buffer, 0, index).map_err(of_rt)?;
+            }
+            for &(buffer, index) in &command.mesh_buffers {
+                let buffer = Some(self.held(buffer)?);
+                encoded.set_mesh_buffer(buffer, 0, index).map_err(of_rt)?;
+            }
+            match command.draw {
+                CommandDraw::Threadgroups {
+                    groups,
+                    object,
+                    mesh,
+                } => encoded.draw_mesh_threadgroups(groups, object, mesh),
+                CommandDraw::Threads {
+                    threads,
+                    object,
+                    mesh,
+                } => encoded.draw_mesh_threads(threads, object, mesh),
+            }
+            .map_err(of_rt)?;
+            self.drawn.insert(command.pipeline.0 as usize);
         }
+        Ok(keep(&mut self.indirect_commands, made))
+    }
+
+    /// [`crate::case::Side::execute_mesh_commands`]: one render pass over `targets`, as
+    /// [`run_mesh_pass`](Self::run_mesh_pass)'s, that declares `used` read and written and
+    /// executes every command of `commands`. The runtime orders what a pass uses by the encoder,
+    /// whichever of its stages does.
+    pub(super) fn run_mesh_commands(
+        &mut self,
+        targets: &[Handle],
+        commands: Handle,
+        used: &[Handle],
+    ) -> Answer<PassOutcome> {
+        let pass = self.mesh_targets(targets, None)?;
+        let buffer = self.held_commands(commands)?.clone();
+        let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
+        let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
+        self.encoder_notes.extend(pass.precision_notes());
+        let usage = rt::ResourceUsage::READ | rt::ResourceUsage::WRITE;
+        let mut refused = Vec::with_capacity(used.len() + 2);
+        for &used in used {
+            let used = rt::Resource::Buffer(self.held(used)?);
+            refused.push(encoder.use_resource(used, usage).map_err(of_rt).err());
+        }
+        let executed = encoder.execute_commands_in_buffer(&buffer, 0..buffer.size());
+        refused.push(executed.map_err(of_rt).err());
+        encoder.end_encoding();
+        refused.push(command_buffer.commit().map_err(of_rt).err());
+        Ok(mesh_outcome(refused, &command_buffer))
+    }
+}
+
+/// What a mesh pass whose steps answered `refused` ended as, once `command_buffer`, committed,
+/// ended within [`WAIT`].
+fn mesh_outcome(refused: Vec<Option<Failure>>, command_buffer: &rt::CommandBuffer) -> PassOutcome {
+    match waited_for(command_buffer, WAIT) {
+        None => PassOutcome {
+            refused,
+            status: Value::Nothing(Negative::NeverReturned),
+            error: None,
+        },
+        Some(word) => PassOutcome {
+            refused,
+            status: Value::unit_variant(word),
+            error: (command_buffer.error()).map(|error| Value::unit_variant(format!("{error:?}"))),
+        },
     }
 }

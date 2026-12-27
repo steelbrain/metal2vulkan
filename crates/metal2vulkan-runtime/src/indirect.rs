@@ -1,11 +1,13 @@
 //! Metal's indirect command buffers (`MTLIndirectCommandBuffer`): of dispatches, whose execution is
-//! `crate::command_dispatch`'s, and of plain, indexed, patch or indexed patch draws, on
+//! `crate::command_dispatch`'s, of mesh draws, each command a draw of its own over its record
+//! (`crate::mesh_draw`), and of plain, indexed, patch or indexed patch draws, on
 //! `VK_EXT_device_generated_commands` ([`crate::dgc`]) where the device offers it, and as
 //! multi-draws over the same records where it does not ([`Form`]).
 //!
 //! A buffer is its records, in a Private block the runtime takes or one the consumer names
 //! ([`Device::new_indirect_command_buffer_in`]), laid out as `metal2vulkan`'s
-//! [`IndirectDrawLayout`] or, for dispatches, [`IndirectDispatchLayout`] names ([`Records`]): a
+//! [`IndirectDrawLayout`] or, for dispatches, [`IndirectDispatchLayout`] and for mesh draws,
+//! [`IndirectMeshLayout`] names ([`Records`]): a
 //! header, then one command a stride. A kernel's encoding writes
 //! them through the buffer's `gpuResourceID`, the header's device address, which the consumer's
 //! argument encoder writes into the `command_buffer` member; an execution
@@ -49,7 +51,9 @@ use std::sync::{Arc, Mutex, Weak};
 
 use ash::vk;
 use metal2vulkan::metal::{PrimitiveType, TessellationControlPointIndexType};
-use metal2vulkan::pipeline::{ExecutionCounts, IndirectDispatchLayout, IndirectDrawLayout};
+use metal2vulkan::pipeline::{
+    ExecutionCounts, IndirectDispatchLayout, IndirectDrawLayout, IndirectMeshLayout,
+};
 
 use crate::blit::{buffer_to_buffer, BufferChunks, Span};
 use crate::buffer::heap_buffer_size_and_align;
@@ -237,7 +241,9 @@ impl std::ops::BitOr for IndirectCommandType {
 /// `MTLIndirectCommandBufferDescriptor`, of the properties the runtime reads. Built: commands of
 /// any of [`IndirectCommandType::DRAW`], [`IndirectCommandType::DRAW_INDEXED`],
 /// [`IndirectCommandType::DRAW_PATCHES`] and [`IndirectCommandType::DRAW_INDEXED_PATCHES`], one or
-/// several, or of [`IndirectCommandType::CONCURRENT_DISPATCH`],
+/// several, of [`IndirectCommandType::DRAW_MESH_THREADGROUPS`],
+/// [`IndirectCommandType::DRAW_MESH_THREADS`] or both, or of
+/// [`IndirectCommandType::CONCURRENT_DISPATCH`],
 /// [`IndirectCommandType::CONCURRENT_DISPATCH_THREADS`] or both, that inherit the executing
 /// encoder's pipeline state or set their own, and its buffers or bind their own; every other answer
 /// is [`Gap::IndirectCommandBuffers`] at
@@ -269,6 +275,14 @@ pub struct IndirectCommandBufferDescriptor {
     /// `maxKernelThreadgroupMemoryBindCount`: the threadgroup memory indices below which a dispatch
     /// sets lengths. Metal's default is 31. No render command reads it.
     pub max_kernel_threadgroup_memory_bind_count: u32,
+    /// `maxObjectBufferBindCount`: the object buffer slots below which a mesh draw binds buffers, at
+    /// most 31. No other command reads it.
+    pub max_object_buffer_bind_count: u32,
+    /// `maxMeshBufferBindCount`, as `max_object_buffer_bind_count`.
+    pub max_mesh_buffer_bind_count: u32,
+    /// `maxObjectThreadgroupMemoryBindCount`: the threadgroup memory indices below which a mesh draw
+    /// sets lengths for its object function. No other command reads it.
+    pub max_object_threadgroup_memory_bind_count: u32,
     /// `supportDynamicAttributeStride`: whether a command may bind a vertex or a kernel buffer with
     /// a stride
     /// ([`IndirectRenderCommand::set_vertex_buffer_with_attribute_stride`](crate::IndirectRenderCommand::set_vertex_buffer_with_attribute_stride),
@@ -287,6 +301,9 @@ impl IndirectCommandBufferDescriptor {
             max_fragment_buffer_bind_count: 0,
             max_kernel_buffer_bind_count: 0,
             max_kernel_threadgroup_memory_bind_count: 31,
+            max_object_buffer_bind_count: 0,
+            max_mesh_buffer_bind_count: 0,
+            max_object_threadgroup_memory_bind_count: 0,
             support_dynamic_attribute_stride: false,
         }
     }
@@ -306,6 +323,8 @@ pub(crate) enum Records {
     Draws(IndirectDrawLayout),
     /// Dispatches.
     Dispatches(IndirectDispatchLayout),
+    /// Mesh draws.
+    Meshes(IndirectMeshLayout),
 }
 
 impl Records {
@@ -314,6 +333,7 @@ impl Records {
         match self {
             Records::Draws(layout) => layout.stride(),
             Records::Dispatches(layout) => layout.stride(),
+            Records::Meshes(layout) => layout.stride(),
         }
     }
 
@@ -322,6 +342,7 @@ impl Records {
         match self {
             Records::Draws(layout) => layout.command(command),
             Records::Dispatches(layout) => layout.command(command),
+            Records::Meshes(layout) => layout.command(command),
         }
     }
 
@@ -330,6 +351,7 @@ impl Records {
         match self {
             Records::Draws(layout) => layout.bytes(capacity),
             Records::Dispatches(layout) => layout.bytes(capacity),
+            Records::Meshes(layout) => layout.bytes(capacity),
         }
     }
 
@@ -339,6 +361,7 @@ impl Records {
         match self {
             Records::Draws(_) => IndirectDrawLayout::STRIP_BYTES,
             Records::Dispatches(_) => 0,
+            Records::Meshes(_) => IndirectMeshLayout::STRIP_BYTES,
         }
     }
 
@@ -347,7 +370,8 @@ impl Records {
     pub(crate) fn strips(self, capacity: u32, command: u32) -> u64 {
         match self {
             Records::Draws(layout) => layout.strips(capacity, command),
-            Records::Dispatches(layout) => layout.bytes(capacity),
+            Records::Dispatches(_) => self.bytes(capacity),
+            Records::Meshes(layout) => layout.strips(capacity, command),
         }
     }
 
@@ -356,6 +380,7 @@ impl Records {
         match self {
             Records::Draws(layout) => layout.header(capacity, nil, nil).to_vec(),
             Records::Dispatches(layout) => layout.header(capacity, nil).to_vec(),
+            Records::Meshes(layout) => layout.header(capacity, nil).to_vec(),
         }
     }
 
@@ -364,21 +389,26 @@ impl Records {
         match self {
             Records::Draws(layout) => layout.reset_command(address_word(nil), nil),
             Records::Dispatches(layout) => layout.reset_command(address_word(nil)),
+            Records::Meshes(layout) => layout.reset_command(address_word(nil)),
         }
     }
 
-    /// The buffer slots a command holds: the vertex and the fragment function's, or the kernel's
-    /// and 0.
+    /// The buffer slots a command holds: the vertex and the fragment function's, the kernel's
+    /// and 0, or the object and mesh functions' and the fragment function's.
     fn slots(self) -> [u32; 2] {
         match self {
             Records::Draws(layout) => [layout.vertex_slots(), layout.fragment_slots()],
             Records::Dispatches(layout) => [layout.slots(), 0],
+            Records::Meshes(layout) => {
+                let [object, mesh, fragment] = layout.slots();
+                [object + mesh, fragment]
+            }
         }
     }
 }
 
-/// `MTLIndirectCommandBuffer`: a buffer of plain, indexed, patch or indexed patch draw commands, or
-/// of dispatches, the handle of its records. Clones are the same buffer. Its records live while a
+/// `MTLIndirectCommandBuffer`: a buffer of plain, indexed, patch or indexed patch draw commands, of
+/// mesh draws or of dispatches, the handle of its records. Clones are the same buffer. Its records live while a
 /// handle, or a command buffer that uses it, holds them.
 #[derive(Clone)]
 pub struct IndirectCommandBuffer {
@@ -392,15 +422,14 @@ struct IcbInner {
     offset: u64,
     /// The device's zeros, which a nil buffer's address names.
     nil: u64,
-    /// How an execution reads its draws; of a buffer of dispatches, the layout of commands without a
-    /// slot, which nothing reads.
-    commands: Commands,
-    /// How the records of its dispatches lie; none of a buffer of draws.
-    dispatches: Option<IndirectDispatchLayout>,
-    /// The kinds of draw its commands may make; none of a buffer of dispatches.
+    /// How its records lie.
+    layout: Records,
+    /// `inheritBuffers`.
+    inherits_buffers: bool,
+    /// The kinds of draw its commands may make; none of a buffer of dispatches or of mesh draws.
     draws: CommandDraws,
     capacity: u32,
-    /// `maxKernelThreadgroupMemoryBindCount`.
+    /// `maxKernelThreadgroupMemoryBindCount`, of mesh draws `maxObjectThreadgroupMemoryBindCount`.
     threadgroup_slots: u32,
     /// What the CPU set of the commands that their records do not hold (`crate::command_states`).
     states: CommandStates,
@@ -507,7 +536,7 @@ const _: () = {
 };
 
 impl CommandDraws {
-    /// Those of a buffer of dispatches: none.
+    /// Those of a buffer of dispatches or of mesh draws: none.
     const NONE: CommandDraws = CommandDraws(0);
 
     /// Metal's draw types, in the order of their bits.
@@ -717,29 +746,27 @@ impl IndirectCommandBuffer {
 
     /// Its records' layout.
     pub(crate) fn layout(&self) -> Records {
-        match self.inner.dispatches {
-            None => Records::Draws(self.inner.commands.layout),
-            Some(layout) => Records::Dispatches(layout),
-        }
+        self.inner.layout
     }
 
     /// `inheritBuffers`.
     pub(crate) fn inherits_buffers(&self) -> bool {
-        self.inner.commands.inherits_buffers
+        self.inner.inherits_buffers
     }
 
-    /// The threadgroup memory indices of a dispatch (`maxKernelThreadgroupMemoryBindCount`).
+    /// The threadgroup memory indices of a dispatch (`maxKernelThreadgroupMemoryBindCount`), or of a
+    /// mesh draw's object function (`maxObjectThreadgroupMemoryBindCount`).
     pub(crate) fn threadgroup_slots(&self) -> u32 {
         self.inner.threadgroup_slots
     }
 
-    /// Checks that its commands are draws.
+    /// The layout of its records, of draws of primitives or patches.
     ///
-    /// Err: [`Refusal::CommandKind`].
-    pub(crate) fn check_draws(&self) -> Result<(), Error> {
-        match self.inner.dispatches {
-            None => Ok(()),
-            Some(_) => Err(Error::Refused(Refusal::CommandKind)),
+    /// Err: [`Refusal::CommandKind`] for a buffer of dispatches or of mesh draws.
+    pub(crate) fn check_draws(&self) -> Result<IndirectDrawLayout, Error> {
+        match self.inner.layout {
+            Records::Draws(layout) => Ok(layout),
+            _ => Err(Error::Refused(Refusal::CommandKind)),
         }
     }
 
@@ -747,13 +774,30 @@ impl IndirectCommandBuffer {
     ///
     /// Err: [`Refusal::CommandKind`] for a buffer of draws.
     pub(crate) fn dispatches(&self) -> Result<IndirectDispatchLayout, Error> {
-        (self.inner.dispatches).ok_or(Error::Refused(Refusal::CommandKind))
+        match self.inner.layout {
+            Records::Dispatches(layout) => Ok(layout),
+            _ => Err(Error::Refused(Refusal::CommandKind)),
+        }
     }
 
-    /// How an execution reads its commands, which are draws ([`check_draws`](Self::check_draws)).
+    /// The layout of its records, of mesh draws.
+    ///
+    /// Err: [`Refusal::CommandKind`] for a buffer of dispatches or of other draws.
+    pub(crate) fn meshes(&self) -> Result<IndirectMeshLayout, Error> {
+        match self.inner.layout {
+            Records::Meshes(layout) => Ok(layout),
+            _ => Err(Error::Refused(Refusal::CommandKind)),
+        }
+    }
+
+    /// How an execution reads its commands, which are draws of primitives or patches
+    /// ([`check_draws`](Self::check_draws)).
     pub(crate) fn commands(&self) -> Commands {
-        debug_assert!(self.check_draws().is_ok(), "a buffer of dispatches");
-        self.inner.commands
+        let layout = self.check_draws().expect("a buffer of draws");
+        Commands {
+            layout,
+            inherits_buffers: self.inner.inherits_buffers,
+        }
     }
 
     /// The kinds of draw its commands may make.
@@ -1934,7 +1978,7 @@ pub(crate) fn command_copy(
     }
     let layout = source.layout();
     let into = destination.layout();
-    if matches!(layout, Records::Draws(_)) != matches!(into, Records::Draws(_)) {
+    if std::mem::discriminant(&layout) != std::mem::discriminant(&into) {
         return Err(Error::Refused(Refusal::CommandKind));
     }
     if layout != into {
@@ -1982,8 +2026,8 @@ impl Template {
 
 impl Device {
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:`: a buffer of
-    /// `max_command_count` plain, indexed, patch or indexed patch draw commands, or of dispatches,
-    /// of the kinds the descriptor's types name, one or several, its records in a Private block the
+    /// `max_command_count` plain, indexed, patch or indexed patch draw commands, of mesh draws, or of
+    /// dispatches, of the kinds the descriptor's types name, one or several, its records in a Private block the
     /// runtime takes (the options' storage mode is not read: what the CPU encodes goes through an
     /// upload, [`IndirectRenderCommand`](crate::IndirectRenderCommand),
     /// [`IndirectComputeCommand`](crate::IndirectComputeCommand)). Its commands are reset, each
@@ -1993,11 +2037,13 @@ impl Device {
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device
     /// with neither form of them, [`IndirectCommandsKind::CommandTypes`] for no type, a type past
-    /// the four draws' and the two dispatches' (mesh draws), and draws beside dispatches,
+    /// Metal's, and dispatches beside commands of another kind,
+    /// [`IndirectCommandsKind::DrawsAndMeshDraws`] for draws beside mesh draws,
+    /// [`IndirectCommandsKind::MeshStages`] for mesh draws on a device without the mesh stages,
     /// [`IndirectCommandsKind::TessellationStages`] for patch draws alone on a device whose
     /// executions do not run the tessellation stages (a buffer of other draws too is refused at an
-    /// execution of patches), [`IndirectCommandsKind::BindCount`] for more than 31 vertex, fragment
-    /// or kernel buffers, [`IndirectCommandsKind::Capacity`] for draws on a device that runs
+    /// execution of patches), [`IndirectCommandsKind::BindCount`] for more than 31 vertex, fragment,
+    /// kernel, object or mesh buffers, [`IndirectCommandsKind::Capacity`] for draws on a device that runs
     /// generated commands, of a count past its `maxIndirectSequenceCount`;
     /// [`Error::Quiesced`]; what taking the records' block returns; [`Error::Vulkan`] where the
     /// upload's command buffer cannot be made.
@@ -2162,8 +2208,27 @@ fn commands_of(
         };
         return Ok((CommandDraws::NONE, Records::Dispatches(layout)));
     }
+    let meshes =
+        IndirectCommandType::DRAW_MESH_THREADGROUPS | IndirectCommandType::DRAW_MESH_THREADS;
+    if types.bits() != 0 && types.bits() & !meshes.bits() == 0 {
+        if core.mesh.is_none() {
+            return refuse(IndirectCommandsKind::MeshStages);
+        }
+        let Some(layout) = IndirectMeshLayout::new([
+            descriptor.max_object_buffer_bind_count,
+            descriptor.max_mesh_buffer_bind_count,
+            descriptor.max_fragment_buffer_bind_count,
+        ]) else {
+            return refuse(IndirectCommandsKind::BindCount);
+        };
+        return Ok((CommandDraws::NONE, Records::Meshes(layout)));
+    }
     let Some(draws) = CommandDraws::of(types) else {
-        return refuse(IndirectCommandsKind::CommandTypes { types });
+        let others = IndirectCommandType::from_bits(types.bits() & !meshes.bits());
+        return refuse(match CommandDraws::of(others) {
+            Some(_) => IndirectCommandsKind::DrawsAndMeshDraws,
+            None => IndirectCommandsKind::CommandTypes { types },
+        });
     };
     // A buffer whose every kind draws patches: no execution on the device draws it. One that
     // holds plain or indexed draws too is refused at an execution of patches.
@@ -2217,7 +2282,7 @@ fn indirect_command_buffer(
     )
 }
 
-/// The buffer of `capacity` commands of `descriptor`, of the kinds `draws` or dispatches, whose
+/// The buffer of `capacity` commands of `descriptor`, of the kinds `draws` or of none of them, whose
 /// records of `layout` lie at `offset` of `records`, a Private block that
 /// holds them there: its header and reset commands are written in the next commit's upload.
 ///
@@ -2234,13 +2299,16 @@ fn command_buffer(
     let zeros = indirect.zeros(core)?.memory.address;
     let header = layout.header(capacity, zeros);
     let inherits = descriptor.inherit_pipeline_state;
-    let (draws_layout, dispatches, states) = match layout {
-        Records::Draws(layout) => (layout, None, CommandStates::new(capacity, inherits)),
-        Records::Dispatches(layout) => {
-            let states = CommandStates::of_dispatches(capacity, layout.slots(), inherits);
-            let none = IndirectDrawLayout::new(0, 0).expect("a layout of no slots");
-            (none, Some(layout), states)
-        }
+    let (states, threadgroup_slots) = match layout {
+        Records::Draws(_) => (CommandStates::new(capacity, inherits), 0),
+        Records::Dispatches(layout) => (
+            CommandStates::of_dispatches(capacity, layout.slots(), inherits),
+            descriptor.max_kernel_threadgroup_memory_bind_count,
+        ),
+        Records::Meshes(_) => (
+            CommandStates::of_meshes(capacity, inherits),
+            descriptor.max_object_threadgroup_memory_bind_count,
+        ),
     };
     core.counters.rise(Gauge::IndirectCommandBuffers);
     if states.kept_of_draws() {
@@ -2252,14 +2320,11 @@ fn command_buffer(
             records,
             offset,
             nil: zeros,
-            commands: Commands {
-                layout: draws_layout,
-                inherits_buffers: descriptor.inherit_buffers,
-            },
-            dispatches,
+            layout,
+            inherits_buffers: descriptor.inherit_buffers,
             draws,
             capacity,
-            threadgroup_slots: descriptor.max_kernel_threadgroup_memory_bind_count,
+            threadgroup_slots,
             states,
             strides: descriptor.support_dynamic_attribute_stride,
         }),

@@ -190,7 +190,7 @@ struct Pass<'a> {
 }
 
 /// Where the range kernel writes the counts of a run's commands.
-struct HeldCounts {
+pub(crate) struct HeldCounts {
     /// Its parameter blocks, each of [`each`](Self::each) commands but the last.
     blocks: Vec<Placed>,
     each: u32,
@@ -205,8 +205,50 @@ impl HeldCounts {
         groups.min(CHUNKS as u32)
     }
 
+    /// The range kernel's parameter blocks over `commands`, records of `stride` bytes of which command
+    /// `i`'s counts lie at the device address `from` gives it, of any size or of that of `only`, and
+    /// over the range at device address `range`, written into `building`'s ring: each block's address
+    /// and its workgroups go to `dispatches`.
+    ///
+    /// Err: [`Error::Vulkan`] where the ring takes no memory.
+    pub(crate) fn new(
+        building: &mut Building,
+        (commands, only): (&Range<u32>, Option<u32>),
+        (stride, from): (u32, impl Fn(u32) -> u64),
+        range: u64,
+        dispatches: &mut Vec<(u64, u32)>,
+    ) -> Result<HeldCounts, Error> {
+        let each = HeldCounts::each(building.device.core().limits.max_group_count[0]);
+        let mut blocks = Vec::new();
+        for first in commands.clone().step_by(each as usize) {
+            let count = (commands.end - first).min(each);
+            let bytes = RangeDispatches::COUNTS_AT + RangeDispatches::COUNTS_BYTES * count;
+            let mut block = vec![0; bytes as usize];
+            let from = from(first);
+            let words = [
+                (RangeDispatches::RANGE_AT, range as u32),
+                (RangeDispatches::RANGE_AT + 4, (range >> 32) as u32),
+                (RangeDispatches::FROM_AT, from as u32),
+                (RangeDispatches::FROM_AT + 4, (from >> 32) as u32),
+                (RangeDispatches::STRIDE_AT, stride),
+                (RangeDispatches::FIRST_AT, first),
+                (
+                    RangeDispatches::SIZE_AT,
+                    only.unwrap_or(RangeDispatches::ANY_SIZE),
+                ),
+            ];
+            for (at, word) in words {
+                block[at as usize..][..4].copy_from_slice(&word.to_le_bytes());
+            }
+            let placed = building.write_ring_placed(&block)?;
+            dispatches.push((placed.address, count));
+            blocks.push(placed);
+        }
+        Ok(HeldCounts { blocks, each })
+    }
+
     /// The counts of the run's command `at`.
-    fn of(&self, at: u32) -> Placed {
+    pub(crate) fn of(&self, at: u32) -> Placed {
         let within = RangeDispatches::COUNTS_BYTES * (at % self.each);
         let block = &self.blocks[(at / self.each) as usize];
         block.past(u64::from(RangeDispatches::COUNTS_AT + within))
@@ -530,7 +572,6 @@ impl ComputeCommandEncoder {
         }
         let core = std::sync::Arc::clone(buffer.core());
         let pipeline = core.own.pipeline(&core, OwnKernel::RangeDispatches)?;
-        let each = HeldCounts::each(core.limits.max_group_count[0]);
         let building = self.building();
         let range = match held {
             Some((buffer, offset)) => BufferObject::gpu_address(buffer).wrapping_add(offset),
@@ -548,35 +589,14 @@ impl ComputeCommandEncoder {
                 counts.push(None);
                 continue;
             }
-            let commands = &pass.run.commands;
-            let mut blocks = Vec::new();
-            for first in commands.clone().step_by(each as usize) {
-                let count = (commands.end - first).min(each);
-                let bytes = RangeDispatches::COUNTS_AT + RangeDispatches::COUNTS_BYTES * count;
-                let mut block = vec![0; bytes as usize];
-                let from = buffer.gpu_resource_id()
-                    + layout.command(first)
-                    + u64::from(layout.counts(pass.tiles));
-                let words = [
-                    (RangeDispatches::RANGE_AT, range as u32),
-                    (RangeDispatches::RANGE_AT + 4, (range >> 32) as u32),
-                    (RangeDispatches::FROM_AT, from as u32),
-                    (RangeDispatches::FROM_AT + 4, (from >> 32) as u32),
-                    (RangeDispatches::STRIDE_AT, layout.stride()),
-                    (RangeDispatches::FIRST_AT, first),
-                    (
-                        RangeDispatches::SIZE_AT,
-                        pass.only.unwrap_or(RangeDispatches::ANY_SIZE),
-                    ),
-                ];
-                for (at, word) in words {
-                    block[at as usize..][..4].copy_from_slice(&word.to_le_bytes());
-                }
-                let placed = building.write_ring_placed(&block)?;
-                dispatches.push((placed.address, count));
-                blocks.push(placed);
-            }
-            counts.push(Some(HeldCounts { blocks, each }));
+            let from = |command| {
+                let counts = u64::from(layout.counts(pass.tiles));
+                buffer.gpu_resource_id() + layout.command(command) + counts
+            };
+            let commands = (&pass.run.commands, pass.only);
+            let records = (layout.stride(), from);
+            let held = HeldCounts::new(building, commands, records, range, &mut dispatches)?;
+            counts.push(Some(held));
         }
         if let Some((range_buffer, _)) = held {
             building.keep(range_buffer);

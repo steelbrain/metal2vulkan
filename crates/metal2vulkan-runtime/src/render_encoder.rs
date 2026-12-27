@@ -128,8 +128,8 @@ use metal2vulkan::metal::{
     TessellationControlPointIndexType, TriangleFillMode, Winding,
 };
 use metal2vulkan::pipeline::{
-    in_place_word, ConvertedPlanes, OwnKernel, PrecisionNote, Stage, XrSrgbState, YCbCrDraw,
-    YCbCrStoreBlock, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
+    in_place_word, ConvertedPlanes, IndirectMeshLayout, OwnKernel, PrecisionNote, Stage,
+    XrSrgbState, YCbCrDraw, YCbCrStoreBlock, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
 };
 use std::cell::OnceCell;
 use std::ops::Range;
@@ -997,7 +997,7 @@ unsafe fn launch(
                     false => device.cmd_draw_indirect(command, reached, at, 1, stride),
                 }
             }
-            Call::Commands { .. } | Call::Mesh(..) => {}
+            Call::Commands { .. } | Call::Mesh(..) | Call::MeshCommand(_) => {}
         }
     }
 }
@@ -1138,6 +1138,8 @@ enum Call<'a> {
     /// A mesh draw of a mesh render pipeline state (`crate::mesh_draw`), with an indirect draw's
     /// arguments, Metal's `MTLDispatchThreadgroupsIndirectArguments`, at an offset into a buffer.
     Mesh(MeshCall, Option<(&'a Buffer, u64)>),
+    /// One command of an indirect command buffer of mesh draws.
+    MeshCommand(&'a MeshCommand<'a>),
 }
 
 /// One command of a run whose commands read a colour that the device does not order among them, so
@@ -1236,6 +1238,8 @@ impl<'a> Call<'a> {
     /// in a buffer, an execution of an indirect command buffer's commands and a mesh draw, and for a
     /// draw of patches in more than one instance: KosmicKrisp (Mesa 26.3.1) runs patches of an
     /// indirect one's later instances on an earlier one's control points, and a direct one right.
+    // Inlined: as `taken_pipeline`.
+    #[inline(always)]
     fn stated(self, [instances, base]: [u32; 2]) -> Option<Stated> {
         match self {
             Call::Direct {
@@ -1255,7 +1259,8 @@ impl<'a> Call<'a> {
             Call::Patches { .. }
             | Call::Indirect { .. }
             | Call::Commands { .. }
-            | Call::Mesh(..) => None,
+            | Call::Mesh(..)
+            | Call::MeshCommand(_) => None,
         }
     }
 }
@@ -6050,7 +6055,7 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let compiled = &state.inner.compiled;
-        let mesh = !PLAIN && matches!(call, Call::Mesh(..));
+        let mesh = !PLAIN && matches!(call, Call::Mesh(..) | Call::MeshCommand(_));
         if compiled.mesh.is_some() != mesh {
             return Err(Error::Refused(Refusal::MeshDraw));
         }
@@ -6082,7 +6087,11 @@ impl RenderCommandEncoder {
         }
         // And their own buffers, unless the buffer's commands inherit the encoder's.
         let binds = !PLAIN
-            && matches!(call, Call::Commands { buffer, .. } if !buffer.commands().inherits_buffers);
+            && match call {
+                Call::Commands { buffer, .. } => !buffer.inherits_buffers(),
+                Call::MeshCommand(command) => !command.buffer.inherits_buffers(),
+                _ => false,
+            };
         if patches && !executes && self.factors.is_none() {
             return Err(Error::Refused(Refusal::NoTessellationFactorBuffer));
         }
@@ -6110,9 +6119,11 @@ impl RenderCommandEncoder {
         // draw's count is the GPU's, so its indices are checked to start inside the buffer: one
         // index there.
         let indexed = match call {
-            Call::Direct { .. } | Call::Patches { .. } | Call::Commands { .. } | Call::Mesh(..) => {
-                None
-            }
+            Call::Direct { .. }
+            | Call::Patches { .. }
+            | Call::Commands { .. }
+            | Call::Mesh(..)
+            | Call::MeshCommand(_) => None,
             Call::Indexed {
                 index_count,
                 indices,
@@ -6272,6 +6283,7 @@ impl RenderCommandEncoder {
             Call::Indirect { .. } => None,
             Call::Commands { sequences, .. } => Some(sequences),
             Call::Mesh(call, _) => Some(u32::from(!call.empty)),
+            Call::MeshCommand(_) => Some(1),
         };
         let [instance_count, base_instance] = instances.unwrap_or([1, 0]);
         if count == Some(0) || instance_count == 0 {
@@ -6381,7 +6393,8 @@ impl RenderCommandEncoder {
             }
             _ => (None, 0),
         };
-        let commands = execution.is_some();
+        let of_meshes = !PLAIN && matches!(call, Call::MeshCommand(_));
+        let commands = execution.is_some() || of_meshes;
         // A command drawn apart writes and reads what its state does, as a direct draw.
         let several = commands && made.is_some();
         // What a draw reaches that each draw looks at again: an attachment of its pass through a
@@ -6970,7 +6983,14 @@ impl RenderCommandEncoder {
                             (Launch::Pieces { .. }, None) => {}
                         }
                     }
-                    Call::Commands { .. } | Call::Mesh(..) => {}
+                    Call::MeshCommand(of) if !PLAIN => {
+                        let tasks = (core.mesh.as_ref())
+                            .expect("a buffer of mesh draws is made only on a device with them");
+                        let (records, at) = of.counts();
+                        let stride = mesh_draw::RECORD;
+                        tasks.cmd_draw_mesh_tasks_indirect(command, records, at, 1, stride)
+                    }
+                    Call::Commands { .. } | Call::Mesh(..) | Call::MeshCommand(_) => {}
                     _ => launch(
                         device,
                         command,
@@ -7678,6 +7698,9 @@ impl RenderCommandEncoder {
         range: std::ops::Range<u32>,
     ) -> Result<(), Error> {
         buffer.check_range(self.building().device.core(), &range)?;
+        if let Ok(layout) = buffer.meshes() {
+            return self.execute_meshes((buffer, layout), range, None);
+        }
         buffer.check_draws()?;
         buffer.states().drawn_alike(&range)?;
         let sequences = range.end - range.start;
@@ -7811,7 +7834,10 @@ impl RenderCommandEncoder {
         if !buffer.is_of(device) || !range_buffer.is_of(device) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        buffer.check_draws()?;
+        let meshes = buffer.meshes().ok();
+        if meshes.is_none() {
+            buffer.check_draws()?;
+        }
         if offset % 4 != 0
             || offset
                 .checked_add(8)
@@ -7823,6 +7849,10 @@ impl RenderCommandEncoder {
         if buffer.size() == 0 {
             self.count_execution(0);
             return Ok(());
+        }
+        if let Some(layout) = meshes {
+            let every = 0..buffer.size();
+            return self.execute_meshes((buffer, layout), every, Some((range_buffer, offset)));
         }
         let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
         buffer.states().drawn_alike(&(0..buffer.size()))?;
@@ -8194,6 +8224,29 @@ impl RenderCommandEncoder {
             let placed = self.building().write_ring_placed(&bytes)?;
             *counts = Some(PartCounts::new(placed, each));
         }
+        let dispatches = (runs.iter())
+            .filter_map(|(commands, part, counts)| Some((parts(commands, *part), (*counts)?)))
+            .flat_map(|(parts, at)| {
+                (0..parts).step_by(each as usize).map(move |first| {
+                    let block: u64 = at.block_of(first);
+                    (block, (parts - first).min(each))
+                })
+            });
+        let dispatches: Vec<_> = dispatches.collect();
+        self.counts_ahead(pipeline, &dispatches)
+    }
+
+    /// Ends the rendering, runs the compute `pipeline`, a kernel of the device's own that writes the
+    /// counts of the commands an execution draws, over each of `dispatches`, its parameter block's
+    /// address in the ring and its workgroups, records one global barrier and begins the rendering
+    /// again, loading what it stored.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    fn counts_ahead(
+        &mut self,
+        pipeline: vk::Pipeline,
+        dispatches: &[(u64, u32)],
+    ) -> Result<(), Error> {
         // The commands fetch what the draws before them left of a colour, which the first of them
         // would find by `drew`: what a shadow holds of it is out of date from here.
         if self.drew {
@@ -8209,26 +8262,19 @@ impl RenderCommandEncoder {
         self.flush_away();
         self.interrupt(false, |building, core, _| {
             let command = building.ordered_command()?;
-            for (commands, part, counts) in runs.iter() {
-                let Some(at) = counts else {
-                    continue;
-                };
-                let parts = parts(commands, *part);
+            for &(block, groups) in dispatches {
                 // SAFETY: the command buffer is the current segment's and records outside any
                 // rendering; the pipeline is the device's, of its layout, the kernel's push field
                 // lies in the layout's one push range, of `PUSH_STAGES`, and its block in the
                 // ring, which the command buffer keeps until it retires.
                 unsafe {
                     building.bind_compute(core, command, pipeline);
-                    for first in (0..parts).step_by(each as usize) {
-                        let push = at.block_of(first).to_le_bytes();
-                        if building.push_needed(&push) {
-                            let (layout, stages) = (core.layout, PUSH_STAGES);
-                            (core.device).cmd_push_constants(command, layout, stages, 0, &push);
-                        }
-                        let groups = (parts - first).min(each);
-                        core.device.cmd_dispatch(command, groups, 1, 1);
+                    let push = block.to_le_bytes();
+                    if building.push_needed(&push) {
+                        let (layout, stages) = (core.layout, PUSH_STAGES);
+                        (core.device).cmd_push_constants(command, layout, stages, 0, &push);
                     }
+                    core.device.cmd_dispatch(command, groups, 1, 1);
                 }
             }
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);
@@ -10400,6 +10446,9 @@ fn planes_stored(building: &mut Building, t: &Target, y: &YCbCrTarget, whole: bo
 #[cfg(m2v_draws_checked)]
 pub(crate) mod checked;
 mod pass_cut;
+
+mod mesh_commands;
+use mesh_commands::MeshCommand;
 pub use pass_cut::{KeptWhole, PassCut};
 
 #[cfg(test)]
@@ -10916,12 +10965,17 @@ fn call_push(
             commands_push(places, draws, (buffer, first, indexed), range);
         }
         Call::Mesh(call, arguments) => {
+            // A state made for indirect command buffers reads a command's record, of this draw.
+            if draws.records {
+                return mesh_record(building, places, draws, (&call, arguments));
+            }
             let counts = match arguments {
                 Some((buffer, offset)) => buffer.gpu_address().wrapping_add(offset),
                 None => building.write_ring(&mesh_draw::count_bytes(call.counts))?,
             };
-            mesh_push(places, draws, &call.regions, counts);
+            mesh_push::<false>(places, draws, &call.regions, (counts, 0));
         }
+        Call::MeshCommand(command) => command.push(places, draws),
         _ if draws.patch_records => {
             let record = building.write_ring(&direct_record(patches))?;
             let (push, blocks) = places;
@@ -10937,6 +10991,34 @@ fn call_push(
         }
         _ => {}
     }
+    Ok(())
+}
+
+/// Patches `push` and `blocks`, as [`fill_push`] filled them for `draws`, for a mesh draw of the
+/// encoder's own with a state made for indirect command buffers, whose functions read their regions
+/// where a command's record holds them: one of the draw's own, in `building`'s ring, its counts
+/// behind its regions.
+///
+/// Err: as [`Building::write_ring`].
+// Apart: a mesh draw of another state pays nothing for it.
+#[inline(never)]
+fn mesh_record(
+    building: &mut Building,
+    places: (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
+    draws: &Draws,
+    (call, arguments): (&MeshCall, Option<(&Buffer, u64)>),
+) -> Result<(), Error> {
+    const REGIONS: usize = IndirectMeshLayout::REGION_BYTES as usize;
+    let mut bytes = [0; REGIONS + mesh_draw::RECORD as usize];
+    let (regions, counts) = bytes.split_at_mut(REGIONS);
+    regions.copy_from_slice(&IndirectMeshLayout::region_bytes(call.regions));
+    counts.copy_from_slice(&mesh_draw::count_bytes(call.counts));
+    let record = building.write_ring(&bytes)?;
+    let counts = match arguments {
+        Some((buffer, offset)) => buffer.gpu_address().wrapping_add(offset),
+        None => record + REGIONS as u64,
+    };
+    mesh_push::<true>(places, draws, &call.regions, (counts, record));
     Ok(())
 }
 
@@ -10990,13 +11072,13 @@ fn commands_push(
 
 /// Writes a mesh draw's regions and group counts into `push` and `blocks`, as [`fill_push`]
 /// filled them for `draws`: each `DispatchRegion` its stage's region of `regions` (the object's,
-/// then the mesh's, `crate::mesh_draw`), and each `GroupCountsAddress` the counts' address
-/// `counts`.
-fn mesh_push(
+/// then the mesh's, `crate::mesh_draw`), each `GroupCountsAddress` the counts' address
+/// `counts`, and, of a draw with a `RECORD`, each `IndirectRecords` its address `record`.
+fn mesh_push<const RECORD: bool>(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
     draws: &Draws,
     regions: &[[u8; 32]; 2],
-    counts: u64,
+    (counts, record): (u64, u64),
 ) {
     for &(place, table, value) in &draws.fields {
         let (bytes, at) = match place {
@@ -11009,6 +11091,9 @@ fn mesh_push(
                 bytes[at..at + 32].copy_from_slice(region);
             }
             FieldValue::GroupCounts => bytes[at..at + 8].copy_from_slice(&counts.to_le_bytes()),
+            FieldValue::IndirectRecords if RECORD => {
+                bytes[at..at + 8].copy_from_slice(&record.to_le_bytes());
+            }
             _ => {}
         }
     }

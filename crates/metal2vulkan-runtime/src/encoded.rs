@@ -19,18 +19,19 @@ use metal2vulkan::metal::{IndexType, PrimitiveType};
 use metal2vulkan::pipeline::IndirectDrawLayout;
 
 use crate::buffer::{Buffer, BufferObject};
-use crate::command_states::{strips, Primitives, StripIndices};
+use crate::command_states::{set_length, strips, Meshed, Primitives, StripIndices};
 use crate::device::{lock, Core};
-use crate::encoder::attribute_stride;
+use crate::encoder::{attribute_stride, BUFFER_SLOTS};
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
-use crate::indirect::{IndirectCommandBuffer, WeakCommands};
+use crate::indirect::{IndirectCommandBuffer, Records, WeakCommands};
+use crate::mesh_draw::{command_draw, launch, Launch, MeshGrid};
 use crate::pipeline::address_word;
 use crate::render::RenderPipelineState;
 use crate::render_encoder::{IndexBuffer, PatchIndexBuffers};
 use crate::submit::Held;
 
-/// The words the largest command holds, its strips' among them (`IndirectDrawLayout::strips`).
-const WORDS: usize = 174;
+/// The words the largest command holds, a mesh draw (`IndirectMeshLayout::stride`).
+const WORDS: usize = 220;
 
 /// The most bytes one `vkCmdUpdateBuffer` takes.
 const UPDATE_BYTES: usize = 65_536;
@@ -278,7 +279,9 @@ impl IndirectCommandBuffer {
     /// Err: [`Refusal::CommandKind`] for a buffer of dispatches; [`Refusal::CommandRange`] for an
     /// index past the buffer's commands.
     pub fn indirect_render_command(&self, index: u32) -> Result<IndirectRenderCommand, Error> {
-        self.check_draws()?;
+        if self.dispatches().is_ok() {
+            return Err(Error::Refused(Refusal::CommandKind));
+        }
         if index >= self.size() {
             return Err(Error::Refused(Refusal::CommandRange));
         }
@@ -325,7 +328,9 @@ impl IndirectCommandBuffer {
 /// a command buffer in flight executes are the program's to leave alone.
 ///
 /// Metal's setters of render states (`setDepthStencilState:` and the others) have no counterpart:
-/// a command draws with the executing encoder's.
+/// a command draws with the executing encoder's. A command of a buffer of mesh draws takes a mesh
+/// draw's calls and [`set_fragment_buffer`](Self::set_fragment_buffer), and one of another the rest:
+/// a call of the other kind is [`Refusal::CommandKind`].
 #[derive(Clone)]
 pub struct IndirectRenderCommand {
     buffer: IndirectCommandBuffer,
@@ -369,9 +374,11 @@ impl IndirectRenderCommand {
         encoded.write(&self.buffer, self.index..self.index + 1, fields);
     }
 
-    /// Its record's layout.
-    fn layout(&self) -> IndirectDrawLayout {
-        self.buffer.commands().layout
+    /// Its record's layout, of a draw of primitives or patches.
+    ///
+    /// Err: [`Refusal::CommandKind`] for a command of a buffer of mesh draws.
+    fn layout(&self) -> Result<IndirectDrawLayout, Error> {
+        self.buffer.check_draws()
     }
 
     /// The device address `offset` bytes into `buffer`.
@@ -397,8 +404,8 @@ impl IndirectRenderCommand {
         Ok(address)
     }
 
-    /// Writes `buffer` at the word `at` of a slot, one of `count` a command holds, or the nil
-    /// buffer.
+    /// Writes `buffer`, or the nil buffer, at the word `at` gives slot `index`, one of `count` a
+    /// command holds of its function.
     ///
     /// Err: [`Refusal::OtherDevice`], [`Refusal::BufferIndex`].
     fn set_buffer(
@@ -406,7 +413,7 @@ impl IndirectRenderCommand {
         buffer: Option<&Buffer>,
         offset: u64,
         (index, count): (u32, u32),
-        at: fn(IndirectDrawLayout, u32) -> u32,
+        at: impl Fn(u32) -> u32,
     ) -> Result<(), Error> {
         if index >= count {
             return Err(Error::Refused(Refusal::BufferIndex { index }));
@@ -416,7 +423,7 @@ impl IndirectRenderCommand {
             None => self.buffer.nil(),
         };
         let word = address_word(address).to_le_bytes();
-        self.write(&[(at(self.layout(), index), &word)]);
+        self.write(&[(at(index), &word)]);
         Ok(())
     }
 
@@ -430,7 +437,8 @@ impl IndirectRenderCommand {
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's state;
     /// [`Refusal::InheritedPipelineState`] for a buffer whose commands inherit the encoder's;
-    /// [`Refusal::MeshDraw`] for a mesh render pipeline state; [`Gap::IndirectCommandBuffers`] of
+    /// [`Refusal::MeshDraw`] for a mesh render pipeline state on a command that is no mesh draw, and
+    /// for a state of a vertex function on one that is; [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::UnflaggedState`] for a state made without
     /// `supportIndirectCommandBuffers`, and of [`IndirectCommandsKind::StateAfterExecution`] for
     /// another state than the command has while such a command buffer reads it.
@@ -443,10 +451,15 @@ impl IndirectRenderCommand {
             return Err(Error::Refused(Refusal::InheritedPipelineState));
         }
         let compiled = &state.inner.compiled;
-        if compiled.mesh.is_some() {
+        let meshes = self.buffer.meshes().is_ok();
+        if compiled.mesh.is_some() != meshes {
             return Err(Error::Refused(Refusal::MeshDraw));
         }
-        if !compiled.draws.addresses.whole {
+        let flagged = match meshes {
+            true => compiled.reads_mesh_records(),
+            false => compiled.draws.addresses.whole,
+        };
+        if !flagged {
             return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::UnflaggedState,
             }));
@@ -458,7 +471,8 @@ impl IndirectRenderCommand {
     /// address of a nil buffer a kernel's encoding writes does.
     ///
     /// Err: [`Refusal::BufferIndex`] for an index at or past the descriptor's
-    /// `maxVertexBufferBindCount`; [`Refusal::OtherDevice`] for another device's buffer.
+    /// `maxVertexBufferBindCount`; [`Refusal::OtherDevice`] for another device's buffer;
+    /// [`Refusal::CommandKind`] for a command of a buffer of mesh draws.
     pub fn set_vertex_buffer(
         &self,
         buffer: Option<&Buffer>,
@@ -498,8 +512,8 @@ impl IndirectRenderCommand {
         stride: u32,
         index: u32,
     ) -> Result<(), Error> {
-        let layout = self.layout();
-        let at = IndirectDrawLayout::vertex_slot;
+        let layout = self.layout()?;
+        let at = |slot| layout.vertex_slot(slot);
         self.set_buffer(buffer, offset, (index, layout.vertex_slots()), at)?;
         if layout.holds_strides() {
             self.write(&[(layout.vertex_stride(index), &stride.to_le_bytes())]);
@@ -527,13 +541,138 @@ impl IndirectRenderCommand {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        let count = self.layout().fragment_slots();
-        self.set_buffer(
-            buffer,
-            offset,
-            (index, count),
-            IndirectDrawLayout::fragment_slot,
-        )
+        match self.buffer.layout() {
+            Records::Meshes(_) => self.set_mesh_command_buffer(2, buffer, offset, index),
+            _ => {
+                let layout = self.layout()?;
+                let at = |slot| layout.fragment_slot(slot);
+                self.set_buffer(buffer, offset, (index, layout.fragment_slots()), at)
+            }
+        }
+    }
+
+    /// `setObjectBuffer:offset:atIndex:`, of a mesh draw, as
+    /// [`set_vertex_buffer`](Self::set_vertex_buffer) binds a vertex function's.
+    ///
+    /// Err: [`Refusal::BufferIndex`] for an index at or past the descriptor's
+    /// `maxObjectBufferBindCount`; [`Refusal::OtherDevice`] for another device's buffer;
+    /// [`Refusal::CommandKind`] for a command of a buffer of other draws.
+    pub fn set_object_buffer(
+        &self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_mesh_command_buffer(0, buffer, offset, index)
+    }
+
+    /// `setMeshBuffer:offset:atIndex:`, as [`set_object_buffer`](Self::set_object_buffer), under
+    /// the descriptor's `maxMeshBufferBindCount`.
+    pub fn set_mesh_buffer(
+        &self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_mesh_command_buffer(1, buffer, offset, index)
+    }
+
+    /// Binds `buffer` at slot `index` of function `of` of a mesh draw
+    /// (`IndirectMeshLayout::slot`).
+    ///
+    /// Err: as [`set_object_buffer`](Self::set_object_buffer).
+    fn set_mesh_command_buffer(
+        &self,
+        of: usize,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        let layout = self.buffer.meshes()?;
+        let count = layout.slots()[of];
+        self.set_buffer(buffer, offset, (index, count), |slot| layout.slot(of, slot))
+    }
+
+    /// `setObjectThreadgroupMemoryLength:atIndex:`, of a mesh draw, as
+    /// [`RenderCommandEncoder::set_object_threadgroup_memory_length`](crate::RenderCommandEncoder::set_object_threadgroup_memory_length)
+    /// says. The encoder's own lengths reach no command. Neighbouring commands of different lengths
+    /// are different executions ([`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs)).
+    ///
+    /// Err: [`Refusal::BufferIndex`] for an index at or past the descriptor's
+    /// `maxObjectThreadgroupMemoryBindCount` or 31; [`Refusal::CommandKind`] for a command of a
+    /// buffer of other draws; [`Gap::IndirectCommandBuffers`] of
+    /// [`IndirectCommandsKind::StateAfterExecution`] for another length than the index has while a
+    /// command buffer not yet committed executes or copies the command.
+    pub fn set_object_threadgroup_memory_length(
+        &self,
+        length: u32,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.buffer.meshes()?;
+        if index >= self.buffer.threadgroup_slots().min(BUFFER_SLOTS) {
+            return Err(Error::Refused(Refusal::BufferIndex { index }));
+        }
+        let change = |meshed: &mut Meshed| set_length(&mut meshed.lengths, length, index);
+        self.buffer.states().mesh(self.index, change)
+    }
+
+    /// `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`, of a buffer
+    /// whose types hold a mesh draw's: what
+    /// [`RenderCommandEncoder::draw_mesh_threadgroups`](crate::RenderCommandEncoder::draw_mesh_threadgroups)
+    /// draws, with the state, the buffers and the object threadgroup memory of the command. Its
+    /// threadgroups are checked at an execution, as that call checks them.
+    ///
+    /// Err: [`Refusal::CommandKind`] for a command of a buffer of other draws;
+    /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for other
+    /// sizes of threadgroup than the command has while a command buffer not yet committed executes
+    /// or copies it.
+    pub fn draw_mesh_threadgroups(
+        &self,
+        threadgroups_per_grid: [u32; 3],
+        threads_per_object_threadgroup: [u32; 3],
+        threads_per_mesh_threadgroup: [u32; 3],
+    ) -> Result<(), Error> {
+        let sizes = [threads_per_object_threadgroup, threads_per_mesh_threadgroup];
+        self.draw_mesh(MeshGrid::Threadgroups(threadgroups_per_grid), sizes)
+    }
+
+    /// `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`, as
+    /// [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups) over the threads that
+    /// [`RenderCommandEncoder::draw_mesh_threads`](crate::RenderCommandEncoder::draw_mesh_threads)
+    /// draws.
+    ///
+    /// Err: as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups).
+    pub fn draw_mesh_threads(
+        &self,
+        threads_per_grid: [u32; 3],
+        threads_per_object_threadgroup: [u32; 3],
+        threads_per_mesh_threadgroup: [u32; 3],
+    ) -> Result<(), Error> {
+        let sizes = [threads_per_object_threadgroup, threads_per_mesh_threadgroup];
+        self.draw_mesh(MeshGrid::Threads(threads_per_grid), sizes)
+    }
+
+    /// A mesh draw of `grid` at the object and mesh threadgroup sizes `[object, mesh]`.
+    ///
+    /// Err: as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups).
+    fn draw_mesh(&self, grid: MeshGrid, [object, mesh]: [[u32; 3]; 2]) -> Result<(), Error> {
+        let layout = self.buffer.meshes()?;
+        let draw = command_draw(grid, object, mesh);
+        let objects = draw.objects;
+        let limits = &self.buffer.core().translator.profile().limits().mesh;
+        let most = (
+            limits.max_task_work_group_count,
+            limits.max_task_work_group_total_count,
+        );
+        // Of no threadgroup, or as many as one draw of the device launches.
+        let launches = objects.contains(&0)
+            || matches!(launch(objects, most), Ok(Launch::Direct(groups)) if groups == objects);
+        self.buffer.states().mesh(self.index, |meshed| {
+            meshed.sizes = Some([object, mesh]);
+            meshed.beyond = (!launches).then_some(objects);
+        })?;
+        self.write(&[(0, &draw.regions), (layout.counts(), &draw.counts)]);
+        Ok(())
     }
 
     /// `setBarrier`: the command draws after every draw before it in its encoder, and sees what they
@@ -573,7 +712,8 @@ impl IndirectRenderCommand {
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for
     /// another primitive type than the command draws (triangles, until a call names another) while
-    /// a command buffer not yet committed executes or copies it.
+    /// a command buffer not yet committed executes or copies it; [`Refusal::CommandKind`] for a
+    /// command of a buffer of mesh draws.
     pub fn draw_primitives(
         &self,
         primitive_type: PrimitiveType,
@@ -582,8 +722,8 @@ impl IndirectRenderCommand {
         instance_count: u32,
         base_instance: u32,
     ) -> Result<(), Error> {
+        let layout = self.layout()?;
         self.set_primitives(Primitives::new(primitive_type))?;
-        let layout = self.layout();
         let [low, high] = halves(self.buffer.nil());
         let ([points, lines, triangles], strips) = type_words(primitive_type);
         // A reset's index token, the lists' words and the indexed draw's count, which follow one
@@ -623,6 +763,7 @@ impl IndirectRenderCommand {
         base_vertex: i32,
         base_instance: u32,
     ) -> Result<(), Error> {
+        let layout = self.layout()?;
         let strip = strips(primitive_type);
         let (size, ty) = match indices.index_type {
             IndexType::UInt16 => (2, IndirectDrawLayout::INDEX_UINT16),
@@ -641,7 +782,6 @@ impl IndirectRenderCommand {
             (primitives.indices, first) = (Some(bound), at);
         }
         self.set_primitives(primitives)?;
-        let layout = self.layout();
         let [low, high] = halves(address);
         let ([points, lines, triangles], strips) = type_words(primitive_type);
         // The index token, the lists' words, the draw and the plain draw's count, which follow one
@@ -674,7 +814,8 @@ impl IndirectRenderCommand {
     ///
     /// Err: [`Refusal::PatchIndexBufferOffset`] for patch indices off a multiple of 4;
     /// [`Refusal::TessellationFactorOffset`] for factors at an odd byte;
-    /// [`Refusal::OtherDevice`] for another device's buffer.
+    /// [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::CommandKind`] for a command
+    /// of a buffer of mesh draws.
     pub fn draw_patches(
         &self,
         patches: CommandPatches,
@@ -732,7 +873,7 @@ impl IndirectRenderCommand {
             Some((buffer, offset)) => Some(self.address(buffer, offset)?.to_le_bytes()),
             None => None,
         };
-        let layout = self.layout();
+        let layout = self.layout()?;
         let factors_at = factors_at.to_le_bytes();
         let patch_indices = patch_indices.to_le_bytes();
         // Metal's call states no factor scale.

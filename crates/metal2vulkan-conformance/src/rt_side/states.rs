@@ -503,9 +503,9 @@ impl RtSide<'_> {
         spec: &IcbDescriptor,
         commands: &[EncodedCommand],
     ) -> Answer<CommandsMade> {
-        // The runtime's descriptor has no field for the last nine, nor for the colour mapping it
-        // refuses. The counts are of the mesh draws it refuses by their types, and a command it
-        // makes draws with the executing encoder's states, whatever `inherit*` says.
+        // The runtime's descriptor has no field for the last six, nor for the colour mapping it
+        // refuses: a command it makes draws with the executing encoder's states, whatever
+        // `inherit*` says.
         let IcbDescriptor {
             command_types,
             inherit_pipeline_state,
@@ -516,9 +516,9 @@ impl RtSide<'_> {
             support_dynamic_attribute_stride,
             support_color_attachment_mapping,
             max_kernel_threadgroup_memory_bind_count,
-            max_object_buffer_bind_count: _,
-            max_mesh_buffer_bind_count: _,
-            max_object_threadgroup_memory_bind_count: _,
+            max_object_buffer_bind_count,
+            max_mesh_buffer_bind_count,
+            max_object_threadgroup_memory_bind_count,
             inherit_depth_stencil_state: _,
             inherit_depth_bias: _,
             inherit_depth_clip_mode: _,
@@ -541,6 +541,10 @@ impl RtSide<'_> {
         descriptor.max_kernel_buffer_bind_count = max_kernel_buffer_bind_count;
         descriptor.max_kernel_threadgroup_memory_bind_count =
             max_kernel_threadgroup_memory_bind_count;
+        descriptor.max_object_buffer_bind_count = max_object_buffer_bind_count;
+        descriptor.max_mesh_buffer_bind_count = max_mesh_buffer_bind_count;
+        descriptor.max_object_threadgroup_memory_bind_count =
+            max_object_threadgroup_memory_bind_count;
         descriptor.support_dynamic_attribute_stride = support_dynamic_attribute_stride;
         let made = (self.on.device)
             .new_indirect_command_buffer(&descriptor, commands.len() as u32)
@@ -751,13 +755,35 @@ impl RtSide<'_> {
                 })?;
                 encoder.set_render_pipeline_state(state)
             }
+            RenderCommandStep::ObjectBuffer {
+                buffer,
+                offset,
+                index,
+            } => encoder.set_object_buffer(Some(self.held(*buffer)?), *offset, *index),
+            RenderCommandStep::MeshBuffer {
+                buffer,
+                offset,
+                index,
+            } => encoder.set_mesh_buffer(Some(self.held(*buffer)?), *offset, *index),
+            RenderCommandStep::ObjectThreadgroupMemoryLength { length, index } => {
+                encoder.set_object_threadgroup_memory_length(*length, *index)
+            }
+            RenderCommandStep::DrawMeshThreadgroups {
+                groups,
+                object,
+                mesh,
+            } => encoder.draw_mesh_threadgroups(*groups, *object, *mesh),
+            RenderCommandStep::DrawMeshThreads {
+                threads,
+                object,
+                mesh,
+            } => encoder.draw_mesh_threads(*threads, *object, *mesh),
             RenderCommandStep::Barrier => encoder.set_barrier(),
             RenderCommandStep::ClearBarrier => encoder.clear_barrier(),
             RenderCommandStep::Reset => {
                 encoder.reset();
                 Ok(())
             }
-            step => return Err(crate::case::Failure::unavailable(step.call())),
         };
         encoded.map_err(of_rt)
     }
