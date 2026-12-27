@@ -23,7 +23,7 @@ use crate::error::Error;
 use crate::intrinsics::{AgxOp, LlvmIntrinsic, Template};
 use crate::ir::{Arena, Body, Call, CallAttrs, Callee, Const, ConstExpr, ConstId};
 use crate::ir::{ConstTable, Constant, FnAttrs, FuncId, Function, Global, GlobalId, Idx};
-use crate::ir::{InstKind, ParamAttrs, Section, Sym, Symbols, Type, TypeId};
+use crate::ir::{InstKind, ModuleParts, ParamAttrs, Section, Sym, Symbols, Type, TypeId};
 use crate::ir::{TypeTable, Value};
 
 use super::link::Item;
@@ -246,6 +246,64 @@ pub(super) fn bodies(types: &TypeTable, m: &mut Meter, held: &mut usize) -> Resu
         }
     }
     Ok(out)
+}
+
+/// `parts` with one identified struct of each body: every type, constant and function that names
+/// another struct of a body names the body's first one, so two of its types are one shape
+/// ([`isomorphism`]) only where they are one type. The ids of the module's functions and globals
+/// stay, and so do those of the types and constants that name no such struct. A module without two
+/// structs of one body is returned unchanged.
+pub(super) fn one_struct_each(
+    parts: ModuleParts,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<ModuleParts, Error> {
+    let mut first = bodies(&parts.types, m, held)?;
+    let identified = (parts.types.iter())
+        .filter(|(_, ty)| matches!(ty, Type::Struct { name: Some(_), .. }))
+        .count();
+    if first.len() == identified {
+        return Ok(parts);
+    }
+    m.hold::<Type>(held, parts.types.len())?;
+    m.hold::<Constant>(held, parts.consts.len())?;
+    let (mut types, mut consts) = (parts.types.clone(), parts.consts.clone());
+    let mut gmap = filled(m, held, parts.globals.len(), None)?;
+    for (slot, g) in gmap.iter_mut().zip(parts.globals.ids()) {
+        *slot = Some(g);
+    }
+    let mut fmap = filled(m, held, parts.funcs.len(), None)?;
+    for (slot, f) in fmap.iter_mut().zip(parts.funcs.ids()) {
+        *slot = Some(f);
+    }
+    let mut r = Renumber::new(
+        (&parts.types, &parts.consts),
+        (&mut types, &mut consts),
+        (&gmap, &fmap),
+        Syms::Same,
+        m,
+        held,
+    )?
+    .merging(&mut first);
+    let mut globals = Arena::new();
+    for g in parts.globals.values() {
+        m.tick(1)?;
+        let g = r.global(g, m)?;
+        globals.push(g, m)?;
+    }
+    let mut funcs = Arena::new();
+    for f in parts.funcs.into_vec() {
+        m.tick(1)?;
+        let f = r.function(f, m)?;
+        funcs.push(f, m)?;
+    }
+    Ok(ModuleParts {
+        types,
+        consts,
+        globals,
+        funcs,
+        ..parts
+    })
 }
 
 /// Whether `a` of `from` and `b` of `to` have the same shape, with identified structs matched by

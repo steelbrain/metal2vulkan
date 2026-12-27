@@ -9,7 +9,7 @@ use crate::degradation::Degradation;
 use crate::function_facts::ConstantValue;
 use crate::replay::{notice_allowance, pixel_sampler_scaling_notice};
 use crate::shader_programs::{
-    answer, f32s, given, u32s, Buffer, Image, Row, ShaderPrograms, State, Word,
+    answer, f32s, given, u32s, Buffer, Image, Linked, Row, ShaderPrograms, State, Word,
 };
 use crate::transcript::Element::{self, F32, U32};
 use metal2vulkan::metal::TextureType;
@@ -18,12 +18,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 31] {
+pub fn all() -> [ShaderPrograms; 32] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 31] = [
+const CASES: [ShaderPrograms; 32] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -168,6 +168,11 @@ const CASES: [ShaderPrograms; 31] = [
         name: "one-address-copied-out-of-an-argument-buffer",
         rows: layer_references,
         allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "handles-passed-to-linked-functions",
+        rows: linked_handles,
+        allowances: argument_samplers,
     },
     ShaderPrograms {
         name: "addresses-of-argument-buffers-in-thread-memory",
@@ -687,6 +692,59 @@ fn layer_references() -> Vec<Row> {
         run(&["a_reference_copied"]),
         run(&["a_reference_the_run_chooses"]),
         run(&["one_reference_or_another"]),
+    ]
+}
+
+/// Visible functions that take, return and hand back textures, samplers and structures of them, two
+/// of which hold the same members under two names, called by reference and through a pointer the
+/// run chooses.
+fn linked_handles() -> Vec<Row> {
+    const FIXTURE: &str = "shader_programs/linked_handles";
+    let run = |entries: &'static [&'static str], functions, depth| {
+        // Each item is a texture, a sampler and its tag: the lone one, three, and the two twins.
+        let items = [Clamp, Repeat, Clamp, Repeat, Repeat, Clamp].into_iter();
+        let items = (0..).zip(items).flat_map(|(n, edge)| {
+            let tag = Plain(u64::from(n) + 11);
+            [Texture(Colour(n + 1)), Sampler(edge), tag]
+        });
+        let maps = (0..4).map(|n| Texture(Colour(n + 9)));
+        let scene: Vec<Word> = items.chain(maps).collect();
+        Row::new(entries[0], FIXTURE, entries, 8)
+            .linking(Linked {
+                fixture: FIXTURE,
+                functions,
+                depth,
+            })
+            .buffers([
+                answer(0, 8, U32),
+                Buffer::argument(scene).at(1, 0),
+                given(2, [3, 1, 4, 1, 5, 9, 2, 6]),
+            ])
+    };
+    vec![
+        run(
+            &["linked_handles"],
+            &[
+                "lh_item",
+                "lh_twin",
+                "lh_twin_of",
+                "lh_picked",
+                "lh_picked_twin",
+            ],
+            2,
+        ),
+        run(
+            &["a_twin_to_a_chosen_function"],
+            &["lh_twin", "lh_twin_of"],
+            2,
+        ),
+        run(&["an_item_handed_back"], &["lh_handed", "lh_item"], 1),
+        run(
+            &["a_texture_through_chosen_functions"],
+            &["lh_first", "lh_second"],
+            1,
+        ),
+        run(&["textures_to_a_linked_function"], &["lh_maps"], 1),
     ]
 }
 

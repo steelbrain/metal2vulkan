@@ -17,8 +17,8 @@
 //! as LLVM's IR linker maps them: the definition's type pairs with the stub's structurally, by
 //! position (its return type and each parameter the two share), identified structs by body
 //! whatever their names (the Metal compiler numbers a struct `%struct.T.153` in one module and
-//! `%struct.T` in another), and any other identified struct is the module's first struct of the
-//! same body.
+//! `%struct.T` in another), and any other identified struct is the module's struct of the same
+//! body, of which it has one: a module with two is first given the first for both.
 //!
 //! A linked module's linkage signature (`!air.signature`) is read as the entry module's is: it
 //! describes how a closed module was produced, and the module's own code is what is imported. A
@@ -73,7 +73,7 @@ use crate::ir::{Type, TypeId, TypeTable, Visibility};
 use super::adapt;
 use super::fc;
 use super::fold::Folder;
-use super::renumber::{bodies, isomorphism, reached, Bodies, Renumber, Syms};
+use super::renumber::{bodies, isomorphism, one_struct_each, reached, Bodies, Renumber, Syms};
 use super::rewrite::{copied, filled, hold, invariant, retarget, scoped};
 use super::sccp::{self, FcState, Undefined};
 use super::static_init;
@@ -451,6 +451,9 @@ pub(super) fn link(
         return Ok((parts, stubs, samplers, Vec::new(), Vec::new()));
     }
     scoped(m, |m, held| {
+        // A linked function's struct is the module's one struct of its body, whichever of the
+        // module's own functions names it.
+        let parts = one_struct_each(parts, m, held)?;
         link_in(
             parts,
             queue,
@@ -595,8 +598,7 @@ fn link_in(
                         } else {
                             // Metal passes the arguments by position whatever the two types are.
                             // A difference no adapter passes (a pointer for a value, another
-                            // address space, an aggregate of another type, two identified
-                            // structs of one body) is not implemented.
+                            // address space, an aggregate of another type) is not implemented.
                             let interned = (&mut parts.types, &mut parts.consts);
                             match adapt::adapter((name, want), (def, got), interned, m)? {
                                 Some(adapter) => Stub::Resolved {

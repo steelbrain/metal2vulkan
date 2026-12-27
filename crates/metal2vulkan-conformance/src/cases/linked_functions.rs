@@ -26,6 +26,7 @@
 //! | [`OVERLAPPING_SLOTS`] | a constant that puts two textures on one slot, which Metal refuses, and one that does not |
 //! | [`OVERLAPPING_ARGUMENTS`] | two arguments at overlapping indices, each there by a constant: buffers, an argument buffer or a function table beside a buffer, samplers, a texture in an array's range, threadgroup memory, two no code uses; refused where both are there, made with either alone or none; arguments of four tables at one index; and a buffer whose index a constant sets, or no value does |
 //! | [`BY_GROUP`] | calls through a table that name the groups of functions they may reach (MSL's `[[function_groups]]`): a statement of one group, one of two, a call of none; with the groups stated in `MTLLinkedFunctions` and without them |
+//! | [`STRUCTURES_RETURNED`] | functions that return structures, called through a table and by reference, in a library with two structures of the same members under two names |
 //! | [`UNREAD_ARGUMENTS`] | functions of a library whose metadata marks the arguments they do not read, as one built for macOS 12 does, each listed as a Core Image kernel too: an unread argument before, between and after the ones a function reads, a structure's address among them, and a function that reads none |
 //!
 //! No run makes a pipeline of a kernel that declares constants and was made by
@@ -68,6 +69,7 @@ pub const UNSET_CONSTANTS: &str = "function-constants-left-unset";
 pub const OVERLAPPING_SLOTS: &str = "function-constants-overlapping-slots";
 pub const OVERLAPPING_ARGUMENTS: &str = "function-constants-overlapping-arguments";
 pub const BY_GROUP: &str = "linked-functions-by-group";
+pub const STRUCTURES_RETURNED: &str = "structures-returned-through-a-function-table";
 pub const UNREAD_ARGUMENTS: &str = "linked-functions-with-unread-arguments";
 
 /// The threads of a dispatch, but for the kernels that write two words from one thread.
@@ -85,7 +87,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 26] {
+pub fn all() -> [LinkedFunctions; 27] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -269,6 +271,13 @@ pub fn all() -> [LinkedFunctions; 26] {
             another: None,
             runs: by_group,
         },
+        LinkedFunctions {
+            name: STRUCTURES_RETURNED,
+            caller: "shader_programs/bounced_structs",
+            functions: "shader_programs/bounced_structs",
+            another: None,
+            runs: structures_returned,
+        },
     ]
 }
 
@@ -438,6 +447,20 @@ fn by_group() -> Vec<(String, LinkedRun)> {
     ]
     .map(|(site, run)| (site.to_owned(), run))
     .to_vec()
+}
+
+/// The table holds the two functions that take a ray and return a hit, in either order.
+fn structures_returned() -> Vec<(String, LinkedRun)> {
+    let linked = ["rs_aimed", "rs_twice", "rs_thrice"].map(Linked::named);
+    let run = |entries: [usize; 2]| LinkedRun {
+        linked: linked.to_vec(),
+        tables: vec![entries.map(Some).to_vec()],
+        second: Second::Table(0),
+        ..LinkedRun::new("bounced_structs", THREADS)
+    };
+    [("in-order", run([1, 2])), ("the-other-order", run([2, 1]))]
+        .map(|(site, run)| (site.to_owned(), run))
+        .to_vec()
 }
 
 /// `visible_table_dispatch` calls the entries of a table of the linked functions, in their order,
@@ -1204,6 +1227,18 @@ mod tests {
             (UNSET_CONSTANTS, "guarded/unset") => each(|_| 7),
             (UNSET_CONSTANTS, "guarded/set") => each(|_| 5),
             (UNSET_CONSTANTS, "gate/set") => Some(extra()),
+            (STRUCTURES_RETURNED, _) => each(|x| {
+                // `rs_twice` at an entry, or `rs_thrice`: a ray's three words and its `far`.
+                let twice = if site == "in-order" { 0 } else { 1 };
+                let hit = |entry: u32, [a, b, c, far]: [u32; 4]| match entry == twice {
+                    true => [a * 2, b * 2, c * 2, far + 5],
+                    false => [c * 3, a * 3, b * 3, far + a],
+                };
+                let aimed = |a: u32, b: u32| [a, b, a + b, a * b + 1];
+                let [a, b, c, far] = hit(x & 1, aimed(x + 1, 7));
+                let [a, b, c, far] = hit(x >> 1 & 1, [a + 1, b + 1, c + 1, far]);
+                a + 100 * b + 10_000 * c + 1_000_000 * (far + aimed(c, far)[2])
+            }),
             _ => None,
         }
     }

@@ -790,12 +790,10 @@ fn abi_with_visible(func: FuncId, name: &str) -> AirAbi {
     a
 }
 
-/// A definition imported for one reference is not converted for another reference of an
-/// isomorphic but different type: here the caller has two structs of one body, `f` resolves
-/// against the caller's second, and `g`'s own reference to `f` maps to its first. Refused as not
-/// implemented, naming `f`.
+/// A module with two structs of one body links as with one: the caller's reference to `f` names its
+/// second, and `g`'s own reference to `f` a third of that body, and one import of `f` answers both.
 #[test]
-fn a_second_reference_of_an_isomorphic_other_type_is_not_implemented() {
+fn two_structs_of_one_body_are_one_where_functions_are_linked() {
     // Caller: `*out = g(f(tid).0)`, `f` returning `"b"`, with `"a"` of the same body before it.
     let mut m = ModuleBuilder::new();
     let void = m.void();
@@ -875,15 +873,13 @@ fn a_second_reference_of_an_isomorphic_other_type_is_not_implemented() {
     gabi.visible_function_refs = vec![reference(fstub, "f")];
     let lg = linked("g", m.finish().unwrap(), gabi);
 
-    let u = refusal(specialize_linked(
-        module,
-        &abi,
-        &request(&[]),
-        &[lf, lg],
-        &mut meter(),
-    ));
-    assert_eq!(u.feature, Feature::Linking, "{u}");
-    assert_eq!(u.symbol, Some(DiagName::new("f")), "{u}");
+    let e = specialize_linked(module, &abi, &request(&[]), &[lf, lg], &mut meter()).unwrap();
+    let t = text(&e);
+    assert!(!t.contains("call "), "{t}");
+    assert!(t.contains("; \"a\""), "{t}");
+    for other in ["b", "c", "d"] {
+        assert!(!t.contains(&format!("; \"{other}\"")), "{t}");
+    }
 }
 
 /// A builder of a function type in a module: its return type and its parameters.

@@ -1887,16 +1887,10 @@ fn site(
                     .ok_or_else(|| invariant("a candidate out of range"))?;
                 if gty == fn_ty {
                     arms.push((c.word, *g));
-                    continue;
                 }
-                let types = (&parts.types, &parts.types);
-                if isomorphism(types, (gty, fn_ty), |_| None, m)?.is_none() {
-                    // Another type: a table entry holding it reaches the default (undefined in
-                    // Metal).
-                    continue;
-                }
-                // The call's type up to struct identity: it would need its values converted.
-                link::not_implemented(&c.name, "type")
+                // Another type (the module has one struct of each body, so the same shape is the
+                // same type): a table entry holding it reaches the default (undefined in Metal).
+                continue;
             }
             // Not imported: a surviving call that may call it (its type is the call's, or
             // unknown because its module did not decode) is refused with the reason.
