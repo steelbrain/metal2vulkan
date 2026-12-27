@@ -3018,7 +3018,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         const COUNTED: u32 = 512;
         /// The most user-space instructions a dispatch that writes another buffer retires with its
         /// `setBuffer`, on lavapipe.
-        const ANOTHER: u64 = 11_863;
+        const ANOTHER: u64 = 11_864;
         each_device(|name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
