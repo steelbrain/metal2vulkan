@@ -6,212 +6,222 @@
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "one_member_or_another",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "one_member_or_another",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_sampler_by_the_last_key",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_sampler_by_the_last_key",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "an_array_of_both",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "an_array_of_both",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "structures_never_read",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "structures_never_read",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_structure_made_again",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_structure_made_again",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_stack_turned_twice",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_stack_turned_twice",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_pair_changed_in_rounds",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_pair_changed_in_rounds",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "members_of_two",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "members_of_two",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_bound_one_or_a_copy_s",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_bound_one_or_a_copy_s",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_choice_in_a_choice",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_choice_in_a_choice",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_texture_kept",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_texture_kept",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_texture_or_none",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_texture_or_none",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_choice_decided",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_choice_decided",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_member_passed_and_kept",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_member_passed_and_kept",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_member_written_in_rounds",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_member_written_in_rounds",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "an_array_never_read",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "an_array_never_read",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_sheet_of_the_book_or_not",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_sheet_of_the_book_or_not",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
+    },
+    {
+      "fixture": "shader_programs/handles_among_members_unoptimized.ll",
+      "entry": "a_mask_of_the_book_or_a_last",
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
+    },
+    {
+      "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
+      "entry": "a_mask_of_the_book_or_a_last",
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_choice_left_with_one_side",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_choice_left_with_one_side",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "textures_of_three_kinds",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "textures_of_three_kinds",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "sizes_of_textures_copied",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "sizes_of_textures_copied",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.ll",
       "entry": "a_kind_kept_or_another",
-      "source_sha256": "9bd72450517c250459ca7538f3572d2fdaea337a6c4fc980d8812425d123331f"
+      "source_sha256": "e41f28f25c2554ab828eceab4048ad1bc63578462eeed6795b8efe74a994b2f1"
     },
     {
       "fixture": "shader_programs/handles_among_members_unoptimized.air.ll",
       "entry": "a_kind_kept_or_another",
-      "source_sha256": "28393e6ccce4b6550bddaa3690623bf20579e0d2b4c6385e589aa7224f26f3ac"
+      "source_sha256": "b373ee2cc22360a08b41e13de12f7a07bcb8d007689ad062672fe270477e9e69"
     }
   ],
   "answers": [
@@ -708,6 +718,16 @@
                         "digest": {
                           "kind": "sha256",
                           "hex": "0f0679d7f1e5db29ff2cc102ce4f7730ab6c6275ac048063446b6936745904ce"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:a_mask_of_the_book_or_a_last",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "12b9d75774f97d3975f405799c9cf2d9dd16d405e3afa5938338eeb2bc7d7b5c"
                         }
                       }
                     },
@@ -3504,6 +3524,139 @@
                       "observed": {
                         "value": {
                           "bytes": "GQAAABkAAAC+AwAAGQAAABkAAAAZAAAAvgMAAL4DAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a_mask_of_the_book_or_a_last/pipeline/a_mask_of_the_book_or_a_last",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a_mask_of_the_book_or_a_last/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a_mask_of_the_book_or_a_last/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a_mask_of_the_book_or_a_last/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a_mask_of_the_book_or_a_last/buffer/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a_mask_of_the_book_or_a_last/buffer/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a_mask_of_the_book_or_a_last/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a_mask_of_the_book_or_a_last/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a_mask_of_the_book_or_a_last",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "uQMAALkDAAC5AwAAbgMAAHkDAAC5AwAAuQMAAG4DAAA="
                         },
                         "shape": {
                           "bytes": {

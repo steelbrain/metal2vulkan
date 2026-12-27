@@ -181,7 +181,7 @@ define void @a_sampler_by_the_last_key(ptr byval([4 x ptr addrspace(1)]) %0, ptr
   %45 = load i32, ptr %16, align 4
   %46 = add i32 %45, 1
   store i32 %46, ptr %16, align 4
-  br label %26, !llvm.loop !91
+  br label %26, !llvm.loop !92
 
 47:                                               ; preds = %26
   store ptr %19, ptr %8, align 8
@@ -350,7 +350,7 @@ define void @an_array_of_both(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2
   %53 = load i32, ptr %18, align 4
   %54 = add i32 %53, 1
   store i32 %54, ptr %18, align 4
-  br label %39, !llvm.loop !93
+  br label %39, !llvm.loop !94
 
 55:                                               ; preds = %39
   store i32 0, ptr %19, align 4
@@ -409,7 +409,7 @@ define void @an_array_of_both(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2
   %92 = load i32, ptr %19, align 4
   %93 = add i32 %92, 1
   store i32 %93, ptr %19, align 4
-  br label %56, !llvm.loop !94
+  br label %56, !llvm.loop !95
 
 94:                                               ; preds = %56
   %95 = getelementptr inbounds [4 x %"struct.metal::texture2d"], ptr %17, i64 0, i64 0
@@ -537,7 +537,7 @@ define void @structures_never_read(ptr byval([4 x ptr addrspace(1)]) %0, ptr byv
   %63 = load i32, ptr %14, align 4
   %64 = add i32 %63, 1
   store i32 %64, ptr %14, align 4
-  br label %33, !llvm.loop !95
+  br label %33, !llvm.loop !96
 
 65:                                               ; preds = %33
   %66 = load i32, ptr %11, align 4
@@ -1014,7 +1014,7 @@ define void @a_pair_changed_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, ptr 
   %57 = load i32, ptr %15, align 4
   %58 = add i32 %57, 1
   store i32 %58, ptr %15, align 4
-  br label %36, !llvm.loop !96
+  br label %36, !llvm.loop !97
 
 59:                                               ; preds = %36
   %60 = load i32, ptr %14, align 4
@@ -1134,7 +1134,7 @@ define void @members_of_two(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2 x
   %39 = load i32, ptr %12, align 4
   %40 = add i32 %39, 1
   store i32 %40, ptr %12, align 4
-  br label %26, !llvm.loop !97
+  br label %26, !llvm.loop !98
 
 41:                                               ; preds = %26
   %42 = load i32, ptr %10, align 4
@@ -1308,7 +1308,7 @@ define void @a_bound_one_or_a_copy_s(ptr byval([4 x ptr addrspace(1)]) %0, ptr b
   %40 = load i32, ptr %14, align 4
   %41 = add i32 %40, 1
   store i32 %41, ptr %14, align 4
-  br label %28, !llvm.loop !98
+  br label %28, !llvm.loop !99
 
 42:                                               ; preds = %28
   %43 = load ptr addrspace(2), ptr %9, align 8
@@ -1386,7 +1386,7 @@ define void @a_bound_one_or_a_copy_s(ptr byval([4 x ptr addrspace(1)]) %0, ptr b
   %95 = load i32, ptr %16, align 4
   %96 = add i32 %95, 1
   store i32 %96, ptr %16, align 4
-  br label %50, !llvm.loop !99
+  br label %50, !llvm.loop !100
 
 97:                                               ; preds = %50
   %98 = load i32, ptr %15, align 4
@@ -1529,7 +1529,7 @@ define void @a_choice_in_a_choice(ptr byval([4 x ptr addrspace(1)]) %0, ptr byva
   %87 = load i32, ptr %21, align 4
   %88 = add i32 %87, 1
   store i32 %88, ptr %21, align 4
-  br label %32, !llvm.loop !100
+  br label %32, !llvm.loop !101
 
 89:                                               ; preds = %32
   %90 = load i32, ptr %20, align 4
@@ -1961,7 +1961,7 @@ define void @a_member_passed_and_kept(ptr byval([4 x ptr addrspace(1)]) %0, ptr 
   %58 = load i32, ptr %12, align 4
   %59 = add i32 %58, 1
   store i32 %59, ptr %12, align 4
-  br label %26, !llvm.loop !101
+  br label %26, !llvm.loop !102
 
 60:                                               ; preds = %26
   %61 = load ptr addrspace(2), ptr %7, align 8
@@ -2072,7 +2072,7 @@ define internal void @_ZL8moved_to6LayersRS_(%struct.Layer %0, %struct.Layer %1,
   %37 = load i32, ptr %9, align 4
   %38 = add i32 %37, 1
   store i32 %38, ptr %9, align 4
-  br label %25, !llvm.loop !102
+  br label %25, !llvm.loop !103
 
 39:                                               ; preds = %25
   %40 = getelementptr inbounds %struct.Layers, ptr %10, i32 0, i32 0
@@ -2184,7 +2184,7 @@ define void @a_member_written_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, pt
   %51 = load i32, ptr %15, align 4
   %52 = add i32 %51, 1
   store i32 %52, ptr %15, align 4
-  br label %41, !llvm.loop !103
+  br label %41, !llvm.loop !104
 
 53:                                               ; preds = %41
   %54 = getelementptr inbounds [4 x %struct.Pair], ptr %16, i32 0, i32 0
@@ -2225,7 +2225,7 @@ define void @a_member_written_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, pt
   %75 = load i32, ptr %17, align 4
   %76 = add i32 %75, 1
   store i32 %76, ptr %17, align 4
-  br label %61, !llvm.loop !104
+  br label %61, !llvm.loop !105
 
 77:                                               ; preds = %61
   store i32 0, ptr %19, align 4
@@ -2260,7 +2260,7 @@ define void @a_member_written_in_rounds(ptr byval([4 x ptr addrspace(1)]) %0, pt
   %98 = load i32, ptr %19, align 4
   %99 = add i32 %98, 1
   store i32 %99, ptr %19, align 4
-  br label %78, !llvm.loop !105
+  br label %78, !llvm.loop !106
 
 100:                                              ; preds = %78
   %101 = getelementptr inbounds [4 x %struct.Pair], ptr %16, i64 0, i64 0
@@ -2397,7 +2397,7 @@ define void @an_array_never_read(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval
   %80 = load i32, ptr %19, align 4
   %81 = add i32 %80, 1
   store i32 %81, ptr %19, align 4
-  br label %70, !llvm.loop !106
+  br label %70, !llvm.loop !107
 
 82:                                               ; preds = %70
   ret void
@@ -2452,7 +2452,7 @@ define internal void @_ZL6one_ofj4PairN5metal9texture2dIfLNS0_6accessE0ELNS0_16m
   %32 = load i32, ptr %11, align 4
   %33 = add i32 %32, 1
   store i32 %33, ptr %11, align 4
-  br label %22, !llvm.loop !107
+  br label %22, !llvm.loop !108
 
 34:                                               ; preds = %22
   %35 = load i32, ptr %8, align 4
@@ -2583,7 +2583,7 @@ define void @a_sheet_of_the_book_or_not(ptr byval([4 x ptr addrspace(1)]) %0, pt
   %78 = load i32, ptr %14, align 4
   %79 = add i32 %78, 1
   store i32 %79, ptr %14, align 4
-  br label %27, !llvm.loop !108
+  br label %27, !llvm.loop !109
 
 80:                                               ; preds = %27
   %81 = getelementptr inbounds [2 x %struct.Sheet], ptr %13, i64 0, i64 0
@@ -2622,6 +2622,214 @@ define linkonce_odr void @_ZN5SheetC1Ev(ptr noundef %0) unnamed_addr #3 align 2 
   %3 = load ptr, ptr %2, align 8
   call void @_ZN5SheetC2Ev(ptr noundef %3) #10
   ret void
+}
+
+; Function Attrs: convergent mustprogress noinline nounwind
+define void @a_mask_of_the_book_or_a_last(ptr byval([4 x ptr addrspace(1)]) %0, ptr byval([2 x ptr addrspace(2)]) %1, ptr addrspace(2) noundef align 8 dereferenceable(288) "air-buffer-no-alias" %2, ptr addrspace(2) noundef "air-buffer-no-alias" %3, ptr addrspace(1) noundef "air-buffer-no-alias" %4, i32 noundef %5) #0 {
+  %7 = alloca ptr addrspace(2), align 8
+  %8 = alloca ptr addrspace(2), align 8
+  %9 = alloca ptr addrspace(1), align 8
+  %10 = alloca i32, align 4
+  %11 = alloca [4 x %struct.Sheet], align 8
+  %12 = alloca i32, align 4
+  %13 = alloca %struct.Sheet, align 8
+  %14 = alloca %"struct.metal::texture2d", align 8
+  %15 = alloca %struct.Sheet, align 8
+  %16 = alloca %struct.Sheet, align 8
+  %17 = alloca %"struct.metal::texture2d", align 8
+  %18 = alloca %"struct.metal::texture2d", align 8
+  %19 = bitcast ptr %0 to ptr
+  %20 = bitcast ptr %1 to ptr
+  store ptr addrspace(2) %2, ptr %7, align 8
+  store ptr addrspace(2) %3, ptr %8, align 8
+  store ptr addrspace(1) %4, ptr %9, align 8
+  store i32 %5, ptr %10, align 4
+  %21 = getelementptr inbounds [4 x %struct.Sheet], ptr %11, i32 0, i32 0
+  %22 = getelementptr inbounds %struct.Sheet, ptr %21, i64 4
+  br label %23
+
+23:                                               ; preds = %23, %6
+  %24 = phi ptr [ %21, %6 ], [ %25, %23 ]
+  call void @_ZN5SheetC1Ev(ptr noundef %24) #10
+  %25 = getelementptr inbounds %struct.Sheet, ptr %24, i64 1
+  %26 = icmp eq ptr %25, %22
+  br i1 %26, label %27, label %23
+
+27:                                               ; preds = %23
+  store i32 0, ptr %12, align 4
+  br label %28
+
+28:                                               ; preds = %44, %27
+  %29 = load i32, ptr %12, align 4
+  %30 = icmp ult i32 %29, 4
+  br i1 %30, label %31, label %47
+
+31:                                               ; preds = %28
+  %32 = load ptr addrspace(2), ptr %7, align 8
+  %33 = getelementptr inbounds %struct.Scene, ptr addrspace(2) %32, i32 0, i32 7
+  %34 = load ptr addrspace(2), ptr addrspace(2) %33, align 8
+  %35 = getelementptr inbounds %struct.Book, ptr addrspace(2) %34, i32 0, i32 0
+  %36 = getelementptr inbounds [2 x %struct.Sheet], ptr addrspace(2) %35, i64 0, i64 0
+  %37 = bitcast ptr %13 to ptr
+  %38 = bitcast ptr addrspace(2) %36 to ptr addrspace(2)
+  call void @llvm.memcpy.p0.p2.i64(ptr align 8 %37, ptr addrspace(2) align 8 %38, i64 32, i1 false)
+  %39 = load i32, ptr %12, align 4
+  %40 = zext i32 %39 to i64
+  %41 = getelementptr inbounds [4 x %struct.Sheet], ptr %11, i64 0, i64 %40
+  %42 = bitcast ptr %41 to ptr
+  %43 = bitcast ptr %13 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %42, ptr align 8 %43, i64 32, i1 false)
+  br label %44
+
+44:                                               ; preds = %31
+  %45 = load i32, ptr %12, align 4
+  %46 = add i32 %45, 1
+  store i32 %46, ptr %12, align 4
+  br label %28, !llvm.loop !110
+
+47:                                               ; preds = %28
+  %48 = load ptr addrspace(2), ptr %8, align 8
+  %49 = load i32, ptr %10, align 4
+  %50 = add i32 %49, 3
+  %51 = and i32 %50, 7
+  %52 = zext i32 %51 to i64
+  %53 = getelementptr inbounds i32, ptr addrspace(2) %48, i64 %52
+  %54 = load i32, ptr addrspace(2) %53, align 4
+  %55 = and i32 %54, 1
+  %56 = icmp ne i32 %55, 0
+  br i1 %56, label %57, label %64
+
+57:                                               ; preds = %47
+  %58 = load ptr addrspace(2), ptr %7, align 8
+  %59 = getelementptr inbounds %struct.Scene, ptr addrspace(2) %58, i32 0, i32 7
+  %60 = load ptr addrspace(2), ptr addrspace(2) %59, align 8
+  %61 = getelementptr inbounds %struct.Book, ptr addrspace(2) %60, i32 0, i32 0
+  %62 = getelementptr inbounds [2 x %struct.Sheet], ptr addrspace(2) %61, i64 0, i64 1
+  %63 = getelementptr inbounds %struct.Sheet, ptr addrspace(2) %62, i32 0, i32 2
+  br label %71
+
+64:                                               ; preds = %47
+  %65 = load ptr addrspace(2), ptr %7, align 8
+  %66 = getelementptr inbounds %struct.Scene, ptr addrspace(2) %65, i32 0, i32 7
+  %67 = load ptr addrspace(2), ptr addrspace(2) %66, align 8
+  %68 = getelementptr inbounds %struct.Book, ptr addrspace(2) %67, i32 0, i32 0
+  %69 = getelementptr inbounds [2 x %struct.Sheet], ptr addrspace(2) %68, i64 0, i64 0
+  %70 = getelementptr inbounds %struct.Sheet, ptr addrspace(2) %69, i32 0, i32 3
+  br label %71
+
+71:                                               ; preds = %64, %57
+  %72 = phi ptr addrspace(2) [ %63, %57 ], [ %70, %64 ]
+  %73 = bitcast ptr %14 to ptr
+  %74 = bitcast ptr addrspace(2) %72 to ptr addrspace(2)
+  call void @llvm.memcpy.p0.p2.i64(ptr align 8 %73, ptr addrspace(2) align 8 %74, i64 8, i1 false)
+  %75 = getelementptr inbounds %struct.Sheet, ptr %16, i32 0, i32 0
+  %76 = bitcast ptr %75 to ptr
+  %77 = bitcast ptr %14 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %76, ptr align 8 %77, i64 8, i1 false)
+  %78 = getelementptr inbounds %struct.Sheet, ptr %16, i32 0, i32 1
+  %79 = load i32, ptr %10, align 4
+  store i32 %79, ptr %78, align 8
+  %80 = getelementptr inbounds %struct.Sheet, ptr %16, i32 0, i32 2
+  %81 = load ptr addrspace(2), ptr %7, align 8
+  %82 = getelementptr inbounds %struct.Scene, ptr addrspace(2) %81, i32 0, i32 2
+  %83 = getelementptr inbounds [2 x %"struct.metal::texture2d"], ptr addrspace(2) %82, i64 0, i64 0
+  %84 = bitcast ptr %80 to ptr
+  %85 = bitcast ptr addrspace(2) %83 to ptr addrspace(2)
+  call void @llvm.memcpy.p0.p2.i64(ptr align 8 %84, ptr addrspace(2) align 8 %85, i64 8, i1 false)
+  %86 = getelementptr inbounds %struct.Sheet, ptr %16, i32 0, i32 3
+  %87 = load ptr addrspace(2), ptr %7, align 8
+  %88 = getelementptr inbounds %struct.Scene, ptr addrspace(2) %87, i32 0, i32 2
+  %89 = getelementptr inbounds [2 x %"struct.metal::texture2d"], ptr addrspace(2) %88, i64 0, i64 1
+  %90 = bitcast ptr %86 to ptr
+  %91 = bitcast ptr addrspace(2) %89 to ptr addrspace(2)
+  call void @llvm.memcpy.p0.p2.i64(ptr align 8 %90, ptr addrspace(2) align 8 %91, i64 8, i1 false)
+  %92 = getelementptr inbounds %struct.Sheet, ptr %16, i32 0, i32 0
+  %93 = load %"struct.metal::texture2d", ptr %92, align 8
+  %94 = getelementptr inbounds %struct.Sheet, ptr %16, i32 0, i32 1
+  %95 = load i32, ptr %94, align 8
+  %96 = getelementptr inbounds %struct.Sheet, ptr %16, i32 0, i32 2
+  %97 = load %"struct.metal::texture2d", ptr %96, align 8
+  %98 = getelementptr inbounds %struct.Sheet, ptr %16, i32 0, i32 3
+  %99 = load %"struct.metal::texture2d", ptr %98, align 8
+  %100 = call %struct.Sheet @_ZL11turned_over5Sheet(%"struct.metal::texture2d" %93, i32 %95, %"struct.metal::texture2d" %97, %"struct.metal::texture2d" %99) #10
+  %101 = getelementptr inbounds %struct.Sheet, ptr %15, i32 0, i32 0
+  %102 = extractvalue %struct.Sheet %100, 0
+  store %"struct.metal::texture2d" %102, ptr %101, align 8
+  %103 = getelementptr inbounds %struct.Sheet, ptr %15, i32 0, i32 1
+  %104 = extractvalue %struct.Sheet %100, 1
+  store i32 %104, ptr %103, align 8
+  %105 = getelementptr inbounds %struct.Sheet, ptr %15, i32 0, i32 2
+  %106 = extractvalue %struct.Sheet %100, 2
+  store %"struct.metal::texture2d" %106, ptr %105, align 8
+  %107 = getelementptr inbounds %struct.Sheet, ptr %15, i32 0, i32 3
+  %108 = extractvalue %struct.Sheet %100, 3
+  store %"struct.metal::texture2d" %108, ptr %107, align 8
+  %109 = getelementptr inbounds [4 x %struct.Sheet], ptr %11, i64 0, i64 3
+  %110 = bitcast ptr %109 to ptr
+  %111 = bitcast ptr %15 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %110, ptr align 8 %111, i64 32, i1 false)
+  %112 = getelementptr inbounds [4 x %struct.Sheet], ptr %11, i64 0, i64 3
+  %113 = getelementptr inbounds %struct.Sheet, ptr %112, i32 0, i32 3
+  %114 = bitcast ptr %17 to ptr
+  %115 = bitcast ptr %113 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %114, ptr align 8 %115, i64 8, i1 false)
+  %116 = getelementptr inbounds %"struct.metal::texture2d", ptr %17, i32 0, i32 0
+  %117 = load ptr addrspace(1), ptr %116, align 8
+  %118 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %117) #10
+  %119 = mul i32 %118, 32
+  %120 = load i32, ptr %10, align 4
+  %121 = and i32 %120, 3
+  %122 = zext i32 %121 to i64
+  %123 = getelementptr inbounds [4 x %struct.Sheet], ptr %11, i64 0, i64 %122
+  %124 = getelementptr inbounds %struct.Sheet, ptr %123, i32 0, i32 0
+  %125 = bitcast ptr %18 to ptr
+  %126 = bitcast ptr %124 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %125, ptr align 8 %126, i64 8, i1 false)
+  %127 = getelementptr inbounds %"struct.metal::texture2d", ptr %18, i32 0, i32 0
+  %128 = load ptr addrspace(1), ptr %127, align 8
+  %129 = call i32 @_ZL4seenN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE(ptr addrspace(1) %128) #10
+  %130 = add i32 %119, %129
+  %131 = load ptr addrspace(1), ptr %9, align 8
+  %132 = load i32, ptr %10, align 4
+  %133 = zext i32 %132 to i64
+  %134 = getelementptr inbounds i32, ptr addrspace(1) %131, i64 %133
+  store i32 %130, ptr addrspace(1) %134, align 4
+  ret void
+}
+
+; Function Attrs: convergent mustprogress noinline nounwind
+define internal %struct.Sheet @_ZL11turned_over5Sheet(%"struct.metal::texture2d" %0, i32 %1, %"struct.metal::texture2d" %2, %"struct.metal::texture2d" %3) #0 {
+  %5 = alloca %struct.Sheet, align 8
+  %6 = alloca %struct.Sheet, align 8
+  %7 = getelementptr inbounds %struct.Sheet, ptr %6, i32 0, i32 0
+  store %"struct.metal::texture2d" %0, ptr %7, align 8
+  %8 = getelementptr inbounds %struct.Sheet, ptr %6, i32 0, i32 1
+  store i32 %1, ptr %8, align 8
+  %9 = getelementptr inbounds %struct.Sheet, ptr %6, i32 0, i32 2
+  store %"struct.metal::texture2d" %2, ptr %9, align 8
+  %10 = getelementptr inbounds %struct.Sheet, ptr %6, i32 0, i32 3
+  store %"struct.metal::texture2d" %3, ptr %10, align 8
+  %11 = getelementptr inbounds %struct.Sheet, ptr %5, i32 0, i32 0
+  %12 = getelementptr inbounds %struct.Sheet, ptr %6, i32 0, i32 3
+  %13 = bitcast ptr %11 to ptr
+  %14 = bitcast ptr %12 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %13, ptr align 8 %14, i64 8, i1 false)
+  %15 = getelementptr inbounds %struct.Sheet, ptr %5, i32 0, i32 1
+  %16 = getelementptr inbounds %struct.Sheet, ptr %6, i32 0, i32 1
+  %17 = load i32, ptr %16, align 8
+  store i32 %17, ptr %15, align 8
+  %18 = getelementptr inbounds %struct.Sheet, ptr %5, i32 0, i32 2
+  %19 = getelementptr inbounds %struct.Sheet, ptr %6, i32 0, i32 2
+  %20 = bitcast ptr %18 to ptr
+  %21 = bitcast ptr %19 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %20, ptr align 8 %21, i64 8, i1 false)
+  %22 = getelementptr inbounds %struct.Sheet, ptr %5, i32 0, i32 3
+  %23 = getelementptr inbounds %struct.Sheet, ptr %6, i32 0, i32 0
+  %24 = bitcast ptr %22 to ptr
+  %25 = bitcast ptr %23 to ptr
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %24, ptr align 8 %25, i64 8, i1 false)
+  %26 = load %struct.Sheet, ptr %5, align 8
+  ret %struct.Sheet %26
 }
 
 ; Function Attrs: convergent mustprogress noinline nounwind
@@ -2788,7 +2996,7 @@ define void @textures_of_three_kinds(ptr byval([4 x ptr addrspace(1)]) %0, ptr a
   %54 = load i32, ptr %22, align 4
   %55 = add i32 %54, 1
   store i32 %55, ptr %22, align 4
-  br label %37, !llvm.loop !109
+  br label %37, !llvm.loop !111
 
 56:                                               ; preds = %37
   %57 = load ptr addrspace(2), ptr %18, align 8
@@ -3445,12 +3653,12 @@ attributes #9 = { nocallback nofree nounwind willreturn memory(argmem: readwrite
 attributes #10 = { convergent nobuiltin "no-builtins" }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !44, !49, !50, !51, !52, !53, !54, !55, !56, !57, !58, !59, !60, !61, !62, !63, !64, !65, !77, !83}
-!air.compile_options = !{!84, !85, !86}
-!air.sampler_states = !{!87}
-!llvm.ident = !{!88}
-!air.version = !{!89}
-!air.language_version = !{!90}
+!air.kernel = !{!9, !44, !49, !50, !51, !52, !53, !54, !55, !56, !57, !58, !59, !60, !61, !62, !63, !64, !65, !66, !78, !84}
+!air.compile_options = !{!85, !86, !87}
+!air.sampler_states = !{!88}
+!llvm.ident = !{!89}
+!air.version = !{!90}
+!air.language_version = !{!91}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -3516,49 +3724,51 @@ attributes #10 = { convergent nobuiltin "no-builtins" }
 !61 = !{ptr @a_member_written_in_rounds, !10, !11}
 !62 = !{ptr @an_array_never_read, !10, !11}
 !63 = !{ptr @a_sheet_of_the_book_or_not, !10, !11}
-!64 = !{ptr @a_choice_left_with_one_side, !10, !11}
-!65 = !{ptr @textures_of_three_kinds, !10, !66}
-!66 = !{!12, !67, !74, !75, !76}
-!67 = !{i32 1, !"air.indirect_buffer", !"air.buffer_size", i32 112, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !68, !"air.arg_type_size", i32 112, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Shelves", !"air.arg_name", !"all"}
-!68 = !{!"air.struct_type_info", !69, i32 0, i32 56, i32 2, !"Shelf", !"shelves", !"air.indirect_argument", i32 0}
-!69 = !{!"air.struct_type_info", !70, i32 0, i32 16, i32 0, !"Kind", !"one", !"air.indirect_argument", i32 0, i32 16, i32 8, i32 0, !"depth2d<float, sample>", !"deep", !"air.indirect_argument", !73, !"air.struct_type_info", !70, i32 24, i32 16, i32 2, !"Kind", !"more", !"air.indirect_argument", i32 3}
-!70 = !{i32 0, i32 8, i32 0, !"texture2d<float, sample>", !"from", !"air.indirect_argument", !71, i32 8, i32 8, i32 0, !"texture2d<float, write>", !"to", !"air.indirect_argument", !72}
-!71 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"from"}
-!72 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.write", !"air.arg_type_name", !"texture2d<float, write>", !"air.arg_name", !"to"}
-!73 = !{i32 1, !"air.texture", !"air.location_index", i32 2, i32 1, !"air.sample", !"air.arg_type_name", !"depth2d<float, sample>", !"air.arg_name", !"deep"}
-!74 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"keys"}
-!75 = !{i32 3, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
-!76 = !{i32 4, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
-!77 = !{ptr @sizes_of_textures_copied, !10, !78}
-!78 = !{!79, !80, !81, !82}
-!79 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 112, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !68, !"air.arg_type_size", i32 112, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Shelves", !"air.arg_name", !"all"}
-!80 = !{i32 1, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"keys"}
-!81 = !{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
-!82 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
-!83 = !{ptr @a_kind_kept_or_another, !10, !78}
-!84 = !{!"air.compile.denorms_disable"}
-!85 = !{!"air.compile.fast_math_enable"}
-!86 = !{!"air.compile.framebuffer_fetch_enable"}
-!87 = !{!"air.sampler_state", ptr addrspace(2) @__air_sampler_state}
-!88 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!89 = !{i32 2, i32 8, i32 0}
-!90 = !{!"Metal", i32 4, i32 0, i32 0}
-!91 = distinct !{!91, !92}
-!92 = !{!"llvm.loop.mustprogress"}
-!93 = distinct !{!93, !92}
-!94 = distinct !{!94, !92}
-!95 = distinct !{!95, !92}
-!96 = distinct !{!96, !92}
-!97 = distinct !{!97, !92}
-!98 = distinct !{!98, !92}
-!99 = distinct !{!99, !92}
-!100 = distinct !{!100, !92}
-!101 = distinct !{!101, !92}
-!102 = distinct !{!102, !92}
-!103 = distinct !{!103, !92}
-!104 = distinct !{!104, !92}
-!105 = distinct !{!105, !92}
-!106 = distinct !{!106, !92}
-!107 = distinct !{!107, !92}
-!108 = distinct !{!108, !92}
-!109 = distinct !{!109, !92}
+!64 = !{ptr @a_mask_of_the_book_or_a_last, !10, !11}
+!65 = !{ptr @a_choice_left_with_one_side, !10, !11}
+!66 = !{ptr @textures_of_three_kinds, !10, !67}
+!67 = !{!12, !68, !75, !76, !77}
+!68 = !{i32 1, !"air.indirect_buffer", !"air.buffer_size", i32 112, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !69, !"air.arg_type_size", i32 112, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Shelves", !"air.arg_name", !"all"}
+!69 = !{!"air.struct_type_info", !70, i32 0, i32 56, i32 2, !"Shelf", !"shelves", !"air.indirect_argument", i32 0}
+!70 = !{!"air.struct_type_info", !71, i32 0, i32 16, i32 0, !"Kind", !"one", !"air.indirect_argument", i32 0, i32 16, i32 8, i32 0, !"depth2d<float, sample>", !"deep", !"air.indirect_argument", !74, !"air.struct_type_info", !71, i32 24, i32 16, i32 2, !"Kind", !"more", !"air.indirect_argument", i32 3}
+!71 = !{i32 0, i32 8, i32 0, !"texture2d<float, sample>", !"from", !"air.indirect_argument", !72, i32 8, i32 8, i32 0, !"texture2d<float, write>", !"to", !"air.indirect_argument", !73}
+!72 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"from"}
+!73 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.write", !"air.arg_type_name", !"texture2d<float, write>", !"air.arg_name", !"to"}
+!74 = !{i32 1, !"air.texture", !"air.location_index", i32 2, i32 1, !"air.sample", !"air.arg_type_name", !"depth2d<float, sample>", !"air.arg_name", !"deep"}
+!75 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"keys"}
+!76 = !{i32 3, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!77 = !{i32 4, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+!78 = !{ptr @sizes_of_textures_copied, !10, !79}
+!79 = !{!80, !81, !82, !83}
+!80 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 112, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !69, !"air.arg_type_size", i32 112, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Shelves", !"air.arg_name", !"all"}
+!81 = !{i32 1, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"keys"}
+!82 = !{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!83 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+!84 = !{ptr @a_kind_kept_or_another, !10, !79}
+!85 = !{!"air.compile.denorms_disable"}
+!86 = !{!"air.compile.fast_math_enable"}
+!87 = !{!"air.compile.framebuffer_fetch_enable"}
+!88 = !{!"air.sampler_state", ptr addrspace(2) @__air_sampler_state}
+!89 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!90 = !{i32 2, i32 8, i32 0}
+!91 = !{!"Metal", i32 4, i32 0, i32 0}
+!92 = distinct !{!92, !93}
+!93 = !{!"llvm.loop.mustprogress"}
+!94 = distinct !{!94, !93}
+!95 = distinct !{!95, !93}
+!96 = distinct !{!96, !93}
+!97 = distinct !{!97, !93}
+!98 = distinct !{!98, !93}
+!99 = distinct !{!99, !93}
+!100 = distinct !{!100, !93}
+!101 = distinct !{!101, !93}
+!102 = distinct !{!102, !93}
+!103 = distinct !{!103, !93}
+!104 = distinct !{!104, !93}
+!105 = distinct !{!105, !93}
+!106 = distinct !{!106, !93}
+!107 = distinct !{!107, !93}
+!108 = distinct !{!108, !93}
+!109 = distinct !{!109, !93}
+!110 = distinct !{!110, !93}
+!111 = distinct !{!111, !93}

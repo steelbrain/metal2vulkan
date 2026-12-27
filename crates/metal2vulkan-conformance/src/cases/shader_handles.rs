@@ -486,6 +486,7 @@ fn among_members(fixture: &'static str) -> Vec<Row> {
         run(&["a_member_written_in_rounds"]),
         run(&["an_array_never_read"]),
         run(&["a_sheet_of_the_book_or_not"]),
+        run(&["a_mask_of_the_book_or_a_last"]),
         run(&["a_choice_left_with_one_side"]),
         kinds(&["textures_of_three_kinds"]),
         kinds(&["sizes_of_textures_copied"]),

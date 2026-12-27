@@ -41,6 +41,13 @@ fn a_choice_between_two_members_is_one_of_each() {
     compiled(&["one_member_or_another", "a_sampler_by_the_last_key"]);
 }
 
+/// The same of two members of an argument buffer that the bound one points to, whose addresses the
+/// compiler makes one of two distances past its start.
+#[test]
+fn a_choice_between_two_members_of_a_nested_one_is_one_of_each() {
+    compiled(&["a_mask_of_the_book_or_a_last"]);
+}
+
 /// Handles the compiler moves as 64-bit numbers, passes in structures by value, and reads through
 /// choices of the addresses of thread memory, of tables and of further choices.
 #[test]

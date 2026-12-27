@@ -261,6 +261,18 @@ kernel void a_sheet_of_the_book_or_not(BOUND) {
     out[i] = seen(held[0].mask) * 32 + seen(held[i & 1].last);
 }
 
+__attribute__((noinline)) static Sheet turned_over(Sheet of) { return Sheet{of.last, of.tag, of.mask, of.map}; }
+
+// Two members of the argument buffer this one points to, which the compiler makes one address: one of two distances
+// past its start.
+kernel void a_mask_of_the_book_or_a_last(BOUND) {
+    Sheet held[4];
+    for (uint k = 0; k < 4; k++) held[k] = Sheet(scene.book->sheets[0]);
+    texture2d<float> from = keys[(i + 3) & 7] & 1 ? scene.book->sheets[1].mask : scene.book->sheets[0].last;
+    held[3] = turned_over(Sheet{from, i, scene.more[0], scene.more[1]});
+    out[i] = seen(held[3].last) * 32 + seen(held[i & 3].map);
+}
+
 // An unoptimized choice between a member and a bound texture, one of whose sides a constant leaves alone.
 kernel void a_choice_left_with_one_side(BOUND) {
     uint never = 0;

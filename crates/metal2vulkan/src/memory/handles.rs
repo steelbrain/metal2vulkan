@@ -1021,6 +1021,11 @@ fn located_in<'e>(
 /// least set that holds what every member it may read points to: it grows by argument buffers the
 /// metadata declares alone. A pointer that comes any other way (from memory that no such member
 /// describes) has no known member.
+///
+/// Where the run-time indices of an address in a nested argument buffer, read one way ([`Read`]),
+/// name no member of it, they are read the next way: the addresses of two members of one,
+/// `c ? sub->a[1] : sub->b`, are its own address and one of two distances. Where no way does, the
+/// pointer points where the first says.
 fn within(
     e: &Entry,
     mp: &MemoryPlan,
@@ -1028,8 +1033,62 @@ fn within(
     ptr: Value,
     m: &mut Meter,
 ) -> Result<Vec<Within>, Error> {
+    let mut reads = BTreeMap::new();
+    let mut given = None;
+    loop {
+        let (all, unnamed) = match within_read(e, mp, body, ptr, &reads, m) {
+            Ok(all) => {
+                let named = |at: &Within| located_in(e, mp, *at, HANDLE_BYTES).is_ok();
+                if all.iter().all(named) {
+                    return Ok(all);
+                }
+                (Ok(all), Some(None))
+            }
+            Err(Unnamed {
+                why: why @ Error::Unsupported(_),
+                of,
+            }) => (Err(why), of),
+            Err(Unnamed { why, .. }) => return Err(why),
+        };
+        let first = given.unwrap_or(all);
+        let next = unnamed.and_then(|of| {
+            let read = reads.get(&of).copied().unwrap_or(Read::Index).next()?;
+            reads.insert(of, read);
+            Some(())
+        });
+        if next.is_none() {
+            return first;
+        }
+        given = Some(first);
+    }
+}
+
+/// Why [`within_read`] has no answer, and the address of a nested argument buffer whose offsets
+/// name no member, where that is why: the one this load reads, or the pointer's own (`None`).
+struct Unnamed {
+    why: Error,
+    of: Option<Option<InstId>>,
+}
+
+impl From<Error> for Unnamed {
+    fn from(why: Error) -> Unnamed {
+        Unnamed { why, of: None }
+    }
+}
+
+/// [`within`], with the run-time indices of each address read the way `reads` says, or a later one:
+/// of the pointer that each load of an address goes through, and, under `None`, of `ptr`.
+fn within_read(
+    e: &Entry,
+    mp: &MemoryPlan,
+    body: &Body,
+    ptr: Value,
+    reads: &BTreeMap<Option<InstId>, Read>,
+    m: &mut Meter,
+) -> Result<Vec<Within>, Unnamed> {
     use crate::air::abi::{IndirectArg, MemberKind};
-    let first = ends(e, mp, body, ptr, m)?;
+    let read = |of| reads.get(&of).copied().unwrap_or(Read::Index);
+    let first = ends(e, mp, body, ptr, read(None), m)?;
     // Each load of an address the pointer may come from: its alignment, and where its own pointer
     // points.
     let mut loads: BTreeMap<InstId, (u64, Vec<End>)> = BTreeMap::new();
@@ -1039,12 +1098,12 @@ fn within(
             continue;
         }
         let Some(InstKind::Load { ptr, align, .. }) = body.insts.get(id).map(|i| &i.kind) else {
-            return Err(refused(Abc::NestedAddress));
+            return Err(refused(Abc::NestedAddress).into());
         };
         if loads.len() as u64 >= crate::budget::LAYOUT_NESTING {
-            return Err(refused(Abc::NestedAddress));
+            return Err(refused(Abc::NestedAddress).into());
         }
-        let from = ends(e, mp, body, *ptr, m)?;
+        let from = ends(e, mp, body, *ptr, read(Some(id)), m)?;
         pending.extend(from.iter().filter_map(End::load));
         loads.insert(id, (align.map_or(1, |a| a.bytes()), from));
     }
@@ -1053,19 +1112,22 @@ fn within(
         let mut grew = false;
         for (load, (align, from)) in &loads {
             for place in places(from, &held) {
-                m.tick(1)?;
-                let outer = located_in(e, mp, place, *align)?;
+                m.tick(1).map_err(Error::from)?;
+                let outer = located_in(e, mp, place, *align).map_err(|why| Unnamed {
+                    why,
+                    of: Some(Some(*load)),
+                })?;
                 let MemberKind::Indirect(IndirectArg {
                     role: ParamRole::ArgumentBuffer(arg),
                     ty,
                     ..
                 }) = &outer.mem.kind
                 else {
-                    return Err(refused(Abc::NotArgumentBuffer));
+                    return Err(refused(Abc::NotArgumentBuffer).into());
                 };
                 let layout = arg.layout.ok_or_else(|| refused(Abc::NoLayout))?;
                 if outer.last != outer.member.1 {
-                    return Err(refused(Abc::NestedAddress));
+                    return Err(refused(Abc::NestedAddress).into());
                 }
                 grew |= held
                     .entry(*load)
@@ -1080,7 +1142,7 @@ fn within(
     let all = places(&first, &held);
     // Null roots alone: provenance makes such a load the null load first.
     match all.is_empty() {
-        true => Err(refused(Abc::PointerRoots)),
+        true => Err(refused(Abc::PointerRoots).into()),
         false => Ok(all),
     }
 }
@@ -1132,12 +1194,14 @@ fn places(ends: &[End], held: &BTreeMap<InstId, BTreeSet<Pointee>>) -> Vec<Withi
 /// end of its definitions ([`merged_ends`]). A `select` or `phi` of the addresses of two members of
 /// one argument buffer (`c ? scene.items[i].map : scene.more[j]`) is such a pointer: the plan joins
 /// the offsets of its sides, where each side's own name its member. Its run-time indices are read each
-/// of three ways in turn ([`Read`]), until every end names a member.
+/// of three ways in turn ([`Read`]), from `read` on, until every end in an argument buffer an entry
+/// parameter binds names a member.
 fn ends(
     e: &Entry,
     mp: &MemoryPlan,
     body: &Body,
     ptr: Value,
+    read: Read,
     m: &mut Meter,
 ) -> Result<Vec<End>, Error> {
     let Some(Repr::BufPtr { roots, .. }) = mp.repr(ptr) else {
@@ -1174,7 +1238,7 @@ fn ends(
             Err(why) => why,
         }
     };
-    for read in [Read::Index, Read::Values, Read::Strides] {
+    for read in std::iter::successors(Some(read), |read| read.next()) {
         let ends = merged_ends(e, mp, body, ptr, read, m)?;
         match ends.filter(|ends| !ends.is_empty()).map(named) {
             Some(Ok((ends, one))) if one || run.is_none() => return Ok(ends),
@@ -1240,6 +1304,17 @@ enum Read {
     Values,
     /// As a constant and multiples of a stride.
     Strides,
+}
+
+impl Read {
+    /// The way tried after this one.
+    fn next(self) -> Option<Read> {
+        match self {
+            Read::Index => Some(Read::Values),
+            Read::Values => Some(Read::Strides),
+            Read::Strides => None,
+        }
+    }
 }
 
 /// Where a `getelementptr` of run-time strides `more` past its constant displacement points, as `read`
