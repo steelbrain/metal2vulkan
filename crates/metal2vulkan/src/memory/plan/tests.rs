@@ -2013,7 +2013,7 @@ fn heap_groups_of(n: usize) -> (crate::memory::handles::HeapGroups, Value, u64, 
 #[test]
 fn heap_handle_groups_are_metered_by_the_handles_they_join() {
     let (groups, end, work, ledger) = heap_groups_of(256);
-    assert_eq!(groups.len(), 1);
+    assert_eq!(groups.count(), 1);
     let Value::Inst(end) = end else {
         panic!("the chain's end is an instruction");
     };
@@ -2070,7 +2070,7 @@ fn a_heap_handle_the_groups_cannot_follow_is_a_handle_definition() {
             &mut |_, _| Ok(true),
             &mut meter(),
         )
-        .map(|g| g.len())
+        .map(|g| g.count() as usize)
     };
     let heap = crate::memory::handles::heap_handle;
     let handle_definition = |what: &str, r: Result<usize, Error>| match r {

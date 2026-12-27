@@ -10172,15 +10172,10 @@ variant	metal2vulkan::error::AccessCause::UnfixedLocation	UnfixedLocation
 variant	metal2vulkan::error::AccessCause::Volatile	Volatile
 variant	metal2vulkan::error::ArgumentBufferCause::HandleDefinition	HandleDefinition
 variant	metal2vulkan::error::ArgumentBufferCause::HeapFeatures	HeapFeatures
-variant	metal2vulkan::error::ArgumentBufferCause::MemberKind	MemberKind
-variant	metal2vulkan::error::ArgumentBufferCause::MemberOffset	MemberOffset
 variant	metal2vulkan::error::ArgumentBufferCause::MemoryLoadForm	MemoryLoadForm
 variant	metal2vulkan::error::ArgumentBufferCause::MixedAccess	MixedAccess
-variant	metal2vulkan::error::ArgumentBufferCause::NestedAddress	NestedAddress
-variant	metal2vulkan::error::ArgumentBufferCause::NoLayout	NoLayout
-variant	metal2vulkan::error::ArgumentBufferCause::NotArgumentBuffer	NotArgumentBuffer
-variant	metal2vulkan::error::ArgumentBufferCause::PointerRoots	PointerRoots
 variant	metal2vulkan::error::ArgumentBufferCause::StaticAndHeap	StaticAndHeap
+variant	metal2vulkan::error::ArgumentBufferCause::UnstatedAccess	UnstatedAccess
 variant	metal2vulkan::error::ArithCause::AggregateSize	AggregateSize
 variant	metal2vulkan::error::ArithCause::PointerAggregateLoad	PointerAggregateLoad
 variant	metal2vulkan::error::ArithCause::PointerAggregateOther	PointerAggregateOther

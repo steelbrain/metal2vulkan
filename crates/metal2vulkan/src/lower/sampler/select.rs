@@ -327,7 +327,7 @@ pub fn select_sampling(
         if chosen_by_element(&t.op, (tex, cands), quads, &mut alike, m)?
             && !any_bicubic(cx, &bound)?
         {
-            let (group, handle) = chosen_texture(cx, (tex, t.image), cands, m)?;
+            let (group, handle) = chosen_texture(cx, (tex, t), cands, m)?;
             let mixed = mixed(cx, call, tex, m)?;
             return select_heap_through(cx, call, (group, handle), mixed, m);
         }

@@ -2335,7 +2335,19 @@ fn query(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, q: &QueryOp) -> BRes
     // slot's first level view, a sampled image's level 0.
     let storage = decl_of(cx, &q.image).is_some_and(|d| d.usage == ImageUsage::Storage);
     let Loaded { decl, img, .. } = image(cx, fb, &q.image, None)?;
-    query_value(cx, fb, q, (&decl, img, storage))
+    let own = query_value(cx, fb, q, (&decl, img, storage))?;
+    match (q.either, &q.image) {
+        (true, &ImageRef::Heap { group, handle }) => {
+            let planned = cx.plan.families.texture.heap.get(&group);
+            let Some(sampled) = planned.and_then(|h| h.levels) else {
+                return Err(cx.fail("a heap texture's sampled view is unplanned"));
+            };
+            let element = heap_element_of(cx, fb, sampled, handle)?;
+            let other = query_value(cx, fb, q, (&element.decl, element.img, false))?;
+            fb.glsl(GlslOp::UMax, &[own, other])
+        }
+        _ => Ok(own),
+    }
 }
 
 /// The value of query `q` of image `img` of `decl` (a storage image's where `storage`, its first

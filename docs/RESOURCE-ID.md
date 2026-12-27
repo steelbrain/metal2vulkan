@@ -97,7 +97,8 @@ texture atomic or of `RG32Uint` for a `ulong` texture's reads and writes; a text
 the same, a texel buffer) is a variable of its descriptor type's binding.
 
 A shader takes a texture slot's ID from the slot's push field (`PushField::SlotGuestBase`), and an
-argument buffer's texture's ID from the member's 8 bytes, with no table between. It indexes the
+argument buffer's texture's ID from the member's 8 bytes, with no table between; so also from the 8
+bytes at any place the function reads as a texture, whatever its buffer is declared. It indexes the
 arrays with the low word, answers `is_null_texture` by whether the index is 0, and,
 where it checks a `read` itself (a device without `robustImageAccess2`), takes an out-of-bounds
 alpha of 1 from bit 12 of the word. A texture buffer whose word names a format the device holds

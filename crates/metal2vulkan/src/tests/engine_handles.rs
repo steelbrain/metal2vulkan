@@ -2672,10 +2672,10 @@ const OP_IMAGE_QUERY_SIZE_LOD: u16 = crate::spv::Op::ImageQuerySizeLod as u16;
 const OP_IMAGE_QUERY_LEVELS: u16 = crate::spv::Op::ImageQueryLevels as u16;
 const OP_UDIV: u16 = crate::spv::Op::UDiv as u16;
 
-/// A dynamic index over a struct whose texture members differ names no one member: refused
-/// `ArgumentBufferTextures NotImplemented`, as a span over several members is.
+/// A dynamic index over a struct whose texture members differ names no one member: the texture is the
+/// 8 bytes at the index, and its access the operation's own.
 #[test]
-fn a_dynamic_index_over_several_members_is_not_implemented() {
+fn a_dynamic_index_over_several_members_reads_the_bytes_there() {
     let bc = assemble(
         r#"%struct.T = type { ptr addrspace(1) }
 %struct.R = type { %struct.T, %struct.T }
@@ -2709,9 +2709,9 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
     );
-    let u = unsupported(compile(&bc, "heap_members", &moltenvk()).expect_err("refused"));
-    assert_eq!(u.feature, Feature::ArgumentBufferTextures);
-    assert_eq!(u.needs, Needs::NotImplemented);
+    let p = moltenvk();
+    let a = compile(&bc, "heap_members", &p).unwrap_or_else(|e| panic!("{e}"));
+    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("L3: {e}"));
 }
 
 /// A cube's explicit gradients through a sampler loaded from an argument buffer: the sample takes

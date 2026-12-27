@@ -644,9 +644,8 @@ impl fmt::Display for Cause {
 }
 
 /// The structure an argument buffer's texture or sampler handle met that the handle domain does
-/// not lower (`Feature::ArgumentBufferTextures`): how the handle is merged, defined or used, how the
-/// load that reads it finds its member, or a heap class the translator or the device does not
-/// declare. Each comes with [`Needs::NotImplemented`] but [`ArgumentBufferCause::HeapFeatures`],
+/// not lower (`Feature::ArgumentBufferTextures`): how the handle is merged, defined or used, or a
+/// heap class the translator or the device does not declare. Each comes with [`Needs::NotImplemented`] but [`ArgumentBufferCause::HeapFeatures`],
 /// which comes with [`Needs::AnyOf`] the capabilities the device lacks. Refusals that meet the same
 /// structure name the same cause, wherever the translator meets it.
 #[non_exhaustive]
@@ -660,13 +659,10 @@ pub enum ArgumentBufferCause {
     /// alias (`StorageImageChoice::through_alias`, `LoweringInputs::extended_range`), whose views
     /// its resource ID does not reach.
     StaticAndHeap,
-    /// The member a handle load reads, or one of the members a merge of members' addresses may
-    /// read, holds no handle of the kind its use takes: a sampler member used as a texture or the
-    /// reverse, a member that holds no handle, or a texture member and a sampler member.
-    MemberKind,
     /// Textures loaded from argument buffers and merged, or members a merge of members' addresses
-    /// may read, of two accesses: a sampled one and a written or read-write one; or textures
-    /// loaded from one place of a buffer argument that binds no argument buffer whose operations
+    /// may read, of two accesses, a sampled one and a written or read-write one, where the
+    /// operations on them state neither; or, for a consumer that holds storage images through
+    /// aliases (`LoweringInputs::alias_handles`), textures loaded from one place whose operations
     /// state both.
     MixedAccess,
     /// A texture loaded from an argument buffer and then made or merged by an instruction the
@@ -676,29 +672,9 @@ pub enum ArgumentBufferCause {
     /// A handle loaded from an argument buffer by a load the handle domain does not take: an
     /// atomic load.
     MemoryLoadForm,
-    /// The offsets a handle load may read name no one member: unknown, negative, outside every
-    /// member, across members that are no run of single handles of one kind and access, or a
-    /// dynamic index over no array that holds the member; or, in a buffer argument that binds no
-    /// argument buffer, an offset that is not a constant (no Metal record covers a handle read at
-    /// a run-time offset of such a buffer), negative or no multiple of 8, or more than 16 of them.
-    MemberOffset,
-    /// The pointer a handle is loaded through is no buffer pointer whose roots are entry
-    /// parameters' argument buffers: it has a root of another kind (a pointer loaded from memory
-    /// merged with an argument buffer's address).
-    PointerRoots,
-    /// The pointer a handle is loaded through points into what an argument-buffer member that is
-    /// no nested argument buffer, or a buffer argument that binds no argument buffer, points at (a
-    /// pointer loaded from memory); or a handle loaded from a buffer argument that binds no
-    /// argument buffer reaches an operation whose declaration states no access (an emitter before
-    /// AIR 2.0), so no access of its heap array is known.
-    NotArgumentBuffer,
-    /// The argument buffer a handle is loaded from has no layout (no `air.struct_type_info`).
-    NoLayout,
-    /// A nested argument buffer's address the translator does not trace back to its member's
-    /// load: displaced by dynamic indices of more than four strides or by anything but `getelementptr`s and
-    /// casts, read through a merge of argument buffers' members or a run of members, or nested
-    /// past the bound the translator follows.
-    NestedAddress,
+    /// A texture loaded from a place no metadata describes reaches an operation whose declaration
+    /// states no access (an emitter before AIR 2.0), so no access of its heap array is known.
+    UnstatedAccess,
     /// The device lacks what the heap array of a texture loaded from an argument buffer needs: a
     /// descriptor-indexing feature (a runtime array, partially bound, indexed non-uniformly,
     /// updated after bind) or a storage class's access without a format.

@@ -472,8 +472,9 @@ fn validate_layoutless_handles(
     interface: &AirInterface,
     errors: &mut Vec<String>,
 ) {
-    // No Metal record covers a handle loaded at a run-time offset (an array of handles indexed at
-    // run time), so no case places one; `LayoutlessBufferHandle` names it.
+    // A case places a handle at the offset it names, and a load at a run-time offset (an array of
+    // handles indexed at run time) may read any, so no case places one; `LayoutlessBufferHandle`
+    // names it.
     for param in &interface.params {
         if matches!(param.binding.role, ParamRole::Buffer(_))
             && !param.table

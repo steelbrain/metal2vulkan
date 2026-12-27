@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use super::engine_handles::count;
 use super::engine_heap_groups::{push, ARGS, OUT, THREADS};
 use super::engine_word_phases::identity_profiles;
+use crate::error::{ArgumentBufferCause, Cause, Error, Needs};
 use crate::metal::resource_word::TextureWord;
 use crate::metal::{PixelFormat, TextureSwizzleChannels};
 use crate::pipeline::link::{link, LinkInputs};
@@ -99,8 +100,9 @@ fn assemble(body: &str) -> Vec<u8> {
 
 /// The heap classes `entry` of `bc` declares on every profile the identity domains derive, each
 /// as its access, dimension, whether it is arrayed, numeric type and format class; every such
-/// compile passes L3.
-fn classes(bc: &[u8], entry: &str) -> Vec<(String, Classes)> {
+/// compile passes L3. A profile that lacks what an array needs refuses the entry, naming it, and is
+/// left out.
+pub(super) fn classes(bc: &[u8], entry: &str) -> Vec<(String, Classes)> {
     let profiles = identity_profiles();
     assert!(
         !profiles.is_empty(),
@@ -108,8 +110,17 @@ fn classes(bc: &[u8], entry: &str) -> Vec<(String, Classes)> {
     );
     let mut out = Vec::new();
     for (stem, p) in profiles {
-        let (a, _, _) =
-            compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+        let a = match compile_kept(bc, entry, &p) {
+            Ok((a, _, _)) => a,
+            Err(Error::Unsupported(u))
+                if matches!(u.needs, Needs::AnyOf(_))
+                    && u.cause
+                        == Some(Cause::ArgumentBuffer(ArgumentBufferCause::HeapFeatures)) =>
+            {
+                continue
+            }
+            Err(e) => panic!("{stem}: {entry}: {e}"),
+        };
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
         let linked = link(&[&a], &LinkInputs::standalone(), &p)
             .unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
@@ -127,10 +138,11 @@ fn classes(bc: &[u8], entry: &str) -> Vec<(String, Classes)> {
         got.sort();
         out.push((stem, got));
     }
+    assert!(out.len() > 1, "{entry}: every profile lacks a feature");
     out
 }
 
-type Classes = Vec<(ImageAccess, ImageDim, bool, SampledType, StorageFormatClass)>;
+pub(super) type Classes = Vec<(ImageAccess, ImageDim, bool, SampledType, StorageFormatClass)>;
 
 /// The level count of a storage group is the sampled view's: on every profile the identity domains
 /// derive, the kernel declares the formatless storage class of its `uint` array texture, and the

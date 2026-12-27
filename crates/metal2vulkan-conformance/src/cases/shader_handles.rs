@@ -18,12 +18,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 33] {
+pub fn all() -> [ShaderPrograms; 35] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 33] = [
+const CASES: [ShaderPrograms; 35] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -173,6 +173,16 @@ const CASES: [ShaderPrograms; 33] = [
         name: "one-address-copied-out-of-an-argument-buffer",
         rows: layer_references,
         allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "handles-of-untyped-buffers",
+        rows: || descriptor_heaps("shader_programs/descriptor_heaps"),
+        allowances: argument_samplers,
+    },
+    ShaderPrograms {
+        name: "handles-of-untyped-buffers-without-optimization",
+        rows: || descriptor_heaps("shader_programs/descriptor_heaps_unoptimized"),
+        allowances: argument_samplers,
     },
     ShaderPrograms {
         name: "handles-passed-to-linked-functions",
@@ -749,6 +759,93 @@ fn linked_handles() -> Vec<Row> {
             1,
         ),
         run(&["textures_to_a_linked_function"], &["lh_maps"], 1),
+    ]
+}
+
+/// Handles read out of buffers whose type says nothing of them, at places the run picks: sixteen
+/// textures, three samplers and sixteen structures of both, bound, or named by an argument buffer
+/// or by a buffer of their addresses; textures written, and written and read; and the sizes of
+/// textures of every type.
+fn descriptor_heaps(fixture: &'static str) -> Vec<Row> {
+    let keys = || given(2, [3, 1, 4, 1, 5, 9, 2, 6]);
+    let number = |n: u32| Colour((5 * n + 3) % 16);
+    let edge = |n: u32| [Clamp, Repeat, Clamp][n as usize % 3];
+    let maps = move || Buffer::argument((0..16).map(|n| Texture(number(n))).collect::<Vec<_>>());
+    let edges = move || Buffer::argument([Sampler(edge(0)), Sampler(edge(1)), Sampler(edge(2))]);
+    let items = move || {
+        let item = |n| {
+            [
+                Texture(number(15 - n)),
+                Sampler(edge(n)),
+                Plain(u64::from(n) + 21),
+            ]
+        };
+        Buffer::argument((0..16).flat_map(item).collect::<Vec<_>>())
+    };
+    let run = |entries: &'static [&'static str]| {
+        Row::new(entries[0], fixture, entries, 8).buffers([answer(0, 8, U32), keys()])
+    };
+    let written = (0..16).map(|n| Texture(Written(n % 4)));
+    let updated = [
+        Image::FlatLevels,
+        Image::Sized {
+            of: TextureType::Type2D,
+            read: true,
+            narrow: false,
+        },
+    ];
+    let shapes = |read| {
+        let set = |narrow| {
+            [
+                TextureType::Type1D,
+                TextureType::Type1DArray,
+                TextureType::Type2D,
+                TextureType::Type2DArray,
+                TextureType::Type3D,
+                TextureType::Cube,
+                TextureType::CubeArray,
+                TextureType::TextureBuffer,
+            ]
+            .map(|of| Texture(Image::Sized { of, read, narrow }))
+        };
+        Buffer::argument([set(false), set(true)].concat()).at(1, 0)
+    };
+    let sizes = |entries: &'static [&'static str], read| {
+        Row::new(entries[0], fixture, entries, 8).buffers([
+            answer(0, 8 * 24, U32),
+            keys(),
+            shapes(read),
+        ])
+    };
+    let sized = (0..16).map(|n| match n % 3 {
+        0 => Texture(Square),
+        _ => Texture(Colour(n)),
+    });
+    vec![
+        run(&["a_texture_of_a_heap"]).buffers([maps().at(1, 0)]),
+        run(&["a_texture_of_a_constant_heap"]).buffers([maps().at(1, 0)]),
+        run(&["a_texture_and_a_sampler_of_two_heaps"]).buffers([maps().at(1, 0), edges().at(3, 0)]),
+        run(&["items_of_a_heap"]).buffers([items().at(1, 0)]),
+        run(&["a_texture_among_bytes"]).buffers([maps().at(1, 0)]),
+        // The row's buffers 2, 3 and 4 are the heaps.
+        run(&["heaps_of_an_argument_buffer"]).buffers([
+            maps(),
+            edges(),
+            items(),
+            Buffer::argument([Address(2, 0), Address(3, 0), Address(4, 0), Plain(6)]).at(4, 0),
+        ]),
+        run(&["a_heap_of_heaps"]).buffers([
+            maps(),
+            Buffer::argument([Address(2, 0), Address(2, 48)]).at(5, 0),
+        ]),
+        run(&["textures_kept_of_a_heap"]).buffers([maps().at(1, 0)]),
+        run(&["texels_written_through_a_heap"])
+            .buffers([Buffer::argument(written.collect::<Vec<_>>()).at(1, 0)]),
+        run(&["texels_updated_through_a_heap"])
+            .buffers([Buffer::argument(updated.map(Texture)).at(1, 0)]),
+        run(&["sizes_of_a_heap"]).buffers([Buffer::argument(sized.collect::<Vec<_>>()).at(1, 0)]),
+        sizes(&["sizes_of_written_shapes"], false),
+        sizes(&["sizes_of_updated_shapes"], true),
     ]
 }
 

@@ -228,7 +228,13 @@ the runtime's, the command line's, the compile worker's and every validation too
   with every level reached) at the texel's centre and the read's level, its operands tested in the
   shader ([RESOURCE-ID.md](RESOURCE-ID.md)). An argument buffer's texture is the element at the
   index of the `gpuResourceID` its member holds, with no handle table, so a slot and a member of one
-  class index one array. No variant is chosen there: a
+  class index one array. A handle need lie in no member the metadata names, nor in one it declares
+  of the handle's kind: the 8 bytes a function reads as one are its ID wherever they lie (an untyped
+  or a plain buffer cast to an array of textures or of structures of them, at an index the run
+  picks, through a pointer it reads or makes from an integer), and the operations on it say whether
+  it is a sampled or a storage image. A size asked of one of which nothing else is asked says
+  neither, so it is the greater of both elements' answers, of which the one the texture does not own
+  is null and answers 0. No variant is chosen there: a
   texture reads through the plain form whatever texture its ID names, its `float` or `half` reads
   take the device's sRGB decode with `PrecisionNote::SrgbTexelDecode`, and no texture is sparse
   (the runtime makes none). A `BGR10_XR` or `BGRA10_XR` texture is held in the

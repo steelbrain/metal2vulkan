@@ -9,11 +9,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::budget::Meter;
-use crate::error::{invariant, ArgumentBufferCause as Abc, Error};
+use crate::error::{invariant, Error};
 use crate::memory::union_find::UnionFind;
 use crate::pipeline::sym::ImageAccess;
 
-use super::{refused, Seed, Stated};
+use super::{Seed, Stated};
 
 /// The stored handles and slots' textures each group's loads may read. A slot group stands between
 /// the handles stored in it and those loaded from it, numbered after the groups.
@@ -92,7 +92,7 @@ impl Held {
             let own = (seeds.get(group as usize).copied())
                 .ok_or_else(|| invariant("a heap group out of range"))?;
             // What the operations state of an access is one the members declare.
-            let access = own.access.or(own.stated.access().ok());
+            let access = own.access.or(own.stated.access().ok().flatten());
             let own = Seed {
                 access: access.filter(|_| own.used),
                 ..own
@@ -111,14 +111,17 @@ impl Held {
     /// The heap array access of each group, and whether it is declared `write` alone, from what
     /// its own handles say (`seeds`) and what the slots are declared (`slot`). The groups stores and
     /// loads connect say it together where they agree. Where they do not, a group says it itself,
-    /// and one that says nothing has the access of all that was stored where it loads; where that
-    /// is of two accesses, an operation on it is `MixedAccess`.
+    /// and one that says nothing has the access of all that was stored where it loads. Where that is
+    /// of two accesses, its own operations state two, or nothing says it at all, the group is one of
+    /// those returned beside them: its queries may be of a texture of either
+    /// ([`HeapGroups::either`](super::HeapGroups::either)). A depth or a multisampled texture is
+    /// a sampled one.
     pub(super) fn accesses(
         &self,
         seeds: &[Seed],
         slot: impl Fn(u32) -> Option<(ImageAccess, bool)>,
         m: &mut Meter,
-    ) -> Result<Vec<(ImageAccess, bool)>, Error> {
+    ) -> Result<(Vec<(ImageAccess, bool)>, BTreeSet<u32>), Error> {
         let of_slot = |s: u32| {
             slot(s)
                 .map(declared)
@@ -152,22 +155,37 @@ impl Held {
             say(connected.find(held.0, m)?, member(held));
         }
         let mut out = Vec::with_capacity(seeds.len());
+        let mut either = BTreeSet::new();
+        let silent = |s: &Seed| s.access.is_none() && s.stated == Stated::default();
         for g in 0..seeds.len() {
             let g = u32::try_from(g).map_err(|_| invariant("more heap handle groups than u32"))?;
             let root = connected.find(g, m)?;
             let own = seed(g)?;
-            let together = said.get(&root).copied().flatten().map(Seed::access);
-            out.push(match together {
-                Some(Ok(access)) => access,
-                _ if own.access.is_some() || own.stated != Stated::default() => own.access()?,
-                // Moved, or tested for null, alone.
-                _ if !own.used => (ImageAccess::Sampled, false),
-                _ => (self.stored_access(g, (seeds, &slot), m)?)
-                    .ok_or_else(|| refused(Abc::MixedAccess))?,
+            let together = said.get(&root).copied().flatten();
+            // Moved, or tested for null, alone.
+            let told = match together
+                .filter(|t| !own.used || !silent(t))
+                .map(Seed::access)
+            {
+                Some(Ok(Some(access))) => Some(access),
+                _ if !silent(&own) => own.access()?,
+                _ if !own.used => Some((ImageAccess::Sampled, false)),
+                _ => self.stored_access(g, (seeds, &slot), m)?,
+            };
+            let sampled =
+                (own.spelled.shape).is_some_and(|shape| silent(&own) && (shape.depth || shape.ms));
+            out.push(match told {
+                Some(access) => access,
+                None if sampled => (ImageAccess::Sampled, false),
+                None => {
+                    m.charge(crate::budget::tree_bytes(1, std::mem::size_of::<u32>()))?;
+                    either.insert(g);
+                    (ImageAccess::Storage, true)
+                }
             });
         }
         m.release(connected.charged());
-        Ok(out)
+        Ok((out, either))
     }
 
     /// A number for each of the `n` groups and slot groups, which those the slot groups connect
@@ -188,8 +206,8 @@ impl Held {
         Ok(out)
     }
 
-    /// The access of everything stored where group `g` loads, `None` where it is of two; a sampled
-    /// one where nothing says.
+    /// The access of everything stored where group `g` loads, `None` where it is of two or nothing
+    /// says it.
     fn stored_access(
         &self,
         g: u32,
@@ -218,7 +236,7 @@ impl Held {
                     // Its own operations say it where its loads do not.
                     let stated = (own.stated != Stated::default()).then(|| own.stated.access());
                     join(Seed {
-                        access: own.access.or(stated.and_then(Result::ok)),
+                        access: own.access.or(stated.and_then(Result::ok).flatten()),
                         write_only: own.write_only,
                         ..Seed::default()
                     });
@@ -226,6 +244,6 @@ impl Held {
                 }
             }
         }
-        Ok(found.map(|f| (f.access.unwrap_or(ImageAccess::Sampled), f.write_only)))
+        Ok(found.and_then(|f| f.access.map(|access| (access, f.write_only))))
     }
 }

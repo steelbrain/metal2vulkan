@@ -272,7 +272,8 @@ use crate::air::intrinsics::{
 use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Users, Value, ValueId};
 use crate::budget::Meter;
 use crate::error::{
-    invariant, Error, Feature, FormatCause, ImageblockCause, LowerFamily, Unsupported,
+    invariant, ArgumentBufferCause, Error, Feature, FormatCause, ImageblockCause, LowerFamily,
+    Unsupported,
 };
 use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::lower::emit::EmitCx;
@@ -638,6 +639,10 @@ pub struct QueryOp {
     /// alone: the runtime keeps a sampled view of such a texture where it has more than one level,
     /// so one whose storage view has a size has one level at least.
     pub written: bool,
+    /// The query is a size of a heap element that may be of a sampled texture or of a storage one
+    /// (`HeapGroups::either`): the larger of what the two arrays' elements answer, of which the one
+    /// that does not hold the texture is null and answers 0.
+    pub either: bool,
 }
 
 /// Whether strategy `s` is an imageblock slice write every invocation of the workgroup shares
@@ -1457,7 +1462,7 @@ pub fn select(
     }
     let slice = t.op == TexOp::WriteImageblockSlice;
     if let Some(handle) = heap_target(cx, tex, HandleClass::Texture)? {
-        let group = heap_group(cx, tex, m)?;
+        let group = heap_group(cx, tex, t, m)?;
         if slice {
             // A slice write to a heap element writes it as a heap write does.
             return slice::select(cx, (at, t), &ops, ImageRef::Heap { group, handle }, m);
@@ -1563,8 +1568,14 @@ pub(crate) fn heap_groups<'s>(
         .ok_or_else(|| crate::error::invariant("heap handle groups"))
 }
 
-/// The heap group of heap texture handle `tex`, planned for its first use.
-fn heap_group(cx: &mut SelectCx<'_>, tex: Value, m: &mut Meter) -> Result<u32, Error> {
+/// The array of the heap group of texture handle `tex` that operation `t` goes through
+/// ([`HeapPlan`]), planned for its first use.
+fn heap_group(
+    cx: &mut SelectCx<'_>,
+    tex: Value,
+    t: &crate::air::intrinsics::Texture,
+    m: &mut Meter,
+) -> Result<u32, Error> {
     heap_groups(cx, m)?;
     let groups = (cx.families.texture.heap_groups.as_ref())
         .ok_or_else(|| cx.invariant("heap handle groups"))?;
@@ -1574,26 +1585,59 @@ fn heap_group(cx: &mut SelectCx<'_>, tex: Value, m: &mut Meter) -> Result<u32, E
     let group = groups
         .group(i)
         .ok_or_else(|| cx.invariant("a heap handle outside every group"))?;
-    let access = groups
-        .access(group)
-        .ok_or_else(|| cx.invariant("a heap group without an access"))?;
-    cx.families
-        .texture
-        .heap
-        .entry(group)
-        .or_insert_with(|| HeapPlan::new(access));
+    // A handle's marks say how a storage image holds its texture or how a sampled one does.
+    if cx.inputs.alias_handles && groups.both(group) {
+        return Err(Unsupported::argument_buffer(ArgumentBufferCause::MixedAccess).into());
+    }
+    let shape = t.image;
+    // A query of a texture of either access is the storage array's ([`QueryOp::either`]): no depth or
+    // multisampled texture is a storage image.
+    let queried = matches!(t.op, TexOp::Query(_)) && groups.either(group);
+    let access = match queried {
+        true if shape.depth || shape.ms => Some(ImageAccess::Sampled),
+        true => Some(ImageAccess::Storage),
+        false => groups.access_of(group, t),
+    };
+    let access = access.ok_or_else(|| cx.invariant("a heap group without an access"))?;
+    // A slice write's texel is the group's from another operation (`slice::select`).
+    let texel = match (t.op, t.texel) {
+        (TexOp::WriteImageblockSlice, _) | (_, None) => None,
+        (_, Some(x)) => Some(image_texel_conv(x.ty.elem, x.sign)?.1),
+    };
+    let (first, heap) = (groups.count(), &mut cx.families.texture.heap);
+    let array = (heap.iter())
+        .find(|(_, h)| h.handles == group && h.access == access && h.takes(shape, texel))
+        .map(|(array, _)| *array);
+    let array = match array {
+        Some(array) => array,
+        None => {
+            // The first has the group's number, and any other one past every group's.
+            let more = (heap.last_key_value()).map_or(first, |(last, _)| first.max(last + 1));
+            let array = if heap.contains_key(&group) {
+                more
+            } else {
+                group
+            };
+            m.charge(crate::budget::tree_bytes(
+                1,
+                std::mem::size_of::<HeapPlan>(),
+            ))?;
+            heap.insert(array, HeapPlan::new(group, access));
+            array
+        }
+    };
     cx.families.texture.heap_uses = cx.families.texture.heap_uses.saturating_add(1);
-    Ok(group)
+    Ok(array)
 }
 
 /// The heap group of texture `tex`, a static handle of the candidates `cands`, some of them slots'
-/// textures, that an operation of image shape `shape` samples, gathers or queries the level of, and
+/// textures, that operation `t` samples, gathers or queries the level of, and
 /// the handle it reaches the group's array by: the element of the resource ID the slot the handle
 /// names pushes. A slot whose texture's own element holds none of what the operation reads
 /// (`slot::aliased`'s forms) is refused as its own sampling is (`IdentityCause::TextureState`).
 pub(crate) fn chosen_texture(
     cx: &mut SelectCx<'_>,
-    (tex, shape): (Value, ImageShape),
+    (tex, t): (Value, &crate::air::intrinsics::Texture),
     cands: &[Candidate],
     m: &mut Meter,
 ) -> Result<(u32, ValueId), Error> {
@@ -1602,13 +1646,13 @@ pub(crate) fn chosen_texture(
             continue;
         };
         if let Some(form) = extended_range(cx, ImageRef::Slot(index))? {
-            if !(form.linear_padded_plane() && plain_2d(shape)) {
+            if !(form.linear_padded_plane() && plain_2d(t.image)) {
                 let slot = slot_of(cx, index)?.slot;
                 return Err(crate::lower::select::refuse_texture_state(slot));
             }
         }
     }
-    let group = heap_group(cx, tex, m)?;
+    let group = heap_group(cx, tex, t, m)?;
     Ok((
         group,
         crate::lower::access::handle::plan_chosen(cx, tex, m)?,
@@ -2028,11 +2072,20 @@ fn heap_write_only(cx: &SelectCx<'_>, image: ImageRef) -> bool {
     let ImageRef::Heap { group, .. } = image else {
         return false;
     };
-    cx.families
-        .texture
-        .heap_groups
-        .as_ref()
-        .is_some_and(|g| g.write_only(group))
+    let t = &cx.families.texture;
+    (t.heap.get(&group).zip(t.heap_groups.as_ref()))
+        .is_some_and(|(h, groups)| groups.write_only(h.handles))
+}
+
+/// Whether `image` is a heap element of a group whose textures may be sampled or storage images
+/// (`HeapGroups::either`).
+fn heap_either(cx: &SelectCx<'_>, image: ImageRef) -> bool {
+    let ImageRef::Heap { group, .. } = image else {
+        return false;
+    };
+    let t = &cx.families.texture;
+    (t.heap.get(&group).zip(t.heap_groups.as_ref()))
+        .is_some_and(|(h, groups)| h.access == ImageAccess::Storage && groups.either(h.handles))
 }
 
 /// Note that the function reads the first level's width or height of texture `image`, of shape
@@ -2710,7 +2763,12 @@ fn select_query(
             extended_range(cx, image)?,
             Some(crate::metal::format::ExtendedRange::Planes { .. })
         );
-    mark(cx, image, |u| u.query = true);
+    let either =
+        matches!(kind, QueryKind::Size { .. } | QueryKind::ArraySize) && heap_either(cx, image);
+    mark(cx, image, |u| {
+        u.query = true;
+        u.levels |= either;
+    });
     if matches!(kind, QueryKind::Size { component: 0 | 1 }) {
         reads_size(cx, image, shape);
     }
@@ -2720,5 +2778,6 @@ fn select_query(
         level,
         volume,
         written: matches!(kind, QueryKind::Levels) && storage && heap_write_only(cx, image),
+        either,
     }))
 }

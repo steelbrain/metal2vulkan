@@ -302,12 +302,18 @@ impl SlotPlan {
 }
 
 /// One heap group of the function: the handles loaded from argument-buffer members that merges
-/// join, declared as one runtime array of the set-1 heap, like a slot.
+/// join, declared as one runtime array of the set-1 heap, like a slot. Handles whose operations
+/// spell textures of several types, or state both accesses (an array of handles of every kind, one
+/// element read as the kind the run finds it to be), are one such array for each: each operation
+/// goes through that of its own type and access.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeapPlan {
+    /// The group of handles (`HeapGroups::group`), which is the array's own number but for the
+    /// second array of a group and those after it.
+    pub handles: u32,
     /// The members' declared access: a sampled or a storage class.
     pub access: ImageAccess,
-    /// The shape its operations spell (all agree).
+    /// The shape its operations spell.
     pub shape: Option<ImageShape>,
     /// The texel class its reads and writes spell; `None` when only queries use it (declared
     /// `Float`).
@@ -345,8 +351,9 @@ impl HeapPlan {
     }
 
     /// A group the function has not used yet, of members with `access`.
-    pub fn new(access: ImageAccess) -> HeapPlan {
+    pub fn new(handles: u32, access: ImageAccess) -> HeapPlan {
         HeapPlan {
+            handles,
             access,
             shape: None,
             texel: None,
@@ -368,6 +375,12 @@ impl HeapPlan {
     /// Record an operation of shape `shape` with texel class `texel` ([`agree`]).
     pub fn observe(&mut self, shape: ImageShape, texel: Option<TexelClass>) -> Result<(), Error> {
         agree((&mut self.shape, &mut self.texel), (shape, texel))
+    }
+
+    /// Whether an operation of shape `shape` and texel class `texel` may go through this array.
+    pub(super) fn takes(&self, shape: ImageShape, texel: Option<TexelClass>) -> bool {
+        self.shape.is_none_or(|s| s == shape)
+            && !matches!((self.texel, texel), (Some(a), Some(b)) if a != b)
     }
 }
 
@@ -1266,11 +1279,11 @@ fn merged_uses(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let Some(groups) = &t.heap_groups else {
         return Ok(());
     };
-    for (group, h) in &t.heap {
+    for h in t.heap.values() {
         let Some(shape) = h.shape else {
             continue;
         };
-        for index in groups.slots(*group) {
+        for index in groups.slots(h.handles) {
             let s = (t.slots.get_mut(&index))
                 .ok_or_else(|| crate::error::invariant("a merged texture slot is not planned"))?;
             let padded = (inputs.extended_range.get(&s.slot))
@@ -1302,10 +1315,12 @@ fn held_uses(
     let refused = || Err(Unsupported::argument_buffer(ArgumentBufferCause::StaticAndHeap).into());
     let mut taken: std::collections::BTreeMap<u32, (ImageShape, Option<TexelClass>, Uses)> =
         Default::default();
-    for &(group, index) in groups.held() {
-        let Some(h) = t.heap.get(&group) else {
-            continue;
-        };
+    let arrays = |(group, index): (u32, u32)| {
+        (t.heap.values())
+            .filter(move |h| h.handles == group)
+            .map(move |h| (h, index))
+    };
+    for (h, index) in groups.held().iter().copied().flat_map(arrays) {
         let (Some(shape), Some(s)) = (h.shape, t.slots.get(&index)) else {
             continue;
         };
@@ -1380,7 +1395,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         // answer.
         let levels = match h.access == ImageAccess::Storage && h.uses.levels {
             true => {
-                let mut sampled = HeapPlan::new(ImageAccess::Sampled);
+                let mut sampled = HeapPlan::new(*group, ImageAccess::Sampled);
                 sampled.shape = Some(shape);
                 sampled.uses.query = true;
                 Some(declare_heap(cx, &sampled, shape)?.0)

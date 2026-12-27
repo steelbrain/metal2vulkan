@@ -242,6 +242,7 @@ mod engine_unreached_texture_slots;
 mod engine_unread_attribute;
 mod engine_unspecialized;
 mod engine_untyped_buffer_handles;
+mod engine_untyped_heaps;
 mod engine_variant_reconvergence;
 mod engine_vertex_fetch;
 mod engine_vertex_variants;

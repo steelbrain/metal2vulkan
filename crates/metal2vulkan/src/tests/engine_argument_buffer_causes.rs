@@ -9,9 +9,8 @@
 //!   source states with a level bias merged with an argument buffer's sampler);
 //! - kernels of our own in LLVM text below, over the argument buffer `R` of a sampled texture
 //!   `t`, a written texture `w`, a sampler `s` and a read cube `c` (and, merged with it, `Q` of a
-//!   sampler or `D` of plain data at the same offset), one kernel per structure (two for
-//!   `MemberKind`: a sampler member and a plain-data member); the heap write of `w` meets the
-//!   device's lack.
+//!   sampler or `D` of plain data at the same offset), one kernel per structure; the heap write of
+//!   `w` meets the device's lack.
 //!
 //! `HandleDefinition` is met by a texture chosen between a bound one and one in a struct loaded whole
 //! from a plain buffer in a block laid out after the choice (`k_handle_definition`), a load Metal's
@@ -22,8 +21,10 @@
 //! Each outcome is printed before any is judged, so one run names every cause. A buffer of no
 //! layout read as a struct of handles at a constant offset, `engine/ubt_untyped_buffer_texture`'s
 //! `ubt_cast`, compiles (`memory::handles::plain_keys`), and so does a bound texture sampled
-//! through an argument buffer's sampler (`k_slot_heap_sampler`); a pointer loaded from such a buffer is
-//! still `NotArgumentBuffer` (`k_not_argument_buffer`).
+//! through an argument buffer's sampler (`k_slot_heap_sampler`), and a texture read from a place no
+//! metadata names: at an index past its member or in a buffer of no layout, through a pointer read
+//! from memory, made from an integer or merged with one, or where one side of a merge holds a member
+//! of another kind ([`LAYOUTLESS`]).
 //!
 //! No GPU is used.
 
@@ -272,7 +273,8 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 }
 
 /// An argument buffer whose metadata gives it no layout (no `air.struct_type_info`), its first
-/// eight bytes read as a texture.
+/// eight bytes read as a texture: read by an operation that states its access, and by one in the
+/// form before AIR 2.0, which states none.
 fn no_layout() -> String {
     let read = READ;
     format!(
@@ -280,13 +282,22 @@ fn no_layout() -> String {
   %t = load ptr addrspace(1), ptr addrspace(2) %r, align 8
 {read}}}
 
+define void @k_unstated_access(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
+  %t = load ptr addrspace(1), ptr addrspace(2) %r, align 8
+  %v = call <4 x float> @air.read_texture_2d_array.v4f32(ptr addrspace(1) %t, <2 x i32> zeroinitializer, i32 0, i32 0)
+  store <4 x float> %v, ptr addrspace(1) %out, align 16
+  ret void
+}}
+
 declare ptr addrspace(2) @air.get_read_sampler()
 declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
+declare <4 x float> @air.read_texture_2d_array.v4f32(ptr addrspace(1), <2 x i32>, i32, i32)
 
-!air.kernel = !{{!0}}
+!air.kernel = !{{!0, !11}}
 !air.version = !{{!9}}
 !air.language_version = !{{!10}}
 !0 = !{{ptr @k_no_layout, !1, !2}}
+!11 = !{{ptr @k_unstated_access, !1, !2}}
 !1 = !{{}}
 !2 = !{{!3, !7, !8}}
 !3 = !{{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 32, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 32, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"R", !"air.arg_name", !"r"}}
@@ -304,6 +315,16 @@ fn m3_without(feature: VkFeature) -> Result<DeviceProfile, Error> {
     desc.features.remove(&feature);
     Ok(Device::from_queries(desc)?.profile().clone())
 }
+
+/// The kernels that read a texture where no metadata names a member of its kind.
+const LAYOUTLESS: [&str; 6] = [
+    "k_member_kind",
+    "k_member_kind_data",
+    "k_member_offset",
+    "k_pointer_roots",
+    "k_not_argument_buffer",
+    "k_nested_address",
+];
 
 /// The cause `e` names, printed as a log line prints it: `None` for an error that is no
 /// `ArgumentBufferTextures` refusal with a cause.
@@ -334,20 +355,14 @@ fn each_argument_buffer_refusal_names_its_cause() {
             compile(&aob, "aob_biased_sampler", &m3).map(|_| ()),
         ),
         (
-            "NoLayout",
-            "k_no_layout",
-            compile(&no_layout, "k_no_layout", &m3).map(|_| ()),
+            "UnstatedAccess",
+            "k_unstated_access",
+            compile(&no_layout, "k_unstated_access", &m3).map(|_| ()),
         ),
     ];
     for (cause, entry) in [
-        ("MemberKind", "k_member_kind"),
-        ("MemberKind", "k_member_kind_data"),
         ("MixedAccess", "k_mixed_access"),
         ("MemoryLoadForm", "k_memory_load_form"),
-        ("MemberOffset", "k_member_offset"),
-        ("PointerRoots", "k_pointer_roots"),
-        ("NotArgumentBuffer", "k_not_argument_buffer"),
-        ("NestedAddress", "k_nested_address"),
         ("HandleDefinition", "k_handle_definition"),
     ] {
         outcomes.push((cause, entry, compile(&text, entry, &m3).map(|_| ())));
@@ -412,6 +427,24 @@ fn each_argument_buffer_refusal_names_its_cause() {
             .push("HeapFeatures: no device without a storage feature refused k_heap_write".into());
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// A texture read where no metadata names a member that holds one ([`LAYOUTLESS`], and an argument
+/// buffer of no layout) is the 8 bytes there: each kernel compiles for moltenvk-m3, passes L3 and
+/// accesses the image its one operation names.
+#[test]
+fn a_texture_no_metadata_names_is_the_bytes_read() {
+    let m3: DeviceProfile = profile("moltenvk-m3").expect("profile");
+    let (text, no_layout) = (assemble_text(&kernels()), assemble_text(&no_layout()));
+    let named = LAYOUTLESS.map(|entry| (&text, entry));
+    for (lib, entry) in named.into_iter().chain([(&no_layout, "k_no_layout")]) {
+        let a = compile(lib, entry, &m3).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        let (_, words) = link_and_validate(&a, &m3).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        assert!(
+            !image_accesses(&words).is_empty(),
+            "{entry}: no image access"
+        );
+    }
 }
 
 /// A sampler goes into device memory straight from another argument buffer alone (Metal Shading
