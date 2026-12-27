@@ -30,6 +30,7 @@ use crate::render::RenderStep;
 use crate::replay::{replay, Replayed};
 use crate::rt_side::{waited_for, RtDevice, RtSide, WAIT};
 use metal2vulkan_runtime as rt;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{mpsc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -346,15 +347,34 @@ struct Outcome {
 enum Told {
     /// The case at this place of all begins.
     Begins(usize, &'static str),
+    /// A command buffer the case waited for came to its end.
+    GoesOn,
     Ended(Outcome),
 }
 
-/// The longest a case may take: where one takes longer, the rest go on without it.
+/// The longest a case may take from its begin, or from the end of one of its command buffers, to the
+/// next: one that takes longer hangs, and the rest go on without it. A bound of a whole case would
+/// be the host's: a busy one holds up a case of many command buffers for minutes.
 const HANGS: Duration = Duration::from_secs(150);
+
+thread_local! {
+    /// Where this thread, which replays a part, tells of it.
+    static TELLS: RefCell<Option<mpsc::Sender<Told>>> = const { RefCell::new(None) };
+}
+
+/// A command buffer that this thread waited for came to its end ([`waited_for`]).
+pub(crate) fn goes_on() {
+    TELLS.with_borrow(|tell| {
+        if let Some(tell) = tell {
+            let _ = tell.send(Told::GoesOn);
+        }
+    });
+}
 
 /// Replays every [`PARTS`]th case of the part `part` from place `from` on, cut `ahead` of what that
 /// names, on a device of its own.
 fn replays(ahead: Ahead, part: usize, from: usize, tell: &mpsc::Sender<Told>) {
+    TELLS.set(Some(tell.clone()));
     let device = RtDevice::open(VENUE).unwrap_or_else(|why| panic!("{why}"));
     let ledger = known_gaps::ledger().unwrap_or_else(|why| panic!("{why}"));
     for (at, case) in cases_of(part, &ledger, &device).filter(|(at, _)| *at >= from) {
@@ -409,6 +429,7 @@ fn replayed_cut(ahead: Ahead, part: usize) {
         loop {
             match told.recv_timeout(HANGS) {
                 Ok(Told::Begins(at, name)) => now = Some((at, name)),
+                Ok(Told::GoesOn) => {}
                 Ok(Told::Ended(one)) => {
                     all.cuts += one.cuts;
                     all.elsewhere += one.elsewhere;

@@ -981,7 +981,10 @@ pub(crate) fn waited_for(command_buffer: &rt::CommandBuffer, bound: Duration) ->
         };
         let _ = sent.send(word);
     });
-    received.recv_timeout(bound).ok()
+    let word = received.recv_timeout(bound).ok()?;
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    crate::cut_work::goes_on();
+    Some(word)
 }
 
 /// The runtime's descriptor of a query, each field as the query states it, a zero included, so
