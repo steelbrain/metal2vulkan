@@ -167,6 +167,7 @@ mod global_builtin;
 mod group_copy;
 mod handle_choices;
 mod handle_fields;
+mod handle_loads;
 mod handle_words;
 mod inline;
 mod interface;
@@ -975,6 +976,8 @@ pub fn specialize_dynamic(
     }
     // An element `k % n` whose quotient is part of another index is read at the remainder.
     folded_remainders::expand(&mut parts, func, m)?;
+    // A load a texture operation and an access both take is one of each.
+    handle_loads::expand(&mut parts, func, m)?;
     // A texture or sampler moved as the integer of its bits is moved as the pointer it is.
     let types = entry_params(&parts, func)?;
     let bound = ep.params.iter().chain(&absent);

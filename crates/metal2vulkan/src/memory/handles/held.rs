@@ -112,16 +112,16 @@ impl Held {
     /// its own handles say (`seeds`) and what the slots are declared (`slot`). The groups stores and
     /// loads connect say it together where they agree. Where they do not, a group says it itself,
     /// and one that says nothing has the access of all that was stored where it loads. Where that is
-    /// of two accesses, its own operations state two, or nothing says it at all, the group is one of
-    /// those returned beside them: its queries may be of a texture of either
-    /// ([`HeapGroups::either`](super::HeapGroups::either)). A depth or a multisampled texture is
-    /// a sampled one.
+    /// of two accesses, its own operations state two, or nothing but its own operations says it at
+    /// all, the group is one of those returned beside them, with whether its operations state two: its
+    /// queries may be of a texture of either ([`HeapGroups::either`](super::HeapGroups::either)). A
+    /// depth or a multisampled texture is a sampled one.
     pub(super) fn accesses(
         &self,
         seeds: &[Seed],
         slot: impl Fn(u32) -> Option<(ImageAccess, bool)>,
         m: &mut Meter,
-    ) -> Result<(Vec<(ImageAccess, bool)>, BTreeSet<u32>), Error> {
+    ) -> Result<(Vec<(ImageAccess, bool)>, BTreeMap<u32, bool>), Error> {
         let of_slot = |s: u32| {
             slot(s)
                 .map(declared)
@@ -155,7 +155,7 @@ impl Held {
             say(connected.find(held.0, m)?, member(held));
         }
         let mut out = Vec::with_capacity(seeds.len());
-        let mut either = BTreeSet::new();
+        let mut either = BTreeMap::new();
         let silent = |s: &Seed| s.access.is_none() && s.stated == Stated::default();
         for g in 0..seeds.len() {
             let g = u32::try_from(g).map_err(|_| invariant("more heap handle groups than u32"))?;
@@ -174,14 +174,19 @@ impl Held {
             };
             let sampled =
                 (own.spelled.shape).is_some_and(|shape| silent(&own) && (shape.depth || shape.ms));
+            // A place no metadata describes is among those it was loaded from.
+            let bare = own.bare || (own.access.is_none() && together.is_some_and(|t| t.bare));
+            if (told.is_none() && !sampled) || (bare && own.used) {
+                m.charge(crate::budget::tree_bytes(
+                    1,
+                    std::mem::size_of::<(u32, bool)>(),
+                ))?;
+                either.insert(g, told.is_none() && !silent(&own));
+            }
             out.push(match told {
                 Some(access) => access,
                 None if sampled => (ImageAccess::Sampled, false),
-                None => {
-                    m.charge(crate::budget::tree_bytes(1, std::mem::size_of::<u32>()))?;
-                    either.insert(g);
-                    (ImageAccess::Storage, true)
-                }
+                None => (ImageAccess::Storage, true),
             });
         }
         m.release(connected.charged());
@@ -206,8 +211,8 @@ impl Held {
         Ok(out)
     }
 
-    /// The access of everything stored where group `g` loads, `None` where it is of two or nothing
-    /// says it.
+    /// The access of everything stored where group `g` loads, `None` where it is of two, or of a
+    /// place no metadata describes, or nothing says it.
     fn stored_access(
         &self,
         g: u32,
@@ -238,12 +243,14 @@ impl Held {
                     join(Seed {
                         access: own.access.or(stated.and_then(Result::ok).flatten()),
                         write_only: own.write_only,
+                        bare: own.bare,
                         ..Seed::default()
                     });
                     pending.push(from);
                 }
             }
         }
-        Ok(found.and_then(|f| f.access.map(|access| (access, f.write_only))))
+        // What is said of a place no metadata describes need not be of the texture a query asks of.
+        Ok((found.filter(|f| !f.bare)).and_then(|f| f.access.map(|access| (access, f.write_only))))
     }
 }

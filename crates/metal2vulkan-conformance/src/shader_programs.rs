@@ -399,6 +399,8 @@ pub enum Image {
     /// 4 by 4 `RGBA8Sint` and `RGBA8Uint` of zeros, written, and compared after the pass.
     WrittenSigned,
     WrittenUnsigned,
+    /// 4 by 4 `R32Uint` of zeros, read, written and updated atomically.
+    Counted,
     /// Two slices of 4 by 4 `R32Uint`, read, written and updated atomically: slice 0 holds the
     /// texel's place, slice 1 the largest word.
     Stacked,
@@ -451,7 +453,7 @@ impl Image {
             Image::Square => square(|x, y, c| 1 + c + 4 * x + 16 * y, 4, 4),
             Image::Depth => f32s([0.25, 0.5]),
             Image::Written(_) => vec![0; 4 * 4 * 16],
-            Image::WrittenSigned | Image::WrittenUnsigned => vec![0; 4 * 4 * 4],
+            Image::WrittenSigned | Image::WrittenUnsigned | Image::Counted => vec![0; 4 * 4 * 4],
             Image::Stacked => u32s((0..16).chain([u32::MAX; 16])),
             Image::StackedSigned => u32s((0..16).chain([1 << 31; 16])),
             Image::Line => u32s(100..132),
@@ -516,6 +518,11 @@ impl Image {
                         .loaded(&whole([4, 4], 4)),
                 )
             }
+            Image::Counted => side.texture(
+                &TextureRequest::read_2d(PixelFormat::R32Uint.as_raw(), 4, 4)
+                    .used(updated)
+                    .loaded(&whole([4, 4], 4)),
+            ),
             Image::Stacked | Image::StackedSigned => {
                 let format = match self {
                     Image::Stacked => PixelFormat::R32Uint,

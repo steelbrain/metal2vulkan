@@ -1592,11 +1592,11 @@ fn heap_group(
     let shape = t.image;
     // A query of a texture of either access is the storage array's ([`QueryOp::either`]): no depth or
     // multisampled texture is a storage image.
-    let queried = matches!(t.op, TexOp::Query(_)) && groups.either(group);
+    let queried = matches!(t.op, TexOp::Query(_));
     let access = match queried {
         true if shape.depth || shape.ms => Some(ImageAccess::Sampled),
-        true => Some(ImageAccess::Storage),
-        false => groups.access_of(group, t),
+        true if groups.either(group) => Some(ImageAccess::Storage),
+        _ => groups.access_of(group, t),
     };
     let access = access.ok_or_else(|| cx.invariant("a heap group without an access"))?;
     // A slice write's texel is the group's from another operation (`slice::select`).
@@ -2763,11 +2763,12 @@ fn select_query(
             extended_range(cx, image)?,
             Some(crate::metal::format::ExtendedRange::Planes { .. })
         );
-    let either =
-        matches!(kind, QueryKind::Size { .. } | QueryKind::ArraySize) && heap_either(cx, image);
+    let unsaid = heap_either(cx, image);
+    let either = unsaid && matches!(kind, QueryKind::Size { .. } | QueryKind::ArraySize);
     mark(cx, image, |u| {
         u.query = true;
         u.levels |= either;
+        u.either |= unsaid;
     });
     if matches!(kind, QueryKind::Size { component: 0 | 1 }) {
         reads_size(cx, image, shape);
@@ -2777,7 +2778,9 @@ fn select_query(
         kind,
         level,
         volume,
-        written: matches!(kind, QueryKind::Levels) && storage && heap_write_only(cx, image),
+        written: matches!(kind, QueryKind::Levels)
+            && storage
+            && (heap_write_only(cx, image) || unsaid),
         either,
     }))
 }

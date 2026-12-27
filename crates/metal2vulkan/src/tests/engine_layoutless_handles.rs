@@ -10,9 +10,9 @@
 //! constant-space arguments so:
 //! - where the twin compiles, the untyped entry compiles, passes L3, and lowers every access to the
 //!   same image instruction on the same set-1 arrays as the twin, in the same order (a sample, a
-//!   fetch, a read, a write, a size or level query). Only how each
-//!   handle's 8 bytes are read differs: through the buffer argument's own form, not the argument
-//!   buffer's address;
+//!   fetch, a read, a write). How each handle's 8 bytes are read differs, through the buffer
+//!   argument's own form, not the argument buffer's address, and so does a size or level query: no
+//!   metadata says which access the texture there has, so the untyped entry asks the array of each;
 //! - where the twin refuses (a device whose heap array lacks a storage read without a format), the
 //!   untyped entry refuses with the same feature and cause;
 //! - the resource facts of the two stage interfaces agree: texture writes, the resources reached
@@ -113,6 +113,14 @@ pub(super) fn image_accesses(words: &[u32]) -> Vec<(Op, BTreeSet<(u32, u32)>)> {
     accesses
 }
 
+/// Whether `op` asks an image its size or its levels.
+fn asks(op: Op) -> bool {
+    matches!(
+        op,
+        Op::ImageQuerySize | Op::ImageQuerySizeLod | Op::ImageQueryLevels
+    )
+}
+
 /// The resource facts of `a`'s stage interface that the two forms share.
 fn facts(a: &FunctionArtifact) -> String {
     let i = &a.interface;
@@ -176,9 +184,23 @@ fn an_untyped_buffer_s_handles_lower_as_its_typed_twin_s() {
                         link_and_validate(&b, &p).unwrap_or_else(|e| panic!("{twin}: {e}"));
                     let (ai, bi) = (image_accesses(&aw), image_accesses(&bw));
                     assert!(!bi.is_empty(), "{twin} on {run}: no image instruction");
+                    let told = |x: &[(Op, BTreeSet<(u32, u32)>)]| -> Vec<_> {
+                        x.iter().filter(|(op, _)| !asks(*op)).cloned().collect()
+                    };
                     assert_eq!(
-                        ai, bi,
+                        told(&ai),
+                        told(&bi),
                         "{what}: the image instructions differ from {twin}'s"
+                    );
+                    let asked = |x: &[(Op, BTreeSet<(u32, u32)>)]| -> BTreeSet<_> {
+                        (x.iter().filter(|(op, of)| asks(*op) && of.len() == 1))
+                            .flat_map(|(_, of)| of.clone())
+                            .collect()
+                    };
+                    let (ai, bi) = (asked(&ai), asked(&bi));
+                    assert!(
+                        ai.is_superset(&bi) && ai.len() > bi.len(),
+                        "{what}: asks {ai:?}, {twin} {bi:?}"
                     );
                     assert_eq!(facts(&a), facts(&b), "{what}: the interface facts differ");
                     compared += 1;

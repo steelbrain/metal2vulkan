@@ -71,6 +71,9 @@ pub struct Uses {
     pub top_level: u64,
     /// Its level count is queried (`get_num_mip_levels` of a storage texture).
     pub levels: bool,
+    /// Its size or level count is queried where the texture may be of either access
+    /// (`HeapGroups::either`), and so of any format.
+    pub either: bool,
     /// Its first level's width or height is read: by a query, or to scale pixel coordinates
     /// ([`super::push_sizes`]).
     pub size: bool,
@@ -100,6 +103,7 @@ impl Uses {
             dynamic_level: self.dynamic_level || o.dynamic_level,
             top_level: self.top_level.max(o.top_level),
             levels: self.levels || o.levels,
+            either: self.either || o.either,
             size: self.size || o.size,
             faces: self.faces || o.faces,
             int_channels: self.int_channels || o.int_channels,
@@ -262,8 +266,20 @@ impl SlotPlan {
         matches!(self.access, AbiAccess::Write | AbiAccess::ReadWrite)
     }
 
-    /// Record an operation of shape `shape` with texel class `texel` ([`agree`]).
-    pub fn observe(&mut self, shape: ImageShape, texel: Option<TexelClass>) -> Result<(), Error> {
+    /// Record an operation of shape `shape` with texel class `texel` ([`agree`]). A slot some
+    /// operations read as a colour texture and others as a depth texture of the same type (a
+    /// reference to one made a reference to the other) is one image, declared of depth, as a depth
+    /// texture's is whether it is compared or not: it takes the operations of both, and each reads
+    /// it as its own type does.
+    pub fn observe(
+        &mut self,
+        mut shape: ImageShape,
+        texel: Option<TexelClass>,
+    ) -> Result<(), Error> {
+        if let Some(held) = &mut self.shape {
+            let depth = held.depth || shape.depth;
+            (held.depth, shape.depth) = (depth, depth);
+        }
         agree((&mut self.shape, &mut self.texel), (shape, texel))
     }
 
@@ -397,9 +413,10 @@ fn declare_heap(cx: &SelectCx<'_>, h: &HeapPlan, shape: ImageShape) -> Result<He
     // the atomic. Its reads and writes stay on the formatless class (both arrays hold the member
     // at its handle's element): the descriptor holds the member's own view, which only a
     // formatless access may read in the member's format. Where the device lacks the features of
-    // that access, the group is refused by `declare_heap_as`, naming them.
+    // that access, the group is refused by `declare_heap_as`, naming them. So does a query of a texture
+    // that need not be the one updated.
     let r32 = declare_heap_as(cx, h, shape, true)?;
-    if h.uses.read || h.uses.write {
+    if h.uses.read || h.uses.write || h.uses.either {
         return Ok((declare_heap_as(cx, h, shape, false)?, Some(r32)));
     }
     Ok((r32, Some(r32)))

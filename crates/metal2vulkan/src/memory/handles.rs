@@ -1786,8 +1786,8 @@ pub struct HeapGroups {
     group: BTreeMap<InstId, u32>,
     /// Each group's heap array access, and whether some member of it is declared `write` alone.
     access: Vec<(ImageAccess, bool)>,
-    /// The groups of [`HeapGroups::either`].
-    either: BTreeSet<u32>,
+    /// The groups of [`HeapGroups::either`], and whether the operations of each state both accesses.
+    either: BTreeMap<u32, bool>,
     /// The groups whose loads read no member the metadata describes, so that each operation that
     /// states an access states its own ([`HeapGroups::access_of`]).
     stated: BTreeSet<u32>,
@@ -1928,16 +1928,18 @@ impl HeapGroups {
     }
 
     /// Whether the textures group `g` may hold are of either access as far as a query of one can
-    /// tell: its loads read places no metadata describes, and its operations state both accesses,
-    /// or are queries alone, which state none. Its access is a storage image's, and a queried
-    /// texture is an element of that array or of the sampled one beside it, or of both.
+    /// tell: its loads read places no metadata describes, where one load may be of a texture that is
+    /// written where the run finds that kind and of one that is queried where it finds another
+    /// (Metal's compiler makes the two loads of one place one). A query states no access, and what
+    /// it asks of is an element of the storage images' array or of the sampled ones' beside it, or of
+    /// both.
     pub fn either(&self, g: u32) -> bool {
-        self.either.contains(&g)
+        self.either.contains_key(&g)
     }
 
     /// Whether the operations of group `g` state both accesses.
     pub fn both(&self, g: u32) -> bool {
-        self.stated.contains(&g) && self.either(g)
+        self.either.get(&g).is_some_and(|both| *both)
     }
 
     /// The number of groups.
@@ -2114,10 +2116,12 @@ impl Working {
                         } => *l,
                         _ => id,
                     };
-                    if let Some(cell) = mp.cells.group(load) {
+                    let cell = mp.cells.group(load);
+                    let thread = cell.is_some() || matches!(mp.repr(ptr), Some(Repr::PrivPtr(_)));
+                    if let Some(cell) = cell {
                         let cell = self.cell(cell, m)?;
                         push_working(&mut self.cell_loads, (cell, me, ptr), &mut self.charged, m)?;
-                    } else if matches!(mp.repr(ptr), Some(Repr::PrivPtr(_))) {
+                    } else if thread {
                         push_working(&mut self.thread_loads, (me, ptr), &mut self.charged, m)?;
                     }
                     let seed = self.seed_of(me)?;
@@ -2129,6 +2133,7 @@ impl Working {
                             .is_some_and(|a| seed.stated.access().is_ok_and(|s| s != Some(a)));
                     seed.access = member.access.filter(|_| !another);
                     seed.plain = seed.access.is_none();
+                    seed.bare = seed.plain && !thread;
                     seed.write_only |= member.write_only;
                     // Joined with every place it may read (a member, or a run of them, in each
                     // argument buffer it may read; or each offset of a plain buffer).
@@ -2683,6 +2688,8 @@ struct Seed {
     write_only: bool,
     /// Whether a load reads bytes no metadata describes, or as another access than declared.
     plain: bool,
+    /// Whether those bytes are a buffer's, not thread memory's.
+    bare: bool,
     /// The accesses the texture operations state.
     stated: Stated,
     /// Whether a texture operation reaches it, but a test for null.
@@ -2700,6 +2707,7 @@ impl Seed {
             access: self.access.or(o.access),
             write_only: self.write_only || o.write_only,
             plain: self.plain || o.plain,
+            bare: self.bare || o.bare,
             stated: self.stated.join(o.stated),
             used: self.used || o.used,
             spelled: self.spelled.join(o.spelled),

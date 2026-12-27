@@ -1701,7 +1701,7 @@ fn extended_texel(
     use super::extended_unorm::{self as xr, Lanes, Word};
     let held = decl.usage == ImageUsage::Sampled
         && decl.texel == TexelClass::Float
-        && !(decl.depth || r.depth)
+        && !r.depth
         && decl.dim != Dim::Buffer
         && decl.extended.is_none();
     if !held {
@@ -1725,14 +1725,15 @@ fn extended_texel(
 }
 
 /// Whether an image of `decl` may hold a 4:2:2 texture's bytes (`super::chroma`): a `float` 2D
-/// sampled colour image, not an array, multisampled, or a slot's raw extended-range variant.
-fn chroma_image(decl: &ImageDecl) -> bool {
+/// sampled image, not an array, multisampled, or a slot's raw extended-range variant, that read `r`
+/// reads as a colour texture.
+fn chroma_image(decl: &ImageDecl, r: &Read) -> bool {
     decl.usage == ImageUsage::Sampled
         && decl.texel == TexelClass::Float
         && decl.dim == Dim::D2
         && !decl.arrayed
         && !decl.multisampled
-        && !decl.depth
+        && !r.depth
         && decl.extended.is_none()
 }
 
@@ -1942,7 +1943,7 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
     });
     // A 4:2:2 texture's texel: its bytes decoded as Metal reads them, where the function decodes
     // its texture (`super::chroma`).
-    let texel = match sampled && !volume && sample.is_none() && chroma_image(&decl) {
+    let texel = match sampled && !volume && sample.is_none() && chroma_image(&decl, r) {
         true => {
             let bound = match r.image {
                 ImageRef::Slot(index) => super::chroma::Bound::Slot(index),

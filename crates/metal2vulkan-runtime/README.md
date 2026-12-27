@@ -8756,6 +8756,9 @@ cache is answered compile-required on both.
   of control points (`[[patch(quad)]]`) is refused at creation on every device, an
   `Error::Translation` naming `Tessellation` of `UncountedPatch`: no command's record holds the
   count of its patches. Metal draws it.
+- A post-tessellation vertex function that uses a SIMD-group builtin, operation or barrier of any
+  kind is refused at creation on every device, an `Error::Translation` naming `Tessellation` of
+  `SimdGroup` (`NotImplemented`): the evaluation stage the translator makes models no SIMD group.
 - A fragment function with imageblock data, an input or an output declared `[[imageblock_data]]`, is
   refused at creation on every device, an `Error::Translation` naming `Imageblocks`
   (`NotImplemented`): the translator has no form for it.

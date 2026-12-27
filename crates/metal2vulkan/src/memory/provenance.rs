@@ -2762,6 +2762,7 @@ fn classify(
         uses: &mut uses,
         static_sampler: &static_sampler,
         slots: Vec::new(),
+        declared: Vec::new(),
         encoded,
         marked: HashMap::new(),
     };
@@ -2779,6 +2780,7 @@ fn classify(
     }
     // A cell slot's loads are the pointers stored there: one class.
     w.join_slot_classes(m)?;
+    w.settle_declared(m)?;
     m.release(w.marked.len().saturating_mul(MARKED_ENTRY_BYTES));
     // Merges: every root of a multi-root set is merged. Each set is walked once, however many
     // pointers name it, one work unit per pointer and per root.
@@ -3001,6 +3003,8 @@ struct Walk<'c, 'a> {
     /// The pointers stored into and loaded from each forwarding cell slot: `(cell, slot, pointer,
     /// the store or load that moves it)`.
     slots: Vec<(InstId, Slot, Value, InstId)>,
+    /// The loads of members declared a texture or a sampler, by pointer index, and which.
+    declared: Vec<(usize, HandleClass)>,
     /// The instructions whose value an encoder operation takes ([`objects::encoded`]).
     encoded: BTreeSet<InstId>,
     /// The marks each root set has been given ([`Walk::mark`]), charged per entry.
@@ -3553,7 +3557,8 @@ impl Walk<'_, '_> {
     }
 
     /// A pointer loaded from memory: a handle when the load reads an argument-buffer member
-    /// whose `air.struct_type_info` kind is a resource, an indirect-command object where an encoder
+    /// whose `air.struct_type_info` kind is a resource ([`Walk::settle_declared`] gives a texture's
+    /// and a sampler's), an indirect-command object where an encoder
     /// operation takes it.
     fn seed_loaded(&mut self, id: InstId, ptr: Value, m: &mut Meter) -> Result<(), Error> {
         let fact = self.cx.get(ptr, m)?;
@@ -3574,7 +3579,28 @@ impl Walk<'_, '_> {
             .and_then(|mem| mem.handle())
             .filter(|h| !is_object(*h) || self.encoded.contains(&id))
         {
-            self.seed(Value::Inst(id), Class::Handle(HandleClass::of_abi(h)), m)?;
+            let class = HandleClass::of_abi(h);
+            match (class, self.cx.ptr_index(Value::Inst(id))) {
+                (HandleClass::Texture | HandleClass::Sampler, Some(i)) => {
+                    grow(&mut self.declared, 1, m)?;
+                    self.declared.push((i, class));
+                }
+                _ => self.seed(Value::Inst(id), Class::Handle(class), m)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Give each load of a member declared a texture or a sampler that class where no use states
+    /// one. A texture, a sampler and an address of an argument buffer are each eight bytes, so a
+    /// program may keep any of them at a place it declares as another, and its uses say which.
+    fn settle_declared(&mut self, m: &mut Meter) -> Result<(), Error> {
+        for &(i, class) in &self.declared {
+            m.tick(1)?;
+            match self.classes.class_of(i, m)? {
+                Class::Byte | Class::Handle(HandleClass::Texture | HandleClass::Sampler) => {}
+                _ => self.classes.seed(i, Class::Handle(class), m)?,
+            }
         }
         Ok(())
     }
