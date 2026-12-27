@@ -30,6 +30,7 @@ use crate::intrinsics::{AirIntrinsic, LlvmIntrinsic, Sync, Template};
 use crate::ir::{Arena, ArgIdx, Callee, FuncId, Function, Idx, Inst, InstKind, TypeTable, Value};
 
 use super::inline::{inlined_callee, takes};
+use super::merge::{BODY, KEEP};
 use super::rewrite::{filled, hold, invariant};
 
 /// The largest inlined body a kernel is made with whole.
@@ -38,6 +39,41 @@ pub(super) const WHOLE: u64 = 1 << 17;
 /// The instructions a call of a shared function counts as: what it keeps in its frame and takes back,
 /// and the switches it enters and returns through.
 pub(super) const CALL: u64 = 64;
+
+/// The bounds that say which kernels share or merge their calls: the constants of this module and
+/// [`super::merge`], or in a test those it set (`LOWERED`), so that small kernels go that way.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Bounds {
+    pub whole: u64,
+    pub call: u64,
+    pub body: u64,
+    pub keep: u64,
+}
+
+impl Bounds {
+    const MADE: Bounds = Bounds {
+        whole: WHOLE,
+        call: CALL,
+        body: BODY,
+        keep: KEEP,
+    };
+
+    #[cfg(not(test))]
+    pub fn now() -> Bounds {
+        Bounds::MADE
+    }
+
+    #[cfg(test)]
+    pub fn now() -> Bounds {
+        LOWERED.get().unwrap_or(Bounds::MADE)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The bounds of the kernels this thread makes, where a test lowered them.
+    pub(super) static LOWERED: std::cell::Cell<Option<Bounds>> = const { std::cell::Cell::new(None) };
+}
 
 /// One function of the call graph.
 pub(super) struct Node {
@@ -265,7 +301,7 @@ impl Graph {
             .map(|(n, (&whole, &copies))| match kept(n) {
                 true => 0,
                 false => (copies.saturating_sub(1).saturating_mul(whole))
-                    .saturating_sub(copies.saturating_mul(CALL)),
+                    .saturating_sub(copies.saturating_mul(Bounds::now().call)),
             })
             .collect();
         Ok((total, saves))
@@ -279,7 +315,7 @@ impl Graph {
         let (mut total, mut saves) = self.sizes(&shared, m)?;
         // The entry's own body becomes a part of the machine.
         let shares = nodes.last().is_some_and(|entry| entry.shares);
-        if total <= WHOLE || !shares || nodes.iter().any(|node| node.meets) {
+        if total <= Bounds::now().whole || !shares || nodes.iter().any(|node| node.meets) {
             return Ok((shared, total));
         }
         loop {
@@ -325,7 +361,7 @@ pub(super) fn reads_immediates(
         return Ok(false);
     };
     let none = filled(m, held, graph.0.len(), false)?;
-    Ok(graph.sizes(&none, m)?.0 > WHOLE)
+    Ok(graph.sizes(&none, m)?.0 > Bounds::now().whole)
 }
 
 /// The functions `entry` shares, in ascending order, and the activations the longest chain of

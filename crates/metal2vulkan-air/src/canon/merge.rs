@@ -2,7 +2,7 @@
 //!
 //! The inliner copies a function for each of its calls, though the calls may stand in the arms of
 //! one switch, of which a thread takes one. Where the entry's inlined body would pass
-//! [`WHOLE`] instructions, calls merge first: each goes to one block, which calls the function
+//! [`WHOLE`](super::share::WHOLE) instructions, calls merge first: each goes to one block, which calls the function
 //! with the arguments of the call the thread came from, and a switch on that call's number goes
 //! back. The function is then inlined once, and threads that came from different places run its
 //! body together.
@@ -61,7 +61,7 @@ use super::inline;
 use super::link::Stubs;
 use super::recursion::redirect;
 use super::rewrite::{filled, hold, invariant, retarget, scoped};
-use super::share::{Graph as Calls, CALL, WHOLE};
+use super::share::{Bounds, Graph as Calls};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::{Cfg, DomTree, Graph, LoopForest, LoopId, Sccs};
@@ -70,7 +70,7 @@ use crate::ir::{Idx, Inst, InstId, InstKind, ModuleParts, Type, TypeId, TypeLayo
 
 /// The most instructions an entry whose calls merged may have. Past that too many of its calls stay
 /// apart, and it keeps the calls it had.
-const BODY: u64 = 1 << 15;
+pub(super) const BODY: u64 = 1 << 15;
 
 /// The most an entry whose calls merged may have of the instructions it has with one body for each
 /// function whose copies cost most ([`Calls::shared`]), as a multiple.
@@ -80,7 +80,7 @@ const TEXT: u64 = 4;
 /// one path makes go round to one copy.
 pub(super) const KEEP: u64 = 1 << 12;
 
-/// Merge the calls under `entry`, where its inlined body would pass [`WHOLE`] instructions, and
+/// Merge the calls under `entry`, where its inlined body would pass [`WHOLE`](super::share::WHOLE) instructions, and
 /// inline the functions they call, where it then comes within [`BODY`] and [`TEXT`].
 pub(super) fn merge(
     parts: &mut ModuleParts,
@@ -97,7 +97,7 @@ pub(super) fn merge(
         return Ok(());
     }
     let (_, without) = calls.shared(m, held)?;
-    let most = BODY.min(without.saturating_mul(TEXT));
+    let most = Bounds::now().body.min(without.saturating_mul(TEXT));
     // A call of a chosen function calls its marker, which the inliner leaves.
     let mut marks = BTreeMap::new();
     for &f in &chosen {
@@ -129,9 +129,9 @@ pub(super) fn merge(
     // How large each function is with its own calls merged, callees first.
     for &f in chosen.iter().rev() {
         let own = Arc::clone(body_of(parts, f)?);
-        let size = match rule.fold(parts, f, BODY, m)? {
+        let size = match rule.fold(parts, f, Bounds::now().body, m)? {
             true => body_of(parts, f)?.insts.len() as u64,
-            false => BODY,
+            false => Bounds::now().body,
         };
         hold(m, held, std::mem::size_of::<(FuncId, u64)>() * 2)?;
         rule.alone.insert(f, size);
@@ -190,7 +190,7 @@ impl Rule<'_> {
                     let mut groups = groups(&body, marker, (false, self.own), parts, m, held)?;
                     let merged: usize = groups.iter().map(|group| group.calls.len() - 1).sum();
                     let more = calls.saturating_sub(merged + 1) as u64;
-                    round = !self.apart && more.saturating_mul(one) > KEEP;
+                    round = !self.apart && more.saturating_mul(one) > Bounds::now().keep;
                     if round {
                         groups = self::groups(&body, marker, (true, self.own), parts, m, held)?;
                     }
@@ -248,6 +248,7 @@ fn restore(
 
 /// The functions whose calls are to merge, callers first.
 fn chosen(calls: &Calls, m: &mut Meter, held: &mut usize) -> Result<Vec<FuncId>, Error> {
+    let bounds = Bounds::now();
     let nodes = &calls.0;
     let mut sites = filled(m, held, nodes.len(), 0u64)?;
     let mut meets = filled(m, held, nodes.len(), false)?;
@@ -268,16 +269,17 @@ fn chosen(calls: &Calls, m: &mut Meter, held: &mut usize) -> Result<Vec<FuncId>,
             *slot = met;
         }
     }
-    let Some((&all, whole)) = whole.split_last().filter(|(&all, _)| all > WHOLE) else {
+    let Some((&all, whole)) = whole.split_last().filter(|(&all, _)| all > bounds.whole) else {
         return Ok(Vec::new());
     };
-    debug_assert!(all > WHOLE);
+    debug_assert!(all > bounds.whole);
     hold(m, held, whole.len() * std::mem::size_of::<FuncId>())?;
     Ok((nodes.iter().zip(whole).zip(sites.iter().zip(&meets)))
         .rev()
         .filter(|((node, &whole), (&sites, &meets))| {
             let copied = meets || !node.binds.is_empty();
-            !copied && sites.saturating_sub(1).saturating_mul(whole) > sites.saturating_mul(CALL)
+            !copied
+                && sites.saturating_sub(1).saturating_mul(whole) > sites.saturating_mul(bounds.call)
         })
         .map(|((node, _), _)| node.func)
         .collect())

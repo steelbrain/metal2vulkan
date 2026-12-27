@@ -57,6 +57,7 @@ mod undefined_parts;
 mod unobserved;
 mod unrolling;
 mod vector_data;
+mod walked_calls;
 
 pub(super) fn abi(entries: Vec<EntryPoint>, fcs: Vec<FunctionConstantDecl>) -> AirAbi {
     AirAbi {

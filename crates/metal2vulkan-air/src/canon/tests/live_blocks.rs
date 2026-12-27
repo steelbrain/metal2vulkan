@@ -14,8 +14,8 @@ use crate::graph::tests::generate::Rng;
 use crate::ir::{Function, Inst, Module};
 
 /// The supplied function constants' values, and two that are not supplied.
-const SUPPLIED: [u32; 3] = [0, 1, 6];
-const UNSUPPLIED: u32 = 2;
+pub(super) const SUPPLIED: [u32; 3] = [0, 1, 6];
+pub(super) const UNSUPPLIED: u32 = 2;
 
 struct Types {
     void: TypeId,
@@ -293,7 +293,7 @@ impl Source<'_> {
 }
 
 /// The module of `seed`, its ABI and its kernel.
-fn generated(seed: u64) -> (Module, AirAbi, FuncId) {
+pub(super) fn generated(seed: u64) -> (Module, AirAbi, FuncId) {
     let mut m = ModuleBuilder::new();
     let (void, i1, i32t) = (m.void(), m.int(1), m.int(32));
     let dev = m.ptr(AddrSpace::Device);

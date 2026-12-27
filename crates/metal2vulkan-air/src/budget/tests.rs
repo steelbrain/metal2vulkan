@@ -135,6 +135,10 @@ fn standard_budget_does_not_expire_immediately() {
     meter.tick(1).unwrap();
 }
 
+/// The 50 MiB from here to the 500 of an attempt are for what the ledger does not hold. They are
+/// not more than it takes: of 400 large kernels made at random, one refused here (18 functions and a
+/// barrier, compiled without optimization, about 900,000 instructions in line) grew its process by
+/// 492 MiB resident (release build, Linux). What makes that more belongs in the ledger.
 #[test]
 fn ledger_refuses_past_450_mib() {
     let mut meter = Meter::new(&Budget::default());
