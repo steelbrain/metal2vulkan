@@ -111,6 +111,8 @@ pub(crate) struct Imports {
 pub(crate) struct DmaBufTypes {
     /// The host-visible and host-coherent types, one bit each.
     pub(crate) coherent: u32,
+    /// Every host-visible type (coherent or not), one bit each.
+    pub(crate) host_visible: u32,
     /// The device-local types, one bit each.
     pub(crate) device_local: u32,
     /// For each type, the types of its heap, one bit each; 0 past the device's types.
@@ -131,6 +133,7 @@ impl DmaBufTypes {
         });
         DmaBufTypes {
             coherent: with(COHERENT),
+            host_visible: with(vk::MemoryPropertyFlags::HOST_VISIBLE),
             device_local: with(vk::MemoryPropertyFlags::DEVICE_LOCAL),
             heaps,
         }
@@ -760,6 +763,28 @@ pub(crate) fn dma_buf_type(
     (taken != 0).then(|| taken.trailing_zeros()).ok_or(refused)
 }
 
+/// The device-local dma-buf rule, for a pure VRAM import (`RN_BO_VRAM`) that has no host mapping:
+/// takes the first memory type that the fd's query `offered`, the buffer's requirements `listed`,
+/// and the device marks `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT` WITHOUT
+/// `VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT`. One deterministic choice before any allocation.
+#[cfg(unix)]
+pub(crate) fn dma_buf_device_type(
+    handle: ImportHandle,
+    offered: u32,
+    listed: u32,
+    types: &DmaBufTypes,
+) -> Result<u32, Limit> {
+    let pure_device = types.device_local & !types.host_visible;
+    let taken = offered & listed & pure_device;
+    (taken != 0)
+        .then(|| taken.trailing_zeros())
+        .ok_or(Limit::ImportType {
+            handle,
+            offered,
+            listed,
+        })
+}
+
 /// The host-memory rule: the first type the pointer's query `offered` that the buffer's
 /// requirements `listed` and that is one of the `coherent` types.
 pub(crate) fn host_type(offered: u32, listed: u32, coherent: u32) -> Option<u32> {
@@ -901,6 +926,53 @@ impl Device {
         // SAFETY: as above.
         let memory =
             unsafe { memory::import(core, (len, index), length, handle.vk(), None, own, import) }?;
+        let block = memory::plain_block(core, memory, index, duplicate, release);
+        Ok((claim_dma_bufs(core, block)?, index))
+    }
+
+    /// No Metal counterpart: imports a pure device-local (`DEVICE_LOCAL && !HOST_VISIBLE`) dma-buf
+    /// of `len` bytes into a plain non-sparse `Block` over which `Form::InPlace` linear 2D plane
+    /// textures (`R8Unorm`, `RG8Unorm`, `R16Unorm`, `RG16Unorm`) can be bound directly at 4 KiB-
+    /// aligned plane offsets and 256-byte row pitches.
+    ///
+    /// Takes ownership of `fd` on both `Ok` (transferred to Vulkan driver, with a duplicate kept in
+    /// `block.dma_buf` for `DRM_FORMAT_MOD_LINEAR` plane imports while the block lives) and `Err`
+    /// (closed safely if the driver did not consume it).
+    #[cfg(unix)]
+    pub fn import_dma_buf_device(
+        &self,
+        fd: std::os::fd::OwnedFd,
+        len: u64,
+        release: Option<Box<dyn FnOnce() + Send>>,
+    ) -> Result<(Block, u32), Error> {
+        let core = self.core();
+        let handle = ImportHandle::DmaBuf;
+        if core.closed() {
+            return Err(Error::Quiesced);
+        }
+        check_len(core, handle, len)?;
+        let Some(fds) = &core.imports.dma_buf else {
+            return Err(Error::Limit(Limit::NoImport { handle }));
+        };
+        let offered = fd_types(fds, &fd)?;
+        let needs = memory::import_requirements(core, len, handle.vk());
+        let listed = needs.memory_type_bits;
+        let index = dma_buf_device_type(handle, offered, listed, &core.imports.dma_buf_types)
+            .map_err(Error::Limit)?;
+        check_size(handle, len, &needs)?;
+        let duplicate = explicit_fd(core, &fd);
+        let own = Own::Import {
+            handle,
+            memory_type: index,
+            bytes: len,
+            bound: Err(Unreplayable::Imported),
+        };
+        let max = core.max_allocations;
+        // SAFETY: `index` is offered by `vkGetMemoryFdPropertiesKHR` and listed by `needs`.
+        let import = || unsafe { import_fd(core, max, fd, (len, index), None) };
+        // SAFETY: `import` imports `len` bytes of `handle.vk()` into `index` with no host mapping.
+        let memory =
+            unsafe { memory::import(core, (len, index), len, handle.vk(), None, own, import) }?;
         let block = memory::plain_block(core, memory, index, duplicate, release);
         Ok((claim_dma_bufs(core, block)?, index))
     }
