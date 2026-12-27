@@ -431,6 +431,7 @@ impl Facts {
             );
         }
         self.placed = None;
+        let mut managed = declared.all.managed;
         self.vertex.clear();
         for &DrawBinding {
             binding,
@@ -442,6 +443,7 @@ impl Facts {
         {
             let (buffer, offset) = match tables[VERTEX].buffers.get(index as usize) {
                 Some(Bound::Buffer { buffer, offset, .. }) => {
+                    managed |= buffer.held().1.is_some();
                     vertex_range(index, buffer, (*offset, mask))?
                 }
                 Some(Bound::Bytes(placed, ..)) => (placed.buffer, placed.offset),
@@ -457,69 +459,9 @@ impl Facts {
             };
             self.vertex.push((binding, buffer, offset, stride));
         }
-        for &(table, slot) in &draws.storage_reads {
-            let texture = tables[table].texture(slot);
-            // One whose swizzle the content applies.
-            if let Some(texture) = texture.filter(|_| !aliases.swizzles(table, slot)) {
-                check_read_write(slot, texture)?;
-            }
-        }
-        // Each texture the functions' slots reach, of the usage their access there asks.
         let odd = tables.iter().any(|table| table.odd != 0);
-        let every = odd || !draws.stored.is_empty();
-        let usages: &[_] = if every { &draws.usages } else { &[] };
-        for &(table, slot, asked) in usages {
-            // A plain texture has the usage a read asks.
-            if asked == crate::TextureUsage::SHADER_READ && !tables[table].is_odd(slot) {
-                continue;
-            }
-            if let Some(texture) = tables[table].texture(slot) {
-                let stage = match table {
-                    VERTEX => Stage::Vertex,
-                    OBJECT => Stage::Object,
-                    MESH => Stage::Mesh,
-                    _ => Stage::Fragment,
-                };
-                check_usage(stage, slot, asked, texture)?;
-            }
-        }
-        // A bicubic sample's texture, of a format the filter's treatment is known for; a content
-        // with no bicubic slot has none to look at.
-        for &(table, slot) in &draws.bicubic {
-            if let Some(texture) = tables[table].texture(slot) {
-                check_bicubic(slot, texture)?;
-            }
-        }
-        for &(table, slot, access) in &draws.stored {
-            // A storage alias's view the content declares the slot as.
-            if aliases.holds(table, slot) {
-                continue;
-            }
-            let read = draws.storage_reads.contains(&(table, slot));
-            let stored = access != Access::Read || read;
-            // Its format's own answers, for the writes and reads declared without a format.
-            let formatless = draws.formatless.contains(&(table, slot));
-            let unstored = match tables[table].texture(slot) {
-                Some(texture) if stored && (read || !texture.discards_writes()) => {
-                    texture.storage_gap(formatless && access.writes(), formatless && read)
-                }
-                _ => None,
-            };
-            if let Some(gap) = unstored {
-                return Err(gap.refused(Some(slot)));
-            }
-        }
-        // A texture declared written with no storage element, which a function may reach through
-        // its storage image beyond its slots.
-        if let (true, Some(gap)) = (draws.unbound_storage, declared.all.unstored_write) {
-            return Err(gap.refused(None));
-        }
-        // The run of level elements of each texture a function writes or reads at a level other
-        // than the constant 0, which its push names.
-        for &(table, slot) in &draws.levels {
-            if let Some(texture) = tables[table].texture(slot) {
-                texture.hold_levels()?;
-            }
+        if odd || draws.asks_textures {
+            check_textures(draws, tables, declared, aliases, odd)?;
         }
         self.attachments = !draws.fetched.is_empty()
             || !draws.in_place_colors.is_empty()
@@ -530,29 +472,117 @@ impl Facts {
                         pass.targets().any(|t| bytes.meet(&t.texture))
                     })
                 });
-        self.managed = declared.all.managed
-            || (draws.bindings.iter()).any(|&DrawBinding { index, .. }| {
-                (tables[VERTEX].buffer(index)).is_some_and(|buffer| buffer.held().1.is_some())
-            });
         self.images = declared.all.images;
         self.turn = None;
         self.host = draws.writes_unbound || declared.all.host_write;
+        for &(table, slot, access) in &draws.buffers {
+            if let Some(buffer) = tables[table].buffer(slot) {
+                managed |= buffer.held().1.is_some();
+                self.host |= access.writes() && buffer.is_shared();
+            }
+        }
+        self.managed = managed;
         // Of the textures, those written and those that may lie over a buffer.
-        let written = (draws.stored.iter().copied()).filter(|(.., access)| access.writes());
-        let mut look = |(through, access): (Through<'_>, Access)| {
-            self.managed |= over::is_managed(through, access);
-            self.images |= over::managed_image(through);
-            self.host |= access.writes() && over::is_shared(through);
+        let mut look = |texture, access| {
+            self.managed |= over::is_managed(Through::Texture(texture), access);
+            self.images |= over::managed_image(Through::Texture(texture));
+            self.host |= access.writes() && over::is_shared(Through::Texture(texture));
         };
-        through(draws, tables, written).for_each(&mut look);
+        for &(table, slot, access) in &draws.stored {
+            if let Some(texture) = tables[table].texture(slot).filter(|_| access.writes()) {
+                look(texture, access);
+            }
+        }
         if odd {
-            let textures = odd_slots(draws, tables).filter_map(|(table, slot, access)| {
-                Some((Through::Texture(tables[table].texture(slot)?), access))
-            });
-            textures.for_each(look);
+            for (table, slot, access) in odd_slots(draws, tables) {
+                if let Some(texture) = tables[table].texture(slot) {
+                    look(texture, access);
+                }
+            }
         }
         Ok(())
     }
+}
+
+/// What the textures bound in `tables` may refuse a draw of `draws`, and the level elements it
+/// holds: of a content that writes a texture, reads one as storage, samples one through a bicubic
+/// filter or names one's levels ([`Draws::asks_textures`]), or, where `odd`, with a texture bound
+/// that may ask more than its ID.
+///
+/// Err: as [`Facts::find`].
+// Out of line: nearly no draw calls it.
+#[inline(never)]
+fn check_textures(
+    draws: &Draws,
+    tables: &[Tables; TABLES],
+    declared: &Declarations,
+    aliases: &Aliases,
+    odd: bool,
+) -> Result<(), Error> {
+    for &(table, slot) in &draws.storage_reads {
+        let texture = tables[table].texture(slot);
+        // One whose swizzle the content applies.
+        if let Some(texture) = texture.filter(|_| !aliases.swizzles(table, slot)) {
+            check_read_write(slot, texture)?;
+        }
+    }
+    // Each texture the functions' slots reach, of the usage their access there asks.
+    let every = odd || !draws.stored.is_empty();
+    let usages: &[_] = if every { &draws.usages } else { &[] };
+    for &(table, slot, asked) in usages {
+        // A plain texture has the usage a read asks.
+        if asked == crate::TextureUsage::SHADER_READ && !tables[table].is_odd(slot) {
+            continue;
+        }
+        if let Some(texture) = tables[table].texture(slot) {
+            let stage = match table {
+                VERTEX => Stage::Vertex,
+                OBJECT => Stage::Object,
+                MESH => Stage::Mesh,
+                _ => Stage::Fragment,
+            };
+            check_usage(stage, slot, asked, texture)?;
+        }
+    }
+    // A bicubic sample's texture, of a format the filter's treatment is known for; a content
+    // with no bicubic slot has none to look at.
+    for &(table, slot) in &draws.bicubic {
+        if let Some(texture) = tables[table].texture(slot) {
+            check_bicubic(slot, texture)?;
+        }
+    }
+    for &(table, slot, access) in &draws.stored {
+        // A storage alias's view the content declares the slot as.
+        if aliases.holds(table, slot) {
+            continue;
+        }
+        let read = draws.storage_reads.contains(&(table, slot));
+        let stored = access != Access::Read || read;
+        // Its format's own answers, for the writes and reads declared without a format.
+        let formatless = draws.formatless.contains(&(table, slot));
+        let unstored = match tables[table].texture(slot) {
+            Some(texture) if stored && (read || !texture.discards_writes()) => {
+                texture.storage_gap(formatless && access.writes(), formatless && read)
+            }
+            _ => None,
+        };
+        if let Some(gap) = unstored {
+            return Err(gap.refused(Some(slot)));
+        }
+    }
+    // A texture declared written with no storage element, which a function may reach through
+    // its storage image beyond its slots.
+    if let (true, Some(gap)) = (draws.unbound_storage, declared.all.unstored_write) {
+        return Err(gap.refused(None));
+    }
+    // The run of level elements of each texture a function writes or reads at a level other
+    // than the constant 0, which its push names.
+    for &(table, slot) in &draws.levels {
+        if let Some(texture) = tables[table].texture(slot) {
+            texture.hold_levels()?;
+        }
+    }
+    Ok(())
 }
 
 /// What a draw reads of its pass's attachments through textures
@@ -772,12 +802,18 @@ fn taken_pipeline(
     if let Some((_, pipeline)) = last.pipeline.filter(|&(of, _)| of == taken && !apart) {
         return Ok(pipeline);
     }
-    let (topology, words, own_inputs) = taken;
-    let made = compiled.pipeline(topology, raster, words, own_inputs)?;
-    last.pipeline = (!apart).then_some((taken, made));
     // The content's pipelines of one class and raster state, the words twin's among them, all take
     // the line width as dynamic state or none does.
-    last.line_width = compiled.takes_line_width(topology, raster);
+    let (made, line_width) = match compiled.main_made(taken, raster) {
+        Some(made) => (made, false),
+        None => {
+            let (topology, words, own_inputs) = taken;
+            let made = compiled.pipeline(topology, raster, words, own_inputs)?;
+            (made, compiled.takes_line_width(topology, raster))
+        }
+    };
+    last.pipeline = (!apart).then_some((taken, made));
+    last.line_width = line_width;
     Ok(made)
 }
 
@@ -2812,7 +2848,8 @@ impl RenderCommandEncoder {
         let mut extended = base.extended();
         let mut chroma = Chroma::default();
         let (mut srgb, mut srgb_planes) = (false, false);
-        for (table, slot, _) in odd_slots(draws, &self.tables) {
+        let odd = odd_slots(draws, &self.tables);
+        for (table, slot, _) in odd.clone() {
             let Some(t) = self.tables[table].texture(slot) else {
                 continue;
             };
@@ -2879,7 +2916,7 @@ impl RenderCommandEncoder {
         // the alias, or read as storage and swizzled, whose swizzle the content applies; a function
         // the consumer compiled is refused such a slot (`Facts::find`).
         let mut aliases = Aliases::default();
-        for (table, slot, access) in odd_slots(draws, &self.tables) {
+        for (table, slot, access) in odd {
             let read = draws.storage_reads.contains(&(table, slot));
             let stored = access.writes() || read;
             let Some(texture) = self.tables[table].texture(slot) else {
@@ -2941,7 +2978,10 @@ impl RenderCommandEncoder {
                 !binding.stride.fetches(bound, most)
             });
         let fold = Fold::new(self.fold.depth(), self.fold.viewport(), pulled);
-        if (words, &aliases, chroma, fold) == (self.words, &self.aliases, self.chroma, self.folded)
+        // Nearly every content is made for no alias, and their lists cost more to compare.
+        let aliased = aliases.any() || self.aliases.any();
+        if (words, chroma, fold) == (self.words, self.chroma, self.folded)
+            && (!aliased || aliases == self.aliases)
             && !self.unsized_memory
         {
             return Ok(());
@@ -3454,8 +3494,8 @@ impl RenderCommandEncoder {
             push[at..at + 8].copy_from_slice(&self.push[at..at + 8]);
         }
         assert_eq!(self.push, push, "other push bytes than the ones held");
-        assert_eq!(
-            self.blocks, blocks,
+        assert!(
+            !draws.spills || self.blocks == blocks,
             "other parameter blocks than the ones held"
         );
     }
@@ -7177,8 +7217,8 @@ impl RenderCommandEncoder {
     // Inlined: as `taken_pipeline`.
     #[inline(always)]
     fn place_blocks(&mut self) -> Result<(), Error> {
-        let Some(state) = (self.pipeline.as_ref())
-            .filter(|state| state.inner.compiled.draws.blocks != [None; TABLES])
+        let Some(state) =
+            (self.pipeline.as_ref()).filter(|state| state.inner.compiled.draws.spills)
         else {
             return Ok(());
         };
@@ -7201,12 +7241,11 @@ impl RenderCommandEncoder {
     /// Err: as [`draw`](Self::draw).
     fn facts_again(&mut self) -> Result<bool, Error> {
         // An odd texture at a slot that no function of the state names asks nothing.
-        let odd = self.tables.iter().any(|table| table.odd != 0)
-            && (self.base.as_ref()).is_some_and(|base| {
-                (odd_slots(&base.inner.compiled.draws, &self.tables))
-                    .next()
-                    .is_some()
-            });
+        let odd = (self.base.as_ref()).is_some_and(|base| {
+            (odd_slots(&base.inner.compiled.draws, &self.tables))
+                .next()
+                .is_some()
+        });
         if self.primitives.0 == vk::PrimitiveTopology::POINT_LIST || odd {
             return Ok(false);
         }
@@ -10743,9 +10782,11 @@ fn fill_push(
     let ids = &state.inner.numbered.ids;
     push.clear();
     push.resize(draws.push_len.next_multiple_of(4) as usize, 0);
-    for (block, made) in blocks.iter_mut().zip(&draws.blocks) {
-        block.clear();
-        block.resize(made.map_or(0, |(len, _)| len as usize), 0);
+    if draws.spills {
+        for (block, made) in blocks.iter_mut().zip(&draws.blocks) {
+            block.clear();
+            block.resize(made.map_or(0, |(len, _)| len as usize), 0);
+        }
     }
     // Nothing of the pass or the draw sends a texture's slot elsewhere: each is its own element.
     let own = moved.is_empty() && shadow_slots.is_empty() && in_place.slots.is_empty();

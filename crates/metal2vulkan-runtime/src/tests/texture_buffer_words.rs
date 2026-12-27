@@ -1345,9 +1345,9 @@ mod on_device {
 
     /// The bars of
     /// [`every_device_records_a_call_with_two_pipelines_within_the_instruction_budget`], for a
-    /// dispatch and for a draw: a tenth past the 2,186 and the 1,737 each retired on lavapipe, in the
+    /// dispatch and for a draw: a tenth past the 2,186 and the 1,673 each retired on lavapipe, in the
     /// lavapipe image.
-    const TWICE_BARS: [u64; 2] = [2_405, 1_911];
+    const TWICE_BARS: [u64; 2] = [2_405, 1_841];
 
     /// A state of `abt_frag_texel_buffer`, which writes texel 0 of the texture buffer its argument
     /// buffer 0 holds, into one `RGBA32Float` attachment.

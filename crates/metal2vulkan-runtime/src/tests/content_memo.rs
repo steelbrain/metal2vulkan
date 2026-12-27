@@ -558,16 +558,16 @@ mod on_device {
     /// The most user-space instructions a set of a render state that may reach a texture through
     /// a handle and a draw may retire on the encoding thread, two such states in turn, with no
     /// 4:2:2 texture alive, on a device opened without the validation layer, in an optimised
-    /// build: lavapipe's 2,379 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD
+    /// build: lavapipe's 1,982 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD
     /// Zen 4), plus 50, as `small_draws`' bars. No card measured it, so it holds where the device's
     /// type is a CPU's (lavapipe's) alone.
-    const HANDLE_SET_DRAW_INSTRUCTIONS: u64 = 2_429;
+    const HANDLE_SET_DRAW_INSTRUCTIONS: u64 = 2_090;
 
     /// The same with a 4:2:2 texture alive, each state drawing through its content for 4:2:2
     /// textures reached through handles, which it takes from the last two it kept, with no key of
-    /// its descriptor and no lookup of the device's map: lavapipe's 3,173 in the lavapipe image,
+    /// its descriptor and no lookup of the device's map: lavapipe's 2,754 in the lavapipe image,
     /// plus 50, measured on no card.
-    const HANDLE_SET_DRAW_ALIVE_INSTRUCTIONS: u64 = 3_223;
+    const HANDLE_SET_DRAW_ALIVE_INSTRUCTIONS: u64 = 2_838;
 
     /// The user-space instructions a set of a render state that may reach a texture through a
     /// handle and a draw retire on the encoding thread, two such states set in turn with one draw

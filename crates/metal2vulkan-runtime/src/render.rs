@@ -678,6 +678,10 @@ pub(crate) struct Draws {
     /// than its slots (`PipelineInterface::unbound_storage_textures`): an argument buffer's
     /// `access::write` or `access::read_write` texture, a resource ID.
     pub(crate) unbound_storage: bool,
+    /// Whether a draw looks at what is bound to its texture slots for more than their IDs: it
+    /// writes one, reads one as storage, samples one through a bicubic filter or names one's levels,
+    /// or [`unbound_storage`](Self::unbound_storage).
+    pub(crate) asks_textures: bool,
     /// Whether a function may reach a resource through something other than its slots, for any
     /// use (`PipelineInterface::reaches_unbound_handles`): a command buffer that draws it holds
     /// every release committed after it until it retires (`crate::command::Gpu::unbound`).
@@ -700,6 +704,8 @@ pub(crate) struct Draws {
     /// Each function's parameter block, where its fields spill past its share of the push range:
     /// its length, and the push offset of its address (`PushField::ArgumentTableAddress`).
     pub(crate) blocks: [Option<(u32, u32)>; TABLES],
+    /// Whether a function has one.
+    pub(crate) spills: bool,
     /// Whether a draw must be at base instance 0: a binding has a divisor other than 1 and the
     /// device does not report `supportsNonZeroFirstInstance` (VUID-vkCmdDraw-pNext-09461).
     pub(crate) first_instance_zero: bool,
@@ -2676,6 +2682,7 @@ fn draws(
         pushes_levels,
         ids,
         blocks,
+        spills: !pushed,
         first_instance_zero: divided && !nonzero_first_instance,
         patches: pipeline.graphics.tessellation.is_some(),
         factor_stride: pushes(pipeline, PushField::TessellationFactorInstanceStride),
@@ -2691,9 +2698,15 @@ fn draws(
             && pipeline.graphics.tessellation.is_some(),
         selects_viewport: pipeline.graphics.writes_viewport_index,
         stencil_bit,
+        asks_textures: false,
         lasts: false,
         plain: false,
     };
+    draws.asks_textures = draws.unbound_storage
+        || !draws.stored.is_empty()
+        || !draws.storage_reads.is_empty()
+        || !draws.bicubic.is_empty()
+        || !draws.levels.is_empty();
     draws.reaches_commands = draws.copies_commands || !draws.encodes.is_empty();
     draws.lasts = !(draws.patches
         || draws.first_instance_zero
@@ -3698,6 +3711,26 @@ impl RenderCompiled {
             }),
             _ => Ok(plain),
         }
+    }
+
+    /// The `VkPipeline` nearly every draw takes, and what [`pipeline`](Self::pipeline) answers of
+    /// it: the main one's of the plain modules, of triangles or patches at the raster state it is
+    /// made for, already made. It takes no line width
+    /// ([`takes_line_width`](Self::takes_line_width)). None for a draw that takes another or is to
+    /// make it, and for a mesh function's.
+    #[inline]
+    pub(crate) fn main_made(
+        &self,
+        (topology, words, inputs): (vk::PrimitiveTopology, bool, bool),
+        raster: Raster,
+    ) -> Option<vk::Pipeline> {
+        use vk::PrimitiveTopology as T;
+        let lines = matches!(topology, T::POINT_LIST | T::LINE_LIST | T::LINE_STRIP);
+        let usual = raster.word() == self.usual.word() && self.mesh.is_none();
+        if words || !usual || lines && !self.draws.patches || !inputs && self.needs_inputs() {
+            return None;
+        }
+        self.of_form(inputs).plain.cells.primary.get()
     }
 
     /// The content's sets of the own inputs form where `inputs` or where it has no other, else of

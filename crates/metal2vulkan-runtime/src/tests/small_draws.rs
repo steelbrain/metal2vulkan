@@ -903,28 +903,28 @@ pub(crate) mod on_device {
     /// goes over its bar.
     const CHANGES: [(Change, [u64; 2]); 14] = [
         (Change::Nothing, [401, 401]),
-        (Change::Upload, [930, 930]),
-        (Change::Aliased, [1_013, 1_013]),
-        (Change::Offsets, [1_060, 1_060]),
-        (Change::Bytes, [1_088, 1_088]),
-        (Change::Buffer, [1_005, 1_005]),
-        (Change::Streams, [1_580, 1_580]),
-        (Change::Texture, [1_175, 1_175]),
-        (Change::Unnamed, [779, 779]),
-        (Change::Declared, [729, 729]),
+        (Change::Upload, [899, 899]),
+        (Change::Aliased, [972, 972]),
+        (Change::Offsets, [1_014, 1_014]),
+        (Change::Bytes, [950, 950]),
+        (Change::Buffer, [923, 923]),
+        (Change::Streams, [1_435, 1_435]),
+        (Change::Texture, [1_049, 1_049]),
+        (Change::Unnamed, [659, 659]),
+        (Change::Declared, [692, 692]),
         (Change::DeclaredWrite, [695, 695]),
         (Change::Empty, [404, 404]),
-        (Change::Repeated, [617, 617]),
-        (Change::Scissor, [992, 992]),
+        (Change::Repeated, [510, 510]),
+        (Change::Scissor, [780, 780]),
     ];
 
     /// The changes before an indexed draw whose own arguments are in a buffer, with their bars, as
     /// [`CHANGES`]'.
     const INDIRECT: [(Change, [u64; 2]); 4] = [
-        (Change::Nothing, [500, 500]),
-        (Change::Offsets, [1_159, 1_159]),
-        (Change::Bytes, [1_187, 1_187]),
-        (Change::Buffer, [1_104, 1_104]),
+        (Change::Nothing, [464, 464]),
+        (Change::Offsets, [1_072, 1_072]),
+        (Change::Bytes, [1_008, 1_008]),
+        (Change::Buffer, [981, 981]),
     ];
 
     impl Change {
@@ -1510,7 +1510,7 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
     /// The most user-space instructions a draw and the pipeline state set before it may retire, two
     /// states in turn whose fragment function reads so many textures: lavapipe's count in the
     /// lavapipe image, as [`CHANGES`]' bars.
-    const STATES: [(usize, u64); 2] = [(1, 1_745), (16, 2_690)];
+    const STATES: [(usize, u64); 2] = [(1, 1_520), (16, 2_251)];
 
     /// The user-space instructions a draw and the pipeline state set before it retire on the
     /// encoding thread, two states of one layout in turn, the textures bound once and ordinary:

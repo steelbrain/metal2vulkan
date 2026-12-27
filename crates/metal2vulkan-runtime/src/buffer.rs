@@ -91,6 +91,9 @@ pub(crate) struct BufferInner {
     block: Arc<Block>,
     offset: u64,
     length: u64,
+    /// The address of the first byte shaders reach ([`Buffer::gpu_address`]): a draw or a dispatch
+    /// reads it for each slot, and it is the block's and its memory's for the buffer's life.
+    address: u64,
     contents: Option<Mapping>,
     /// A Managed buffer's device copy, on a device whose Shared memory is not device-local.
     copy: Option<Arc<DeviceCopy>>,
@@ -797,6 +800,9 @@ impl BufferInner {
         core.counters.rise_by(gauge, length);
         let place = (heap.as_ref())
             .map(|heap| Placement::new(heap, offset, offset.saturating_add(length), None));
+        let copy = managed.as_ref().and_then(Option::as_ref);
+        let (reached, start) = copy.map_or((&block, offset), |copy| (&copy.block, copy.offset));
+        let address = reached.memory.address + start;
         Arc::new(BufferInner {
             kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
@@ -808,6 +814,7 @@ impl BufferInner {
             block,
             offset,
             length,
+            address,
             contents,
             managed: managed.is_some(),
             copy: managed.flatten(),
@@ -1063,8 +1070,7 @@ pub(crate) trait BufferObject {
 
     /// [`Buffer::gpu_address`].
     fn gpu_address(&self) -> u64 {
-        let (block, offset) = self.reached();
-        block.memory.address + offset
+        self.object().address
     }
 
     /// A public call put the bytes shaders reach (a Managed buffer's device copy, where it has
