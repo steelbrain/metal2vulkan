@@ -174,6 +174,53 @@ fn a_dma_buf_takes_the_first_offered_type_or_a_coherent_type_of_its_device_memor
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_device_dma_buf_takes_only_a_pure_device_local_type() {
+    use crate::import::dma_buf_device_type;
+    use ash::vk::MemoryPropertyFlags as F;
+    let (dl, hv, hc, cached) = (
+        F::DEVICE_LOCAL,
+        F::HOST_VISIBLE,
+        F::HOST_COHERENT,
+        F::HOST_CACHED,
+    );
+    let handle = ImportHandle::DmaBuf;
+    let refused = |offered, listed| {
+        Err(Limit::ImportType {
+            handle,
+            offered,
+            listed,
+        })
+    };
+    let radv = table(&[
+        (dl, 1),
+        (hv | hc, 0),
+        (dl | hv | hc, 1),
+        (dl | hv, 1),
+        (hv | hc | cached, 0),
+        (dl, 1),
+    ]);
+    // Pure DEVICE_LOCAL types are 0 and 5 (0b100001).
+    assert_eq!(
+        dma_buf_device_type(handle, 0b111111, 0b111111, &radv),
+        Ok(0)
+    );
+    assert_eq!(
+        dma_buf_device_type(handle, 0b111110, 0b111111, &radv),
+        Ok(5)
+    );
+    // ReBAR (dl | hv | hc = 2, dl | hv = 3) and host-only (1, 4) must be refused:
+    assert_eq!(
+        dma_buf_device_type(handle, 0b011110, 0b111111, &radv),
+        refused(0b011110, 0b111111)
+    );
+    assert_eq!(
+        dma_buf_device_type(handle, 0, 0b111111, &radv),
+        refused(0, 0b111111)
+    );
+}
+
 /// The dma-buf rule over Meteor Lake's types under Mesa's Intel driver and the i915 kernel driver
 /// (src/intel/vulkan/i915/anv_device.c, a GPU without the shared last-level cache): 0 device-local,
 /// host-visible and host-coherent (write-combined), 1 device-local, host-visible and host-cached,
