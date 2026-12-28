@@ -202,22 +202,22 @@ pub(super) fn emit(
 ) -> BResult<Option<SValue>> {
     let (decl, ptr) = match a.image {
         ImageRef::Slot(index) => {
-            let decl = cx
-                .plan
-                .families
-                .texture
-                .slots
-                .get(&index)
-                .and_then(|s| s.decl);
+            let slot = cx.plan.families.texture.slots.get(&index);
+            let (decl, at) = (slot.and_then(|s| s.decl), slot.map(|s| s.slot));
             let global = cx.decl.families.texture.images.get(&index).copied();
-            let (Some(decl), Some((g, _))) = (decl, global) else {
+            let (Some(decl), Some(at), Some((g, _))) = (decl, at, global) else {
                 return Err(cx.fail(format!("texture slot {index} is not declared")));
             };
             let base = fb.module().global_value(g)?;
-            // The slot's image is the element of its class's set-1 array at the index its
-            // resource ID holds (`emit::identity_id`).
-            let (element, _) = super::emit::identity_id(cx, fb, index)?;
-            (decl, fb.access_chain(base, &[element])?)
+            // The slot's image is the first of its level views where it has them, else the element of
+            // its class's set-1 array at the index its resource ID holds (`emit::identity_id`).
+            let ptr = if decl.level_views.is_some() {
+                super::emit::first_level(cx, fb, at, base)?
+            } else {
+                let (element, _) = super::emit::identity_id(cx, fb, index)?;
+                fb.access_chain(base, &[element])?
+            };
+            (decl, ptr)
         }
         ImageRef::Heap { group, handle } => {
             super::emit::heap_element_pointer(cx, fb, group, handle)?

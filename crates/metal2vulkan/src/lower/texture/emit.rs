@@ -500,11 +500,11 @@ fn level_element(
         None => u32s(fb, 1, 0)?,
     };
     let within = fb.binary(BinOp::ULessThan, l, count)?;
-    let first = cx.push_field(fb, PushField::TextureLevelBase(slot))?;
     let constant = fb.const_scalar(l)?;
     let element = if constant == Some(0) {
-        fb.access_chain(ptr, &[first])?
+        first_level(cx, fb, slot, ptr)?
     } else {
+        let first = cx.push_field(fb, PushField::TextureLevelBase(slot))?;
         let one = u32s(fb, 1, 1)?;
         let some = fb.glsl(GlslOp::UMax, &[count, one])?;
         let top = fb.binary(BinOp::ISub, some, one)?;
@@ -517,6 +517,20 @@ fn level_element(
     };
     let img = fb.load(element, MemAccess::default())?;
     Ok((img, within))
+}
+
+/// The pointer to the first of slot `slot`'s level views in the set-1 array `ptr` points to: the element
+/// every access at level 0 reaches, an atomic's too. The element the texture's resource ID names holds
+/// the same view, but a barrier in a shader orders two accesses only through one reference, and each
+/// element of an array may be its own (Vulkan's memory model, References).
+pub(super) fn first_level(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    slot: crate::pipeline::sym::SlotRef,
+    ptr: SValue,
+) -> BResult<SValue> {
+    let first = cx.push_field(fb, crate::pipeline::sym::PushField::TextureLevelBase(slot))?;
+    fb.access_chain(ptr, &[first])
 }
 
 /// A heap element. Element 0, a null handle's, is a null descriptor, which answers as Metal's nil

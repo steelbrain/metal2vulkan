@@ -1098,7 +1098,8 @@ pub fn max_levels(profile: &crate::device::DeviceProfile, dim: ImageDim) -> u32 
 /// `PushField::TextureLevelBase` names, and no fact is stated: the consumer pushes the bound
 /// texture's level count and its run's first element. A slot that holds its texture through a
 /// view of the texture's storage alias ([`aliased`]) has them whatever its levels: the run is the
-/// only place that view is.
+/// only place that view is. A texture atomic, which takes no level, points into the run's first
+/// element ([`super::emit::first_level`]).
 fn level_views(
     cx: &SelectCx<'_>,
     s: &SlotPlan,
@@ -1112,10 +1113,6 @@ fn level_views(
     }
     if !views {
         return Ok(None);
-    }
-    // An image texel pointer into an element is not modelled (the atomics take no level).
-    if u.atomic {
-        return Err(refuse());
     }
     let n = max_levels(cx.profile, shape.dim);
     // A constant at or past `n` is no level of any texture; `emit` indexes it as a dynamic one.

@@ -139,6 +139,9 @@ struct Run<'a> {
     local: [u32; 3],
     spec: &'a [(SpecKey, u64)],
     word: u32,
+    /// Whether every texture's resource ID names the null element instead of its first level's, so
+    /// that only an access through its level views reaches it.
+    views_alone: bool,
 }
 
 impl Run<'_> {
@@ -150,6 +153,7 @@ impl Run<'_> {
             local: [1, 1, 1],
             spec: &[],
             word: identity_harness::word(PixelFormat::RGBA32Float),
+            views_alone: false,
         }
     }
 }
@@ -178,6 +182,8 @@ fn push_bytes(
             Some(base.to_le_bytes().to_vec())
         }
         PushField::TextureSize(slot) => Some(placed.size(slot.index).to_le_bytes().to_vec()),
+        // Channels of 32 bits, which take an integer as it is.
+        PushField::TextureIntegerChannels(_) => Some(0u32.to_le_bytes().to_vec()),
         field if identity_harness::fills(field) => Some(
             identity_harness::field(field, buffers, ids)
                 .expect("filled")
@@ -214,7 +220,10 @@ fn run(
         .collect();
     identity_harness::address(&mut buffers);
     let placed = identity_harness::place(plan, images);
-    let ids = placed.ids(Stage::Kernel, |_| r.word);
+    let mut ids = placed.ids(Stage::Kernel, |_| r.word);
+    if r.views_alone {
+        (ids.values_mut()).for_each(|id| *id = identity_harness::resource_id(0, r.word));
+    }
     let push = push_bytes(plan, r.levels, &placed, &buffers, &ids);
     let res = Resources {
         buffers,
@@ -1186,17 +1195,39 @@ declare void @air.write_texture_2d.u.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
 !5 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint2", !"air.arg_name", !"gid"}
 "#;
 
-/// A texture atomic's texel pointer into one level view is not modelled: a slot updated
-/// atomically and accessed at a level stays the typed refusal.
+/// A slot updated atomically and written at a level: the atomic reaches the first level's texel, and
+/// the write the level the buffer names, each alone. The atomic goes through the level views as the
+/// write does, so that a barrier between them orders two accesses of one element.
 #[test]
-fn an_atomic_slot_with_level_views_is_refused() {
+fn an_atomic_reaches_the_first_level_beside_a_write_at_another() {
     let bc = assemble(ATOMIC_AND_LEVEL);
-    let p = profile("moltenvk-m3").expect("profile");
-    let want = Unsupported::not_implemented(Feature::Lowering(LowerFamily::Texture));
-    match compile(&bc, "k", &p) {
-        Err(e) if is(&e, &want) => {}
-        other => panic!("{:?}", other.map(|_| ())),
+    let mut ran = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let Some((plan, m)) = module(&bc, "k", &stem, &p) else {
+            continue;
+        };
+        let n = max_levels(&p, ImageDim::D2);
+        for lod in 1..3u32 {
+            let mut imgs = views(0, [8, 8, 1], 1, 3, n);
+            imgs[0].texels.fill([3, 0, 0, 1]);
+            let bufs = [lod_bytes(lod)];
+            let r = Run {
+                views_alone: true,
+                ..Run::new(&bufs, &[(0, 3)], [2, 2, 1])
+            };
+            let (_, out) = run(&plan, &m, &r, &imgs).unwrap_or_else(|e| panic!("{stem}: {e}"));
+            for (img, before) in out.iter().zip(&imgs) {
+                let want = |_, x, y| match (img.element, x < 2 && y < 2) {
+                    (0, true) => [7, 0, 0, 1],
+                    (e, true) if e == lod => [3, 0, 0, 1],
+                    _ => before.texels[0],
+                };
+                texels(img, want, &format!("{stem}, level {lod}"));
+            }
+        }
+        ran += 1;
     }
+    assert!(ran > 0);
 }
 
 /// `texture2d<float, write>` slot 0 written with `(1, 2, 3, 4)` at `gid` of the constant level
