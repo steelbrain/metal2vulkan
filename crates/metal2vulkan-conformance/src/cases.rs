@@ -325,6 +325,7 @@ pub mod ray_functions;
 pub mod read_through;
 pub mod read_write_tiers;
 pub mod reading_passes;
+pub mod reads_by_format;
 pub mod reconvergence;
 pub mod reflection_answers;
 pub mod refusals;
@@ -768,6 +769,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         managed_first_bytes::all(),
         managed_naming::all(),
         boxed(drawn_objects::all()),
+        boxed(reads_by_format::all()),
         boxed(plane_textures::all()),
         boxed(host_texels::all()),
         boxed(surface_targets::all()),
