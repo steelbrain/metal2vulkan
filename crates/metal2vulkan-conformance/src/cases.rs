@@ -441,6 +441,7 @@ pub mod texture_views;
 pub mod textures;
 pub mod textures_not_made;
 pub mod threadgroup_start;
+pub mod threads_by_lot;
 pub mod tile_pipeline_descriptors;
 pub mod tile_pipeline_reflection;
 pub mod tile_threadgroups;
@@ -840,6 +841,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(srgb_fetch::all()),
         boxed(shader_handles::all()),
         boxed(shader_words::all()),
+        boxed(threads_by_lot::all()),
         boxed(programs::all()),
         boxed(fixture_programs::all()),
         boxed(fixture_draws::all()),
