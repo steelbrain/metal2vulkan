@@ -395,6 +395,8 @@ pub enum Image {
     Square,
     /// 2 by 1 `Depth32Float`: texel `x` holds `(1 + x) / 4`.
     Depth,
+    /// 4 by 4 `R32Uint`: texel `k` of image `n` holds `(k + 11 + 64 n) · 0x165667b1`.
+    Words(u32),
     /// 4 by 4 `RGBA32Float` of zeros, written, and compared after the pass.
     Written(u32),
     /// 4 by 4 `RGBA8Sint` and `RGBA8Uint` of zeros, written, and compared after the pass.
@@ -437,7 +439,10 @@ fn half_bits(v: u32) -> u16 {
 impl Image {
     /// Whether a kernel writes it.
     fn written(self) -> bool {
-        !matches!(self, Image::Colour(_) | Image::Square | Image::Depth)
+        !matches!(
+            self,
+            Image::Colour(_) | Image::Square | Image::Depth | Image::Words(_)
+        )
     }
 
     /// The image's texels, slice after slice, as [`Image::made`] loads them.
@@ -455,6 +460,7 @@ impl Image {
                 .collect(),
             Image::Square => square(|x, y, c| 1 + c + 4 * x + 16 * y, 4, 4),
             Image::Depth => f32s([0.25, 0.5]),
+            Image::Words(n) => u32s((0..16).map(|k| (k + 11 + 64 * n).wrapping_mul(0x1656_67b1))),
             Image::Written(_) => vec![0; 4 * 4 * 16],
             Image::WrittenSigned | Image::WrittenUnsigned | Image::Counted => vec![0; 4 * 4 * 4],
             Image::Stacked => u32s((0..16).chain([u32::MAX; 16])),
@@ -506,6 +512,10 @@ impl Image {
             Image::Depth => side.texture(
                 &TextureRequest::read_2d(PixelFormat::Depth32Float.as_raw(), 2, 1)
                     .loaded(&whole([2, 1], 4)),
+            ),
+            Image::Words(_) => side.texture(
+                &TextureRequest::read_2d(PixelFormat::R32Uint.as_raw(), 4, 4)
+                    .loaded(&whole([4, 4], 4)),
             ),
             Image::Written(_) => side.texture(
                 &TextureRequest::read_2d(PixelFormat::RGBA32Float.as_raw(), 4, 4)
