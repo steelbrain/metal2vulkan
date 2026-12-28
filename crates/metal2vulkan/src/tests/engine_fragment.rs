@@ -652,13 +652,25 @@ fn a_fetched_rgbx_attachment_reads_alpha_one() {
                 assert_eq!(a.interface.in_place_colors.contains(&0), input, "{what}");
                 let (_, words) =
                     link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-                let inserts = (instructions(&words).iter())
-                    .filter(|w| w[0] & 0xffff == crate::spv::Op::CompositeInsert as u32)
-                    .count();
-                assert_eq!(inserts, usize::from(input), "{what}");
+                assert_eq!(alphas_of_one(&words), usize::from(input), "{what}");
             }
         }
     }
+}
+
+/// How many times `words` puts the constant one into a value's fourth component. A function's return
+/// of a struct inserts too, at its members' places.
+fn alphas_of_one(words: &[u32]) -> usize {
+    use crate::spv::Op;
+    let all = instructions(words);
+    let of = |op: Op| all.iter().filter(move |w| w[0] & 0xffff == op as u32);
+    let ones: Vec<u32> = of(Op::Constant)
+        .filter(|w| w[3..] == [1f32.to_bits()])
+        .map(|w| w[2])
+        .collect();
+    of(Op::CompositeInsert)
+        .filter(|w| ones.contains(&w[3]) && w[5..] == [3])
+        .count()
 }
 
 /// An explicit color input and the destination of a blend on that color share
