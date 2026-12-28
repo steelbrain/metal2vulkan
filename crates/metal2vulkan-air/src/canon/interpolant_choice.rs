@@ -228,7 +228,7 @@ impl Found {
                     true if of_slot(ptr) => {
                         mark(&mut self.choice, i);
                     }
-                    false if holds(&parts.types, inst.ty, 0) => return Ok(false),
+                    false if holds(&parts.types, inst.ty) => return Ok(false),
                     _ => {}
                 },
                 &InstKind::Store {
@@ -242,7 +242,7 @@ impl Found {
                     let ty = ty.ok_or_else(|| invariant("a stored value without a type"))?;
                     match is_handle(&parts.types, ty) {
                         true if of_slot(ptr) => stored.push(val),
-                        false if holds(&parts.types, ty, 0) => return Ok(false),
+                        false if holds(&parts.types, ty) => return Ok(false),
                         _ => {}
                     }
                 }

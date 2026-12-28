@@ -154,26 +154,6 @@ impl Cx<'_> {
         self.ty(v).is_some_and(|t| self.generic(t))
     }
 
-    /// Whether `ty` holds a generic pointer below an aggregate or vector level.
-    fn holds_generic(&self, ty: TypeId, depth: u32) -> Result<bool, Error> {
-        if depth > DEPTH {
-            return Err(refused(GenericPointer::Aggregate));
-        }
-        Ok(match self.parts.types.get(ty) {
-            Some(Type::Vector { elem, .. } | Type::Array { elem, .. }) => {
-                self.generic(*elem) || self.holds_generic(*elem, depth + 1)?
-            }
-            Some(Type::Struct { fields, .. }) => {
-                let mut any = false;
-                for &f in fields.iter() {
-                    any |= self.generic(f) || self.holds_generic(f, depth + 1)?;
-                }
-                any
-            }
-            _ => false,
-        })
-    }
-
     /// The space a generic constant brings in, and whether it is null.
     fn constant(&self, c: ConstId, depth: u32) -> Result<(Space, bool), Error> {
         if depth > DEPTH {

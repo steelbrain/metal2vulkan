@@ -837,8 +837,11 @@ impl ModuleBuilder {
     /// A varying holds numeric scalars, vectors, matrices, and implicit-layout aggregates of
     /// them: no `bool`, pointer, or opaque value anywhere inside.
     fn varying_type_ok(&self, ty: TypeId) -> BResult<bool> {
-        let mut stack = vec![ty];
+        let (mut stack, mut met) = (vec![ty], BTreeSet::new());
         while let Some(t) = stack.pop() {
+            if !met.insert(t) {
+                continue;
+            }
             match self.types.get(t)? {
                 Type::Int { .. } | Type::Float { .. } | Type::Matrix { .. } => {}
                 Type::Vector { elem, .. } => stack.push(*elem),

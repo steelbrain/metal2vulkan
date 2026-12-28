@@ -54,7 +54,7 @@ use crate::error::Error;
 use crate::graph::{Cfg, PostDomTree, Sccs};
 use crate::intrinsics::{AirIntrinsic, FunctionConstant, LlvmIntrinsic};
 use crate::ir::{ArgIdx, BlockId, Body, Callee, Const, ConstId, FuncId, GlobalId, InstId};
-use crate::ir::{InstKind, Md, MdId, Module, Section, Type, TypeId, Value};
+use crate::ir::{InstKind, Md, MdId, Module, Section, Value};
 
 /// A function constant a function reads (see [`constants_read`]).
 #[non_exhaustive]
@@ -157,6 +157,7 @@ fn inert(
     let mut globals: Vec<GlobalId> = pointees.iter().copied().collect();
     let mut seen: BTreeSet<GlobalId> = BTreeSet::new();
     let mut consts: Vec<ConstId> = Vec::new();
+    let mut met: BTreeSet<ConstId> = BTreeSet::new();
     while let Some(g) = globals.pop() {
         m.tick(1)?;
         if !seen.insert(g) {
@@ -175,6 +176,9 @@ fn inert(
         consts.push(init);
         while let Some(c) = consts.pop() {
             m.tick(1)?;
+            if !met.insert(c) {
+                continue;
+            }
             let Some(k) = module.consts().get(c) else {
                 continue;
             };
@@ -371,21 +375,6 @@ fn global_of(module: &Module, v: Value) -> Option<GlobalId> {
         Some(Const::GlobalAddr(g)) => Some(*g),
         _ => None,
     }
-}
-
-/// Whether a value of type `ty` holds a pointer (is one, or a vector or aggregate with one).
-fn holds_pointer(module: &Module, ty: TypeId, m: &mut Meter) -> Result<bool, Error> {
-    let mut stack = vec![ty];
-    while let Some(ty) = stack.pop() {
-        m.tick(1)?;
-        match module.types().get(ty) {
-            Some(Type::Ptr { .. }) => return Ok(true),
-            Some(Type::Vector { elem, .. } | Type::Array { elem, .. }) => stack.push(*elem),
-            Some(Type::Struct { fields, .. }) => stack.extend_from_slice(fields),
-            _ => {}
-        }
-    }
-    Ok(false)
 }
 
 /// The constants a value depends on: those it is computed from (`read`), and those whose
@@ -777,7 +766,7 @@ impl<'a> Flow<'a> {
                         }
                     }
                     // A pointer loaded from memory: where it points is not followed.
-                    let points = match holds_pointer(module, inst.ty, m)? {
+                    let points = match module.types().holds_pointer(inst.ty) {
                         true => Points::Anywhere,
                         false => Points::default(),
                     };

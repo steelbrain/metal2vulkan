@@ -18,6 +18,8 @@
 //! spaces: its type is its type with each generic pointer that space's ([`Retyped`]), its
 //! constants retyped alike.
 
+use std::collections::BTreeSet;
+
 use crate::budget::Meter;
 use crate::error::{Error, GenericPointer};
 use crate::ir::{AddrSpace, Const, ConstId, Constant, Idx, Inst, InstId, InstKind, ModuleParts};
@@ -184,7 +186,19 @@ pub(super) fn constant_leaf(
     leaves: &Leaves,
     c: ConstId,
     k: u32,
+) -> Result<(Space, bool), Error> {
+    leaf_of(cx, leaves, (c, k), 0, &mut BTreeSet::new())
+}
+
+/// [`constant_leaf`] of constant `c`, `depth` levels into the one asked for. `met` holds the
+/// constants and leaves of the arrays' elements that have been asked: what one brings in, it brings
+/// in once.
+fn leaf_of(
+    cx: &Cx<'_>,
+    leaves: &Leaves,
+    (c, k): (ConstId, u32),
     depth: u32,
+    met: &mut BTreeSet<(ConstId, u32)>,
 ) -> Result<(Space, bool), Error> {
     if depth > DEPTH {
         return Err(refused(GenericPointer::Aggregate));
@@ -211,7 +225,7 @@ pub(super) fn constant_leaf(
             for (&e, &f) in elems.iter().zip(fields.iter()) {
                 let n = leaves.counted(cx.parts, f).unwrap_or(0);
                 if k < lo + n {
-                    return constant_leaf(cx, leaves, e, k - lo, depth + 1);
+                    return leaf_of(cx, leaves, (e, k - lo), depth + 1, met);
                 }
                 lo += n;
             }
@@ -221,7 +235,10 @@ pub(super) fn constant_leaf(
         (Const::Aggregate(elems), Some(Type::Array { .. } | Type::Vector { .. })) => {
             let (mut s, mut z) = (Space::Unseen, false);
             for &e in elems.iter() {
-                let (es, ez) = constant_leaf(cx, leaves, e, k, depth + 1)?;
+                if !met.insert((e, k)) {
+                    continue;
+                }
+                let (es, ez) = leaf_of(cx, leaves, (e, k), depth + 1, met)?;
                 s = s.join(es, None);
                 z |= ez;
             }
@@ -408,7 +425,7 @@ pub(super) fn own_spaces(
     }
     let mut out = Vec::with_capacity(count as usize);
     for k in 0..count {
-        match constant_leaf(cx, leaves, c, k, 0)?.0 {
+        match constant_leaf(cx, leaves, c, k)?.0 {
             Space::Many(how, _) => return Err(refused(how)),
             s => out.push(taken(s)),
         }

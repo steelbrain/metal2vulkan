@@ -10,9 +10,6 @@ use crate::ir::{Type, TypeId, TypeTable, Value};
 
 use super::super::rewrite::filled;
 
-/// The nesting of a memory's type past which it is not followed.
-const DEPTH: u32 = 8;
-
 /// No memory that may hold a handle.
 const NONE: u32 = u32::MAX;
 
@@ -47,15 +44,8 @@ pub(super) fn is_handle(types: &TypeTable, ty: TypeId) -> bool {
 }
 
 /// Whether a value or memory of type `ty` holds a handle.
-pub(super) fn holds(types: &TypeTable, ty: TypeId, depth: u32) -> bool {
-    match types.get(ty) {
-        _ if depth > DEPTH => false,
-        Some(Type::Array { elem, .. } | Type::Vector { elem, .. }) => {
-            holds(types, *elem, depth + 1)
-        }
-        Some(Type::Struct { fields, .. }) => fields.iter().any(|&f| holds(types, f, depth + 1)),
-        _ => is_handle(types, ty),
-    }
+pub(super) fn holds(types: &TypeTable, ty: TypeId) -> bool {
+    types.holds_pointer_into(ty, AddrSpace::Device)
 }
 
 /// The addresses `inst` joins: itself with those it is made of, or a copy's two.
@@ -130,7 +120,7 @@ impl Memories {
         };
         for (i, inst) in body.insts.iter() {
             if let InstKind::Alloca { ty, .. } = inst.kind {
-                if holds(&parts.types, ty, 0) {
+                if holds(&parts.types, ty) {
                     if let Some(of) = new.of.get_mut(i.index()) {
                         *of = i.raw();
                     }
@@ -274,7 +264,7 @@ fn numbers(
     m: &mut Meter,
 ) -> Result<TypeId, Error> {
     m.tick(1)?;
-    if !holds(&parts.types, ty, 0) {
+    if !holds(&parts.types, ty) {
         return Ok(ty);
     }
     let new = match parts.types.get(ty).cloned() {

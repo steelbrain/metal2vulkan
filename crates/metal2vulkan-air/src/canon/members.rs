@@ -344,9 +344,12 @@ fn holds_address(parts: &ModuleParts, v: Value, m: &mut Meter) -> Result<bool, E
         Some(Const::Aggregate(_) | Const::Expr(ConstExpr::Cast { .. })) => {}
         _ => return Ok(false),
     }
-    let mut stack = vec![c];
+    let (mut stack, mut met) = (vec![c], BTreeSet::new());
     while let Some(c) = stack.pop() {
         m.tick(1)?;
+        if !met.insert(c) {
+            continue;
+        }
         match parts.consts.get(c).map(|k| &k.value) {
             Some(Const::FuncAddr(_)) => return Ok(true),
             Some(Const::Aggregate(of)) => stack.extend(of.iter().copied()),
@@ -402,35 +405,13 @@ fn holds_pointer(types: &TypeTable, ty: TypeId) -> bool {
 
 /// The most scalars, a vector's lanes counted singly, and the deepest nesting of a struct or array
 /// that lowering holds as one value (`lower::arith::legal`'s bounds).
-const HELD_SCALARS: u64 = 256;
-const HELD_DEPTH: u32 = 8;
+const HELD_SCALARS: u32 = 256;
+const HELD_DEPTH: u16 = 8;
 
 /// Whether `ty` is a struct or array that lowering holds as no one value, for its size.
 fn oversized(types: &TypeTable, ty: TypeId) -> bool {
-    is_struct(types, ty) && scalars(types, ty, 0, HELD_SCALARS).is_none()
-}
-
-/// The scalars of `ty`, or `None` where they are more than `budget` or nested past [`HELD_DEPTH`].
-/// An array's element is walked once, with its share of the budget.
-fn scalars(types: &TypeTable, ty: TypeId, depth: u32, budget: u64) -> Option<u64> {
-    if depth > HELD_DEPTH {
-        return None;
-    }
-    let n = match types.get(ty) {
-        Some(Type::Array { len: 0, .. }) => 0,
-        Some(Type::Array { elem, len }) => {
-            len.checked_mul(scalars(types, *elem, depth + 1, budget / len)?)?
-        }
-        Some(Type::Struct { fields, .. }) => {
-            let mut used = 0;
-            for f in fields {
-                used += scalars(types, *f, depth + 1, budget - used)?;
-            }
-            used
-        }
-        _ => u64::from(types.lanes(ty).unwrap_or(1)),
-    };
-    (n <= budget).then_some(n)
+    let (scalars, levels) = types.scalars(ty);
+    is_struct(types, ty) && (scalars > HELD_SCALARS || levels > HELD_DEPTH)
 }
 
 /// Whether a struct value of type `ty` is read by its members.

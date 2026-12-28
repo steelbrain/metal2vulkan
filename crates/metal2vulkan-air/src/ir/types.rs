@@ -225,9 +225,20 @@ impl fmt::Display for AddrSpace {
 pub struct TypeTable {
     types: Arena<TypeId, Type>,
     index: Index<TypeId>,
-    /// Whether each type is a pointer or an aggregate holding one ([`TypeTable::holds_pointer`]),
-    /// by id: read from its children's at interning, which precede it.
-    pointers: Arena<TypeId, bool>,
+    /// What each type holds, by id: read from its children's at interning, which precede it.
+    held: Arena<TypeId, Held>,
+}
+
+/// What a type is or holds at any depth, as a struct, array or vector does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Held {
+    /// A bit for the space of each pointer ([`AddrSpace`]'s number).
+    spaces: u16,
+    /// How many structs and arrays nest in one another, an array of no element holding none, and at
+    /// most [`u16::MAX`].
+    levels: u16,
+    /// Its scalars, a vector's lanes counted singly, and at most [`u32::MAX`].
+    scalars: u32,
 }
 
 /// A malformed-type error at module scope.
@@ -276,16 +287,55 @@ impl TypeTable {
             _ => 0,
         };
         meter.charge(std::mem::size_of::<TypeId>().saturating_mul(children))?;
-        let pointer = match &ty {
-            Type::Ptr { .. } => true,
-            Type::Struct { fields, .. } => fields.iter().any(|f| self.holds_pointer(*f)),
-            Type::Array { elem, .. } | Type::Vector { elem, .. } => self.holds_pointer(*elem),
-            _ => false,
-        };
+        let held = self.held(&ty);
         let id = self.types.push(ty, meter)?;
-        self.pointers.push(pointer, meter)?;
+        self.held.push(held, meter)?;
         self.index.insert(tag, id, meter)?;
         Ok(id)
+    }
+
+    /// What `ty`, whose children are interned, holds.
+    fn held(&self, ty: &Type) -> Held {
+        let of = |id: &TypeId| self.held.get(*id).copied().unwrap_or_default();
+        let inside = |held: Held| Held {
+            levels: held.levels.saturating_add(1),
+            ..held
+        };
+        match ty {
+            Type::Ptr { space } => Held {
+                spaces: 1 << *space as u16,
+                levels: 0,
+                scalars: 1,
+            },
+            Type::Struct { fields, .. } => {
+                let fields = fields.iter().map(|f| inside(of(f)));
+                fields.fold(Held::default(), |all, f| Held {
+                    spaces: all.spaces | f.spaces,
+                    levels: all.levels.max(f.levels),
+                    scalars: all.scalars.saturating_add(f.scalars),
+                })
+            }
+            Type::Array { elem, len: 0 } => Held {
+                spaces: of(elem).spaces,
+                ..Held::default()
+            },
+            Type::Array { elem, len } => {
+                let each = inside(of(elem));
+                let len = u32::try_from(*len).unwrap_or(u32::MAX);
+                Held {
+                    scalars: each.scalars.saturating_mul(len),
+                    ..each
+                }
+            }
+            Type::Vector { elem, len } => Held {
+                scalars: *len,
+                ..of(elem)
+            },
+            _ => Held {
+                scalars: 1,
+                ..Held::default()
+            },
+        }
     }
 
     fn check(&self, ty: &Type) -> Result<(), Error> {
@@ -381,7 +431,21 @@ impl TypeTable {
     /// any depth. Each type's answer is kept at interning, from its children's, so asking costs
     /// one lookup however its members share types.
     pub fn holds_pointer(&self, id: TypeId) -> bool {
-        self.pointers.get(id).copied().unwrap_or(false)
+        self.held.get(id).is_some_and(|held| held.spaces != 0)
+    }
+
+    /// [`TypeTable::holds_pointer`] of a pointer into `space`.
+    pub(crate) fn holds_pointer_into(&self, id: TypeId, space: AddrSpace) -> bool {
+        let bit = 1 << space as u16;
+        self.held.get(id).is_some_and(|held| held.spaces & bit != 0)
+    }
+
+    /// The scalars `id` is or holds, a vector's lanes counted singly, and how many levels of
+    /// structs and arrays nest in it, an array of no element holding neither. Each stops at its
+    /// type's most.
+    pub(crate) fn scalars(&self, id: TypeId) -> (u32, u16) {
+        let held = self.held.get(id);
+        held.map_or((0, 0), |held| (held.scalars, held.levels))
     }
 
     /// Whether `id` is sized.

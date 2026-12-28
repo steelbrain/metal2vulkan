@@ -231,9 +231,11 @@ fn types_intern_and_check_construction_rules() {
 
 /// Whether a type holds a pointer is kept per type at interning: a pointer, a vector of pointers,
 /// and aggregates with one at any depth do; scalars and pointer-free aggregates do not. A 64-level
-/// DAG of structs of two copies of the level below (`2^64` paths) answers at once.
+/// DAG of structs of two copies of the level below (`2^64` paths) answers at once. So are the
+/// spaces of the pointers, the scalars and how deep the type nests, for a nest of empty structs
+/// too.
 #[test]
-fn types_know_whether_they_hold_a_pointer() {
+fn types_know_what_they_hold() {
     let mut m = meter();
     let mut t = TypeTable::new();
     let i32t = t.intern(Type::Int(32), &mut m).unwrap();
@@ -267,6 +269,27 @@ fn types_know_whether_they_hold_a_pointer() {
     let arr = t
         .intern(Type::Array { elem: held, len: 3 }, &mut m)
         .unwrap();
+    let empty = st(&mut t, &mut m, &[]);
+    let mut nothing = empty;
+    for _ in 0..64 {
+        nothing = st(&mut t, &mut m, &[nothing; 100]);
+    }
+    for (ty, scalars) in [
+        (i32t, (1, 0)),
+        (pv, (2, 0)),
+        (held, (2, 1)),
+        (arr, (6, 2)),
+        (with, (u32::MAX, 65)),
+        (empty, (0, 0)),
+        (nothing, (0, 64)),
+    ] {
+        assert_eq!(t.scalars(ty), scalars, "{:?}", t.get(ty));
+    }
+    for space in AddrSpace::ALL {
+        let holds = [p, pv, held, arr, with].map(|ty| t.holds_pointer_into(ty, space));
+        assert_eq!(holds, [space == AddrSpace::Thread; 5], "{space:?}");
+        assert!(!t.holds_pointer_into(without, space) && !t.holds_pointer_into(nothing, space));
+    }
     for (ty, holds) in [
         (i32t, false),
         (p, true),

@@ -215,7 +215,7 @@ impl Groups<'_, '_> {
             }
             Value::Const(c) => {
                 let (s, z) = match leaves.as_mut() {
-                    Some(l) => constant_leaf(cx, l, c, k, 0)?,
+                    Some(l) => constant_leaf(cx, l, c, k)?,
                     None => cx.constant(c, 0)?,
                 };
                 self.enter(to, s, z && flows, at);
@@ -236,11 +236,9 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
     let mut any = false;
     for inst in cx.body.insts.values() {
         m.tick(1)?;
-        any |= cx.generic(inst.ty) || holds(cx, Some(inst.ty))?;
-        // A type too deep to search is planned, and refused there.
+        any |= cx.generic(inst.ty) || holds(cx, Some(inst.ty));
         inst.kind.for_each_value(|v| {
-            any |= cx.is_generic(v)
-                || (matches!(v, Value::Const(_)) && holds(cx, cx.ty(v)).unwrap_or(true));
+            any |= cx.is_generic(v) || (matches!(v, Value::Const(_)) && holds(cx, cx.ty(v)));
         });
         if any {
             break;
@@ -284,7 +282,7 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
                 );
                 let mut crossing = false;
                 for &a in call.args.iter() {
-                    crossing |= cx.is_generic(a) || holds(cx, cx.ty(a))?;
+                    crossing |= cx.is_generic(a) || holds(cx, cx.ty(a));
                 }
                 let known = query || atomic(&inst.kind).is_some() || memory(&inst.kind).is_some();
                 if crossing && !known {
@@ -293,7 +291,7 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
                 folds |= query;
                 // A query's pointer is its own group's.
             }
-            InstKind::Ret(Some(v)) if cx.is_generic(*v) || holds(cx, cx.ty(*v))? => {
+            InstKind::Ret(Some(v)) if cx.is_generic(*v) || holds(cx, cx.ty(*v)) => {
                 return Err(cx.refuse(GenericPointer::Call, i))
             }
             _ => {}
@@ -322,7 +320,7 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
                 if let Some(memory) = memory {
                     g.takes(memory, i.index(), m)?;
                 }
-            } else if let (Some(memory), true) = (memory, holds(cx, cx.ty(val))?) {
+            } else if let (Some(memory), true) = (memory, holds(cx, cx.ty(val))) {
                 let ty = cx.ty(val).ok_or_else(|| invariant("an operand's type"))?;
                 let (lo, hi, _) = range(&mut leaves, cx, ty, &[])?;
                 for k in lo..hi {
@@ -547,9 +545,9 @@ fn shared_sources(g: &mut Groups<'_, '_>, m: &mut Meter) -> Result<(), Error> {
         m.tick(1)?;
         match &inst.kind {
             InstKind::Load { ptr, .. } if Shared::of(cx, *ptr).is_some() => {
-                loaded |= cx.generic(inst.ty) || holds(cx, Some(inst.ty))?;
+                loaded |= cx.generic(inst.ty) || holds(cx, Some(inst.ty));
             }
-            InstKind::Alloca { ty, .. } => kept |= cx.generic(*ty) || holds(cx, Some(*ty))?,
+            InstKind::Alloca { ty, .. } => kept |= cx.generic(*ty) || holds(cx, Some(*ty)),
             _ => {}
         }
     }
@@ -594,11 +592,9 @@ fn shared_sources(g: &mut Groups<'_, '_>, m: &mut Meter) -> Result<(), Error> {
 }
 
 /// Whether type `ty` is an aggregate or a vector that holds a generic pointer.
-fn holds(cx: &Cx<'_>, ty: Option<crate::ir::TypeId>) -> Result<bool, Error> {
-    match ty {
-        Some(t) if cx.parts.types.holds_pointer(t) && !cx.generic(t) => cx.holds_generic(t, 0),
-        _ => Ok(false),
-    }
+fn holds(cx: &Cx<'_>, ty: Option<crate::ir::TypeId>) -> bool {
+    let holds = |t| cx.parts.types.holds_pointer_into(t, AddrSpace::Generic);
+    ty.is_some_and(|t| !cx.generic(t) && holds(t))
 }
 
 /// [`Leaves::range`] of type `ty`, counted first.
