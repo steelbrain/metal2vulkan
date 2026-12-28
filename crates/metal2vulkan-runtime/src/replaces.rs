@@ -125,8 +125,9 @@ impl Replaces {
                 )
             };
         }
-        let (back, enough) = written(&self.back, |at| self.levels[at]);
-        barrier(back.as_slice(), usize::from(!enough));
+        let mut named = None;
+        let (back, enough) = written(&self.back, |at| self.levels[at], &mut named);
+        barrier(back, usize::from(!enough));
         self.names.clear();
         self.regions.clear();
         self.away.clear();

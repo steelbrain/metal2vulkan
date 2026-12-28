@@ -224,7 +224,8 @@ fn a_barrier_names_the_level_after_the_one_written() {
 
 /// The barriers after copies: of depths the level after the last one written of each image that
 /// was, and not of one read, and whether all memory goes beside them; of colours what was written
-/// alone, as after an upload of a whole mipmapped texture.
+/// alone, as after an upload of a whole mipmapped texture. They are made anew only where a depth of
+/// several levels was written: else the caller's own go to Vulkan.
 #[test]
 fn copies_name_the_level_after_the_last_one_they_wrote() {
     let general = vk::ImageLayout::GENERAL;
@@ -239,25 +240,29 @@ fn copies_name_the_level_after_the_last_one_they_wrote() {
     };
     let (read, write) = (vk::AccessFlags2::NONE, vk::AccessFlags2::TRANSFER_WRITE);
     let named = |back: &[_], levels: u32| {
-        let (named, enough) = crate::blit::written(back, |_| levels);
-        let counts = (named.as_slice().iter())
+        let mut anew = None;
+        let (named, enough) = crate::blit::written(back, |_| levels, &mut anew);
+        let counts = (named.iter())
             .map(|b| b.subresource_range.level_count)
             .collect::<Vec<_>>();
-        (counts, enough)
+        (counts, enough, anew.is_some())
     };
     let copy = [barrier(1, 1, read), barrier(2, 1, write)];
-    assert_eq!(named(&copy, 3), (vec![1, 2], true));
-    assert_eq!(named(&copy, 2), (vec![1, 1], false), "the last level");
-    assert_eq!(named(&copy, 1), (vec![1, 1], true), "of one level");
+    assert_eq!(named(&copy, 3), (vec![1, 2], true, true));
+    let last = (vec![1, 1], false, true);
+    assert_eq!(named(&copy, 2), last, "the last level");
+    let same = |levels| (vec![1; levels], true, false);
+    assert_eq!(named(&copy, 1), same(2), "of one level");
     // Within one image the level read may be the next one.
     let within = [barrier(1, 1, read), barrier(1, 0, write)];
-    assert_eq!(named(&within, 3), (vec![1, 2], true));
-    assert_eq!(named(&copy[..1], 2), (vec![1], true), "nothing written");
+    assert_eq!(named(&within, 3), (vec![1, 2], true, true));
+    assert_eq!(named(&copy[..1], 2), same(1), "nothing written");
+    assert_eq!(named(&[], 1), same(0), "a copy between buffers");
     let upload = [0, 1, 2, 3].map(|level| {
         let of = |b: vk::ImageMemoryBarrier2<'static>| b.subresource_range(range(level, 0, 1));
         of(barrier(1, level, write))
     });
-    assert_eq!(named(&upload, 4), (vec![1; 4], true), "a colour's levels");
+    assert_eq!(named(&upload, 4), same(4), "a colour's levels");
 }
 
 /// Before a rendering the fragment stages alone wait: what that barrier names waits from there for

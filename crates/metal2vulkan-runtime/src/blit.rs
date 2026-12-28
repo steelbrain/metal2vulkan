@@ -76,7 +76,7 @@ use crate::texture::{
     copy_unit, place, slices, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor,
     TextureObject,
 };
-use crate::unordered::{name_next_levels, IMAGE_ACCESSES, IMAGE_WRITES};
+use crate::unordered::{name_next_levels, takes_next_level, IMAGE_ACCESSES, IMAGE_WRITES};
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation};
 use metal2vulkan::metal::{PixelFormat, TextureType};
@@ -2375,18 +2375,26 @@ pub(crate) fn copied() -> vk::MemoryBarrier2<'static> {
 
 /// `back`, the barriers after copies into parts of images, of which `levels` gives how many levels
 /// each has, naming the level after the last each wrote of a depth or stencil too
-/// ([`name_next_levels`]); and whether they are enough, else [`copied`] goes beside them.
-pub(crate) fn written(
-    back: &[vk::ImageMemoryBarrier2<'static>],
+/// ([`name_next_levels`]); and whether they are enough, else [`copied`] goes beside them. Where
+/// none wrote such an image, as after a copy between buffers, they are `back` itself; else they lie
+/// in `named`.
+pub(crate) fn written<'a>(
+    back: &'a [vk::ImageMemoryBarrier2<'static>],
     levels: impl Fn(usize) -> u32,
-) -> (InlineBarriers, bool) {
-    let mut named = InlineBarriers::new();
-    named.extend(back.iter().copied());
-    let wrote = (back.iter().enumerate())
+    named: &'a mut Option<InlineBarriers>,
+) -> (&'a [vk::ImageMemoryBarrier2<'static>], bool) {
+    let mut wrote = (back.iter().enumerate())
         .filter(|(_, b)| b.src_access_mask.intersects(IMAGE_WRITES))
-        .map(|(at, b)| (b.image, b.subresource_range, levels(at)));
-    let enough = name_next_levels(&mut named, wrote);
-    (named, enough)
+        .map(|(at, b)| (b.image, b.subresource_range, levels(at)))
+        .filter(takes_next_level)
+        .peekable();
+    if wrote.peek().is_none() {
+        return (back, true);
+    }
+    let named = named.insert(InlineBarriers::new());
+    named.extend(back.iter().copied());
+    let enough = name_next_levels(named, wrote);
+    (named.as_slice(), enough)
 }
 
 /// Ends a blit: records and counts one barrier, `back`, the moves home of an image's subresources,
@@ -2411,12 +2419,13 @@ pub(crate) unsafe fn close(
     back: &[vk::ImageMemoryBarrier2<'static>],
     alone: Option<u32>,
 ) {
-    let (back, named) = written(back, |_| alone.unwrap_or(1));
-    let alone = alone.is_some() && named;
+    let mut named = None;
+    let (back, enough) = written(back, |_| alone.unwrap_or(1), &mut named);
+    let alone = alone.is_some() && enough;
     let memory = [copied()];
     let dependency = vk::DependencyInfo::default()
         .memory_barriers(&memory[usize::from(alone)..])
-        .image_memory_barriers(back.as_slice());
+        .image_memory_barriers(back);
     // SAFETY: the caller's contract.
     unsafe { core.device.cmd_pipeline_barrier2(command, &dependency) };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

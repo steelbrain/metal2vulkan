@@ -470,14 +470,15 @@ impl TextureInner {
         let device = &self.core.device;
         let [away, back] = self.contents_moves(piece, import);
         let levels = self.root().descriptor.mipmap_level_count;
-        let (named, enough) = written(&back, |_| levels);
+        let mut next = None;
+        let (named, enough) = written(&back, |_| levels, &mut next);
         let memory = [match import {
             true => copied(),
             false => to_host(),
         }];
         let after = vk::DependencyInfo::default()
             .memory_barriers(&memory[usize::from(import && enough)..])
-            .image_memory_barriers(named.as_slice());
+            .image_memory_barriers(named);
         // SAFETY: the caller's contract; each place a copy names is in its layout between the
         // barriers, and its bytes in the span.
         unsafe {

@@ -8981,14 +8981,15 @@ impl TextureInner {
         let image = self.imaged();
         let named = image.copy_layout(layout);
         let levels = self.root().descriptor.mipmap_level_count;
-        let (named_home, enough) = written(&home, |_| levels);
+        let mut next = None;
+        let (named_home, enough) = written(&home, |_| levels, &mut next);
         let memory = [match to_image {
             true => copied(),
             false => contents::to_host(),
         }];
         let back = vk::DependencyInfo::default()
             .memory_barriers(&memory[usize::from(to_image && enough)..])
-            .image_memory_barriers(named_home.as_slice());
+            .image_memory_barriers(named_home);
         // SAFETY: the caller's contract; the subresource is in `named` between the barriers.
         unsafe {
             device.cmd_pipeline_barrier2(

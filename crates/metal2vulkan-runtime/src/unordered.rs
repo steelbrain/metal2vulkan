@@ -142,7 +142,7 @@ impl Early {
 }
 
 /// A range of an image that was written, and how many levels the image has.
-type Written = (vk::Image, vk::ImageSubresourceRange, u32);
+pub(crate) type Written = (vk::Image, vk::ImageSubresourceRange, u32);
 
 /// The writes no barrier made available yet: none, those of renderings to the images it holds, or
 /// any write of memory.
@@ -493,6 +493,13 @@ impl Unordered {
     }
 }
 
+/// Whether [`name_next_levels`] looks at a written range: depths or stencils in an image of several
+/// levels.
+pub(crate) fn takes_next_level((_, range, levels): &Written) -> bool {
+    let packed = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
+    *levels > 1 && range.aspect_mask.intersects(packed)
+}
+
 /// Has `named`, the image barriers of one command, name the level after the last one of each range
 /// of `wrote` with it where the range is of depths or stencils in an image of several levels, as
 /// the module docs say why: in the range's own barrier where that moves nothing, else in one of its
@@ -503,9 +510,7 @@ pub(crate) fn name_next_levels(
     named: &mut InlineBarriers,
     wrote: impl Iterator<Item = Written>,
 ) -> bool {
-    let packed = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
-    let wrote = wrote.filter(|(_, r, levels)| *levels > 1 && r.aspect_mask.intersects(packed));
-    for (image, range, levels) in wrote {
+    for (image, range, levels) in wrote.filter(takes_next_level) {
         let end = range.base_mip_level.saturating_add(range.level_count);
         if end >= levels {
             return false;
