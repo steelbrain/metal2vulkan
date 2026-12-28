@@ -123,6 +123,7 @@ rt:Refusal	NoBufferAtIndex	no-oracle
 rt:Refusal	IndirectArgumentsPastEnd	no-oracle
 rt:Refusal	IndicesGranted	consumer
 rt:Refusal	IndicesNotGranted	consumer
+rt:Refusal	PipelineStateId	consumer
 rt:Refusal	TextureIndex	consumer
 rt:Refusal	TextureWithoutIndex	consumer
 rt:Refusal	NotATextureView	consumer

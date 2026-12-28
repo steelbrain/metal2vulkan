@@ -159,9 +159,15 @@ pub struct DispatchRecord {
     /// stated none: a nil buffer's too.
     pub kernel_strides: Vec<u32>,
     /// `setComputePipelineState:`, the state object the call was given, the CPU's or a kernel's;
-    /// `None` where no call set one, for a command that inherits the encoder's, and for a kernel's
-    /// whose ID the program had not asked for when the copy was encoded.
+    /// `None` where no call set one, for a command that inherits the encoder's, and for one whose
+    /// [`compute_pipeline_state_id`](Self::compute_pipeline_state_id) no state had that lived when
+    /// the copy was encoded and whose ID the program had asked for.
     pub compute_pipeline_state: Option<ComputePipelineState>,
+    /// The `gpuResourceID` the command's record names its state by; 0 where no call set one. Another
+    /// number beside no [`compute_pipeline_state`](Self::compute_pipeline_state) is that of a state
+    /// that is gone: a kernel gave the command an ID the program kept past its state, or one of an
+    /// earlier process.
+    pub compute_pipeline_state_id: u64,
     /// `setThreadgroupMemoryLength:atIndex:` by index, as many as the buffer's
     /// `maxKernelThreadgroupMemoryBindCount`, 31 at most; 0 where no call set one.
     pub threadgroup_memory_lengths: Vec<u32>,
@@ -355,6 +361,7 @@ impl CommandRecords {
                 }
                 None => dispatches.dispatched.state.clone(),
             }),
+            compute_pipeline_state_id: word(record, layout.state(false)).into(),
             threadgroup_memory_lengths: lengths,
             imageblock_size: own.map_or([1, 1], |own| own.imageblock),
             stage_in_region: Region {

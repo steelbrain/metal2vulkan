@@ -82,6 +82,7 @@ use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr};
 use crate::stage::{Create, Heavy};
+use crate::state_ids::{self, PipelineStateId, PipelineStateIdRefused, StateId};
 use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::cache::Hash256;
@@ -101,7 +102,7 @@ use metal2vulkan::pipeline::{
 };
 use metal2vulkan::Budget;
 use std::ffi::CStr;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The stages of the layout's one push range, which every `vkCmdPushConstants` names: a
@@ -193,18 +194,6 @@ pub(crate) const VOTE_BYTES: u32 = 4;
 /// execution's shape (`crate::indirect`) name it by.
 pub(crate) static CONTENTS: AtomicU64 = AtomicU64::new(0);
 
-/// The word the next state made for indirect command buffers takes, which a command's record names
-/// it by (`IndirectDispatchLayout::state`): from 1, each once in the process.
-static COMMAND_WORDS: AtomicU32 = AtomicU32::new(1);
-
-/// The next of [`COMMAND_WORDS`] for a state made `for_commands`; 0 for any other.
-pub(crate) fn command_word(for_commands: bool) -> u32 {
-    match for_commands {
-        true => COMMAND_WORDS.fetch_add(1, Relaxed),
-        false => 0,
-    }
-}
-
 pub(crate) struct PipelineInner {
     /// The list that keeps it (`crate::kept`).
     kept_by: crate::kept::KeptBy,
@@ -214,9 +203,9 @@ pub(crate) struct PipelineInner {
     pub(crate) tag: AtomicU64,
     /// The samplers the state numbers and the indices the consumer gave them.
     pub(crate) numbered: Numbered,
-    /// The word a command's record names it by; 0 for a state made without the descriptor's
+    /// The number a command's record names it by; `None` for a state made without the descriptor's
     /// `supportIndirectCommandBuffers`.
-    command_word: u32,
+    command: Option<StateId>,
     /// The program asked for its ID ([`ComputePipelineState::gpu_resource_id`]).
     named: OnceLock<()>,
     /// The descriptor of a state whose kernel is a function, and its content's key: what its
@@ -1586,7 +1575,7 @@ fn state_of(
             compiled,
             tag: AtomicU64::new(0),
             numbered,
-            command_word: command_word(for_commands),
+            command: for_commands.then(StateId::default),
             named: OnceLock::new(),
             source,
             taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
@@ -3086,7 +3075,7 @@ impl ComputePipelineState {
     /// other, and runs the commands of an indirect command buffer
     /// ([`ComputeCommandEncoder::execute_commands_in_buffer`](crate::ComputeCommandEncoder::execute_commands_in_buffer)).
     pub fn support_indirect_command_buffers(&self) -> bool {
-        self.inner.command_word != 0
+        self.inner.command.is_some()
     }
 
     /// `gpuResourceID`: what a program writes into an argument buffer's `compute_pipeline_state`
@@ -3099,18 +3088,43 @@ impl ComputePipelineState {
     /// A command whose state a kernel sets runs under a state whose ID was asked for before its
     /// execution was encoded. As with Metal, the program keeps the state until the
     /// command buffers that run it have completed. A state made again in a later process has
-    /// another ID.
+    /// another ID, unless the consumer gives it the one it had
+    /// ([`set_gpu_resource_id`](Self::set_gpu_resource_id)).
     pub fn gpu_resource_id(&self) -> u64 {
-        let inner = &self.inner;
-        if let (true, Some(indirect)) = (inner.command_word != 0, &inner.core().indirect) {
-            inner.named.get_or_init(|| indirect.named_states.add(self));
-        }
-        u64::from(inner.command_word)
+        self.name();
+        u64::from(self.command_word())
     }
 
-    /// The word a command's record names it by (`IndirectDispatchLayout::state`).
+    /// No Metal counterpart: gives the state `id` as its
+    /// [`gpu_resource_id`](Self::gpu_resource_id), one granted for it
+    /// ([`Device::grant_pipeline_state_ids`](crate::Device::grant_pipeline_state_ids)): the number
+    /// a program's bytes hold of the state this is made again for. It counts as asked for from
+    /// now, so a kernel's commands run under the state.
+    ///
+    /// Err: [`Refusal::PipelineStateId`] of
+    /// [`PipelineStateIdCause::Unflagged`](crate::PipelineStateIdCause::Unflagged) for a state made
+    /// without `supportIndirectCommandBuffers`, whose ID is 0, and of
+    /// [`PipelineStateIdCause::Numbered`](crate::PipelineStateIdCause::Numbered) for one that has a
+    /// number: it was given one, its ID was asked for, or a command was given it. The state is as it
+    /// was, and the answer holds `id`, still granted.
+    pub fn set_gpu_resource_id(&self, id: PipelineStateId) -> Result<(), PipelineStateIdRefused> {
+        state_ids::give(self.inner.command.as_ref(), id)?;
+        self.name();
+        Ok(())
+    }
+
+    /// Notes that the program has the state's ID, once.
+    fn name(&self) {
+        let inner = &self.inner;
+        if let (Some(_), Some(indirect)) = (&inner.command, &inner.core().indirect) {
+            inner.named.get_or_init(|| indirect.named_states.add(self));
+        }
+    }
+
+    /// The word a command's record names it by (`IndirectDispatchLayout::state`); 0 for a state
+    /// made without `supportIndirectCommandBuffers`.
     pub(crate) fn command_word(&self) -> u32 {
-        self.inner.command_word
+        self.inner.command.as_ref().map_or(0, StateId::word)
     }
 
     /// No Metal counterpart: bitmasks `(used, writable)` of buffer slots (`0..31`) that dispatches
@@ -3282,7 +3296,7 @@ impl ComputePipelineState {
                 compiled: Arc::new(compiled),
                 tag: AtomicU64::new(0),
                 numbered: Numbered::default(),
-                command_word: 0,
+                command: None,
                 named: OnceLock::new(),
                 commands: Made::default(),
                 source: None,

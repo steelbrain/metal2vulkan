@@ -926,6 +926,18 @@ enables it (Chosen by a query, "Capture and replay"):
   same descriptor has its resource ID again, and so has an object made in a block (next). What a
   texture's image held is saved and given back by its own calls (A texture's contents, saved and
   restored).
+- A pipeline state's `gpuResourceID` is a number of the process, one set for compute and render
+  states and for every device. A consumer that makes a program's states again gives each the number
+  it had: `Device::grant_pipeline_state_ids(ids)` grants its whole list, in any order and with gaps,
+  before it asks for any state's ID, and answers a `PipelineStateId` for each, which
+  `ComputePipelineState::set_gpu_resource_id` or `RenderPipelineState::set_gpu_resource_id` takes.
+  The argument buffers whose bytes it puts back then name the states they named, and a
+  `DispatchRecord` read before by its number does too. A state that was given none takes a number
+  past every one granted, and no later state is handed a granted number. A number a state has is
+  `Refusal::PipelineStateId` (`Taken`) for as long as anything holds the state: a handle, a command
+  of an indirect command buffer it was set on, a `CommandRecords`, or a command buffer that has not
+  completed. A grant ends with its state, or as its `PipelineStateId` is dropped, and the number can
+  then be granted again.
 - An import made anew by the plain calls, as on Mesa's Intel driver, which replays none, has another
   address, so the consumer rewrites every address of it that its guest kept; a texture made over it
   at the index it had keeps its resource ID.
@@ -8461,13 +8473,6 @@ cache is answered compile-required on both.
   each step of a chain of 1,024 (driver 620.85.02 on the RTX 2080, Mesa 26.3.2 on the Radeons, Mesa
   26.2.6 on the Iris Xe). Elsewhere a `half` `fma` is the device's `float` `Fma` on the operands,
   rounded to `half`, within one `half` ulp.
-- A pipeline state's `gpuResourceID` (`ComputePipelineState::gpu_resource_id`,
-  `RenderPipelineState::gpu_resource_id`) is a number of the process: a state made again in a later
-  one has another. An argument buffer whose bytes come back from an earlier process
-  (Replaying a block's address) then holds the number of another state or of none, and a command a
-  kernel gives it runs that state's kernel or nothing. A second call, which makes a state with the
-  number it had, as index grants give a texture or a sampler its index again, would mend it; the
-  runtime has none, so a consumer that restores a program writes the new numbers itself.
 - A kernel keeps the reconvergence mode (`MaximallyReconvergesKHR`, where the device lists
   `shaderMaximalReconvergence`) when one of its SIMD-group operations stands in a block the
   translator does not prove uniform for the threadgroup, as in a loop whose trip count is a count
@@ -11240,9 +11245,18 @@ of the record's address, on every device: no extension, and no kernel beside the
   under each, as it does for several sizes (below), and the range kernel leaves each run the counts
   of the commands whose record names its state. Those are the states the CPU set of the range's
   commands, those of the commands a kernel may have copied over them and, where a kernel that sets a
-  state may have written them, each live state whose `gpu_resource_id` the program has asked for. It
-  may ask between the call that executes the commands and the commit, so such an execution is
-  recorded by the commit, as one of a command first encoded behind its call is (below).
+  state may have written them, each live state whose `gpu_resource_id` the program has asked for, or
+  gave it. The program may ask between the call that executes the commands and the commit, so such an
+  execution is recorded by the commit, as one of a command first encoded behind its call is (below).
+- A command whose record names a state that is gone runs nothing (Metal leaves it undefined), and
+  `CommandRecords::dispatches` answers its number with no state
+  (`DispatchRecord::compute_pipeline_state_id`; 0 where none was ever set). Where a kernel may have
+  set the states and one alone lives, an execution compares the records' numbers, by the same kernel
+  in one run, only if the program may hold the ID of another: a state it asked for is gone, or it
+  was granted numbers. The GPU then takes 2 to 2.5 us more on an RX 7900 XTX and a Radeon 780M and 4
+  on an RTX 2080 for an execution of one command, which takes 7 to 20, and 2 to 7 more for one of
+  1,024, which takes 113 to 316. Else every command with a dispatch runs under the one state, a
+  command no call gave a state among them, which Metal leaves undefined too.
 - A command first encoded behind the call that executes it, and before that command buffer's commit,
   runs as it is at the commit, as Metal runs it, and so does every other command of that call's range,
   whatever changed of it (`crate::deferred`). Its pipeline is not known at the call, so an execution

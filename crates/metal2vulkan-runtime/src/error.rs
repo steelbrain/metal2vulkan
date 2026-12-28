@@ -795,6 +795,19 @@ pub enum Refusal {
         /// The index that is not granted.
         index: u32,
     },
+    /// A number that no pipeline state can have as its `gpuResourceID`, or that the state cannot
+    /// ([`Device::grant_pipeline_state_ids`](crate::Device::grant_pipeline_state_ids),
+    /// [`ComputePipelineState::set_gpu_resource_id`](crate::ComputePipelineState::set_gpu_resource_id),
+    /// [`RenderPipelineState::set_gpu_resource_id`](crate::RenderPipelineState::set_gpu_resource_id)).
+    /// Metal has no counterpart: Metal chooses its resource IDs itself.
+    ///
+    /// Basis: ours (each number names one state for as long as anything holds it).
+    PipelineStateId {
+        /// The number.
+        id: u64,
+        /// Why not.
+        cause: PipelineStateIdCause,
+    },
     /// A texture shaders reach made without an index, or one they do not reach made with one
     /// ([`Device::new_texture`](crate::Device::new_texture)). Shaders reach a texture made for
     /// shader reads or writes (the private bit `BlockWritesOnly`, `0x10000`, a write, as Metal
@@ -3787,6 +3800,22 @@ pub enum AddedFunctionsCause {
     CompiledStage,
 }
 
+/// No Metal counterpart: why a pipeline state does not get a number
+/// ([`Refusal::PipelineStateId`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PipelineStateIdCause {
+    /// 0, which no state has, or a number past `i32::MAX`.
+    OutOfRange,
+    /// A state has it, or it is granted already.
+    Taken,
+    /// The state has a number: one it was given, or one it took as its ID was asked for or as a
+    /// command was given it.
+    Numbered,
+    /// The state was made without `supportIndirectCommandBuffers`, so its ID is 0.
+    Unflagged,
+}
+
 /// No Metal counterpart: why a device takes no zeros of another's indirect command buffers again
 /// ([`Refusal::IndirectCommandZeros`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4238,6 +4267,24 @@ impl fmt::Display for Refusal {
             Refusal::IndicesNotGranted { class, index } => {
                 write!(f, "{class:?} index {index} is not granted")
             }
+            Refusal::PipelineStateId { id, cause } => match cause {
+                PipelineStateIdCause::OutOfRange => write!(
+                    f,
+                    "{id} is no pipeline state's number, which are 1 to {}",
+                    i32::MAX
+                ),
+                PipelineStateIdCause::Taken => {
+                    write!(f, "a pipeline state has the number {id}, or it is granted")
+                }
+                PipelineStateIdCause::Numbered => write!(
+                    f,
+                    "the pipeline state has a number already, so it does not take {id}"
+                ),
+                PipelineStateIdCause::Unflagged => write!(
+                    f,
+                    "a pipeline state made without supportIndirectCommandBuffers does not take the number {id}"
+                ),
+            },
             Refusal::TextureIndex { index: Some(index) } => write!(
                 f,
                 "a texture no shader reaches takes no index, and {index} was given"

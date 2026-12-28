@@ -433,9 +433,12 @@ impl ComputeCommandEncoder {
         let inherits = buffer.inherits_buffers();
         // Those a kernel may have given them, one for every run.
         let encoded = (runs.iter()).find_map(|run| run.dispatches()?.encoded.as_deref());
-        let named = match encoded.is_some_and(Encoded::names_states) {
-            true => buffer.named_states().live(),
-            false => Vec::new(),
+        let (named, outlived) = match encoded.is_some_and(Encoded::names_states) {
+            true => {
+                let named = buffer.named_states();
+                (named.live(), named.outlived())
+            }
+            false => (Vec::new(), false),
         };
         let mut of = Vec::with_capacity(runs.len());
         for run in runs {
@@ -459,7 +462,7 @@ impl ComputeCommandEncoder {
             let states = encoded.states_of(own, &dispatches.strides, &named)?;
             let mut passes = Vec::new();
             for state in &states {
-                let only = (states.len() > 1).then(|| state.command_word());
+                let only = (outlived || states.len() > 1).then(|| state.command_word());
                 let own = Dispatched {
                     state: Some(state.clone()),
                     ..own.clone()

@@ -66,6 +66,7 @@ impl Refusal {
             Refusal::BufferOffsetAlignment { .. } => RefusalBasis::MetalDocumented,
             Refusal::IndicesGranted { .. } => RefusalBasis::Ours,
             Refusal::IndicesNotGranted { .. } => RefusalBasis::Ours,
+            Refusal::PipelineStateId { .. } => RefusalBasis::Ours,
             Refusal::TextureIndex { .. } => RefusalBasis::Ours,
             Refusal::TextureWithoutIndex { .. } => RefusalBasis::Ours,
             Refusal::TextureUsageAtSlot { .. } => RefusalBasis::MetalMeasured,

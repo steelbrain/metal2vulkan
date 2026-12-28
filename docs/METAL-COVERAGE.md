@@ -1313,7 +1313,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLComputePipelineState.staticThreadgroupMemoryLength` | property | implemented | `ComputePipelineState::static_threadgroup_memory_length` (runtime) |
 | `MTLComputePipelineState.imageblockMemoryLengthForDimensions:` | method | implemented | `ComputePipelineState::imageblock_memory_length_for_dimensions` (runtime) |
 | `MTLComputePipelineState.supportIndirectCommandBuffers` | property | implemented | `ComputePipelineState::support_indirect_command_buffers` (runtime) |
-| `MTLComputePipelineState.gpuResourceID` | property | implemented | `ComputePipelineState::gpu_resource_id` (runtime): a number of the process, not kept from one run to the next |
+| `MTLComputePipelineState.gpuResourceID` | property | implemented | `ComputePipelineState::gpu_resource_id` (runtime): a number of the process, which the consumer can give a state it makes again in another |
 | `MTLComputePipelineState.functionHandleWithFunction:` | method | implemented | `ComputePipelineState::function_handle` (runtime) |
 | `MTLComputePipelineState.newComputePipelineStateWithAdditionalBinaryFunctions:error:` | method | implemented | `ComputePipelineState::new_compute_pipeline_state_with_additional_binary_functions` (runtime) |
 | `MTLComputePipelineState.newVisibleFunctionTableWithDescriptor:` | method | implemented | `ComputePipelineState::new_visible_function_table` (runtime) |
@@ -2277,7 +2277,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineState.objectThreadExecutionWidth` | property | implemented | `RenderPipelineState::object_thread_execution_width` (runtime) |
 | `MTLRenderPipelineState.meshThreadExecutionWidth` | property | implemented | `RenderPipelineState::mesh_thread_execution_width` (runtime) |
 | `MTLRenderPipelineState.maxTotalThreadgroupsPerMeshGrid` | property | implemented | `RenderPipelineState::max_total_threadgroups_per_mesh_grid` (runtime) |
-| `MTLRenderPipelineState.gpuResourceID` | property | implemented | `RenderPipelineState::gpu_resource_id` (runtime): a number of the process, not kept from one run to the next |
+| `MTLRenderPipelineState.gpuResourceID` | property | implemented | `RenderPipelineState::gpu_resource_id` (runtime): a number of the process, which the consumer can give a state it makes again in another |
 | `MTLRenderPipelineState.functionHandleWithFunction:stage:` | method | implemented | `RenderPipelineState::function_handle` (runtime) |
 | `MTLRenderPipelineState.newVisibleFunctionTableWithDescriptor:stage:` | method | implemented | `RenderPipelineState::new_visible_function_table` (runtime) |
 | `MTLRenderPipelineState.newIntersectionFunctionTableWithDescriptor:stage:` | method | out of scope | ray tracing |

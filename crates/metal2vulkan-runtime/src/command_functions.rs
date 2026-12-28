@@ -374,22 +374,51 @@ pub(crate) struct Named {
 /// all it can take one by. Kept by nothing here: as with Metal, the program keeps the state of a
 /// command until the command buffers that run it have completed.
 #[derive(Default)]
-pub(crate) struct NamedStates(Mutex<Vec<Weak<PipelineInner>>>);
+pub(crate) struct NamedStates(Mutex<Asked>);
+
+/// What [`NamedStates`] holds.
+#[derive(Default)]
+struct Asked {
+    /// In the order they were asked for.
+    states: Vec<Weak<PipelineInner>>,
+    /// One of them lives no more.
+    gone: bool,
+}
+
+impl Asked {
+    /// Leaves those that live.
+    fn sweep(&mut self) {
+        let asked = self.states.len();
+        self.states.retain(|state| state.strong_count() > 0);
+        self.gone |= self.states.len() < asked;
+    }
+}
 
 impl NamedStates {
-    /// The program asked for the ID of `state`, whose first ask this is.
+    /// The program has the ID of `state`, from now on.
     pub(crate) fn add(&self, state: &ComputePipelineState) {
-        let mut named = lock(&self.0);
-        named.retain(|state| state.strong_count() > 0);
-        named.push(Arc::downgrade(&state.inner));
+        let mut asked = lock(&self.0);
+        asked.sweep();
+        asked.states.push(Arc::downgrade(&state.inner));
     }
 
     /// Those that live, in the order they were asked for.
     pub(crate) fn live(&self) -> Vec<ComputePipelineState> {
-        (lock(&self.0).iter())
+        (lock(&self.0).states.iter())
             .filter_map(Weak::upgrade)
             .map(|inner| ComputePipelineState { inner })
             .collect()
+    }
+
+    /// Whether the program may hold the ID of a state that lives no more: of one here, or of one of
+    /// an earlier process, whose numbers it granted
+    /// ([`Device::grant_pipeline_state_ids`](crate::Device::grant_pipeline_state_ids)). A command
+    /// a kernel gives it runs nothing, so an execution looks at each command's state even where
+    /// one state alone is left for them.
+    pub(crate) fn outlived(&self) -> bool {
+        let mut asked = lock(&self.0);
+        asked.sweep();
+        asked.gone || crate::state_ids::granted()
     }
 }
 
@@ -586,20 +615,15 @@ impl Encoded {
     }
 
     /// The one of [`states_of`](Self::states_of) that a command has whose record's word is `word`:
-    /// the only one, whatever the word.
+    /// none where the word is another's, that of a state that lives no more.
     pub(crate) fn state_at(
         &self,
         word: u32,
         (own, strides): (&Dispatched, &[u32]),
         named: &[ComputePipelineState],
     ) -> Option<ComputePipelineState> {
-        let mut states = self.states_of(own, strides, named).ok()?;
-        match states.len() {
-            0 | 1 => states.pop(),
-            _ => states
-                .into_iter()
-                .find(|state| state.command_word() == word),
-        }
+        let states = self.states_of(own, strides, named).ok()?;
+        (states.into_iter()).find(|state| state.command_word() == word)
     }
 
     /// Both what `self` and what `other` hold.

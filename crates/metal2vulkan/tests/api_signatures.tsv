@@ -677,6 +677,7 @@ enum	metal2vulkan-runtime::PartialThreadgroupsCause	#[derive(Clone, Copy, Debug,
 enum	metal2vulkan-runtime::PartialThreadgroupsSite	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum PartialThreadgroupsSite
 enum	metal2vulkan-runtime::PassCut	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PassCut
 enum	metal2vulkan-runtime::PipelinePart	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum PipelinePart
+enum	metal2vulkan-runtime::PipelineStateIdCause	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PipelineStateIdCause
 enum	metal2vulkan-runtime::PlaneLayoutCause	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PlaneLayoutCause
 enum	metal2vulkan-runtime::PlannedMemory	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PlannedMemory
 enum	metal2vulkan-runtime::PrecisionNote	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PrecisionNote
@@ -1429,6 +1430,7 @@ field	metal2vulkan-runtime::DeviceOptions.pipeline_cache_dir	pub pipeline_cache_
 field	metal2vulkan-runtime::DeviceOptions.stage_memory_ceiling	pub stage_memory_ceiling: u64
 field	metal2vulkan-runtime::DispatchRecord.barrier	pub barrier: bool
 field	metal2vulkan-runtime::DispatchRecord.compute_pipeline_state	pub compute_pipeline_state: Option<ComputePipelineState>
+field	metal2vulkan-runtime::DispatchRecord.compute_pipeline_state_id	pub compute_pipeline_state_id: u64
 field	metal2vulkan-runtime::DispatchRecord.dispatch	pub dispatch: Option<RecordedDispatch>
 field	metal2vulkan-runtime::DispatchRecord.imageblock_size	pub imageblock_size: [u32; 2]
 field	metal2vulkan-runtime::DispatchRecord.kernel_buffers	pub kernel_buffers: Vec<Option<u64>>
@@ -1544,6 +1546,8 @@ field	metal2vulkan-runtime::PipelineCreation.in_flight	pub in_flight: u32
 field	metal2vulkan-runtime::PipelineCreation.nanos	pub nanos: u64
 field	metal2vulkan-runtime::PipelineCreation.part	pub part: PipelinePart
 field	metal2vulkan-runtime::PipelineCreation.thread	pub thread: Option<String>
+field	metal2vulkan-runtime::PipelineStateIdRefused.cause	pub cause: PipelineStateIdCause
+field	metal2vulkan-runtime::PipelineStateIdRefused.id	pub id: PipelineStateId
 field	metal2vulkan-runtime::PixelFormatInfo.cast_class	pub cast_class: u64
 field	metal2vulkan-runtime::PixelFormatInfo.flags	pub flags: u64
 field	metal2vulkan-runtime::PixelFormatInfo.name	pub name: &'static str
@@ -6410,6 +6414,7 @@ method	metal2vulkan-runtime::ComputePipelineState::new_visible_function_table_in
 method	metal2vulkan-runtime::ComputePipelineState::precision_notes	pub fn precision_notes(&self) -> Vec<PrecisionNote>
 method	metal2vulkan-runtime::ComputePipelineState::prepare_dispatch	pub fn prepare_dispatch(&self, dispatch: Dispatch, threads_per_threadgroup: [u32; 3], threadgroup_memory_lengths: &[(u32, u32)], imageblock_size: [u32; 2]) -> Result<bool, Error>
 method	metal2vulkan-runtime::ComputePipelineState::required_threads_per_threadgroup	pub fn required_threads_per_threadgroup(&self) -> [u32; 3]
+method	metal2vulkan-runtime::ComputePipelineState::set_gpu_resource_id	pub fn set_gpu_resource_id(&self, id: PipelineStateId) -> Result<(), PipelineStateIdRefused>
 method	metal2vulkan-runtime::ComputePipelineState::set_tag	pub fn set_tag(&self, tag: u64)
 method	metal2vulkan-runtime::ComputePipelineState::static_threadgroup_memory_length	pub fn static_threadgroup_memory_length(&self) -> u32
 method	metal2vulkan-runtime::ComputePipelineState::support_indirect_command_buffers	pub fn support_indirect_command_buffers(&self) -> bool
@@ -6439,6 +6444,7 @@ method	metal2vulkan-runtime::Device::fill_stage	pub fn fill_stage(&self, request
 method	metal2vulkan-runtime::Device::forget_idle_contents	pub fn forget_idle_contents(&self, idle: Duration) -> usize
 method	metal2vulkan-runtime::Device::free_given_back	pub fn free_given_back(&self) -> usize
 method	metal2vulkan-runtime::Device::grant_indices	pub fn grant_indices(&self, class: IndexClass, first: u32, count: u32) -> Result<IndexGrant, Error>
+method	metal2vulkan-runtime::Device::grant_pipeline_state_ids	pub fn grant_pipeline_state_ids(&self, ids: &[u64]) -> Result<Vec<PipelineStateId>, Error>
 method	metal2vulkan-runtime::Device::has_unified_memory	pub fn has_unified_memory(&self) -> bool
 method	metal2vulkan-runtime::Device::heap_buffer_size_and_align	pub fn heap_buffer_size_and_align(&self, length: u64, _options: u64) -> SizeAndAlign
 method	metal2vulkan-runtime::Device::heap_texture_size_and_align	pub fn heap_texture_size_and_align(&self, descriptor: &TextureDescriptor) -> Result<SizeAndAlign, Error>
@@ -6603,6 +6609,8 @@ method	metal2vulkan-runtime::OverCause::index	pub const fn index(self) -> usize
 method	metal2vulkan-runtime::OverCause::name	pub const fn name(self) -> &'static str
 method	metal2vulkan-runtime::PhysicalDevice::check	pub fn check(&self) -> Result<floor::Capabilities, floor::BelowFloor>
 method	metal2vulkan-runtime::PhysicalDevice::raw	pub fn raw(&self) -> vk::PhysicalDevice
+method	metal2vulkan-runtime::PipelineStateId::id	pub fn id(&self) -> u64
+method	metal2vulkan-runtime::PipelineStateIdRefused::error	pub fn error(&self) -> Error
 method	metal2vulkan-runtime::PixelFormatInfo::describes_a_format	pub fn describes_a_format(&self) -> bool
 method	metal2vulkan-runtime::PrecisionNote::code	pub const fn code(self) -> &'static str
 method	metal2vulkan-runtime::PrecisionNote::of_float_operator	pub fn of_float_operator(op: AirBin, width: FloatWidth, fmf: FastMath, p: &DeviceProfile) -> Option<BTreeSet<PrecisionNote>>
@@ -6712,6 +6720,7 @@ method	metal2vulkan-runtime::RenderPipelineState::object_thread_execution_width	
 method	metal2vulkan-runtime::RenderPipelineState::precision_notes	pub fn precision_notes(&self) -> Vec<PrecisionNote>
 method	metal2vulkan-runtime::RenderPipelineState::required_threads_per_mesh_threadgroup	pub fn required_threads_per_mesh_threadgroup(&self) -> [u32; 3]
 method	metal2vulkan-runtime::RenderPipelineState::required_threads_per_object_threadgroup	pub fn required_threads_per_object_threadgroup(&self) -> [u32; 3]
+method	metal2vulkan-runtime::RenderPipelineState::set_gpu_resource_id	pub fn set_gpu_resource_id(&self, id: PipelineStateId) -> Result<(), PipelineStateIdRefused>
 method	metal2vulkan-runtime::RenderPipelineState::set_tag	pub fn set_tag(&self, tag: u64)
 method	metal2vulkan-runtime::RenderPipelineState::support_indirect_command_buffers	pub fn support_indirect_command_buffers(&self) -> bool
 method	metal2vulkan-runtime::RenderPipelineState::tag	pub fn tag(&self) -> u64
@@ -7468,6 +7477,8 @@ struct	metal2vulkan-runtime::PassNotesIter	#[derive(Clone, Debug)] pub struct Pa
 struct	metal2vulkan-runtime::PatchIndexBuffers	#[derive(Clone, Copy)] pub struct PatchIndexBuffers<'a>
 struct	metal2vulkan-runtime::PhysicalDevice	#[derive(Clone)] pub struct PhysicalDevice
 struct	metal2vulkan-runtime::PipelineCreation	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct PipelineCreation
+struct	metal2vulkan-runtime::PipelineStateId	#[derive(Debug)] pub struct PipelineStateId(Held)
+struct	metal2vulkan-runtime::PipelineStateIdRefused	#[derive(Debug)] pub struct PipelineStateIdRefused
 struct	metal2vulkan-runtime::PixelFormatInfo	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct PixelFormatInfo
 struct	metal2vulkan-runtime::PlaneLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct PlaneLayout
 struct	metal2vulkan-runtime::PlaneSpec	#[derive(Clone, Copy, Debug)] pub struct PlaneSpec
@@ -7759,6 +7770,8 @@ trait-impl	metal2vulkan-runtime::LossMetBy impl fmt::Display	impl fmt::Display f
 trait-impl	metal2vulkan-runtime::LossTiming impl fmt::Display	impl fmt::Display for LossTiming
 trait-impl	metal2vulkan-runtime::PassNotes impl IntoIterator	impl IntoIterator for PassNotes
 trait-impl	metal2vulkan-runtime::PassNotesIter impl Iterator	impl Iterator for PassNotesIter
+trait-impl	metal2vulkan-runtime::PipelineStateIdRefused impl std::error::Error	impl std::error::Error for PipelineStateIdRefused
+trait-impl	metal2vulkan-runtime::PipelineStateIdRefused impl std::fmt::Display	impl std::fmt::Display for PipelineStateIdRefused
 trait-impl	metal2vulkan-runtime::RangeKind impl fmt::Display	impl fmt::Display for RangeKind
 trait-impl	metal2vulkan-runtime::RecentCommandBuffer impl fmt::Display	impl fmt::Display for RecentCommandBuffer
 trait-impl	metal2vulkan-runtime::Refusal impl fmt::Display	impl fmt::Display for Refusal
@@ -9360,6 +9373,10 @@ variant	metal2vulkan-runtime::PassCut::Whole	Whole(KeptWhole)
 variant	metal2vulkan-runtime::PipelinePart::Library	Library
 variant	metal2vulkan-runtime::PipelinePart::Link	Link
 variant	metal2vulkan-runtime::PipelinePart::Whole	Whole
+variant	metal2vulkan-runtime::PipelineStateIdCause::Numbered	Numbered
+variant	metal2vulkan-runtime::PipelineStateIdCause::OutOfRange	OutOfRange
+variant	metal2vulkan-runtime::PipelineStateIdCause::Taken	Taken
+variant	metal2vulkan-runtime::PipelineStateIdCause::Unflagged	Unflagged
 variant	metal2vulkan-runtime::PlaneLayoutCause::Misread	Misread
 variant	metal2vulkan-runtime::PlaneLayoutCause::Moved	Moved
 variant	metal2vulkan-runtime::PlaneLayoutCause::PastDmaBuf	PastDmaBuf
@@ -9545,6 +9562,7 @@ variant	metal2vulkan-runtime::Refusal::OtherDevice	OtherDevice
 variant	metal2vulkan-runtime::Refusal::PatchDraw	PatchDraw
 variant	metal2vulkan-runtime::Refusal::PatchDrawWithIndexType	PatchDrawWithIndexType { index_type: TessellationControlPointIndexType }
 variant	metal2vulkan-runtime::Refusal::PatchIndexBufferOffset	PatchIndexBufferOffset { offset: u64 }
+variant	metal2vulkan-runtime::Refusal::PipelineStateId	PipelineStateId { id: u64, cause: PipelineStateIdCause }
 variant	metal2vulkan-runtime::Refusal::PlacedAlignment	PlacedAlignment { offset: u64, align: u64 }
 variant	metal2vulkan-runtime::Refusal::PlacedBlock	PlacedBlock { block: BlockId, class: MemoryClass }
 variant	metal2vulkan-runtime::Refusal::PointSizeTopology	PointSizeTopology { class: PrimitiveTopologyClass }

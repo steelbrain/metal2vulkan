@@ -33,7 +33,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 127 | 127 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 128 | 128 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 28 | 28 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 25 | 25 | 0 | 0 | 0 | 0 | 0 |
 
@@ -46,7 +46,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 41 | 31 | 0 | 0 | 55 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 41 | 31 | 0 | 0 | 56 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 20 | 8 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 23 | 0 | 0 | 0 |
 
@@ -264,6 +264,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `BufferOffsetAlignment` | A dispatch whose kernel, or a draw whose vertex or fragment function, reaches a buffer bound where its address, the buffer's `gpuAddress` plus the... | every device (a public call's own check of its arguments) | `metal-documented`: Metal's API validation refuses the bind offset: "must be a multiple of 4 but was set to 2" for a `uint *` argument bound at offset 2, an Apple M3 Max, macOS 27.0.1, `probes/vector_access_placement.m` in the conformance crate | 1: `crates/metal2vulkan-runtime/src/encoder.rs (check_alignment)` | `-` |
 | `IndicesGranted` | A grant of an index already granted (`Device::grant_indices`) | every device (a public call's own check of its arguments) | `ours`: each index has one grant, so each resource ID names one object | 1: `crates/metal2vulkan-runtime/src/arrays.rs (grant)` | `-` |
 | `IndicesNotGranted` | A texture, a sampler state or a pipeline state's constexpr sampler at an index no grant of its class holds (`Device::new_texture`,... | every device (a public call's own check of its arguments) | `ours`: an object takes an index the consumer was granted | 1: `crates/metal2vulkan-runtime/src/arrays.rs (place)` | `-` |
+| `PipelineStateId` | A number that no pipeline state can have as its `gpuResourceID`, or that the state cannot (`Device::grant_pipeline_state_ids`,... | every device (a public call's own check of its arguments) | `ours`: each number names one state for as long as anything holds it | 1: `crates/metal2vulkan-runtime/src/state_ids.rs (refused)` | `-` |
 | `TextureIndex` | A texture shaders reach made without an index, or one they do not reach made with one (`Device::new_texture`) | every device (a public call's own check of its arguments) | `ours`: an index is an element of set 1's texture arrays, which only shaders read | 6: `crates/metal2vulkan-runtime/src/texture.rs (new_drawable_texture)`, `crates/metal2vulkan-runtime/src/texture.rs (planes_view)` (+4) | `-` |
 | `TextureWithoutIndex` | A texture shaders reach through its views alone, made without an index of its own (`Device::new_texture_for_views`, a surface's or a Direct3D 11... | every device (a public call's own check of its arguments) | `ours`: a slot pushes its texture's index, an element of set 1's texture arrays | 2: `crates/metal2vulkan-runtime/src/encoder.rs (set_texture)`, `crates/metal2vulkan-runtime/src/render_encoder.rs (set_texture)` | `-` |
 | `TextureUsageAtSlot` | A dispatch or draw whose function uses a texture slot where the bound texture's usage lacks what the function's access there asks | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: `setTexture:atIndex:` binds the texture and plain Metal reads its texels; a kernel's writes to a texture made without `ShaderWrite` land in some and not in others: none in a Private `BGRA8Unorm`, `RGBA16Float` or `R32Float` one of `ShaderRead` or of `RenderTarget` usage, all in a Shared `BGRA8Unorm` one of either; Metal's validation asserts at the dispatch "Compute Function(k_read): reads texture (`t[0]`) whose usage (0x04) doesn't specify MTLTextureUsageShaderRead (0x01)", "writes texture (`t[0]`) whose usage (0x01) doesn't specify MTLTextureUsageShaderWrite (0x02)" for an `access::write` argument the function only asks the width of, and at the draw "Fragment Function(f_first): Shader reads texture (`t[0]`) whose usage (0x04) doesn't specify MTLTextureUsageShaderRead (0x01)" | 1: `crates/metal2vulkan-runtime/src/encoder.rs (usage_refused)` | `-` |
@@ -586,6 +587,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::BufferOffsetAlignment`: `crates/metal2vulkan-runtime/src/encoder.rs (check_alignment)`
 - `rt:Refusal::IndicesGranted`: `crates/metal2vulkan-runtime/src/arrays.rs (grant)`
 - `rt:Refusal::IndicesNotGranted`: `crates/metal2vulkan-runtime/src/arrays.rs (place)`
+- `rt:Refusal::PipelineStateId`: `crates/metal2vulkan-runtime/src/state_ids.rs (refused)`
 - `rt:Refusal::TextureIndex`: `crates/metal2vulkan-runtime/src/texture.rs (new_drawable_texture)`; `crates/metal2vulkan-runtime/src/texture.rs (planes_view)`; `crates/metal2vulkan-runtime/src/texture.rs (surface_texture)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_texture)`; `crates/metal2vulkan-runtime/src/texture.rs (texture_answered)`; `crates/metal2vulkan-runtime/src/texture.rs (view_made)`
 - `rt:Refusal::TextureWithoutIndex`: `crates/metal2vulkan-runtime/src/encoder.rs (set_texture)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (set_texture)`
 - `rt:Refusal::TextureUsageAtSlot`: `crates/metal2vulkan-runtime/src/encoder.rs (usage_refused)`
