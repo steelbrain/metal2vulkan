@@ -695,7 +695,7 @@ impl Sums {
             // push field lies in the layout's one push range, of `PUSH_STAGES`, and its block in
             // the ring, which the command buffer keeps until it retires.
             unsafe {
-                building.bind_compute(core, command, pipeline);
+                building.bind_compute(core, command, (pipeline, false));
                 if building.push_needed(&push) {
                     device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
                 }

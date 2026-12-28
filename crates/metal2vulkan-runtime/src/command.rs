@@ -412,9 +412,10 @@ pub(crate) struct Building {
     /// What the current segment's commands wrote since the last barrier that ordered every
     /// earlier command before every later one ([`order`](Self::order)).
     unordered: Unordered,
-    /// The compute pipeline bound in the current segment's command buffer; set 1 is bound at the
-    /// compute bind point with the first ([`bind_compute`](Self::bind_compute)).
+    /// The compute pipeline bound in the current segment's command buffer, and whether set 1 is
+    /// bound at the compute bind point ([`bind_compute`](Self::bind_compute)).
     bound: Option<vk::Pipeline>,
+    arrays: bool,
     /// The set of set 0 written last, and whether the current segment's command buffer has it
     /// bound at the compute bind point (`crate::bound`).
     views: crate::bound::Held,
@@ -1107,6 +1108,7 @@ impl CommandBuffer {
                         owed: None,
                         unordered: Unordered::default(),
                         bound: None,
+                        arrays: false,
                         views: crate::bound::Held::default(),
                         again: Again::default(),
                         drawn: None,
@@ -2610,6 +2612,7 @@ impl Building {
 
     fn forget_bindings(&mut self) {
         self.bound = None;
+        self.arrays = false;
         self.views.unbound();
         self.drawn = None;
         self.looped = None;
@@ -3707,10 +3710,10 @@ impl Building {
     }
 
     /// Binds the compute pipeline `pipeline` into `command`, the current segment's command
-    /// buffer, where another or none is bound there; before the command buffer's first compute
-    /// pipeline, set 1 at the compute bind point, where it stays bound across the pipelines after
-    /// it, every pipeline's layout sharing it. Every compute pipeline a command buffer binds, a
-    /// program's or the runtime's own, is bound here, so no dispatch runs without set 1.
+    /// buffer, where another or none is bound there, and set 1 before the first of them that reads
+    /// it (`arrays`, `crate::pipeline::reads_arrays`), where it stays bound across the pipelines
+    /// after it, every pipeline's layout sharing it. Every compute pipeline a command buffer binds,
+    /// a program's or the runtime's own, is bound here.
     ///
     /// # Safety
     ///
@@ -3720,12 +3723,15 @@ impl Building {
         &mut self,
         core: &Core,
         command: vk::CommandBuffer,
-        pipeline: vk::Pipeline,
+        (pipeline, arrays): (vk::Pipeline, bool),
     ) {
+        if self.bound == Some(pipeline) {
+            return;
+        }
         // SAFETY: by the caller; the layout and set 1 are the device's, set 1 of that layout and
         // update-after-bind.
         unsafe {
-            if self.bound.is_none() {
+            if arrays && !self.arrays {
                 core.device.cmd_bind_descriptor_sets(
                     command,
                     vk::PipelineBindPoint::COMPUTE,
@@ -3734,11 +3740,10 @@ impl Building {
                     &[core.arrays.set()],
                     &[],
                 );
+                self.arrays = true;
             }
-            if self.bound != Some(pipeline) {
-                core.device
-                    .cmd_bind_pipeline(command, vk::PipelineBindPoint::COMPUTE, pipeline);
-            }
+            core.device
+                .cmd_bind_pipeline(command, vk::PipelineBindPoint::COMPUTE, pipeline);
         }
         self.bound = Some(pipeline);
     }

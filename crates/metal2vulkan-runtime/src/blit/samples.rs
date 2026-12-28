@@ -600,7 +600,7 @@ impl BlitCommandEncoder {
                         command,
                         &vk::DependencyInfo::default().memory_barriers(&earlier),
                     );
-                    building.bind_compute(&core, command, pipeline);
+                    building.bind_compute(&core, command, (pipeline, true));
                     if building.push_needed(&push) {
                         device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
                     }

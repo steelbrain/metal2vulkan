@@ -1017,6 +1017,9 @@ pub(crate) struct Interface {
     /// (`PipelineInterface::handle_texel_reads`): while one that reads through a swizzle lives on
     /// the device, a dispatch runs the content lowered under `LoweringInputs::texel_swizzles`.
     pub(crate) handle_texel_reads: bool,
+    /// Whether the kernel reads set 1, the texture and sampler arrays ([`reads_arrays`]): its
+    /// pipeline's bind binds set 1 first where its command buffer has not.
+    pub(crate) arrays: bool,
     /// Whether the kernel reads set 2, the second-plane array ([`reads_second_planes`]): its
     /// pipelines are made with the device's second layout, and a dispatch of it binds set 2 first
     /// where its command buffer has not.
@@ -2497,6 +2500,7 @@ pub(crate) fn interface(
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
         handle_texel_reads: translated.handle_texel_reads,
+        arrays: reads_arrays(&pipeline.layout.sets),
         planes: reads_second_planes(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources || writes_records,
         writes_records: writes_records && !translated.writes_unbound_resources,
@@ -2650,6 +2654,13 @@ pub(crate) fn of_the_device(set: &DescriptorSetLayout) -> bool {
 /// binds its pass's set 3 first (`crate::render_pass`).
 pub(crate) fn reads_input_attachments(sets: &[DescriptorSetLayout]) -> bool {
     (sets.iter()).any(|set| set.set == INPUT_ATTACHMENT_SET && !set.bindings.is_empty())
+}
+
+/// Whether a pipeline of `sets` reads set 1, the device's texture and sampler arrays
+/// (`crate::arrays`): a compute pipeline that does has it bound with it
+/// (`Building::bind_compute`). A render pass's first pipeline has it bound whether or not it does.
+pub(crate) fn reads_arrays(sets: &[DescriptorSetLayout]) -> bool {
+    (sets.iter()).any(|set| set.set == 1 && !set.bindings.is_empty())
 }
 
 /// Whether a pipeline of `sets` reads set 2, the second-plane array, which only a function lowered

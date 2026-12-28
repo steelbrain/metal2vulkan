@@ -2816,7 +2816,9 @@ element stays null. A texture buffer's index is the same element of both texel-b
 uniform one where shaders read it, the storage one where they write it, the other null; its texture
 elements stay null, as a texture's texel-buffer elements do. Every binding is partially bound,
 updated after bind and updated while unused elements are pending, so an object's element is written
-once, as it is made, with no lock, and never rewritten for layouts.
+once, as it is made, with no lock, and never rewritten for layouts. A command buffer binds the set
+for compute before its first kernel that reads one of its arrays, and a render pass before its
+first draw.
 
 Set 2 is the second-plane array, on a device whose update-after-bind limits hold it beside set 1
 (`DeviceProfile::second_planes`: 262,400 sampled images a stage and a set, with the per-stage

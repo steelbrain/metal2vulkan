@@ -644,7 +644,7 @@ fn record_range(
         // one push range, of `PUSH_STAGES`, and its block in the ring, which the command buffer
         // keeps until it retires, as it does the records and the range.
         unsafe {
-            building.bind_compute(core, command, pipeline);
+            building.bind_compute(core, command, (pipeline, false));
             if building.push_needed(&push) {
                 (core.device).cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
             }

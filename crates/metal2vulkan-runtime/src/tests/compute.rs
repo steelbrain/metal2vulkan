@@ -83,6 +83,7 @@ pub(crate) mod on_device {
             handle_float_images: false,
             handle_float_writes: false,
             handle_texel_reads: false,
+            arrays: false,
             planes: false,
             writes_unbound: false,
             writes_records: false,
@@ -971,6 +972,86 @@ entry:
             args.join(", "),
             meta.join("\n")
         )
+    }
+
+    /// Set 1, the texture and sampler arrays, is bound for compute before the first kernel of a
+    /// command buffer that reads it, not before its first kernel: a kernel of two buffers alone and
+    /// one that reads a texture too, in turn, the first of each command buffer either of them.
+    #[test]
+    fn every_device_binds_the_texture_arrays_before_the_first_kernel_that_reads_them() {
+        use crate::{
+            ComputePipelineDescriptor, FunctionDescriptor, IndexClass, Library, StageSource,
+            StorageMode,
+        };
+        use metal2vulkan_devtools::llvm_assemble_text;
+        /// Whether each dispatch's kernel reads the texture, an encoder's in a list and a command
+        /// buffer's encoders in one of those.
+        const READS: [&[&[bool]]; 3] = [
+            &[&[false, true, false, true], &[true, false]],
+            &[&[true, false, true]],
+            &[&[false], &[true]],
+        ];
+        let libraries = [0, 1].map(|textures| {
+            Library::from_air(&llvm_assemble_text(&slots_kernel(textures, 2))).expect("the library")
+        });
+        each_device(|name, _, device| {
+            let states = libraries.each_ref().map(|library| {
+                let function = library.function("slots").expect("the kernel");
+                let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                    FunctionDescriptor::new(function),
+                ));
+                (device
+                    .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+            });
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1)).expect("a grant");
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.storage_mode = StorageMode::Shared;
+            d.usage = TextureUsage::SHADER_READ;
+            let texture =
+                (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
+            crate::tests::draw::on_device::put(&texture, 0, 0, &[0xff; 64]);
+            let count = 1 + READS.concat().concat().len();
+            let block = (device.take_block(MemoryClass::Shared, 256 * count as u64))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffers: Vec<Buffer> = (0..count)
+                .map(|at| {
+                    let at = 256 * at as u64;
+                    (device.new_buffer(block.id, at, 256, Some(0))).expect("a buffer")
+                })
+                .collect();
+            let (input, mut outputs) = (&buffers[0], buffers[1..].iter());
+            write_words(input, |word| 1000 + word);
+            let queue = device.new_command_queue(3).expect("a queue");
+            for encoders in READS {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut wants = Vec::new();
+                for dispatches in encoders {
+                    let mut encoder = (command_buffer
+                        .compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                    for &reads in *dispatches {
+                        let into = outputs.next().expect("a buffer for each dispatch");
+                        let mut bind = || {
+                            encoder.set_compute_pipeline_state(&states[usize::from(reads)])?;
+                            encoder.set_texture(reads.then_some(&texture), 0)?;
+                            encoder.set_buffer(Some(input), 0, 0)?;
+                            encoder.set_buffer(Some(into), 0, 1)?;
+                            encoder.dispatch_threads([64, 1, 1], [64, 1, 1])
+                        };
+                        bind().unwrap_or_else(|error| panic!("{name}: {error}"));
+                        wants.push((into, reads));
+                    }
+                    encoder.end_encoding();
+                }
+                ran(name, &command_buffer);
+                for (at, (into, reads)) in wants.into_iter().enumerate() {
+                    let texel = if reads { 1.0f32.to_bits() } else { 0 };
+                    let want: Vec<u32> = (0..64).map(|word| texel + 1000 + word).collect();
+                    assert_eq!(words(into), want, "{name}: {encoders:?}: dispatch {at}");
+                }
+            }
+        });
     }
 
     /// The most user-space instructions a dispatch of [`slots_kernel`]'s four textures and eight
