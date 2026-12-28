@@ -2,11 +2,12 @@
 //! runs through the runtime under the validation layer, in one threadgroup, and every thread's
 //! word is the one its source gives. The kernels whose exits read values their own trips defined
 //! (one loop of three exits, and an outer loop of four whose inner loop leaves both) run with trip
-//! bounds that reach every exit, and their modules store an undefined value at a loop trip's top
-//! (`spirv::carry`): the test counts those stores in the module the translator compiles for the
-//! kernel (`Device::compile_compute_pipeline` for `runtime-floor`, the runtime's own module of it),
-//! prints the count and requires one. The loop whose threads leave a barrier loop early is walked
-//! predicated, so its module holds no such store. It times nothing.
+//! bounds that reach every exit, and their modules store a null at a loop trip's top, which ends a
+//! value no later trip reads (`spirv::carry`): the test counts those stores in the module the
+//! translator compiles for the kernel (`Device::compile_compute_pipeline` for `runtime-floor`, the
+//! runtime's own module of it), prints the count and requires one. A null stored anywhere else
+//! doesn't count. The loop whose threads leave a barrier loop early is walked predicated, so its
+//! module holds no such store. It times nothing.
 
 use crate::candidate::engine::{ComputeCase, FunctionOutput};
 use metal2vulkan::bind::Dispatch;
@@ -17,9 +18,12 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The poison every output word starts as.
 const POISON: u32 = 0xABAB_ABAB;
 
-/// SPIR-V's `OpUndef` and `OpStore` opcodes.
-const OP_UNDEF: u32 = 1;
+/// The SPIR-V opcodes [`ended_values`] reads.
+const OP_CONSTANT_NULL: u32 = 46;
 const OP_STORE: u32 = 62;
+const OP_LOOP_MERGE: u32 = 246;
+const OP_LABEL: u32 = 248;
+const OP_BRANCH: u32 = 249;
 
 fn words(bytes: &[u8]) -> Vec<u32> {
     bytes
@@ -30,8 +34,10 @@ fn words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// The stores of an `OpUndef` result in the SPIR-V module `spirv`.
-fn undefined_stores(spirv: &[u32]) -> usize {
+/// The values the SPIR-V module `spirv` ends at a loop trip's top: the stores of an
+/// `OpConstantNull` among those a trip's first block, the one its loop's header branches to, opens
+/// with, before any other instruction of the block.
+fn ended_values(spirv: &[u32]) -> usize {
     let mut insts = Vec::new();
     let mut at = 5;
     while let Some(&first) = spirv.get(at) {
@@ -44,21 +50,31 @@ fn undefined_stores(spirv: &[u32]) -> usize {
         );
         at += count;
     }
-    let undefs: BTreeSet<u32> = insts
+    let op = |inst: &[u32]| inst[0] & 0xFFFF;
+    let nulls: BTreeSet<u32> = insts
         .iter()
-        .filter(|inst| inst[0] & 0xFFFF == OP_UNDEF)
-        .filter_map(|inst| inst.get(2).copied())
+        .filter(|inst| op(inst) == OP_CONSTANT_NULL)
+        .map(|inst| inst[2])
         .collect();
-    insts
-        .iter()
-        .filter(|inst| inst[0] & 0xFFFF == OP_STORE)
-        .filter(|inst| inst.get(2).is_some_and(|object| undefs.contains(object)))
-        .count()
+    let trips: BTreeSet<u32> = insts
+        .windows(2)
+        .filter(|pair| op(pair[0]) == OP_LOOP_MERGE && op(pair[1]) == OP_BRANCH)
+        .map(|pair| pair[1][1])
+        .collect();
+    let tops =
+        (0..insts.len()).filter(|&i| op(insts[i]) == OP_LABEL && trips.contains(&insts[i][1]));
+    tops.flat_map(|i| {
+        insts[i + 1..]
+            .iter()
+            .take_while(|inst| op(inst) == OP_STORE)
+    })
+    .filter(|inst| nulls.contains(&inst[2]))
+    .count()
 }
 
 /// One dispatch of kernel `entry` of `bitcode` through the runtime in one threadgroup of `n`
 /// threads, `limits` in buffer 0 and `n` poisoned words in buffer 1: the words it wrote, and the
-/// stores of an undefined value in the module the translator compiles for the kernel.
+/// values the module the translator compiles for the kernel ends at a trip's top.
 fn run(entry: &str, bitcode: &[u8], n: u32, limits: [u32; 2]) -> (Vec<u32>, usize) {
     super::gpu_fuzz::device_wait();
     let poison: Vec<u8> = (0..n).flat_map(|_| POISON.to_le_bytes()).collect();
@@ -95,10 +111,7 @@ fn run(entry: &str, bitcode: &[u8], n: u32, limits: [u32; 2]) -> (Vec<u32>, usiz
     };
     let run = super::engine_compute::run_through_runtime(&case, bitcode)
         .unwrap_or_else(|error| panic!("{entry} over {n} threads, limits {limits:?}: {error}"));
-    (
-        words(&run.output),
-        undefined_stores(&compiled(entry, bitcode)),
-    )
+    (words(&run.output), ended_values(&compiled(entry, bitcode)))
 }
 
 /// The SPIR-V words of kernel `entry` of `bitcode` as the translator compiles it for
@@ -140,11 +153,11 @@ fn loop_exits_read_the_values_their_own_trips_defined_on_the_device() {
         let mut ran = 0;
         for n in [32, 64] {
             for limits in BOUNDS {
-                let (out, stores) = run(name, &bitcode, n, limits);
+                let (out, ended) = run(name, &bitcode, n, limits);
                 if ran == 0 {
-                    eprintln!("loop_exits {name}: {stores} stores of an undefined value ran");
+                    eprintln!("loop_exits {name}: {ended} values ended at a trip's top");
                 }
-                assert!(stores > 0, "{name}: no value ended at a trip's top");
+                assert!(ended > 0, "{name}: no value ended at a trip's top");
                 let want: Vec<u32> = (0..n).map(|t| answer(limits, t)).collect();
                 assert_eq!(out, want, "{name} over {n} threads, limits {limits:?}");
                 ran += 1;
@@ -162,15 +175,15 @@ fn a_thread_that_leaves_a_vote_loop_early_keeps_its_value_on_the_device() {
     let bitcode = super::gpu_fuzz::device::assemble(&loop_kernels::module(name, LOOP_LEAVER))
         .expect("assemble");
     for n in [8, 32, 40, 64, 96, 128] {
-        let (out, stores) = run(name, &bitcode, n, [0, 0]);
+        let (out, ended) = run(name, &bitcode, n, [0, 0]);
         assert_eq!(
-            stores, 0,
+            ended, 0,
             "{name}: a predicated loop's value ended at a trip's top"
         );
         let want: Vec<u32> = (0..n).map(loop_kernels::loop_leaver).collect();
         assert_eq!(out, want, "{name} over {n} threads");
     }
     eprintln!(
-        "loop_exits {name}: 6 dispatches gave their source's words, 0 stores of an undefined value"
+        "loop_exits {name}: 6 dispatches gave their source's words, no value ended at a trip's top"
     );
 }
