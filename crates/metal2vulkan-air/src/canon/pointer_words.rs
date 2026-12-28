@@ -87,7 +87,7 @@ pub(super) fn read(
     // Each pointer load stored so, the integer's type, and its uses that are not such stores.
     let mut found: BTreeMap<InstId, (TypeId, i64)> = BTreeMap::new();
     for o in objects {
-        if o.out || o.copied || !o.indexed.is_empty() {
+        if o.out || o.copied || o.read_somewhere || !o.indexed.is_empty() {
             continue;
         }
         // Made at the first pointer load stored.

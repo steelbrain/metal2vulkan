@@ -227,7 +227,7 @@ fn fields_of(
     let mut all: Vec<Fields> = filled(m, held, objects.len(), None)?;
     for (o, slot) in objects.iter().zip(&mut all) {
         m.tick(1)?;
-        if o.out || o.copied_somewhere || o.bytes.is_none() {
+        if o.out || o.copied_somewhere || o.read_somewhere || o.bytes.is_none() {
             continue;
         }
         let mut read = Some(Vec::new());

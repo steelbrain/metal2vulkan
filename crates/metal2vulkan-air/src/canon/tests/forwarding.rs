@@ -517,13 +517,21 @@ fn a_copy_stays_where_its_fields_are_not_all_that_is_read() {
 enum Elements {
     /// It writes one the run picks and reads it back.
     Numbers,
+    /// As `Numbers`, by an index nothing bounds.
+    Anywhere,
+    /// As `Anywhere`, without the write.
+    Read,
+    /// As `Read`, the pointer first another.
+    Changed,
     /// They are pointers a copy from a buffer fills, and a copy takes one the run picks.
     Copied,
 }
 
 /// `kernel k(device int *in, device int *pick)`, `at` being `*pick`: under [`Elements::Numbers`], a
-/// private `{ device int *to; int each[4]; }` whose `to` is `in`, whose element `at` is written and
-/// read, and that is read back through `to`; under [`Elements::Copied`], a private
+/// private `{ device int *to; int each[4]; }` whose `to` is `in`, whose element `at & 3` is written
+/// and read, and that is read back through `to`; under [`Elements::Anywhere`], the same of element
+/// `at`, which [`Elements::Read`] reads alone, and [`Elements::Changed`] where `to` was `pick` before;
+/// under [`Elements::Copied`], a private
 /// `device int *each[2]` copied from `in`, of which element `at` is copied to a private pointer that
 /// is read.
 fn beside_an_array(how: Elements) -> Entry {
@@ -540,6 +548,7 @@ fn beside_an_array(how: Elements) -> Entry {
     let holds = m.struct_ty(&[pointers]);
     let one = m.const_int(i32t, 1);
     let zero = m.const_int(i32t, 0);
+    let three = m.const_int(i32t, 3);
     let (eight, sixteen) = (m.const_int(i64t, 8), m.const_int(i64t, 16));
     let no = m.const_int(i1, 0);
     let mut copy = |from: AddrSpace, name: &str| {
@@ -582,12 +591,21 @@ fn beside_an_array(how: Elements) -> Entry {
     };
     let at = load(&mut f, i32t, arg(1));
     match how {
-        Elements::Numbers => {
+        Elements::Numbers | Elements::Anywhere | Elements::Read | Elements::Changed => {
+            let at = match how {
+                Elements::Numbers => f.bin(BinOp::And, at, three),
+                _ => at,
+            };
             let it = f.push(thread, InstKind::alloca(beside, one, None));
+            if how == Elements::Changed {
+                store(&mut f, arg(1), it);
+            }
             store(&mut f, arg(0), it);
             let each = element(&mut f, beside, it, &[zero, one]);
             let picked = element(&mut f, numbers, each, &[zero, at]);
-            store(&mut f, one, picked);
+            if !matches!(how, Elements::Read | Elements::Changed) {
+                store(&mut f, one, picked);
+            }
             let again = element(&mut f, beside, it, &[zero, one, at]);
             let x = load(&mut f, i32t, again);
             let to = f.push(dev, InstKind::load(it, Align::from_bytes(8)));
@@ -621,6 +639,21 @@ fn a_pointer_beside_an_array_the_run_indexes_is_read_as_what_was_stored() {
     assert!(text.contains("alloca"), "{text}");
     assert!(!text.contains("load ptr"), "{text}");
     assert_eq!(text.matches("store ").count(), 2, "{text}");
+}
+
+/// The compiler walks a struct's bytes, or its numbers of one type, as an index into its first array
+/// that runs on past that array's end. So a store by an index nothing bounds may write the pointer,
+/// which is loaded, and a load by one may read it, so its store stays.
+#[test]
+fn an_index_nothing_bounds_reaches_what_is_beside_the_array() {
+    let text = body_text(&beside_an_array(Elements::Anywhere));
+    assert_eq!(text.matches("load ptr").count(), 1, "{text}");
+    assert_eq!(text.matches("store ").count(), 3, "{text}");
+    let text = body_text(&beside_an_array(Elements::Read));
+    assert!(!text.contains("load ptr"), "{text}");
+    assert_eq!(text.matches("store ").count(), 2, "{text}");
+    let text = body_text(&beside_an_array(Elements::Changed));
+    assert_eq!(text.matches("store ").count(), 3, "{text}");
 }
 
 /// A copy of an element the run picks reads every element, so the copy that wrote them stays.

@@ -7,8 +7,8 @@
 //! last, which is a PHI where ways with different stores meet. A field is the bytes several
 //! accesses of an object ([`Object`]) share, and it is read as a value when
 //!
-//! - no memory call reads the object, none writes the field's bytes, and they lie in no array of it
-//!   that the run indexes;
+//! - no memory call reads the object, nor a load that may read any byte of it, no memory call writes
+//!   the field's bytes, and they lie in no array of it that the run indexes;
 //! - each of its accesses covers exactly the field, and all are of one type; and
 //! - that type is a scalar or a vector of numbers, and no store writes a pointer's bits, or a
 //!   pointer to memory that is no thread's (a buffer's, a payload's, or a texture or sampler
@@ -109,7 +109,10 @@ pub(super) fn read(
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<Option<Body>, Error> {
-    objects.retain(|o| !o.out && !o.copied && o.bytes.is_some() && !o.writes.is_empty());
+    // A load that may read any byte needs every store there is.
+    objects.retain(|o| {
+        !(o.out || o.copied || o.read_somewhere) && o.bytes.is_some() && !o.writes.is_empty()
+    });
     // What a load no store comes before reads, of each type a field may have.
     let mut zeros: BTreeMap<TypeId, Value> = BTreeMap::new();
     for &(_, _, ty) in objects.iter().flat_map(|o| &o.loads) {

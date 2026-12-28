@@ -47,9 +47,12 @@
 //! round trip stays the pointer once its memory goes.
 //!
 //! An object that holds a pointer may also hold an array whose elements the run indexes (a struct of
-//! textures and of numbers a loop writes). An access of the array at such an index stays in the
-//! array, so nothing is known of the array's bytes alone: the object stays, its other fields are
-//! read as ever, and a store of one nothing reads any more goes.
+//! textures and of numbers a loop writes). Where the index is below the array's length in every run
+//! ([`Bounds`]), or the array's elements hold pointers, the access stays in the array, so nothing is
+//! known of the array's bytes alone: the object stays, its other fields are read as ever, and a store
+//! of one nothing reads any more goes. Any other index may run on past the array: the compiler walks
+//! a struct's bytes as an index into its first array. A load by one reads any byte of the object, so
+//! each of its stores stays; a store by one writes any byte, so nothing of the object is followed.
 //!
 //! An object that no load and no memory call reads after that is read by nothing: its stores, the
 //! memory calls that write it, its derived addresses and the `alloca` go. A stored address that
@@ -67,6 +70,7 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::{Cfg, DomTree};
 use crate::intrinsics::LlvmIntrinsic;
+use crate::ir::bounds::Bounds;
 use crate::ir::gep::{self, Over, Step};
 use crate::ir::{AddrSpace, Const, Type, TypeId, TypeLayouts, Value};
 use crate::ir::{BlockId, Body, Callee, CastOp, Idx, Inst, InstId, InstKind, Layout, ModuleParts};
@@ -94,9 +98,18 @@ const MANY: u32 = u32::MAX - 1;
 struct Place {
     object: u32,
     at: Option<u64>,
-    /// With no offset: the array the run indexes, where the address was reached through one at a
-    /// constant offset, with that offset. An index stays in the array it indexes.
-    within: Option<(u64, TypeId)>,
+    /// With no offset: the array the run indexes, where the address stays in one.
+    within: Option<Within>,
+}
+
+/// An address inside an array the run indexes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Within {
+    /// The array's offset in its object, and its type.
+    at: u64,
+    array: TypeId,
+    /// The bytes from the address to the end of the array that are left in every run.
+    room: u64,
 }
 
 /// One write of an object.
@@ -120,6 +133,8 @@ pub(super) struct Object {
     pub copied: bool,
     /// A memory call reads it from an offset only the run knows.
     pub copied_somewhere: bool,
+    /// An access reads it at an offset only the run knows: any byte of it.
+    pub read_somewhere: bool,
     /// Its type holds a pointer.
     pub pointers: bool,
     /// The arrays in it that accesses reach at an index only the run knows, of an object that holds
@@ -147,16 +162,18 @@ impl Object {
         (self.indexed.iter()).any(|a| a.at < end && at < a.at.saturating_add(a.len))
     }
 
-    /// Record an access at an offset only the run knows, `within` an array of the object or
-    /// anywhere in it, which lets the object out.
+    /// Record an access of `len` bytes at an offset only the run knows, `within` an array of the
+    /// object or anywhere in it: a load then reads any byte of it, and a store lets it out.
     fn reached(
         &mut self,
         cx: Cx<'_>,
-        within: Option<(u64, TypeId)>,
+        (within, len, reads): (Option<Within>, Option<u64>, bool),
         m: &mut Meter,
         held: &mut usize,
     ) -> Result<(), Error> {
-        let array = within.filter(|_| self.pointers).and_then(|(at, ty)| {
+        let stays = |w: &Within| self.pointers && len.is_some_and(|len| len <= w.room);
+        let array = within.filter(stays).and_then(|w| {
+            let (at, ty) = (w.at, w.array);
             let len = cx.layouts.alloc_size(ty)?;
             let inside = at.checked_add(len)? <= self.bytes?;
             inside.then_some(Array { at, len, ty })
@@ -165,7 +182,8 @@ impl Object {
             Some(a) if self.indexed.contains(&a) => Ok(()),
             Some(a) if !self.indexes(a.at, a.len) => push(&mut self.indexed, a, m, held),
             _ => {
-                self.out = true;
+                self.read_somewhere |= reads && self.pointers;
+                self.out |= !(reads && self.pointers);
                 Ok(())
             }
         }
@@ -392,6 +410,7 @@ pub(super) fn objects_of(
                 out: bytes.is_none(),
                 copied: false,
                 copied_somewhere: false,
+                read_somewhere: false,
                 pointers: parts.types.holds_pointer(ty),
                 indexed: Vec::new(),
                 writes: Vec::new(),
@@ -416,9 +435,11 @@ pub(super) fn objects_of(
         return Ok((objects, moves));
     }
     let mut chain: Vec<InstId> = Vec::new();
+    let mut bounds = Bounds::new(&parts.types, &parts.consts, body);
     for (i, _) in body.insts.iter() {
         m.tick(1)?;
-        place_of(cx, i, (&mut places, &mut done), (&mut chain, held), m)?;
+        let known = (&mut places[..], &mut done[..], &mut bounds);
+        place_of(cx, i, known, (&mut chain, held), m)?;
     }
 
     // Each use of an object's address.
@@ -519,7 +540,10 @@ fn uses(
                 if let Some(o) = objects.get_mut(p.object as usize) {
                     match p.at {
                         Some(at) => push(&mut o.loads, (i, at, inst.ty), m, held)?,
-                        None => o.reached(cx, p.within, m, held)?,
+                        None => {
+                            let len = cx.layouts.store_size(inst.ty);
+                            o.reached(cx, (p.within, len, true), m, held)?;
+                        }
                     }
                 }
             }
@@ -545,7 +569,7 @@ fn uses(
                             push(&mut o.writes, w, m, held)?;
                             push(&mut o.owned, i, m, held)?;
                         }
-                        (None, Some(_)) => o.reached(cx, p.within, m, held)?,
+                        (None, Some(_)) => o.reached(cx, (p.within, len, false), m, held)?,
                         _ => o.out = true,
                     }
                 }
@@ -635,7 +659,7 @@ fn decide(
     // The loads that stay, of an object that stays for an array the run indexes.
     let mut stay: Vec<(u64, u64)> = Vec::new();
     let r = (|| -> Result<bool, Error> {
-        let mut read_left = o.copied || !o.indexed.is_empty();
+        let mut read_left = o.copied || o.read_somewhere || !o.indexed.is_empty();
         if !o.indexed.is_empty() {
             m.reserve_exact(&mut stay, o.loads.len())?;
         }
@@ -706,7 +730,7 @@ fn decide(
                 }
             }
         }
-        if !o.indexed.is_empty() && !o.copied {
+        if !o.indexed.is_empty() && !o.copied && !o.read_somewhere {
             // The stores of bytes nothing reads go, as they would with the object.
             for w in &o.writes {
                 m.tick(1 + u32::try_from(stay.len()).unwrap_or(u32::MAX))?;
@@ -770,10 +794,10 @@ fn memory_call(callee: &Callee) -> Option<bool> {
 /// Set the place of instruction `i` and of the derivations it is reached through: a
 /// `getelementptr` or bitcast of a placed address is placed in its object, at the base's offset
 /// plus its constant indices' (an offset only the run knows when one is not constant).
-fn place_of(
-    cx: Cx<'_>,
+fn place_of<'a>(
+    cx: Cx<'a>,
     i: InstId,
-    (places, done): (&mut [Option<Place>], &mut [bool]),
+    (places, done, bounds): (&mut [Option<Place>], &mut [bool], &mut Bounds<'a>),
     (chain, held): (&mut Vec<InstId>, &mut usize),
     m: &mut Meter,
 ) -> Result<(), Error> {
@@ -807,14 +831,22 @@ fn place_of(
                 indices,
                 ..
             }) => places.get(b.index()).copied().flatten().map(|p| {
+                let gep = (c, *src_ty, &**indices);
                 let Some(base) = p.at else {
-                    return p;
+                    let within = p.within.and_then(|w| {
+                        let far = farthest(cx, bounds, gep, 0)?;
+                        let room = w.room.checked_sub(far)?;
+                        Some(Within { room, ..w })
+                    });
+                    return Place { within, ..p };
                 };
                 let by = gep_offset(cx.parts, cx.layouts, *src_ty, indices);
                 let within = match by {
                     Some(_) => None,
-                    None => array_of(cx, *src_ty, indices)
-                        .and_then(|(at, ty)| Some((base.checked_add(at)?, ty))),
+                    None => array_of(cx, bounds, gep).and_then(|w| {
+                        let at = base.checked_add(w.at)?;
+                        Some(Within { at, ..w })
+                    }),
                 };
                 Place {
                     object: p.object,
@@ -838,13 +870,18 @@ fn place_of(
     Ok(())
 }
 
-/// The array that the first index of `getelementptr src_ty, _, indices..` which is no constant
-/// indexes, with its offset; `None` where that index steps over the pointer or a vector's lanes.
-fn array_of(cx: Cx<'_>, src_ty: TypeId, indices: &[Value]) -> Option<(u64, TypeId)> {
+/// The array that the first index of `getelementptr` `id`, over `src_ty` by `indices`, which is no
+/// constant indexes, where the address stays in it ([`farthest`]). `None` where that index steps over
+/// the pointer or a vector's lanes, or the address may leave the array.
+fn array_of<'a>(
+    cx: Cx<'a>,
+    bounds: &mut Bounds<'a>,
+    (id, src_ty, indices): (InstId, TypeId, &[Value]),
+) -> Option<Within> {
     let types = &cx.parts.types;
     let (mut at, mut into) = (0u64, None);
     let steps = gep::steps((types, &cx.parts.consts), cx.layouts, src_ty, indices);
-    for (step, &index) in steps.zip(indices) {
+    for (n, (step, &index)) in steps.zip(indices).enumerate() {
         let by = match (step?, into) {
             (
                 Step::Elements {
@@ -852,7 +889,10 @@ fn array_of(cx: Cx<'_>, src_ty: TypeId, indices: &[Value]) -> Option<(u64, TypeI
                 },
                 Some(array),
             ) => {
-                return matches!(over, Over::Array(_)).then_some((at, array));
+                let Over::Array(_) = over else { return None };
+                let far = farthest(cx, bounds, (id, src_ty, indices), n)?;
+                let room = cx.layouts.alloc_size(array)?.checked_sub(far)?;
+                return Some(Within { at, array, room });
             }
             (Step::Elements { konst, elem, .. }, _) => {
                 into = Some(elem);
@@ -872,6 +912,48 @@ fn array_of(cx: Cx<'_>, src_ty: TypeId, indices: &[Value]) -> Option<(u64, TypeI
         at = at.checked_add(by)?;
     }
     None
+}
+
+/// The most bytes the indices of `getelementptr` `id` from the one at `from` on add to its address,
+/// where they take none away. Each index that is no constant is one of its array's elements: its
+/// bound says so ([`Bounds`]), or the elements hold a pointer, and no program walks other members
+/// through such an array. `None` for any other index: the compiler walks a struct's bytes, or its
+/// numbers of one type, as an index into its first array that runs on past that array's end.
+fn farthest<'a>(
+    cx: Cx<'a>,
+    bounds: &mut Bounds<'a>,
+    (id, src_ty, indices): (InstId, TypeId, &[Value]),
+    from: usize,
+) -> Option<u64> {
+    let types = &cx.parts.types;
+    let steps = gep::steps((types, &cx.parts.consts), cx.layouts, src_ty, indices);
+    let mut far = 0u64;
+    for step in steps.skip(from) {
+        let by = match step? {
+            Step::Field(offset) => offset,
+            Step::Elements {
+                index,
+                konst,
+                elem,
+                over,
+            } => {
+                let most = match konst {
+                    Some(k) => u64::try_from(k).ok()?,
+                    None => {
+                        let len = over.count()?;
+                        match bounds.most(index, id).filter(|most| *most < len) {
+                            Some(most) => most,
+                            None if types.holds_pointer(elem) => len.checked_sub(1)?,
+                            None => return None,
+                        }
+                    }
+                };
+                most.checked_mul(cx.layouts.alloc_size(elem)?)?
+            }
+        };
+        far = far.checked_add(by)?;
+    }
+    Some(far)
 }
 
 /// An object or byte index past its type: the internal invariant's refusal.

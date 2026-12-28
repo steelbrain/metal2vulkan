@@ -18,12 +18,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 21] {
+pub fn all() -> [ShaderPrograms; 22] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 21] = [
+const CASES: [ShaderPrograms; 22] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -87,6 +87,12 @@ const CASES: [ShaderPrograms; 21] = [
     ShaderPrograms {
         name: "structures-walked-by-their-bytes-without-optimization",
         rows: || walked_bytes("shader_programs/walked_bytes_o0", &["flags", "table"]),
+        allowances: Vec::new,
+    },
+    // Row: none, core Metal
+    ShaderPrograms {
+        name: "a-structure-with-a-pointer-walked-by-its-bytes",
+        rows: walked_beside,
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -187,6 +193,25 @@ fn walked_bytes(fixture: &'static str, left: &[&str]) -> Vec<Row> {
     ];
     rows.retain(|row| !left.contains(&row.name.as_str()));
     rows
+}
+
+/// A function's own structure of numbers, a pointer and a texture: bytes of its numbers written past
+/// the array their pointer starts at, then each member read; and members written again, each time read
+/// by their bytes.
+fn walked_beside() -> Vec<Row> {
+    let row = |name, functions| {
+        let picture = Buffer::argument([Word::Texture(Image::Square)]);
+        let places = [3, 0, 7, 19, 2, 11, 40, 5, 1, 16, 16, 0];
+        Row::new(name, "shader_programs/walked_beside", functions, 8).buffers([
+            answer(0, 8 * 8, U32),
+            given(1, places),
+            picture.at(2, 0),
+        ])
+    };
+    vec![
+        row("beside", &["beside"]),
+        row("written again", &["written_again"]),
+    ]
 }
 
 /// The notice of a matrix product, whose sums a device adds in an order of its own; these are of

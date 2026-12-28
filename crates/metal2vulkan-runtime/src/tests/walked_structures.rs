@@ -101,3 +101,31 @@ fn a_constant_tables_bytes_are_read_past_its_first_array() {
         }
     });
 }
+
+/// Kernels drawn by lot, by `scripts/drawn-programs/walked_structures.py`: each sets a structure of its
+/// own, writes and reads its bytes at places the run picks among its members, and hashes every member.
+/// The words are those of the script's model of the structure's bytes. A pointer to the whole structure
+/// is the language's own; one that starts at a member and leaves it is our own answer.
+#[test]
+fn structures_walked_by_lot_hold_their_bytes() {
+    let path = fixtures_dir().join("shader_programs/walked_by_lot.words");
+    let text = std::fs::read_to_string(&path).expect("the words");
+    let kernels: Vec<(&str, Vec<u32>)> = (text.lines())
+        .map(|line| {
+            let mut parts = line.split(' ');
+            let name = parts.next().expect("a kernel's name");
+            (name, parts.map(|w| w.parse().expect("a word")).collect())
+        })
+        .collect();
+    assert_eq!(kernels.len(), 20, "the kernels");
+    let given = [7, 1, 0x10, 3, 0x8000_0001, 12, 0xFFFF, 5];
+    let libraries = libraries("walked_by_lot");
+    each_device(|name, _, device| {
+        for library in &libraries {
+            for (kernel, want) in &kernels {
+                let held = written(&device, library, kernel, 16, &given, want.len());
+                assert_eq!(&held, want, "{name}: {}: {kernel}", library.0);
+            }
+        }
+    });
+}
