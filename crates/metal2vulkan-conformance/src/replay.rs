@@ -89,6 +89,10 @@ pub fn replay(case: &dyn Case, side: &mut dyn Side) -> Result<Replayed, ReplayEr
     replay_against(case, side, &recording)
 }
 
+/// Under which a replay records the failure that stopped a case, where the case recorded it at no
+/// site: Metal's run has none there, so the comparison reads it as the refusal it is.
+pub const STOPPED_SITE: &str = "stopped";
+
 /// [`replay`] against a recording already in hand.
 ///
 /// # A case's verdict is a function of that case alone
@@ -135,6 +139,13 @@ pub fn replay_against(
     if let Some(stopped) = &abort {
         if let Some(needs) = &stopped.failure.lacks {
             sites.device_gap(&stopped.at, needs.clone());
+        }
+        // What stopped the run stands in the transcript whatever the case did: a case that ends
+        // by an abort of its own and records no error for it would read as one that reached fewer
+        // sites and differs in none, which no comparison calls a failure.
+        let recorded = stopped.failure.recorded();
+        if !sites.tell(&stopped.at, &recorded) {
+            sites.value(format!("{STOPPED_SITE}/{}", stopped.at), recorded);
         }
     }
     let mut announced = side.announced();

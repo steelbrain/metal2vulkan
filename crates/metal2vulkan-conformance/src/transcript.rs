@@ -734,6 +734,16 @@ impl Sites {
         self.leaf(name, Observed::value(value));
     }
 
+    /// Whether the sites emitted so far tell of the failure `value` that stopped the run at `at`:
+    /// one holds it, at any depth, or the site of that name holds an error in words of its own.
+    pub fn tell(&self, at: &str, value: &Value) -> bool {
+        fn holds(node: &Node, value: &Value) -> bool {
+            node.observed.value == *value || node.children.iter().any(|child| holds(child, value))
+        }
+        (self.nodes.iter())
+            .any(|node| holds(node, value) || node.name == at && node.observed.value.is_error())
+    }
+
     /// Record that the venue honestly lacks `needs` at the site named `name`, which
     /// [`Transcript::device_gaps`] carries by its path from the root.
     ///

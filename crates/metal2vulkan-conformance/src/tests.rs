@@ -2255,6 +2255,94 @@ impl Case for StoppedCase {
     }
 }
 
+/// A case that ends by an [`Abort`] of its own and records no site for the failure still reads as
+/// refused, at a site that names where it stopped. It read as announced: a run that stopped is
+/// told no difference for the sites it never reached, and nothing else of it said why it stopped.
+/// Three cases passed so on a runtime that refused every one of their draws.
+#[test]
+fn a_run_that_stops_at_no_site_is_refused_all_the_same() {
+    /// The case that stops, with the site of its abort left out, or holding other words.
+    struct Bare(StoppedCase, Option<Value>);
+    impl Case for Bare {
+        fn name(&self) -> &'static str {
+            self.0.name()
+        }
+        fn metal_source(&self) -> MetalSource {
+            self.0.metal_source()
+        }
+        fn inputs(&self) -> Result<Vec<Input>, String> {
+            self.0.inputs()
+        }
+        fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+            let mut all = Sites::new();
+            let stopped = self.0.run(side, &mut all);
+            let told = all.finish().root.children.into_iter();
+            for node in told.filter(|node| stopped.is_ok() || node.name != STOPS) {
+                sites.push(node);
+            }
+            if let (Err(_), Some(words)) = (&stopped, &self.1) {
+                sites.value(STOPS, words.clone());
+            }
+            stopped
+        }
+    }
+    let case = Bare(StoppedCase::new("stopped-at-no-site", true), None);
+    let recording = recording_of(&case, case.0.metal(), 3);
+
+    let mut refusing = StubSide::new(Vec::new()).refusing(
+        "pipeline",
+        Failure::named("Error::Invalid", "the runtime refuses this pipeline"),
+    );
+    let refused = replay_against(&case, &mut refusing, &recording).unwrap();
+    let Verdict::Refused { at, .. } = &refused.verdict else {
+        panic!("{}", refused.verdict);
+    };
+    let [printed] = at.as_slice() else {
+        panic!("one site, where the run stopped: {at:?}");
+    };
+    assert!(printed.starts_with("case/stopped/stops: "), "{printed}");
+    assert!(printed.contains("Error::Invalid"), "{printed}");
+
+    // A case that says it at the site in words of its own is refused there alone.
+    let words = Value::err(Value::unit_variant("NotMade"));
+    let mut refusing = StubSide::new(Vec::new()).refusing(
+        "pipeline",
+        Failure::named("Error::Invalid", "the runtime refuses this pipeline"),
+    );
+    let said = Bare(
+        StoppedCase::new("stopped-in-its-own-words", true),
+        Some(words),
+    );
+    let refused = replay_against(
+        &said,
+        &mut refusing,
+        &recording_of(&said, said.0.metal(), 3),
+    );
+    let Verdict::Refused { at, .. } = refused.unwrap().verdict else {
+        panic!("refused in the case's own words");
+    };
+    assert_eq!(at.len(), 1, "{at:?}");
+    assert!(at[0].starts_with("case/stops: "), "{at:?}");
+
+    // The venue's own gap stays its own outcome, and is no longer read as announced.
+    let mut lacking = Failure::named("Error::Unsupported", "no pipeline of that shape");
+    lacking.lacks = Some("the device enables no such capability".to_owned());
+    let mut lacks = StubSide::new(Vec::new()).refusing("pipeline", lacking);
+    let replayed = replay_against(&case, &mut lacks, &recording).unwrap();
+    assert_eq!(
+        replayed.verdict.word(),
+        "lacks-feature",
+        "{}",
+        replayed.verdict
+    );
+
+    // A run that answers everything holds no such site.
+    let mut whole = StubSide::new(Vec::new());
+    let replayed = replay_against(&case, &mut whole, &recording).unwrap();
+    assert!(replayed.verdict.is_compliant(), "{}", replayed.verdict);
+    assert!(!(replayed.ours.root.children.iter()).any(|node| node.name.starts_with("stopped/")));
+}
+
 /// A refusal of **ours** at a site the run carried on past outranks the venue's own gap at the
 /// site that stopped it, and the ledger can name it.
 ///

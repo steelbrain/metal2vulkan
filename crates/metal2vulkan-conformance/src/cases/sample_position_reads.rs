@@ -14,7 +14,7 @@
 //! 0). The M3 Max renders no 8 samples, so no row asks for them.
 
 use crate::allowance::Allowance;
-use crate::case::{made, Abort, Case, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Input, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
@@ -249,10 +249,8 @@ impl Case for Reads {
         if let Some((n, failure)) = (outcome.refused.iter().enumerate())
             .find_map(|(n, refused)| refused.as_ref().map(|failure| (n, failure)))
         {
-            return Err(Abort {
-                at: format!("pass-{n}"),
-                failure: failure.clone(),
-            });
+            let refused = Err::<(), _>(failure.clone());
+            call(sites, &format!("pass-{n}"), refused, |()| Value::Absent)?;
         }
         sites.leaf("status", Observed::value(Value::ok(outcome.status.clone())));
         for (n, buffer) in buffers.into_iter().enumerate() {
