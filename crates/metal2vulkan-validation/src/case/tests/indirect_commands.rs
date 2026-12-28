@@ -194,8 +194,8 @@ fn pipeline_handles_require_unique_tokens_and_hash_the_template() {
         .any(|error| error.contains("tokens must be nonzero and unique")));
     case.pipeline_states[0].token = 1;
     assert!(crate::executor_contract::require_case(&case, "test").is_ok());
-    // The engine candidate refuses a pipeline state an argument buffer holds, the runtime's
-    // limit, before it maps the case.
+    // The engine candidate refuses a pipeline state an argument buffer holds, its own limit,
+    // before it maps the case.
     assert_engine_refuses(&case, ToolingRequirement::ArgumentBufferPipelineState);
 }
 

@@ -852,6 +852,30 @@ class ClosureParameters(unittest.TestCase):
         ):
             self.assertEqual(self.items(source % body), [("MTLThing", "setLabel:")], body)
 
+    def test_a_call_sent_to_what_a_chain_answers_reads_past_its_arguments(self):
+        """`(self.pool).get(at as usize).ok_or_else(|| { .. })?` is one receiver, and a field of
+        what it answers, a struct of the leg's own, keeps its type.
+
+        A closure's block or a keyword inside an argument ended the receiver there, and the send
+        typed as nothing.
+        """
+        source = """
+            struct Run { thing: Retained<ProtocolObject<dyn MTLThing>>, at: u32 }
+            struct Side { runs: Vec<Run>, pool: Vec<Retained<MTLOther>> }
+            impl Side {
+                fn send(&self, at: u32) {
+                    (self.%s)
+                        .get(at as usize)
+                        .ok_or_else(|| {
+                            Failure::named("NoSuchHandle", at)
+                        })?
+                        %s.setLabel(1);
+                }
+            }
+            """
+        for held, field, item in (("pool", "", "MTLOther"), ("runs", ".thing", "MTLThing")):
+            self.assertEqual(self.items(source % (held, field)), [(item, "setLabel:")], held)
+
 
 class CaseModules(unittest.TestCase):
     """The text of a case module: its own file and its directory's."""

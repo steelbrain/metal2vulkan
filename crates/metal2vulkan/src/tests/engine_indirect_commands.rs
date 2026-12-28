@@ -1,14 +1,18 @@
 //! Indirect-command objects and the encoder operations that take them (`lower::access::object`).
 //!
-//! A command's pipeline setter through a kernel's argument buffer's command-buffer member is
-//! refused on every committed profile, `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`
-//! (the other encoder operations' forms are `tests::engine_identity_icb`'s). A kernel whose
+//! A kernel gives a compute command a pipeline state through its argument buffer's command-buffer
+//! member, and a render command's is refused, `Unsupported{GpuEncodedIndirectCommands,
+//! NotImplemented}` (the other encoder operations' forms are `tests::engine_identity_icb`'s). A kernel whose
 //! argument buffer holds a `depth_stencil_state` compiles with it unread and is refused
 //! `NotImplemented(IndirectRenderState)` where it reads it.
 
 use crate::error::{Error, Feature, Needs};
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::testing::{compile, llvm_assemble_text, profile, DATALAYOUT};
 use crate::spirv::testing::committed_profiles;
+
+use super::engine_identity_dispatches::{encoded_by, records};
+use super::engine_identity_icb::RECORDS;
 
 fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
@@ -107,37 +111,114 @@ entry:
     }
 }
 
-/// Under the identity domains, the runtime's, a command's pipeline setter (`set_pipeline_state`
-/// of a compute or a render command, through a pipeline state the argument buffer holds) is
-/// `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`, as every other use of that state's
-/// word is refused: no function the runtime makes reads a pipeline state an argument buffer holds,
-/// whose `gpuResourceID` the runtime does not answer.
+/// The bitcode of a kernel that gives command `t` the pipeline state its argument buffer holds,
+/// through setter `op` of a command of `meta`'s argument buffer.
+fn state_setter(op: &str, meta: &str) -> Vec<u8> {
+    let (args, types) = (", ptr addrspace(1) %pso", ", ptr addrspace(1)");
+    assemble(&encoder_kernel(op, args, types, true, meta))
+}
+
+/// Under the identity domains, the runtime's, a render command's pipeline setter
+/// (`render_command::set_render_pipeline_state`, through a pipeline state the argument buffer
+/// holds) is `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
 #[test]
-fn a_commands_pipeline_setter_is_refused_under_the_identity_domains() {
-    let render = COMPUTE_META.replace("compute_pipeline_state", "render_pipeline_state");
-    let setters = [
-        ("set_pipeline_state_compute_command", COMPUTE_META),
-        ("set_pipeline_state_render_command", render.as_str()),
-    ];
-    for (op, meta) in setters {
-        let kernel = encoder_kernel(
-            op,
-            ", ptr addrspace(1) %pso",
-            ", ptr addrspace(1)",
-            true,
-            meta,
-        );
-        let bc = assemble(&kernel);
-        for stem in ["lavapipe", "moltenvk-m3"] {
-            let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
-            match compile(&bc, "encode", &p) {
-                Err(Error::Unsupported(u)) => assert_eq!(
-                    (u.feature, u.needs),
-                    (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
-                    "{op} on {stem}"
-                ),
-                other => panic!("{op} on {stem}: {other:?}"),
+fn a_render_commands_pipeline_setter_is_refused_under_the_identity_domains() {
+    let meta = COMPUTE_META.replace("compute_pipeline_state", "render_pipeline_state");
+    let bc = state_setter("set_pipeline_state_render_command", &meta);
+    for stem in ["lavapipe", "moltenvk-m3"] {
+        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+        match compile(&bc, "encode", &p) {
+            Err(Error::Unsupported(u)) => assert_eq!(
+                (u.feature, u.needs),
+                (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
+                "{stem}"
+            ),
+            other => panic!("{stem}: {other:?}"),
+        }
+    }
+}
+
+/// A kernel's `compute_command::set_compute_pipeline_state` writes the low 32 bits of the state's
+/// `gpuResourceID` beside the counts of either form of the command's dispatch, and nothing else,
+/// and the kernel states that it gives commands states; through a nil command buffer it writes
+/// nothing.
+#[test]
+fn a_kernels_pipeline_setter_writes_the_states_word_in_the_record() {
+    let bc = state_setter("set_pipeline_state_compute_command", COMPUTE_META);
+    let (layout, before) = records();
+    let slots = [vec![0; 16], vec![0; 16], vec![0; 32]];
+    for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+        for (commands, state) in [(RECORDS, 7u64), (RECORDS, 0x1_0000_0002), (0, 7)] {
+            let encoder = [commands, state];
+            let (after, facts) = encoded_by((&bc, "encode"), stem, (&encoder, &slots), &before);
+            let mut want = before.clone();
+            for tiles in [true, false].into_iter().filter(|_| commands != 0) {
+                let at = layout.command(0) as usize + layout.state(tiles) as usize;
+                want[at..at + 4].copy_from_slice(&(state as u32).to_le_bytes());
             }
+            assert!(after == want, "{stem}: state {state:#x} in {commands:#x}");
+            assert!(facts.contains(&RuntimeFact::EncodedDispatchState), "{stem}");
+        }
+    }
+}
+
+/// A kernel that gives a command the state of an array it indexes by a value it reads writes that
+/// state's word, as one of a member of its own does.
+#[test]
+fn a_kernel_chooses_a_pipeline_state_of_an_array() {
+    let (class, setter) = (
+        "compute_pipeline_state",
+        "set_pipeline_state_compute_command",
+    );
+    let one = format!("i32 8, i32 8, i32 0, !\"{class}\"");
+    let array = format!("i32 8, i32 16, i32 0, !\"array<{class}, 2>\"");
+    assert!(COMPUTE_META.contains(&one));
+    let meta = (COMPUTE_META.replace(&one, &array))
+        .replace(
+            "i32 1, i32 1, !\"air.arg_type_name\"",
+            "i32 1, i32 2, !\"air.arg_type_name\"",
+        )
+        .replace(
+            "i32 16, !\"air.location_index\"",
+            "i32 24, !\"air.location_index\"",
+        )
+        .replace(
+            "!\"air.arg_type_size\", i32 16",
+            "!\"air.arg_type_size\", i32 24",
+        );
+    let body = format!(
+        r#"%enc = type {{ ptr addrspace(1), [2 x ptr addrspace(1)] }}
+
+define void @encode(ptr addrspace(1) %enc, ptr addrspace(1) %data, ptr addrspace(2) %consts, ptr addrspace(1) %params, i32 %t) {{
+entry:
+  %cmd = load ptr addrspace(1), ptr addrspace(1) %enc, align 8
+  %n = load i32, ptr addrspace(1) %data, align 4
+  %i = zext i32 %n to i64
+  %pp = getelementptr inbounds %enc, ptr addrspace(1) %enc, i64 0, i32 1, i64 %i
+  %pso = load ptr addrspace(1), ptr addrspace(1) %pp, align 8
+  call void @air.{setter}(ptr addrspace(1) %cmd, i32 %t, ptr addrspace(1) %pso)
+  ret void
+}}
+
+declare void @air.{setter}(ptr addrspace(1), i32, ptr addrspace(1))
+{meta}"#
+    );
+    let bc = assemble(&body);
+    let (layout, before) = records();
+    let command = layout.command(0) as usize;
+    let places = [true, false].map(|tiles| command + layout.state(tiles) as usize);
+    for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+        for (chosen, state) in [(0u32, 5u32), (1, 9)] {
+            let mut data = vec![0; 16];
+            data[..4].copy_from_slice(&chosen.to_le_bytes());
+            let slots = [data, vec![0; 16], vec![0; 32]];
+            let encoder = [RECORDS, 5, 9];
+            let (after, _) = encoded_by((&bc, "encode"), stem, (&encoder, &slots), &before);
+            let mut want = before.clone();
+            for at in places {
+                want[at..at + 4].copy_from_slice(&state.to_le_bytes());
+            }
+            assert!(after == want, "{stem}: state {chosen}");
         }
     }
 }

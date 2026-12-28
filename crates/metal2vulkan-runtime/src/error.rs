@@ -2371,9 +2371,9 @@ pub enum IndirectCommandsKind {
     /// An execution of dispatches a kernel may have copied
     /// (`compute_command::copy_command`), or their copy out
     /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)),
-    /// where the commands it may have copied, and the one it copied over, have more than one
-    /// pipeline state between them, or one of them has a kernel buffer's stride, an imageblock size
-    /// or more workgroups than the device dispatches: no record holds those.
+    /// where one of the commands it may have copied, or the one it copied over, has a kernel
+    /// buffer's stride, an imageblock size or more workgroups than the device dispatches: no record
+    /// holds those.
     ///
     /// A buffer of mesh draws declared written (`useResource:usage:`) by an encoder whose functions
     /// copy render commands: no record holds a mesh draw's object threadgroup memory or its state.

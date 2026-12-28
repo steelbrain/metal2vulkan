@@ -3467,19 +3467,15 @@ declare void @air.concurrent_dispatch_threadgroups_compute_command(ptr addrspace
 
 /// `air.set_pipeline_state_compute_command`'s pipeline operand is a `compute_pipeline_state`
 /// handle, the class of the argument-buffer member it is loaded from, so a GPU-encoded compute
-/// command is no class conflict: it is its family's refusal, `GpuEncodedIndirectCommands`, not
-/// implemented, on every committed profile. The same pipeline state also read as bytes still
-/// conflicts: `HandleAsPointer`, not representable.
+/// command is no class conflict: it compiles on every committed profile. The same pipeline state
+/// also read as bytes still conflicts: `HandleAsPointer`, not representable.
 #[test]
-fn a_command_set_to_an_argument_buffer_pipeline_state_is_its_family_refusal() {
+fn a_command_takes_an_argument_buffers_pipeline_state_and_none_read_as_bytes() {
     let bc = assemble(&icb_pipeline_kernel("set_pipeline", "  %v = add i32 %t, 1"));
     for (stem, p) in committed_profiles().expect("profiles") {
-        let u = unsupported(compile(&bc, "set_pipeline", &p).expect_err(&stem));
-        assert_eq!(
-            (u.feature, u.needs),
-            (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
-            "{stem}"
-        );
+        if let Err(e) = compile(&bc, "set_pipeline", &p) {
+            panic!("{stem}: {e:?}");
+        }
     }
     let bc = assemble(&icb_pipeline_kernel(
         "pipeline_bytes",

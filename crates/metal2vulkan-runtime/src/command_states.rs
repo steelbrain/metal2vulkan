@@ -531,7 +531,7 @@ struct Gathered {
     range: Range<u32>,
     /// Whether with the commands that have no state where they set their own.
     all: bool,
-    /// Whether one of its commands runs nothing that the CPU may still encode.
+    /// What [`CommandStates::awaits`] answers of it.
     awaits: bool,
     runs: Arc<Vec<Run>>,
 }
@@ -552,16 +552,18 @@ impl Look<'_> {
     /// mesh draw was encoded of.
     ///
     /// Where functions may have `encoded` dispatches or mesh draws, any command may hold one, and
-    /// the pipeline state of a dispatch a kernel copied.
+    /// where they may have given a dispatch its pipeline state, or copied one, any may have it.
     fn runs_nothing(&self, inherits: bool, encoded: Option<&Encoded>) -> bool {
+        let encodes = encoded.is_some_and(Encoded::encodes);
         match self.dispatched {
-            Some(dispatched) if encoded.is_some() => {
-                !inherits && dispatched.state.is_none() && !encoded.is_some_and(Encoded::has_state)
+            Some(dispatched) => {
+                let states = encoded.is_some_and(Encoded::gives_states);
+                dispatched.size.is_none() && !encodes
+                    || !inherits && dispatched.state.is_none() && !states
             }
-            Some(dispatched) => dispatched.runs_nothing(inherits),
             None => {
                 !inherits && self.state.is_none()
-                    || encoded.is_none() && self.meshed.is_some_and(|own| own.sizes.is_none())
+                    || !encodes && self.meshed.is_some_and(|own| own.sizes.is_none())
             }
         }
     }
@@ -1190,7 +1192,7 @@ impl CommandStates {
     /// function.
     pub(crate) fn join(&self, by: &Arc<Uncommitted>, encoded: &Encoded) -> Result<(), Error> {
         let mut states = lock(&self.states);
-        match self.inherits && encoded.has_state() {
+        match self.inherits && encoded.gives_states() {
             true => states.join(by, &encoded.without_states()),
             false => states.join(by, encoded),
         }
@@ -1222,17 +1224,19 @@ impl CommandStates {
     }
 
     /// Whether one of commands `range`, dispatches, runs nothing now that the CPU may still encode
-    /// one of. None does where functions may have encoded some.
+    /// one of, or a kernel may have given one a state whose ID the program has not asked for yet.
+    /// None runs nothing where functions may have encoded some.
     pub(crate) fn awaits(&self, range: &Range<u32>) -> bool {
         let states = lock(&self.states);
         let known = (states.gathered.as_ref()).filter(|g| !g.all && g.range == *range);
         if let Some(gathered) = known {
             return gathered.awaits;
         }
-        let encoded = (states.encoded.as_ref()).is_some_and(|encoded| encoded.encodes());
-        !encoded
-            && (states.dispatched[places(range)].iter())
-                .any(|command| command.runs_nothing(self.inherits))
+        let encoded = states.encoded.as_deref();
+        encoded.is_some_and(Encoded::names_states)
+            || !encoded.is_some_and(Encoded::encodes)
+                && (states.dispatched[places(range)].iter())
+                    .any(|command| command.runs_nothing(self.inherits))
     }
 
     /// The runs of commands `range` as they are, which nothing reads yet.
@@ -1306,8 +1310,9 @@ impl CommandStates {
         let copied = states.copied.clone();
         let copied = copied.as_deref();
         let copied_state = copied.and_then(|copied| copied.states[0].as_ref());
-        let encodes = encoded.as_deref().filter(|encoded| encoded.encodes());
-        let (mut barrier, mut awaits) = (false, false);
+        let encodes = encoded.as_deref().is_some_and(Encoded::encodes);
+        let mut barrier = false;
+        let mut awaits = encoded.as_deref().is_some_and(Encoded::names_states);
         for command in range.clone() {
             if let (true, Some(run)) = (states_alone, runs.last_mut()) {
                 match (&run.state, &states.of[command as usize]) {
@@ -1321,10 +1326,10 @@ impl CommandStates {
             let mut look = states.look(command as usize);
             look.state = look.state.or(copied_state);
             look.barrier |= copied.is_some_and(|copied| copied.barrier);
-            if !all && look.runs_nothing(self.inherits, encodes) {
+            if !all && look.runs_nothing(self.inherits, encoded.as_deref()) {
                 let mends = look.dispatched.is_some() || look.meshed.is_some();
                 barrier |= mends && look.barrier;
-                awaits |= encodes.is_none();
+                awaits |= !encodes;
                 continue;
             }
             look.barrier |= barrier;

@@ -101,7 +101,7 @@ use metal2vulkan::pipeline::{
 };
 use metal2vulkan::Budget;
 use std::ffi::CStr;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The stages of the layout's one push range, which every `vkCmdPushConstants` names: a
@@ -113,8 +113,7 @@ pub(crate) const PUSH_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::ALL;
 /// A cheap handle: clones share one state. A command buffer that dispatches with it keeps it until
 /// it retires. States of one content (the kernel, its constant values and linked functions, and
 /// the descriptor's fields that change the compile) share its translation and `VkPipeline`s;
-/// each numbers its own samplers. It answers no `gpuResourceID`, which Metal's state has
-/// (`MTLComputePipelineState.gpuResourceID`).
+/// each numbers its own samplers.
 #[derive(Clone)]
 pub struct ComputePipelineState {
     pub(crate) inner: Arc<PipelineInner>,
@@ -194,6 +193,18 @@ pub(crate) const VOTE_BYTES: u32 = 4;
 /// execution's shape (`crate::indirect`) name it by.
 pub(crate) static CONTENTS: AtomicU64 = AtomicU64::new(0);
 
+/// The word the next state made for indirect command buffers takes, which a command's record names
+/// it by (`IndirectDispatchLayout::state`): from 1, each once in the process.
+static COMMAND_WORDS: AtomicU32 = AtomicU32::new(1);
+
+/// The next of [`COMMAND_WORDS`] for a state made `for_commands`; 0 for any other.
+pub(crate) fn command_word(for_commands: bool) -> u32 {
+    match for_commands {
+        true => COMMAND_WORDS.fetch_add(1, Relaxed),
+        false => 0,
+    }
+}
+
 pub(crate) struct PipelineInner {
     /// The list that keeps it (`crate::kept`).
     kept_by: crate::kept::KeptBy,
@@ -203,8 +214,11 @@ pub(crate) struct PipelineInner {
     pub(crate) tag: AtomicU64,
     /// The samplers the state numbers and the indices the consumer gave them.
     pub(crate) numbered: Numbered,
-    /// The descriptor's `supportIndirectCommandBuffers`.
-    for_commands: bool,
+    /// The word a command's record names it by; 0 for a state made without the descriptor's
+    /// `supportIndirectCommandBuffers`.
+    command_word: u32,
+    /// The program asked for its ID ([`ComputePipelineState::gpu_resource_id`]).
+    named: OnceLock<()>,
     /// The descriptor of a state whose kernel is a function, and its content's key: what its
     /// variants are lowered from and kept under ([`PipelineInner::variant`]). `None` for a
     /// kernel the consumer compiled, which has none.
@@ -1572,7 +1586,8 @@ fn state_of(
             compiled,
             tag: AtomicU64::new(0),
             numbered,
-            for_commands,
+            command_word: command_word(for_commands),
+            named: OnceLock::new(),
             source,
             taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
             commands: Made::default(),
@@ -2854,7 +2869,7 @@ impl ComputePipelineState {
         let interface = &compiled.whole.interface;
         // The commands of a kernel with a private arena run in rounds, on pipelines no dispatch of
         // the encoder makes.
-        if self.inner.for_commands && interface.private_arena.is_some() {
+        if self.support_indirect_command_buffers() && interface.private_arena.is_some() {
             if let Some(commands) = self.inner.commands_content(false)? {
                 commands.finish()?;
             }
@@ -3073,7 +3088,31 @@ impl ComputePipelineState {
     /// other, and runs the commands of an indirect command buffer
     /// ([`ComputeCommandEncoder::execute_commands_in_buffer`](crate::ComputeCommandEncoder::execute_commands_in_buffer)).
     pub fn support_indirect_command_buffers(&self) -> bool {
-        self.inner.for_commands
+        self.inner.command_word != 0
+    }
+
+    /// `gpuResourceID`: what a program writes into an argument buffer's `compute_pipeline_state`
+    /// member for a kernel to give commands of an indirect command buffer
+    /// (`compute_command::set_compute_pipeline_state`). A number that no other state made for
+    /// indirect command buffers has in the process, a [`RenderPipelineState`](crate::RenderPipelineState)
+    /// among them; 0 for a state made without `supportIndirectCommandBuffers`, which no command
+    /// takes.
+    ///
+    /// A command whose state a kernel sets runs under a state whose ID was asked for before its
+    /// execution was encoded. As with Metal, the program keeps the state until the
+    /// command buffers that run it have completed. A state made again in a later process has
+    /// another ID.
+    pub fn gpu_resource_id(&self) -> u64 {
+        let inner = &self.inner;
+        if let (true, Some(indirect)) = (inner.command_word != 0, &inner.core().indirect) {
+            inner.named.get_or_init(|| indirect.named_states.add(self));
+        }
+        u64::from(inner.command_word)
+    }
+
+    /// The word a command's record names it by (`IndirectDispatchLayout::state`).
+    pub(crate) fn command_word(&self) -> u32 {
+        self.inner.command_word
     }
 
     /// No Metal counterpart: bitmasks `(used, writable)` of buffer slots (`0..31`) that dispatches
@@ -3245,7 +3284,8 @@ impl ComputePipelineState {
                 compiled: Arc::new(compiled),
                 tag: AtomicU64::new(0),
                 numbered: Numbered::default(),
-                for_commands: false,
+                command_word: 0,
+                named: OnceLock::new(),
                 commands: Made::default(),
                 source: None,
                 taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),

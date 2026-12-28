@@ -14,12 +14,12 @@
 //! it (`crate::deferred`).
 //!
 //! Commands a function may have encoded (`crate::command_functions`) run at the size their record
-//! holds. A run of a kernel that runs in tiles of its grid takes one pipeline whatever the size,
-//! and so does one whose commands can be of one size alone. Any other run is recorded once for each
-//! size, each over every command, with counts the range kernel writes: the record's, or none where
-//! the record holds another size. Where a function may have given a command a barrier, one goes
-//! before every command. Commands a kernel copied run under the one pipeline state the commands it
-//! may have copied have.
+//! holds, and where a kernel may have given them a pipeline state, or copied them, under the state
+//! their record names. A run of a kernel that runs in tiles of its grid takes one pipeline whatever
+//! the size, and so does one whose commands can be of one size alone. Any other run is recorded
+//! once for each size and each state, each over every command, with counts the range kernel writes:
+//! the record's, or none where the record holds another size or names another state. Where a
+//! function may have given a command a barrier, one goes before every command.
 //!
 //! The commands of an execution may run at once, as Metal's do: a command with a barrier
 //! (`setBarrier`) records one before it, and nothing else does. The execution as a whole waits, in
@@ -28,7 +28,7 @@
 //!
 //! A range the GPU reads: the range kernel (`OwnKernel::RangeDispatches`), a workgroup a command,
 //! reads the range and each command's counts, and writes them, or none for a command outside the
-//! range or of another size than the one asked for, into blocks of the command buffer's ring, which
+//! range or of another size or state than the one asked for, into blocks of the command buffer's ring, which
 //! the dispatches then read in the records' stead. The records keep theirs, so an execution of the
 //! same commands over another range, in this command buffer or one in flight, is its own. A block
 //! holds at most a ring chunk (`crate::ring::CHUNK`, 64 KiB), of 5,458 commands, 12 bytes each, and
@@ -44,6 +44,7 @@ use metal2vulkan::pipeline::{
 use crate::bound::Size;
 use crate::buffer::{Buffer, BufferObject};
 use crate::command::{Building, Owed};
+use crate::command_functions::Encoded;
 use crate::command_states::{Dispatched, Run};
 use crate::counters::Metric;
 use crate::deferred::Deferred;
@@ -186,8 +187,16 @@ struct Pass<'a> {
     dispatched: Dispatched,
     /// The kernel runs in tiles of the grids.
     tiles: bool,
-    /// The size, as a region packs it, of the commands it runs, where the run's may be of others.
-    only: Option<u32>,
+    /// Of the commands it runs, where the run's may be of others, the size, as a region packs it,
+    /// and the word of the state.
+    only: (Option<u32>, Option<u32>),
+}
+
+impl Pass<'_> {
+    /// Whether it runs every command of its run.
+    fn whole(&self) -> bool {
+        self.only == (None, None)
+    }
 }
 
 /// Where the range kernel writes the counts of a run's commands.
@@ -207,14 +216,14 @@ impl HeldCounts {
     }
 
     /// The range kernel's parameter blocks over `commands`, records of `stride` bytes of which command
-    /// `i`'s counts lie at the device address `from` gives it, of any size or of that of `only`, and
-    /// over the range at device address `range`, written into `building`'s ring: each block's address
+    /// `i`'s counts lie at the device address `from` gives it, of any size and any state or of
+    /// those of `only`, and over the range at device address `range`, written into `building`'s ring: each block's address
     /// and its workgroups go to `dispatches`.
     ///
     /// Err: [`Error::Vulkan`] where the ring takes no memory.
     pub(crate) fn new(
         building: &mut Building,
-        (commands, only): (&Range<u32>, Option<u32>),
+        (commands, only): (&Range<u32>, (Option<u32>, Option<u32>)),
         (stride, from): (u32, impl Fn(u32) -> u64),
         range: u64,
         dispatches: &mut Vec<(u64, u32)>,
@@ -235,7 +244,11 @@ impl HeldCounts {
                 (RangeDispatches::FIRST_AT, first),
                 (
                     RangeDispatches::SIZE_AT,
-                    only.unwrap_or(RangeDispatches::ANY_SIZE),
+                    only.0.unwrap_or(RangeDispatches::ANY_SIZE),
+                ),
+                (
+                    RangeDispatches::STATE_AT,
+                    only.1.unwrap_or(RangeDispatches::ANY_STATE),
                 ),
             ];
             for (at, word) in words {
@@ -270,7 +283,8 @@ impl ComputeCommandEncoder {
     /// imageblock's size ([`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs)).
     /// The states are those the commands had when the call was made; the dispatches and the buffers
     /// are what the records hold when the GPU reads them. Where a command of the range held no
-    /// dispatch at the call, or no state where each sets its own, the states are those of the
+    /// dispatch at the call, or no state where each sets its own, or where a kernel may have given
+    /// one its state ([`ComputePipelineState::gpu_resource_id`]), the states are those of the
     /// command buffer's commit, or of its next copy over the buffer's commands
     /// ([`Metrics::indirect_deferred_executions`](crate::Metrics::indirect_deferred_executions)).
     /// What this call would refuse of a command encoded since drops the execution there, whose error
@@ -294,7 +308,7 @@ impl ComputeCommandEncoder {
     /// whose commands bind their own buffers, and of [`IndirectCommandsKind::EncodedSizes`] for
     /// commands a function may have given a size, or a threadgroup memory length, it did not name,
     /// and of [`IndirectCommandsKind::CommandCopies`] for commands a kernel may have copied from
-    /// ones of several states.
+    /// ones with something no record holds.
     /// Err, leaving the runs before it recorded:
     /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::DispatchCounts`] for a dispatch
     /// of more workgroups along an axis than the device takes, by the CPU's encoding: what a
@@ -417,56 +431,50 @@ impl ComputeCommandEncoder {
         runs: &'a [Run],
     ) -> Result<Vec<Vec<Pass<'a>>>, Error> {
         let inherits = buffer.inherits_buffers();
+        // Those a kernel may have given them, one for every run.
+        let encoded = (runs.iter()).find_map(|run| run.dispatches()?.encoded.as_deref());
+        let named = match encoded.is_some_and(Encoded::names_states) {
+            true => buffer.named_states().live(),
+            false => Vec::new(),
+        };
         let mut of = Vec::with_capacity(runs.len());
         for run in runs {
             let Some(dispatches) = run.dispatches() else {
                 continue;
             };
             let own = &dispatches.dispatched;
-            let resolved;
-            let own = match &dispatches.encoded {
-                Some(encoded) => {
-                    resolved = Dispatched {
-                        state: encoded.state_of(own, &dispatches.strides)?,
-                        ..own.clone()
-                    };
-                    &resolved
-                }
-                None => own,
-            };
-            let state = (own.state.as_ref()).or(self.pipeline.as_deref());
-            let Some(state) = state else {
-                return Err(Error::Refused(Refusal::NoPipeline));
-            };
-            let tiles = tiled(state, inherits)?;
-            let pass = |dispatched, only| Pass {
-                run,
-                dispatched,
-                tiles,
-                only,
-            };
+            let encoder = self.pipeline.as_deref();
             let Some(encoded) = &dispatches.encoded else {
-                of.push(vec![pass(own.clone(), None)]);
+                let Some(state) = own.state.as_ref().or(encoder) else {
+                    return Err(Error::Refused(Refusal::NoPipeline));
+                };
+                of.push(vec![Pass {
+                    run,
+                    dispatched: own.clone(),
+                    tiles: tiled(state, inherits)?,
+                    only: (None, None),
+                }]);
                 continue;
             };
-            let interface = &state.inner.compiled.whole.interface;
-            let memory = !interface.threadgroups.is_empty();
-            let mut sizes = encoded.runs(own, tiles, memory)?;
-            let several = sizes.len() > 1;
-            // Of several, one past the state's threads is another kernel's, or of a branch not
-            // taken: Metal defines no such command of this state.
-            let fits = |of: &Dispatched| match of.size {
-                Some(size) => size_checked(interface, size).is_ok(),
-                None => true,
-            };
-            if sizes.iter().any(fits) {
-                sizes.retain(fits);
+            let states = encoded.states_of(own, &dispatches.strides, &named)?;
+            let mut passes = Vec::new();
+            for state in &states {
+                let only = (states.len() > 1).then(|| state.command_word());
+                let own = Dispatched {
+                    state: Some(state.clone()),
+                    ..own.clone()
+                };
+                encoded_passes((run, inherits), (encoded, own, only), state, &mut passes)?;
             }
-            let passes = sizes.into_iter().map(|dispatched| {
-                let size = dispatched.size.and_then(pack_nominal);
-                pass(dispatched, size.filter(|_| several))
-            });
-            of.push(passes.collect());
+            if states.is_empty() && buffer.states().inherits() {
+                let state = encoder.ok_or(Error::Refused(Refusal::NoPipeline))?;
+                let of = (&**encoded, own.clone(), None);
+                encoded_passes((run, inherits), of, state, &mut passes)?;
+            }
+            // Of none where a kernel names each command's state and the program asked for no ID.
+            if !passes.is_empty() {
+                of.push(passes);
+            }
         }
         Ok(of)
     }
@@ -556,7 +564,7 @@ impl ComputeCommandEncoder {
     }
 
     /// Records the range kernel over the commands of each of `passes`, of `buffer`, that runs those
-    /// of one size alone or, where the GPU reads the range, those of the range `held` holds,
+    /// of one size or one state alone or, where the GPU reads the range, those of the range `held` holds,
     /// between two global barriers, and answers where it wrote each one's counts; none for a pass
     /// whose counts are its commands' records'.
     ///
@@ -568,7 +576,7 @@ impl ComputeCommandEncoder {
         passes: impl Iterator<Item = &'a Pass<'a>> + Clone,
         held: Option<(&Buffer, u64)>,
     ) -> Result<Vec<Option<HeldCounts>>, Error> {
-        if held.is_none() && passes.clone().all(|pass| pass.only.is_none()) {
+        if held.is_none() && passes.clone().all(Pass::whole) {
             return Ok(passes.map(|_| None).collect());
         }
         let core = std::sync::Arc::clone(buffer.core());
@@ -586,7 +594,7 @@ impl ComputeCommandEncoder {
         let mut dispatches = Vec::new();
         let mut counts = Vec::new();
         for pass in passes {
-            if held.is_none() && pass.only.is_none() {
+            if held.is_none() && pass.whole() {
                 counts.push(None);
                 continue;
             }
@@ -654,6 +662,44 @@ fn record_range(
     }
     building.order(command, &[], Metric::OtherBarriers);
     building.hazards().restart(true);
+    Ok(())
+}
+
+/// Puts in `passes` those of `run` under `state`: commands of what `encoded` and the CPU's `own`
+/// say, those of the state of word `only` alone where they may be of others, whose buffers are the
+/// encoder's where `inherits`. None where they may be of others and functions encode no size this
+/// one runs.
+///
+/// Err: as [`ComputeCommandEncoder::execute_commands_in_buffer`] for the state.
+fn encoded_passes<'a>(
+    (run, inherits): (&'a Run, bool),
+    (encoded, own, only): (&Encoded, Dispatched, Option<u32>),
+    state: &ComputePipelineState,
+    passes: &mut Vec<Pass<'a>>,
+) -> Result<(), Error> {
+    let tiles = tiled(state, inherits)?;
+    let interface = &state.inner.compiled.whole.interface;
+    let memory = !interface.threadgroups.is_empty();
+    let mut sizes = encoded.runs(&own, tiles, memory)?;
+    let several = sizes.len() > 1;
+    // Of several, one past the state's threads is another kernel's, or of a branch not taken:
+    // Metal defines no such command of this state.
+    let fits = |of: &Dispatched| match of.size {
+        Some(size) => size_checked(interface, size).is_ok(),
+        None => true,
+    };
+    if only.is_some() || sizes.iter().any(fits) {
+        sizes.retain(fits);
+    }
+    passes.extend(sizes.into_iter().map(|dispatched| {
+        let size = dispatched.size.and_then(pack_nominal);
+        Pass {
+            run,
+            dispatched,
+            tiles,
+            only: (size.filter(|_| several), only),
+        }
+    }));
     Ok(())
 }
 

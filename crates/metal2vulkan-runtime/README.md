@@ -8420,14 +8420,13 @@ cache is answered compile-required on both.
   each step of a chain of 1,024 (driver 620.85.02 on the RTX 2080, Mesa 26.3.2 on the Radeons, Mesa
   26.2.6 on the Iris Xe). Elsewhere a `half` `fma` is the device's `float` `Fma` on the operands,
   rounded to `half`, within one `half` ulp.
-- A compute or render pipeline state answers no `gpuResourceID`
-  (`MTLComputePipelineState.gpuResourceID`, `MTLRenderPipelineState.gpuResourceID`): neither type
-  has the call, so the runtime gives no word for a program to write into an argument buffer's
-  `compute_pipeline_state` or `render_pipeline_state` member, and the consumer answers the
-  property itself. A function that reads such a member is refused at its state's making
-  (`Error::Translation`): the only use of the member the translator admits is an indirect
-  command's pipeline setter, which is `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`
-  (`tests::engine_indirect_commands`).
+- A pipeline state's `gpuResourceID` (`ComputePipelineState::gpu_resource_id`,
+  `RenderPipelineState::gpu_resource_id`) is a number of the process: a state made again in a later
+  one has another. An argument buffer whose bytes come back from an earlier process
+  (Replaying a block's address) then holds the number of another state or of none, and a command a
+  kernel gives it runs that state's kernel or nothing. A second call, which makes a state with the
+  number it had, as index grants give a texture or a sampler its index again, would mend it; the
+  runtime has none, so a consumer that restores a program writes the new numbers itself.
 - A kernel keeps the reconvergence mode (`MaximallyReconvergesKHR`, where the device lists
   `shaderMaximalReconvergence`) when one of its SIMD-group operations stands in a block the
   translator does not prove uniform for the threadgroup, as in a loop whose trip count is a count
@@ -11163,6 +11162,16 @@ of the record's address, on every device: no extension, and no kernel beside the
   dispatch does that reaches memory through addresses, and its records' reads as arguments wait for
   whatever wrote them, a blit's reset or copy in an earlier encoder too.
 - A command never encoded, reset, or of a count of 0 along an axis runs nothing.
+- A command's record names its pipeline state by the state's `gpuResourceID`
+  (`IndirectDispatchLayout::state`), which the CPU's `set_compute_pipeline_state` writes and a
+  kernel's too (`compute_command::set_compute_pipeline_state`), from a `compute_pipeline_state` it
+  reads of an argument buffer. An execution whose commands may be of several states runs them once
+  under each, as it does for several sizes (below), and the range kernel leaves each run the counts
+  of the commands whose record names its state. Those are the states the CPU set of the range's
+  commands, those of the commands a kernel may have copied over them and, where a kernel that sets a
+  state may have written them, each live state whose `gpu_resource_id` the program has asked for. It
+  may ask between the call that executes the commands and the commit, so such an execution is
+  recorded by the commit, as one of a command first encoded behind its call is (below).
 - A command first encoded behind the call that executes it, and before that command buffer's commit,
   runs as it is at the commit, as Metal runs it, and so does every other command of that call's range,
   whatever changed of it (`crate::deferred`). Its pipeline is not known at the call, so an execution
@@ -11520,12 +11529,18 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   encoded by a vertex or fragment function: that is the translator's
   refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
   command is.
-- A function's `set_compute_pipeline_state` and `set_render_pipeline_state` are the same refusal. Which
-  state a command takes only the GPU knows, and an execution binds each pipeline before it, so N commands
-  that may be of S states would run S times N times (1,024 commands of 2 kinds take 24 ms of the GPU on an
-  RTX 2080 as generated commands and 0.70 ms as draws over the records, above, where one kind takes 0.06
-  and 0.02). The other form, a set of pipelines the commands index (`VkIndirectExecutionSetEXT`), is one
-  few drivers offer, takes only pipelines made for it, and would leave every other device the first.
+- An execution of commands a kernel may have given a pipeline state runs them once under each live
+  state whose `gpu_resource_id` the program asked for: N commands and S such states are N times S
+  dispatches, all but N of them of no workgroups, behind one dispatch of the range kernel, where
+  Metal runs N. Where the commands inherit the encoder's buffers, or another state that the runtime
+  records at the call (below) holds, those are the states asked for by the call.
+- A function's `set_render_pipeline_state` is the same refusal. Which state a command takes only the
+  GPU knows, an execution binds each pipeline before it, and draws keep their order, so N commands that
+  may be of S states would run S times N times: 1,024 commands of 8 states take 3.9 ms of the GPU on an
+  RX 7900 XTX, 4.1 on a Radeon 780M and 6.7 on an Iris Xe as draws over the records, 0.05 to 0.1 where
+  the CPU knows the states (a standalone program of the two forms' Vulkan calls, medians of 21). A set
+  of graphics pipelines the commands index (`VkIndirectExecutionSetEXT`) is one that, of the drivers
+  here, NVIDIA's and lavapipe alone offer.
 - What a kernel gives the commands of a dispatch is refused (`EncodedSizes`) where the runtime
   cannot know it as it encodes: at an execution, a threadgroup size the kernel finds as it runs,
   for a state whose kernel observes its threadgroups, and such a threadgroup memory length or index
@@ -11537,10 +11552,11 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   of the slots both commands hold. Which command it copies only the GPU knows, so at the kernel's
   dispatch every buffer of dispatches its encoder declares written takes what the commands of all
   the encoder declares hold beside their records: the threadgroup sizes, the memory lengths, a
-  barrier and the pipeline state. They must have one pipeline state between them, the commands
-  copied over among them, and none of them a kernel buffer's stride, an imageblock size other than 1 by 1 or
-  more workgroups than the device dispatches: an execution of the copies, and their copy into a
-  buffer, are refused otherwise (`CommandCopies`). Commands that inherit the encoder's state take
+  barrier and the pipeline states. None of them, the commands copied over among them, may have a
+  kernel buffer's stride, an imageblock size other than 1 by 1 or more workgroups than the device
+  dispatches: an execution of the copies, and their copy into a buffer, are refused otherwise
+  (`CommandCopies`). An execution of commands that may be of S states runs each S times, as above.
+  Commands that inherit the encoder's state take
   none. From the dispatch to its commit the CPU changes no command of those buffers
   (`StateAfterExecution`). Where the encoder does not declare a buffer the kernel copies from, which
   Metal does not allow, a command of a size no other holds runs nothing.

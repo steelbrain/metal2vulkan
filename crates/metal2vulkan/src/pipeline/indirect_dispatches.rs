@@ -10,8 +10,10 @@
 //! `i` starts at `HEADER_BYTES + i * stride`: each slot's word (the `SlotGuestBase` form of the
 //! buffer's address), then the dispatch.
 //!
-//! A command's kernel is its pipeline state's, which its record does not hold, and a kernel that
-//! does not observe its threadgroup partition runs in tiles of the grid
+//! A command's kernel is its pipeline state's. Its record names the state by a word alone
+//! ([`IndirectDispatchLayout::state`]): the consumer binds the pipelines, and where a function chose
+//! a command's state, or may have copied one, runs the commands once under each it may have. A
+//! kernel that does not observe its threadgroup partition runs in tiles of the grid
 //! (`RuntimeFact::GridTiles`), any other at the command's threadgroup size. So a dispatch is there
 //! in both forms, each its workgroup counts and its region (`PushField::DispatchRegion`'s bytes),
 //! and the consumer runs the one its kernel takes ([`IndirectDispatchLayout::push_word`]). A reset
@@ -20,8 +22,8 @@
 use super::IndirectDrawLayout;
 
 /// The bytes of a command past its slots' words: the counts of the tiles and of the threadgroups,
-/// each a `VkDispatchIndirectCommand` and a word of 0, then their regions, 32 bytes each, then the
-/// stage-in region, 24.
+/// each a `VkDispatchIndirectCommand` and the word of the command's pipeline state, then their
+/// regions, 32 bytes each, then the stage-in region, 24.
 const TAIL_BYTES: u32 = 16 + 16 + 32 + 32 + 24;
 
 /// Where each field of a command lies, for a buffer of `slots` kernel buffer slots per command
@@ -45,6 +47,8 @@ impl IndirectDispatchLayout {
     pub(crate) const TILES_PAST_SLOTS: u32 = 0;
     /// The offset past a command's slot words of the threadgroups' counts.
     pub(crate) const GROUPS_PAST_SLOTS: u32 = 16;
+    /// The offset past the counts of either form of the command's pipeline state's word.
+    pub(crate) const STATE_PAST_COUNTS: u32 = 12;
     /// The offset past a command's slot words of the tiles' region.
     pub(crate) const TILE_REGION_PAST_SLOTS: u32 = 32;
     /// The offset past a command's slot words of the threadgroups' region.
@@ -82,6 +86,15 @@ impl IndirectDispatchLayout {
             false => Self::GROUPS_PAST_SLOTS,
         };
         Self::SLOT_BYTES * self.slots + past
+    }
+
+    /// The offset in a command of the word of its pipeline state, beside the counts of its tiles
+    /// where `tiles`, else of its threadgroups; both hold it. It is the low 32 bits of the state's
+    /// `gpuResourceID`, which the consumer numbers its states by, none of them 0: what the
+    /// consumer's encoding or a kernel's (`compute_command::set_compute_pipeline_state`) wrote,
+    /// 0 in a command reset.
+    pub fn state(self, tiles: bool) -> u32 {
+        self.counts(tiles) + Self::STATE_PAST_COUNTS
     }
 
     /// The offset in a command of the region its kernel reads (`PushField::DispatchRegion`'s 32
@@ -162,6 +175,7 @@ mod tests {
         assert_eq!(layout.stride(), 24 + 120);
         assert_eq!((layout.slot(0), layout.slot(2)), (0, 16));
         assert_eq!((layout.counts(true), layout.counts(false)), (24, 40));
+        assert_eq!((layout.state(true), layout.state(false)), (36, 52));
         assert_eq!((layout.region(true), layout.region(false)), (56, 88));
         assert_eq!(layout.stage_in_region(), 120);
         assert_eq!(layout.command(2), 32 + 2 * 144);

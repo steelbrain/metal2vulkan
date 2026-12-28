@@ -30,7 +30,6 @@ fn held(requirement: ToolingRequirement) -> Option<Held> {
         R::SparseTexture => Held::Unpublished("sparse"),
         R::RasterizationRateMap => Held::Unpublished("ratemap"),
         R::LinkedIntersectionFunction => Held::Unpublished("intersectionfunction"),
-        R::ArgumentBufferPipelineState => Held::Unpublished("pipelinestate::gpuresourceid"),
         // Metal's own validation stops the draw.
         R::IndexBufferPastEnd => Held::Test(
             "metal2vulkan-runtime/src/tests/draw.rs",

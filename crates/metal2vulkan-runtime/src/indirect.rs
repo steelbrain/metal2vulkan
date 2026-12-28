@@ -58,6 +58,7 @@ use metal2vulkan::pipeline::{
 use crate::blit::{buffer_to_buffer, BufferChunks, Span};
 use crate::buffer::heap_buffer_size_and_align;
 use crate::command::Building;
+use crate::command_functions::NamedStates;
 use crate::command_states::CommandStates;
 use crate::counters::{Gauge, Metric, Site};
 use crate::device::{lock, Core};
@@ -705,6 +706,13 @@ impl IndirectCommandBuffer {
         &indirect.encoded
     }
 
+    /// The states a kernel can give one of its commands.
+    pub(crate) fn named_states(&self) -> &NamedStates {
+        let indirect = (self.inner.core.indirect.as_ref())
+            .expect("a device that made an indirect command buffer has a form of them");
+        &indirect.named_states
+    }
+
     /// What the CPU set of its commands that their records do not hold.
     pub(crate) fn states(&self) -> &CommandStates {
         &self.inner.states
@@ -833,6 +841,8 @@ pub(crate) struct Indirect {
     shapes: Mutex<Lru<ShapeKey, Shape>>,
     /// What the CPU set of buffers' commands since the last commit (`crate::encoded`).
     pub(crate) encoded: Encoded,
+    /// The states a kernel can give a command (`crate::command_functions`).
+    pub(crate) named_states: NamedStates,
     /// The live buffers that keep something the CPU set of their commands apart from the records
     /// (`CommandStates::kept`, [`undeclared_copies`](Self::undeclared_copies)).
     kept_states: AtomicU32,
@@ -1033,6 +1043,7 @@ impl Indirect {
             layouts: Mutex::new(Lru::new(LAYOUTS)),
             shapes: Mutex::new(Lru::new(SHAPES)),
             encoded: Encoded::default(),
+            named_states: NamedStates::default(),
             kept_states: AtomicU32::new(0),
             regions: Mutex::new(Vec::new()),
             evicted_at: AtomicU64::new(0),

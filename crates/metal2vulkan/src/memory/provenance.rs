@@ -3986,13 +3986,18 @@ impl Walk<'_, '_> {
     /// Whether `v` is the word of one indirect-command object: a load of exactly its member's field,
     /// which encoder operations alone take ([`objects::encoded`]).
     fn names_object(&mut self, v: Value, m: &mut Meter) -> Result<bool, Error> {
+        match v {
+            Value::Inst(id) if self.encoded.contains(&id) => self.is_members_word(v, m),
+            _ => Ok(false),
+        }
+    }
+
+    /// Whether `v` is a load of exactly the field of a member that is an indirect-command object.
+    fn is_members_word(&mut self, v: Value, m: &mut Meter) -> Result<bool, Error> {
         let e = self.cx.e;
         let Value::Inst(id) = v else {
             return Ok(false);
         };
-        if !self.encoded.contains(&id) {
-            return Ok(false);
-        }
         let body = e.module.func(e.func).and_then(|f| f.body.as_ref());
         let Some(InstKind::Load { ptr, .. }) = body.and_then(|b| b.insts.get(id)).map(|i| &i.kind)
         else {
@@ -4060,10 +4065,18 @@ impl Walk<'_, '_> {
             match sig.param(i) {
                 Some(Operand::Handle(h)) => {
                     let class = HandleClass::of_kind(h);
-                    // A command buffer that is no field's own word is the eight bytes of one.
-                    let class = match class {
-                        HandleClass::Command if !self.names_object(arg, m)? => Class::Byte,
-                        _ => Class::Handle(class),
+                    // A command buffer that is no field's own word, and a pipeline state that is
+                    // none, one of an array the function indexes, is the eight bytes of one.
+                    let named = match class {
+                        HandleClass::Command => self.names_object(arg, m)?,
+                        HandleClass::ComputePipelineState | HandleClass::RenderPipelineState => {
+                            self.is_members_word(arg, m)?
+                        }
+                        _ => true,
+                    };
+                    let class = match named {
+                        true => Class::Handle(class),
+                        false => Class::Byte,
                     };
                     self.seed(arg, class, m)?;
                 }

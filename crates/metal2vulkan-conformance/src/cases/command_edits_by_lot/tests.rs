@@ -1,12 +1,14 @@
 use super::super::by_lot::{shrunk, Lot};
 use super::lot::{Edit, Range, Row, Turn};
-use super::KINDS;
+use super::{KINDS, OWN};
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 fn rows() -> Vec<Row> {
-    let row = |at: u32| Row::new(&mut Lot::of_row(at), at < 64, KINDS[at as usize % 4]);
-    (0..24).chain(64..80).map(row).collect()
+    let row = |at: u32| Row::new(&mut Lot::of_row(at), at < 64, KINDS[at as usize % 4], false);
+    let set = |at: u32| Row::new(&mut Lot::of_row(at), false, OWN[at as usize % 2], true);
+    let edits = (0..24).chain(64..80).map(row);
+    edits.chain((192..204).map(set)).collect()
 }
 
 /// What an edit is, in a word.
@@ -46,7 +48,7 @@ fn each_row_runs_whole_commands() {
 #[test]
 fn a_device_that_leaves_out_an_edit_answers_a_row_wrong() {
     type Without = fn(&mut Turn);
-    let changes: [(&str, Without); 9] = [
+    let changes: [(&str, Without); 10] = [
         ("host resets", |turn| {
             turn.sets.retain(|edit| kind(edit) != "host resets");
         }),
@@ -79,6 +81,13 @@ fn a_device_that_leaves_out_an_edit_answers_a_row_wrong() {
             for edit in &mut turn.sets {
                 if let Edit::Kernel(threads) = edit {
                     (threads.iter_mut()).for_each(|thread| thread.calls.places[1] = None);
+                }
+            }
+        }),
+        ("kernel", |turn| {
+            for edit in &mut turn.sets {
+                if let Edit::Kernel(threads) = edit {
+                    (threads.iter_mut()).for_each(|thread| thread.calls.pipeline = None);
                 }
             }
         }),

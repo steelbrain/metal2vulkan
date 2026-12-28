@@ -16,7 +16,7 @@ use super::engine_word_phases::slot_word;
 const PROFILES: [&str; 3] = ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"];
 
 /// The records of three commands of two slots each, every byte of a command 0xAB.
-fn records() -> (IndirectDispatchLayout, Vec<u8>) {
+pub(super) fn records() -> (IndirectDispatchLayout, Vec<u8>) {
     let layout = IndirectDispatchLayout::new(2).expect("a layout");
     let mut records = vec![0xABu8; layout.bytes(3) as usize];
     let header = layout.header(3, NIL);
@@ -32,11 +32,25 @@ pub(super) fn encoded(
     (encoder, slots): (&[u64], &[Vec<u8>]),
     records: &[u8],
 ) -> (Vec<u8>, Vec<RuntimeFact>) {
-    let bc = engine_fixture(fixture);
+    encoded_by(
+        (&engine_fixture(fixture), entry),
+        stem,
+        (encoder, slots),
+        records,
+    )
+}
+
+/// [`encoded`], of kernel `entry` of the bitcode `bc`.
+pub(super) fn encoded_by(
+    (bc, entry): (&[u8], &str),
+    stem: &str,
+    (encoder, slots): (&[u64], &[Vec<u8>]),
+    records: &[u8],
+) -> (Vec<u8>, Vec<RuntimeFact>) {
     let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
-    let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
+    let a = compile(bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
-    let (plan, m) = typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
+    let (plan, m) = typed_module(bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
     let word = encoder.iter().flat_map(|w| w.to_le_bytes()).collect();
     let slots: Vec<Option<Vec<u8>>> = std::iter::once(Some(word))
         .chain(slots.iter().cloned().map(Some))
@@ -119,6 +133,10 @@ fn a_kernels_dispatch_writes_both_forms_of_the_record() {
                 assert_eq!(tiles, cover, "{what}: {tile:?}");
                 let partly = (0..3).any(|axis| !threads[axis].is_multiple_of(tile[axis]));
                 assert_eq!(region(true), of(tile, partly).expect("a region"), "{what}");
+            }
+            for tiles in [true, false] {
+                let state = &record[layout.state(tiles) as usize..][..4];
+                assert_eq!(state, [0xAB; 4], "{what}: the pipeline state's word");
             }
             // Its slot words, its stage-in region and every other command stay.
             let mut same = before.clone();

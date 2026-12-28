@@ -155,13 +155,8 @@ impl RtSide<'_> {
         let texture = |handle: &Handle| Ok(self.held_texture(*handle)?.gpu_resource_id().to_bits());
         let sampler = |handle: &Handle| Ok(self.held_sampler(*handle)?.gpu_resource_id().to_bits());
         let commands = |handle: &Handle| Ok(self.held_commands(*handle)?.gpu_resource_id());
-        let state = |_: &Handle| {
-            Err(Failure::unavailable(
-                "MTLComputePipelineState.gpuResourceID",
-            ))
-        };
-        let drawing =
-            |_: &Handle| Err(Failure::unavailable("MTLRenderPipelineState.gpuResourceID"));
+        let state = |handle: &Handle| Ok(self.held_kernel(*handle)?.gpu_resource_id());
+        let drawing = |handle: &Handle| Ok(self.held_drawing(*handle)?.gpu_resource_id());
         let table = |_: &Handle| Err(Failure::unavailable("visible_function_table_handle"));
         type Word<'a> = &'a dyn Fn(&Handle) -> Answer<u64>;
         let one = |handle: &Option<Handle>, word: Word<'_>| handle.as_ref().map_or(Ok(0), word);

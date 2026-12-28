@@ -2,7 +2,8 @@
 //! (`-[MTLIndirectCommandBuffer indirectComputeCommandAtIndex:]`).
 //!
 //! A call writes the fields its record holds as `crate::encoded` says, and what the command's
-//! kernel's pipeline is made for goes in the buffer's lists (`crate::command_states`). A record
+//! kernel's pipeline is made for goes in the buffer's lists (`crate::command_states`), its state's
+//! word in the record too (`IndirectDispatchLayout::state`). A record
 //! holds a dispatch in the two forms a kernel may run in (`IndirectDispatchLayout`): the call that
 //! encodes it does not know which, as the kernel may be the executing encoder's.
 
@@ -90,7 +91,10 @@ impl IndirectComputeCommand {
                 kind: IndirectCommandsKind::UnflaggedState,
             }));
         }
-        self.change(|dispatched| dispatched.state = Some(state.clone()))
+        self.change(|dispatched| dispatched.state = Some(state.clone()))?;
+        let word = state.command_word().to_le_bytes();
+        self.write(&[true, false].map(|tiles| (self.layout.state(tiles), &word[..])));
+        Ok(())
     }
 
     /// `setKernelBuffer:offset:atIndex:`. `None` unbinds the slot, which then reads zeros.
@@ -281,10 +285,9 @@ impl IndirectComputeCommand {
             dispatched.ragged = ragged && !counts.contains(&0);
             dispatched.beyond = [tiles, counts].map(beyond);
         })?;
-        let held = |[x, y, z]: [u32; 3]| words([x, y, z, 0]);
         self.write(&[
-            (self.layout.counts(true), held(tiles).as_flattened()),
-            (self.layout.counts(false), held(counts).as_flattened()),
+            (self.layout.counts(true), words(tiles).as_flattened()),
+            (self.layout.counts(false), words(counts).as_flattened()),
             (self.layout.region(true), &regions[0]),
             (self.layout.region(false), &regions[1]),
         ]);

@@ -5,12 +5,12 @@
 //! copies the records of a range of commands into a buffer of the program's, and answers a
 //! [`CommandRecords`], which reads those bytes once the command buffer completed. The records hold a
 //! command's draws, their primitive type and the addresses and strides of its buffers, or its
-//! dispatch, the addresses of its buffers and its stage-in region. What they do not hold is the
-//! CPU's (`crate::command_states`): a command's pipeline state and its barrier, and of a dispatch
-//! its strides, its threadgroup memory lengths and its imageblock's size; and what functions encode
-//! of a dispatch that no record holds is known of the buffer's commands together
-//! (`crate::command_functions`). The [`CommandRecords`] keeps all of it as it was when the copy was
-//! encoded.
+//! dispatch, the addresses of its buffers, its stage-in region and the word of its pipeline state.
+//! What they do not hold is the CPU's (`crate::command_states`): a draw's pipeline state, a
+//! command's barrier, and of a dispatch its strides, its threadgroup memory lengths and its
+//! imageblock's size; and what functions encode of a dispatch that no record holds is known of the
+//! buffer's commands together (`crate::command_functions`). The [`CommandRecords`] keeps all of it
+//! as it was when the copy was encoded.
 
 use metal2vulkan::metal::{IndexType, PrimitiveType};
 use metal2vulkan::pipeline::{IndirectDispatchLayout, IndirectDrawLayout, NONUNIFORM};
@@ -39,6 +39,8 @@ pub struct CommandRecords {
     range: std::ops::Range<u32>,
     /// What the CPU set of them that their records do not hold, in runs.
     runs: Runs,
+    /// The states a kernel may have given them, where one may have.
+    named: Vec<ComputePipelineState>,
 }
 
 /// One command of an indirect command buffer, as [`CommandRecords::commands`] reads it: what its
@@ -139,8 +141,8 @@ pub enum RecordedDraw {
 /// itself still encodes the dispatch with its own grid.
 ///
 /// Of a command a function encoded (`compute_command`), over one the CPU had encoded too, its
-/// dispatch, its buffers and its stage-in region are the function's own, and its state, strides and
-/// imageblock size, which no function sets, the CPU's. Its threadgroup memory lengths and its barrier no record holds:
+/// dispatch, its buffers, its stage-in region and the state it was last given are the command's
+/// own, and its strides and imageblock size, which no function sets, the CPU's. Its threadgroup memory lengths and its barrier no record holds:
 /// which command a function gave one only the GPU knew, so every command of a buffer a function
 /// wrote has the largest length a function or the CPU gave the index, and a barrier where a
 /// function that wrote the buffer sets one, as an execution runs them.
@@ -156,8 +158,9 @@ pub struct DispatchRecord {
     /// The strides those buffers were bound with, by index, their low 32 bits, 0 where a bind
     /// stated none: a nil buffer's too.
     pub kernel_strides: Vec<u32>,
-    /// `setComputePipelineState:`, the state object the call was given; `None` where no call set
-    /// one, and for a command that inherits the encoder's.
+    /// `setComputePipelineState:`, the state object the call was given, the CPU's or a kernel's;
+    /// `None` where no call set one, for a command that inherits the encoder's, and for a kernel's
+    /// whose ID the program had not asked for when the copy was encoded.
     pub compute_pipeline_state: Option<ComputePipelineState>,
     /// `setThreadgroupMemoryLength:atIndex:` by index, as many as the buffer's
     /// `maxKernelThreadgroupMemoryBindCount`, 31 at most; 0 where no call set one.
@@ -215,12 +218,13 @@ fn axes(record: &[u8], at: u32) -> [u32; 3] {
 
 impl CommandRecords {
     /// Those of commands `range` of a buffer of `layout` and `draws`, whose nil slot is `nil`, with
-    /// `threadgroup_slots` threadgroup memory slots, and `runs` of what the records do not hold.
+    /// `threadgroup_slots` threadgroup memory slots, and `runs` of what the records do not hold, to
+    /// which a kernel may have given one of the states `named`.
     pub(crate) fn new(
         (layout, draws, nil): (Records, CommandDraws, u64),
         threadgroup_slots: u32,
-        range: std::ops::Range<u32>,
-        runs: Runs,
+        (range, runs): (std::ops::Range<u32>, Runs),
+        named: Vec<ComputePipelineState>,
     ) -> CommandRecords {
         CommandRecords {
             layout,
@@ -229,6 +233,7 @@ impl CommandRecords {
             nil,
             range,
             runs,
+            named,
         }
     }
 
@@ -344,10 +349,9 @@ impl CommandRecords {
                 .map(Option::unwrap_or_default)
                 .collect(),
             compute_pipeline_state: dispatches.and_then(|dispatches| match encoded {
-                // Asked as the copy was encoded.
                 Some(encoded) => {
-                    let of = encoded.state_of(&dispatches.dispatched, &dispatches.strides);
-                    of.ok().flatten()
+                    let of = (&dispatches.dispatched, &dispatches.strides[..]);
+                    encoded.state_at(word(record, layout.state(false)), of, &self.named)
                 }
                 None => dispatches.dispatched.state.clone(),
             }),

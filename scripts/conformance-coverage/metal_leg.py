@@ -553,8 +553,12 @@ def receiver_of(text: str, at: int, floor: int = 0) -> str:
             # `expression` already reads such a block as a parenthesised expression, so the walk
             # continues over it; any other block ends the receiver.
             open_at = _block_start(text, i - 1, floor)
-            if depth or open_at < floor:
+            if open_at < floor:
                 break
+            if depth:
+                # The body of a closure the chain passes on: `.ok_or_else(|| { .. })?`.
+                i = open_at
+                continue
             j = _skipped_back(text, open_at, floor)
             if text[j - len("unsafe") : j] != "unsafe":
                 break
@@ -575,8 +579,9 @@ def receiver_of(text: str, at: int, floor: int = 0) -> str:
                 k -= 1
             # Whitespace continues a chain only where an expression precedes it, and a keyword is
             # not one: `if binding.r#type()` and `match self.device.newRenderPipelineState..` read
-            # their keyword as the head of the receiver and typed neither.
-            if text[k:j] in KEYWORDS:
+            # their keyword as the head of the receiver and typed neither. Within an argument it is
+            # the argument's own (`.get(handle.0 as usize)`).
+            if depth == 0 and text[k:j] in KEYWORDS:
                 # The receiver starts after the keyword, not at it.
                 i = j
                 break
@@ -770,6 +775,11 @@ class Typing:
                 return self.expression(expr[:open_at])
         if expr.startswith("MTL") and "::" not in expr and IDENT.fullmatch(expr):
             return expr
+        sep, recv, called = _tail_call(expr)
+        if sep == "." and recv.rstrip().endswith((")", "?")):
+            # A field of what a call answered, a value of one of the leg's own structs: no Metal
+            # object has one.
+            return self.fields.get(called.strip(), "")
         steps = [piece.strip() for piece in expr.split(".")]
         head = steps[0].split("[")[0].strip()
         owner = self.fields if head == "self" else None

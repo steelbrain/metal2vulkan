@@ -2,8 +2,8 @@
 //! encoder operations that take one.
 //!
 //! **Object words.** An object's handle load (`memory::provenance::object_handle_load`) reads the
-//! member's field, 8 bytes, as data ([`ObjectWord`], a `u64`): a command buffer's word is its
-//! resource ID, Metal's `gpuResourceID`; a pipeline state's word is the template's token. A load no
+//! member's field, 8 bytes, as data ([`ObjectWord`], a `u64`): the object's resource ID, Metal's
+//! `gpuResourceID`. A load no
 //! encoder operation takes is no handle but its field's bytes (`memory::provenance::objects`). A
 //! handle load is admitted only when every use of its value is an encoder operand of its class
 //! ([`plan_objects`]): the command operand of an encoder operation, the pipeline operand of

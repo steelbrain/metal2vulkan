@@ -26,11 +26,16 @@ impl RangeDispatches {
     /// The threadgroup size (`u32`, as `pack_nominal` packs it) of the commands whose counts the
     /// kernel writes, or [`ANY_SIZE`](Self::ANY_SIZE).
     pub const SIZE_AT: u32 = 24;
+    /// The word of the pipeline state (`u32`, `IndirectDispatchLayout::state`) of the commands whose
+    /// counts the kernel writes, or [`ANY_STATE`](Self::ANY_STATE).
+    pub const STATE_AT: u32 = 28;
     /// The first command's `VkDispatchIndirectCommand`, command `p` past it at
     /// `COUNTS_AT + COUNTS_BYTES * p`: what the kernel writes.
     pub const COUNTS_AT: u32 = 32;
     /// At [`SIZE_AT`](Self::SIZE_AT): commands of any size, which no size packs to.
     pub const ANY_SIZE: u32 = u32::MAX;
+    /// At [`STATE_AT`](Self::STATE_AT): commands of any state, whose word no state has.
+    pub const ANY_STATE: u32 = 0;
     /// The bytes of a `VkDispatchIndirectCommand`.
     pub const COUNTS_BYTES: u32 = 12;
     /// Past the counts of a record's threadgroups, their size as their region packs it. Past those
@@ -49,6 +54,7 @@ pub(super) fn range_dispatches() -> BResult<TypedModule> {
     let stride = word(&mut fb, block, RangeDispatches::STRIDE_AT)?;
     let first = word(&mut fb, block, RangeDispatches::FIRST_AT)?;
     let size = word(&mut fb, block, RangeDispatches::SIZE_AT)?;
+    let state = word(&mut fb, block, RangeDispatches::STATE_AT)?;
     let location = word(&mut fb, range, 0)?;
     let length = word(&mut fb, range, 4)?;
     let p = open.part(&mut fb)?;
@@ -61,13 +67,27 @@ pub(super) fn range_dispatches() -> BResult<TypedModule> {
     let runs = fb.binary(BinOp::LogicalAnd, from_location, within)?;
     let offset = fb.binary(BinOp::IMul, p, stride)?;
     let from = advance(&mut fb, from, offset)?;
-    // Of the size asked for.
-    let any = fb.u32_value(RangeDispatches::ANY_SIZE)?;
-    let any = fb.binary(BinOp::IEqual, size, any)?;
-    let held = word(&mut fb, from, RangeDispatches::SIZE_PAST_COUNTS)?;
-    let same = fb.binary(BinOp::IEqual, held, size)?;
-    let asked = fb.binary(BinOp::LogicalOr, any, same)?;
-    let runs = fb.binary(BinOp::LogicalAnd, runs, asked)?;
+    // Of the size and of the state asked for.
+    let mut runs = runs;
+    for (asked, any, past) in [
+        (
+            size,
+            RangeDispatches::ANY_SIZE,
+            RangeDispatches::SIZE_PAST_COUNTS,
+        ),
+        (
+            state,
+            RangeDispatches::ANY_STATE,
+            IndirectDispatchLayout::STATE_PAST_COUNTS,
+        ),
+    ] {
+        let any = fb.u32_value(any)?;
+        let any = fb.binary(BinOp::IEqual, asked, any)?;
+        let held = word(&mut fb, from, past)?;
+        let same = fb.binary(BinOp::IEqual, held, asked)?;
+        let asked = fb.binary(BinOp::LogicalOr, any, same)?;
+        runs = fb.binary(BinOp::LogicalAnd, runs, asked)?;
+    }
     let bytes = fb.u32_value(RangeDispatches::COUNTS_BYTES)?;
     let offset = fb.binary(BinOp::IMul, p, bytes)?;
     let counts = fb.u32_value(RangeDispatches::COUNTS_AT)?;
@@ -110,17 +130,23 @@ mod tests {
         7 + command % 3
     }
 
+    /// The word of the pipeline state of command `command`'s record.
+    fn stated(command: u32) -> u32 {
+        1 + command % 2
+    }
+
     /// The counts of command `command`'s record.
     fn held(command: u32) -> [u32; 3] {
         [command + 1, 100 + command, 200 + command]
     }
 
     /// The counts the kernel writes of `commands` commands from `first` on over the range
-    /// `location` for `length`, of those of `size`, on the interpreter, and the records after it.
+    /// `location` for `length`, of those of `size` and of `state`, on the interpreter, and the
+    /// records after it.
     fn counts(
         (first, commands): (u32, u32),
         (location, length): (u32, u32),
-        size: u32,
+        (size, state): (u32, u32),
     ) -> (Vec<[u32; 3]>, Vec<u8>) {
         let module = range_dispatches().expect("the module");
         let mut records = vec![0xAB; (first + commands) as usize * STRIDE];
@@ -132,6 +158,8 @@ mod tests {
             let past = RangeDispatches::SIZE_PAST_COUNTS as usize;
             let at = command as usize * STRIDE + PLACE + past;
             records[at..at + 4].copy_from_slice(&sized(command).to_le_bytes());
+            let at = command as usize * STRIDE + PLACE + 12;
+            records[at..at + 4].copy_from_slice(&stated(command).to_le_bytes());
         }
         let from = RECORDS + (first as usize * STRIDE + PLACE) as u64;
         let mut block = RANGE.to_le_bytes().to_vec();
@@ -139,7 +167,7 @@ mod tests {
         block.extend((STRIDE as u32).to_le_bytes());
         block.extend(first.to_le_bytes());
         block.extend(size.to_le_bytes());
-        block.extend([0xAB; 4]);
+        block.extend(state.to_le_bytes());
         assert_eq!(block.len(), RangeDispatches::COUNTS_AT as usize);
         let bytes = RangeDispatches::COUNTS_BYTES * commands;
         block.resize(block.len() + bytes as usize, 0xAB);
@@ -176,7 +204,7 @@ mod tests {
         (words.as_chunks::<3>().0.to_vec(), records)
     }
 
-    /// Each command of the range, of the size asked for, has its record's counts and any other
+    /// Each command of the range, of the size and the state asked for, has its record's counts and any other
     /// none, over ranges before, across, inside and past the commands, empty, and of the widest
     /// `u32`s; the records hold what they held.
     #[test]
@@ -197,17 +225,21 @@ mod tests {
                 (u32::MAX, u32::MAX),
             ];
             let sizes = [RangeDispatches::ANY_SIZE, sized(1), sized(2), 99];
+            let states = [RangeDispatches::ANY_STATE, stated(1), 99];
             let each = ranges
                 .into_iter()
-                .flat_map(|range| sizes.map(|size| (range, size)));
-            for ((location, length), size) in each {
-                let (counts, records) = counts((first, commands), (location, length), size);
+                .flat_map(|range| sizes.map(|size| (range, size)))
+                .flat_map(|of| states.map(|state| (of, state)));
+            for (((location, length), size), state) in each {
+                let (counts, records) =
+                    counts((first, commands), (location, length), (size, state));
                 let end = u64::from(location) + u64::from(length);
                 let want: Vec<[u32; 3]> = (first..first + commands)
                     .map(|c| {
                         match c >= location
                             && u64::from(c) < end
                             && (size == RangeDispatches::ANY_SIZE || size == sized(c))
+                            && (state == RangeDispatches::ANY_STATE || state == stated(c))
                         {
                             true => held(c),
                             false => [0; 3],
@@ -215,7 +247,8 @@ mod tests {
                     })
                     .collect();
                 let what = format!(
-                    "{commands} from {first}, the range {location} for {length}, of {size}"
+                    "{commands} from {first}, the range {location} for {length}, of {size}, \
+                     state {state}"
                 );
                 assert_eq!(counts, want, "{what}");
                 let same = (0..first + commands).all(|c| {
@@ -225,6 +258,7 @@ mod tests {
                     records[at..at + PLACE].iter().all(|&b| b == 0xAB)
                         && records[at + PLACE..at + PLACE + 12] == words
                         && records[past..past + 4] == sized(c).to_le_bytes()
+                        && records[at + PLACE + 12..at + PLACE + 16] == stated(c).to_le_bytes()
                 });
                 assert!(same, "{what}: a record changed");
             }

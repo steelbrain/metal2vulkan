@@ -267,11 +267,9 @@ requirements! {
     IndirectRenderCommands = "indirect_render_commands", ENGINE, Candidate;
     /// A render or compute pipeline state an argument buffer holds
     /// (`executor_contract::case_requirements`, the case's `pipeline_states`). The runtime's
-    /// pipeline states answer no `gpuResourceID`, so no call of it gives the word a program writes
-    /// into an argument buffer's pipeline-state field, and a function that sets a command's
-    /// pipeline state from one is the translator's refusal
-    /// (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
-    ArgumentBufferPipelineState = "argument_buffer_pipeline_state", ENGINE, Runtime;
+    /// pipeline states answer their `gpuResourceID`, the word a program writes there; the engine's
+    /// candidate makes no case's pipeline state for one ([`Limit::Candidate`]).
+    ArgumentBufferPipelineState = "argument_buffer_pipeline_state", ENGINE, Candidate;
     /// A texture or sampler handle a function loads from a buffer argument that binds no argument
     /// buffer (`air.buffer` with no `air.indirect_buffer` layout: a `void *` or plain-data buffer read
     /// as a struct of handles) by a load no case places (`executor_contract::layoutless_handles`):

@@ -1166,6 +1166,7 @@ codec_enum! {
         EncodedDraw { primitive_type, indexed },
         EncodedMeshThreadgroup { stage, size },
         EncodedObjectMemory { index, length },
+        EncodedDispatchState,
     }
 }
 

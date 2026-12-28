@@ -10,12 +10,12 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 773 | 30 |
-| missing | 932 | 33 |
+| implemented | 775 | 30 |
+| missing | 930 | 33 |
 | out of scope | 430 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 402; by the translator's values: 371. Missing by size: S 172, M 179, L 205, XL 376.
+Implemented by the runtime: 404; by the translator's values: 371. Missing by size: S 170, M 179, L 205, XL 376.
 
 ## Missing, in build order
 
@@ -27,7 +27,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | command buffer options (descriptor, retained references, encoder error status) | S/M | 10 | `MTLCommandBufferDescriptor`, `MTLCommandBufferDescriptor.retainedReferences`, `MTLCommandBufferDescriptor.errorOptions`, ... |
 | blit and resource-state pass descriptors | S | 6 | `MTLBlitPassDescriptor`, `MTLBlitPassDescriptor.blitPassDescriptor`, `MTLCommandBuffer.blitCommandEncoderWithDescriptor:`, ... |
 | libraries read from or written to a file path or URL | S | 4 | `MTLDevice.newLibraryWithFile:error:`, `MTLDevice.newLibraryWithURL:error:`, `MTLDevice.newDynamicLibraryWithURL:error:`, ... |
-| device, state and resource queries | S | 68 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
+| device, state and resource queries | S | 66 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
 | plain-value constructors (`MTLOriginMake` and the rest) | S | 6 | `MTLOriginMake`, `MTLSizeMake`, `MTLRegionMake1D`, ... |
 | a buffer made with bytes | S | 1 | `MTLDevice.newBufferWithBytes:length:options:` |
 | pipeline creation forms (from a function, with a completion handler) | S | 7 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
@@ -1313,7 +1313,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLComputePipelineState.staticThreadgroupMemoryLength` | property | implemented | `ComputePipelineState::static_threadgroup_memory_length` (runtime) |
 | `MTLComputePipelineState.imageblockMemoryLengthForDimensions:` | method | implemented | `ComputePipelineState::imageblock_memory_length_for_dimensions` (runtime) |
 | `MTLComputePipelineState.supportIndirectCommandBuffers` | property | implemented | `ComputePipelineState::support_indirect_command_buffers` (runtime) |
-| `MTLComputePipelineState.gpuResourceID` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
+| `MTLComputePipelineState.gpuResourceID` | property | implemented | `ComputePipelineState::gpu_resource_id` (runtime): a number of the process, not kept from one run to the next |
 | `MTLComputePipelineState.functionHandleWithFunction:` | method | implemented | `ComputePipelineState::function_handle` (runtime) |
 | `MTLComputePipelineState.newComputePipelineStateWithAdditionalBinaryFunctions:error:` | method | implemented | `ComputePipelineState::new_compute_pipeline_state_with_additional_binary_functions` (runtime) |
 | `MTLComputePipelineState.newVisibleFunctionTableWithDescriptor:` | method | implemented | `ComputePipelineState::new_visible_function_table` (runtime) |
@@ -2277,7 +2277,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineState.objectThreadExecutionWidth` | property | implemented | `RenderPipelineState::object_thread_execution_width` (runtime) |
 | `MTLRenderPipelineState.meshThreadExecutionWidth` | property | implemented | `RenderPipelineState::mesh_thread_execution_width` (runtime) |
 | `MTLRenderPipelineState.maxTotalThreadgroupsPerMeshGrid` | property | implemented | `RenderPipelineState::max_total_threadgroups_per_mesh_grid` (runtime) |
-| `MTLRenderPipelineState.gpuResourceID` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
+| `MTLRenderPipelineState.gpuResourceID` | property | implemented | `RenderPipelineState::gpu_resource_id` (runtime): a number of the process, not kept from one run to the next |
 | `MTLRenderPipelineState.functionHandleWithFunction:stage:` | method | implemented | `RenderPipelineState::function_handle` (runtime) |
 | `MTLRenderPipelineState.newVisibleFunctionTableWithDescriptor:stage:` | method | implemented | `RenderPipelineState::new_visible_function_table` (runtime) |
 | `MTLRenderPipelineState.newIntersectionFunctionTableWithDescriptor:stage:` | method | out of scope | ray tracing |

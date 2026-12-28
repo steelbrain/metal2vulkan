@@ -165,9 +165,16 @@ pub enum RuntimeFact {
     CommandCopies,
     /// The kernel copies a compute command onto another (`compute_command::copy_command`): it
     /// copies the command's record, which holds the dispatch and the buffers. The consumer gives
-    /// the destination command what it keeps of the source beside it: the pipeline state, the
-    /// threadgroup sizes and memory lengths, and the barrier.
+    /// the destination command what it keeps of the source beside it: the threadgroup sizes and
+    /// memory lengths, the barrier, and the pipeline states, of which the record's word
+    /// (`IndirectDispatchLayout::state`) says which the command has.
     DispatchCopies,
+    /// The kernel gives a command its pipeline state (`compute_command::set_compute_pipeline_state`):
+    /// it writes the low 32 bits of the state's `gpuResourceID` in the command's record
+    /// (`IndirectDispatchLayout::state`). Which state that is only the GPU knows: the consumer runs
+    /// the commands the kernel may write once under each state whose ID it answered, each run the
+    /// commands whose record holds its word.
+    EncodedDispatchState,
     /// The kernel encodes a dispatch (`compute_command::concurrent_dispatch_threadgroups`, or
     /// `concurrent_dispatch_threads` where `threads`) at a threadgroup size of `size`, one fact for
     /// each size it names as a constant, or of one it finds as it runs (`None`). A command's record
@@ -246,6 +253,7 @@ impl RuntimeFact {
             RuntimeFact::RobustStorageBuffers => "RobustStorageBuffers",
             RuntimeFact::CommandCopies => "CommandCopies",
             RuntimeFact::DispatchCopies => "DispatchCopies",
+            RuntimeFact::EncodedDispatchState => "EncodedDispatchState",
             RuntimeFact::EncodedDispatch { .. } => "EncodedDispatch",
             RuntimeFact::EncodedThreadgroupMemory { .. } => "EncodedThreadgroupMemory",
             RuntimeFact::EncodedDraw { .. } => "EncodedDraw",

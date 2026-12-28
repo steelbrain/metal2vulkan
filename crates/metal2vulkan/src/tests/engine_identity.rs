@@ -65,7 +65,7 @@ use crate::pipeline::sym::{
 };
 use crate::pipeline::testing::{
     buffer_ref, compile, compile_kept, compile_with, description, engine_dir, engine_fixture,
-    link_and_validate, llvm_assemble, llvm_assemble_text, profile, profile_without,
+    link_and_validate, llvm_assemble, llvm_assemble_text, profile, profile_without, typed_module,
     typed_module_with, uses,
 };
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
@@ -1571,22 +1571,33 @@ fn an_argument_buffers_sampler_samples_through_the_identity_arrays_by_its_resour
     }
 }
 
-/// Under the identity domains a kernel that sets an indirect command's pipeline state is refused
-/// for that feature, `Unsupported{GpuEncodedIndirectCommands}`, not implemented, on every profile.
+/// Under the identity domains a kernel that encodes whole compute commands, their pipeline state
+/// among it, compiles on every profile and states each thing of them that a consumer runs them by.
 #[test]
-fn a_gpu_encoding_kernel_is_refused_as_gpu_encoded_commands_under_the_identity_domains() {
+fn a_kernel_that_encodes_whole_dispatches_states_what_runs_them() {
     let bc = engine_fixture("icb_replay_encode");
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
-        match compile(&bc, "icb_replay_encode", &p) {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(
-                    (u.feature, u.needs),
-                    (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
-                    "{stem}"
-                );
-            }
-            other => panic!("{stem}: {other:?}"),
+        let (plan, _) =
+            typed_module(&bc, "icb_replay_encode", &p).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
+        let facts = plan.facts.to_vec();
+        for fact in [
+            RuntimeFact::EncodedDispatchState,
+            RuntimeFact::EncodedDispatch {
+                size: Some([8, 1, 1]),
+                threads: false,
+            },
+            RuntimeFact::EncodedDispatch {
+                size: Some([8, 1, 1]),
+                threads: true,
+            },
+            RuntimeFact::EncodedThreadgroupMemory {
+                index: Some(0),
+                length: Some(32),
+            },
+            RuntimeFact::EncodedBarrier,
+        ] {
+            assert!(facts.contains(&fact), "{stem}: {fact:?} of {facts:?}");
         }
     }
 }

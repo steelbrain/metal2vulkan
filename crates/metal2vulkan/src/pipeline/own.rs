@@ -49,8 +49,8 @@ pub enum OwnKernel {
     /// range a buffer holds (Metal's
     /// `-[MTLComputeCommandEncoder executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:]`),
     /// for neighbouring commands: workgroup `p` writes command `p`'s `VkDispatchIndirectCommand`,
-    /// the one its record holds where the command lies in the range and one of no workgroups where
-    /// it does not. It writes no record, so an execution of the same commands over another range
+    /// the one its record holds where the command lies in the range, and is of the threadgroup size
+    /// and of the pipeline state asked for, and one of no workgroups where it is not. It writes no record, so an execution of the same commands over another range
     /// finds them whole. Its parameter block is [`RangeDispatches`]'s, and it is dispatched with a
     /// workgroup a command.
     RangeDispatches,

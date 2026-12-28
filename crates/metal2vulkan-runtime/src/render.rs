@@ -74,7 +74,7 @@ use crate::last_used::LastUsed;
 use crate::made::Made;
 use crate::pass::Pass;
 use crate::pipeline::{
-    access, created_through_cache, extended_slot, kept_addresses, loaded, lower,
+    access, command_word, created_through_cache, extended_slot, kept_addresses, loaded, lower,
     made_through_cache, number_samplers, of_the_device, passes, reads_input_attachments,
     reads_second_planes, slot_usage, slot_value, texture_access, translating, writes_no_more,
     FieldValue, Numbered, WordsRun,
@@ -107,8 +107,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// A cheap handle: clones share one state. A command buffer that draws with it keeps it until it
 /// retires. States of one content (the functions, their constant values and linked functions, and
 /// the descriptor's fields that change the compile) share its translation and `VkPipeline`s, so a
-/// guest that makes one state many times compiles it once; each numbers its own samplers. It
-/// answers no `gpuResourceID`, which Metal's state has (`MTLRenderPipelineState.gpuResourceID`).
+/// guest that makes one state many times compiles it once; each numbers its own samplers.
 #[derive(Clone)]
 pub struct RenderPipelineState {
     pub(crate) inner: Arc<RenderInner>,
@@ -155,6 +154,9 @@ pub(crate) struct RenderInner {
     pub(crate) tag: AtomicU64,
     /// The samplers the state numbers and the indices the consumer gave them.
     pub(crate) numbered: Numbered,
+    /// The word a command's record names it by; 0 for a state made without the descriptor's
+    /// `supportIndirectCommandBuffers`.
+    command_word: u32,
     /// The descriptor the state was made of (`newRenderPipelineStateWithDescriptor:error:`'s),
     /// whose functions keep their library: the content of a pass that lacks colours past its last
     /// colour attachment, or that fetches a 2D array attachment, is made of a render pipeline
@@ -2300,6 +2302,7 @@ fn state_of(
     Ok(RenderPipelineState {
         inner: Arc::new(RenderInner {
             kept_by: crate::kept::KeptBy::default(),
+            command_word: command_word(compiled.indirect),
             compiled,
             tag: AtomicU64::new(0),
             numbered,
@@ -5507,6 +5510,15 @@ impl RenderPipelineState {
     /// ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer)).
     pub fn support_indirect_command_buffers(&self) -> bool {
         self.inner.compiled.indirect
+    }
+
+    /// `gpuResourceID`: what a program writes into an argument buffer's `render_pipeline_state`
+    /// member. A number that no other state made for indirect command buffers has in the process, a
+    /// [`ComputePipelineState`](crate::ComputePipelineState) among them; 0 for a state made without
+    /// `supportIndirectCommandBuffers`, which no command takes. A state made again in a later process
+    /// has another ID.
+    pub fn gpu_resource_id(&self) -> u64 {
+        u64::from(self.inner.command_word)
     }
 
     /// No Metal counterpart: bitmasks `(vertex, fragment)` of buffer slots (`0..31`) that draws

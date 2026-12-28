@@ -20,10 +20,9 @@
 //!   commands.
 //! - what no execution can run is refused by its type: a size read by a kernel for one that
 //!   observes it, and a dispatch of a kernel that encodes and declares no buffer.
-//! - commands a kernel copies run with the buffers, the dispatch, the size and the one pipeline state
-//!   of their sources, whatever the CPU encoded of them before; of sources of two states, or beside
-//!   one, their execution and their reading back are refused, and so is a source's change before the
-//!   commit.
+//! - commands a kernel copies run with the buffers, the dispatch, the size and the pipeline state
+//!   of their sources, whatever the CPU encoded of them before; of sources of two states each runs
+//!   under its own, and reads back with it; a source's change before the commit is refused.
 //! - commands a kernel encoded, read back through a buffer, hold what it encoded, their lengths and
 //!   barriers those an execution runs them with; a second buffer the CPU encodes from the reading
 //!   alone has the same records but for the tiles a grid is covered by, and runs alike.
@@ -798,14 +797,29 @@ mod on_device {
                 );
             }
 
-            // A source of another state beside them: which one a command took only the GPU knows.
+            // A source of another state beside them, copied too: each command runs under its own,
+            // which its record names.
             let command = ok(name, from.indirect_compute_command(0));
             ok(name, command.set_compute_pipeline_state(&states[1]));
-            let (command_buffer, made) = copying(&mut scene, (&into, &from), &[[1, 2]], true);
+            let (command_buffer, made) =
+                copying(&mut scene, (&into, &from), &[[1, 2], [0, 0]], true);
             ok(name, made);
             ran(name, &command_buffer);
-            let several = kind(execute(&scene));
-            assert_eq!(several, IndirectCommandsKind::CommandCopies, "{name}");
+            ok(name, execute(&scene));
+            let want = (0..4).map(|at| match PLANS[at] {
+                (plan, side) if at != 3 => row(plan, side),
+                _ => vec![UNWRITTEN; WORDS],
+            });
+            let want: Vec<u32> = want.flatten().collect();
+            assert_eq!(scene.take(), want, "{name}: copies of two states");
+            let (_, read) = read_back(name, &device, &into);
+            for (at, own) in [1, 0, 0].into_iter().enumerate() {
+                let state = read[at].compute_pipeline_state.as_ref();
+                assert!(
+                    state.is_some_and(|state| state.is(&states[own])),
+                    "{name}: {at}"
+                );
+            }
             println!("{name}: a kernel's copies of commands run as their sources do");
         });
     }

@@ -178,7 +178,12 @@ fn a_command_read_back_names_its_record_s_type_and_strides() {
     let draws = CommandDraws::of(IndirectCommandType::DRAW).expect("draws");
     let states = CommandStates::new(1, true);
     let runs = states.snapshot(&Uncommitted::of(0), 0..1);
-    let records = CommandRecords::new((Records::Draws(layout), draws, 0), 0, 0..1, runs);
+    let records = CommandRecords::new(
+        (Records::Draws(layout), draws, 0),
+        0,
+        (0..1, runs),
+        Vec::new(),
+    );
     let commands = records.commands(&record).expect("a record");
     assert_eq!(commands[0].vertex_strides, [0, 24]);
     let Some(RecordedDraw::Primitives { primitive_type, .. }) = commands[0].draw else {

@@ -1780,17 +1780,21 @@ impl BlitCommandEncoder {
         let copies = [of_records?, of_strips?];
         commands.states().drawn_alike(&range)?;
         let runs = (commands.states()).snapshot(building.uncommitted(), range.clone());
+        let mut named = Vec::new();
         for dispatches in runs.iter().filter_map(|run| run.dispatches()) {
             if let Some(encoded) = dispatches.encoded.as_deref() {
                 encoded.known_lengths()?;
-                encoded.state_of(&dispatches.dispatched, &dispatches.strides)?;
+                encoded.states_of(&dispatches.dispatched, &dispatches.strides, &[])?;
+                if named.is_empty() && encoded.names_states() {
+                    named = commands.named_states().live();
+                }
             }
         }
         let read = CommandRecords::new(
             (commands.layout(), commands.draws(), commands.nil()),
             commands.threadgroup_slots(),
-            range,
-            runs,
+            (range, runs),
+            named,
         );
         if copies.iter().any(Option::is_some) {
             building.keep_commands(commands);

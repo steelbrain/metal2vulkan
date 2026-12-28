@@ -889,6 +889,16 @@ impl<'a> RtSide<'a> {
             .ok_or_else(|| Failure::named("NoSuchHandle", format!("texture {}", handle.0)))
     }
 
+    fn held_kernel(&self, handle: Handle) -> Answer<&rt::ComputePipelineState> {
+        (self.pipelines.get(handle.0 as usize))
+            .ok_or_else(|| Failure::named("NoSuchHandle", format!("pipeline {}", handle.0)))
+    }
+
+    fn held_drawing(&self, handle: Handle) -> Answer<&rt::RenderPipelineState> {
+        (self.render_pipelines.get(handle.0 as usize))
+            .ok_or_else(|| Failure::named("NoSuchHandle", format!("render pipeline {}", handle.0)))
+    }
+
     fn held_library(&self, handle: Handle) -> Answer<&rt::Library> {
         (self.libraries.get(handle.0 as usize))
             .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", handle.0)))
@@ -2769,13 +2779,11 @@ impl Side for RtSide<'_> {
                     commands.push(handle);
                     self.held_commands(handle)?.gpu_resource_id()
                 }
-                ArgumentSlot::RenderPipeline(_) => {
-                    return Err(Failure::unavailable("MTLRenderPipelineState.gpuResourceID"));
+                ArgumentSlot::RenderPipeline(handle) => {
+                    self.held_drawing(handle)?.gpu_resource_id()
                 }
-                ArgumentSlot::ComputePipeline(_) => {
-                    return Err(Failure::unavailable(
-                        "MTLComputePipelineState.gpuResourceID",
-                    ));
+                ArgumentSlot::ComputePipeline(handle) => {
+                    self.held_kernel(handle)?.gpu_resource_id()
                 }
             };
             words.extend(word.to_le_bytes());

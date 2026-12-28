@@ -20,9 +20,11 @@
 //! A kernel copies commands too (`compute_command::copy_command`), of which only the GPU knows the
 //! source: at its dispatch each buffer its encoder declares written takes what every buffer of
 //! dispatches the encoder declares holds ([`Written::copies`]), the CPU's among it, each one's
-//! pipeline state too ([`Encoded::states`]). A record does not say which state its command has, so commands
-//! that may be of several run under none: the execution is refused
-//! ([`IndirectCommandsKind::CommandCopies`]).
+//! pipeline state too ([`Encoded::states`]). A kernel gives a command a state itself
+//! (`compute_command::set_compute_pipeline_state`), any whose ID the program asked for
+//! ([`NamedStates`]). A command's record names its state by a word
+//! (`IndirectDispatchLayout::state`), so commands that may be of several run once under each, the
+//! range kernel giving each run the counts of the commands of its state, as of its size.
 //!
 //! A function copies draws so too (`render_command::copy_command`,
 //! [`Written::copies_draws`]): the types, the barriers and the pipeline states of the ones it may
@@ -43,16 +45,17 @@
 //! [`CommandStates::join`]: crate::command_states::CommandStates::join
 //! [`CommandStates::reset`]: crate::command_states::CommandStates::reset
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 
 use metal2vulkan::metal::PrimitiveType;
 use metal2vulkan::pipeline::{RuntimeFact, Stage};
 
 use crate::command::Building;
 use crate::command_states::{Dispatched, HeldDraws, Uncommitted};
+use crate::device::lock;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
 use crate::indirect::{IndirectCommandBuffer, Records};
-use crate::pipeline::ComputePipelineState;
+use crate::pipeline::{ComputePipelineState, PipelineInner};
 
 /// The primitive types functions may give the draws of a buffer: a bit for each
 /// `MTLPrimitiveType`.
@@ -131,6 +134,7 @@ impl Stated {
             | RuntimeFact::EncodedObjectMemory { .. } => &mut self.meshes,
             RuntimeFact::EncodedDispatch { .. }
             | RuntimeFact::EncodedThreadgroupMemory { .. }
+            | RuntimeFact::EncodedDispatchState
             | RuntimeFact::EncodedBarrier => &mut self.dispatches,
             _ => return false,
         };
@@ -361,6 +365,32 @@ pub(crate) struct Named {
     lengths_read: bool,
     /// A barrier.
     barrier: bool,
+    /// A dispatch's pipeline state.
+    state: bool,
+}
+
+/// The compute pipeline states whose ID the program asked for
+/// ([`ComputePipelineState::gpu_resource_id`]): the ones a kernel can give a command, as an ID is
+/// all it can take one by. Kept by nothing here: as with Metal, the program keeps the state of a
+/// command until the command buffers that run it have completed.
+#[derive(Default)]
+pub(crate) struct NamedStates(Mutex<Vec<Weak<PipelineInner>>>);
+
+impl NamedStates {
+    /// The program asked for the ID of `state`, whose first ask this is.
+    pub(crate) fn add(&self, state: &ComputePipelineState) {
+        let mut named = lock(&self.0);
+        named.retain(|state| state.strong_count() > 0);
+        named.push(Arc::downgrade(&state.inner));
+    }
+
+    /// Those that live, in the order they were asked for.
+    pub(crate) fn live(&self) -> Vec<ComputePipelineState> {
+        (lock(&self.0).iter())
+            .filter_map(Weak::upgrade)
+            .map(|inner| ComputePipelineState { inner })
+            .collect()
+    }
 }
 
 /// What functions may encode of a buffer's dispatches, or of its mesh draws, that no record holds.
@@ -372,9 +402,8 @@ pub(crate) struct Encoded {
     /// A command they copy has what an execution takes from the CPU's encoding alone: a kernel
     /// buffer's stride, an imageblock's size, or more workgroups than the device dispatches.
     apart: bool,
-    /// The pipeline states of the commands they copy, in the order they were found: two say all
-    /// that is asked, that there are several.
-    states: [Option<ComputePipelineState>; 2],
+    /// The pipeline states of the commands they copy, each once, in the order they were found.
+    states: Vec<ComputePipelineState>,
 }
 
 impl PartialEq for Encoded {
@@ -385,12 +414,10 @@ impl PartialEq for Encoded {
             apart,
             states,
         } = self;
-        let same = |(own, other): (&Option<ComputePipelineState>, &_)| match (own, other) {
-            (Some(own), Some(other)) => own.is(other),
-            (own, other) => own.is_none() && Option::is_none(other),
-        };
+        let same = |(own, other): (&ComputePipelineState, &_)| own.is(other);
         *named == other.named
             && [*copied, *apart] == [other.copied, other.apart]
+            && states.len() == other.states.len()
             && states.iter().zip(&other.states).all(same)
     }
 }
@@ -414,6 +441,7 @@ impl Named {
                 _ => self.lengths_read = true,
             },
             RuntimeFact::EncodedBarrier => self.barrier = true,
+            RuntimeFact::EncodedDispatchState => self.state = true,
             _ => return false,
         }
         true
@@ -458,16 +486,15 @@ impl Named {
         };
         joined.lengths_read |= other.lengths_read;
         joined.barrier |= other.barrier;
+        joined.state |= other.state;
         joined
     }
 }
 
-/// Puts `state` among `states`, where it is not among them and they are not two yet.
-fn add(states: &mut [Option<ComputePipelineState>; 2], state: &ComputePipelineState) {
-    if !states.iter().flatten().any(|own| own.is(state)) {
-        if let Some(free) = states.iter_mut().find(|own| own.is_none()) {
-            *free = Some(state.clone());
-        }
+/// Puts `state` among `states`, where it is not among them.
+fn add(states: &mut Vec<ComputePipelineState>, state: &ComputePipelineState) {
+    if !states.iter().any(|own| own.is(state)) {
+        states.push(state.clone());
     }
 }
 
@@ -508,39 +535,70 @@ impl Encoded {
     /// The same, for commands that inherit the encoder's pipeline state, which take none.
     pub(crate) fn without_states(&self) -> Encoded {
         Encoded {
-            states: [None, None],
+            named: Named {
+                state: false,
+                ..self.named.clone()
+            },
+            states: Vec::new(),
             ..self.clone()
         }
     }
 
-    /// Whether a command may have a pipeline state that a kernel copied.
-    pub(crate) fn has_state(&self) -> bool {
-        self.states[0].is_some()
+    /// Whether a command may have a pipeline state that a kernel copied or gave it.
+    pub(crate) fn gives_states(&self) -> bool {
+        self.named.state || !self.states.is_empty()
     }
 
-    /// The pipeline state of commands of which the CPU encoded `own`, with kernel buffers of
-    /// `strides`: its own, or the one a kernel copied to them; none where neither gave any.
+    /// Whether a kernel gives a command its pipeline state, one whose ID the program may ask for
+    /// until the command buffer that runs the kernel is committed.
+    pub(crate) fn names_states(&self) -> bool {
+        self.named.state
+    }
+
+    /// The pipeline states commands may have of which the CPU encoded `own`, with kernel buffers
+    /// of `strides`, each once: its own, those a kernel may have copied to them and, where one may
+    /// have given them another, those `named`. None where nothing gave them any, or where they
+    /// inherit the encoder's.
     ///
-    /// Err: [`IndirectCommandsKind::CommandCopies`] where they may be of several, or a copy may
-    /// have brought or taken what no record holds of a command.
-    pub(crate) fn state_of(
+    /// Err: [`IndirectCommandsKind::CommandCopies`] where a copy may have brought or taken what no
+    /// record holds of a command.
+    pub(crate) fn states_of(
         &self,
         own: &Dispatched,
         strides: &[u32],
-    ) -> Result<Option<ComputePipelineState>, Error> {
-        if !self.copied {
-            return Ok(own.state.clone());
+        named: &[ComputePipelineState],
+    ) -> Result<Vec<ComputePipelineState>, Error> {
+        if self.copied && (self.apart || !strides.is_empty() || set_apart(own)) {
+            return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                kind: IndirectCommandsKind::CommandCopies,
+            }));
         }
-        let mut states = self.states.clone();
-        if let Some(state) = &own.state {
+        let mut states = Vec::from_iter(own.state.clone());
+        for state in &self.states {
             add(&mut states, state);
         }
-        let apart = self.apart || !strides.is_empty() || set_apart(own);
-        match (apart, states) {
-            (false, [state, None]) => Ok(state),
-            _ => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-                kind: IndirectCommandsKind::CommandCopies,
-            })),
+        if self.named.state {
+            for state in named {
+                add(&mut states, state);
+            }
+        }
+        Ok(states)
+    }
+
+    /// The one of [`states_of`](Self::states_of) that a command has whose record's word is `word`:
+    /// the only one, whatever the word.
+    pub(crate) fn state_at(
+        &self,
+        word: u32,
+        (own, strides): (&Dispatched, &[u32]),
+        named: &[ComputePipelineState],
+    ) -> Option<ComputePipelineState> {
+        let mut states = self.states_of(own, strides, named).ok()?;
+        match states.len() {
+            0 | 1 => states.pop(),
+            _ => states
+                .into_iter()
+                .find(|state| state.command_word() == word),
         }
     }
 
@@ -550,7 +608,7 @@ impl Encoded {
         joined.named = self.named.joined(&other.named);
         joined.copied |= other.copied;
         joined.apart |= other.apart;
-        for state in other.states.iter().flatten() {
+        for state in &other.states {
             add(&mut joined.states, state);
         }
         joined

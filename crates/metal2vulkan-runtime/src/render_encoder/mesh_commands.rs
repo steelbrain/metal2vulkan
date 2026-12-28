@@ -136,7 +136,7 @@ impl RenderCommandEncoder {
                 let from = |command| buffer.gpu_resource_id() + layout.command(command) + at;
                 counts.push(HeldCounts::new(
                     encoder.building(),
-                    (&run.commands, None),
+                    (&run.commands, (None, None)),
                     (layout.stride(), from),
                     range,
                     &mut dispatches,

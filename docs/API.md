@@ -462,14 +462,17 @@ the runtime's, the command line's, the compile worker's and every validation too
   one topology. A kernel's
   `compute_command`, its `set_kernel_buffer`, `set_threadgroup_memory_length`,
   `concurrent_dispatch_threadgroups`, `concurrent_dispatch_threads`, `set_stage_in_region`,
-  `set_barrier`, `clear_barrier`, `copy_command` and `reset` write the records
-  `pipeline::IndirectDispatchLayout` states, and what a pipeline or the command stream holds of them
+  `set_barrier`, `clear_barrier`, `set_compute_pipeline_state`, `copy_command` and `reset` write the
+  records `pipeline::IndirectDispatchLayout` states, and what a pipeline or the command stream holds of them
   the module states: each threadgroup size (`RuntimeFact::EncodedDispatch`), each threadgroup memory
   length (`RuntimeFact::EncodedThreadgroupMemory`), none where the kernel finds it as it runs, and a
-  barrier (`RuntimeFact::EncodedBarrier`). A kernel that copies dispatches states
+  barrier (`RuntimeFact::EncodedBarrier`). A command's pipeline state is the low word of the 8 bytes
+  a `compute_pipeline_state` member holds, written at `IndirectDispatchLayout::state`: a number the
+  consumer gives each state, never 0, of which it finds the pipeline. A kernel that writes one
+  states `RuntimeFact::EncodedDispatchState`. A kernel that copies dispatches states
   `RuntimeFact::DispatchCopies`: the consumer gives the copy what it keeps of the source beside its
   record. Any other
-  indirect-command operation, a compute command's pipeline state and a vertex or fragment
+  indirect-command operation, a render command's pipeline state and a vertex or fragment
   function's compute command among them, is
   `Unsupported{GpuEncodedIndirectCommands}`. A render pipeline state made with
   `support_indirect_command_buffers` compiles its vertex function under
@@ -510,7 +513,8 @@ the runtime's, the command line's, the compile worker's and every validation too
   one workgroup a command, writes each command's counts, or 0 for one outside the range, into the
   parameter block `pipeline::RangeDispatches` lays out; and where commands are of several
   threadgroup sizes, 0 too for a command whose record holds another size than the block's
-  (`RangeDispatches::SIZE_AT`).
+  (`RangeDispatches::SIZE_AT`), and where they are of several pipeline states, for one that names
+  another state than the block's (`RangeDispatches::STATE_AT`).
   A buffer of mesh draws holds the records `pipeline::IndirectMeshLayout` states, which a host
   writes, or a function of a `render_command`'s `draw_mesh_threadgroups`, `draw_mesh_threads`,
   `set_object_buffer`, `set_mesh_buffer`, `set_fragment_buffer` and `reset`: the header's mark tells

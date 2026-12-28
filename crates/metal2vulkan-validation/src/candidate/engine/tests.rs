@@ -943,8 +943,8 @@ fn a_restricted_row_has_its_own_engine_slot() {
 
 /// The committed public cases over an indirect command buffer or a pipeline state an argument
 /// buffer holds stop this executor as they are prepared, device-free, by the limits the vocabulary
-/// names: compute commands and pipeline states in an argument buffer, the runtime's, and render
-/// commands other than mesh draws, this executor's own.
+/// names, this executor's own: compute commands, pipeline states in an argument buffer, and render
+/// commands other than mesh draws.
 #[test]
 fn committed_command_buffer_and_pipeline_state_cases_refuse_by_their_requirements() {
     use ToolingRequirement::{

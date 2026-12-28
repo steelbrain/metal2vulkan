@@ -14,6 +14,10 @@
 //!   and has a barrier where a command it could run beside shares a cell with it; some have one where none
 //!   does, and barriers are cleared again.
 //!
+//! - `kernel-command-states-drawn-by-lot`: twelve rows of dispatches whose commands bring pipelines of
+//!   their own. The editing kernel chooses them too, by the states' resource IDs, and copies commands
+//!   of several.
+//!
 //! An encoder's draws have a row of texels of their own, one for each triangle: what the functions read,
 //! the instance, the base and the pipeline of the last draw there, and how many instances drew, which
 //! blending adds up. A dispatch makes the words it finds into new ones, so a command that ran too often,
@@ -65,12 +69,19 @@ pub fn all() -> Vec<Scene> {
         // Row: Indirect command buffers (compute), from Apple3
         // Row: Indirect command buffer support for memory barriers (compute), from Apple3
         Scene::new("kernel-command-edits-drawn-by-lot", dispatches),
+        // Row: Indirect command buffers (compute), from Apple3
+        // Row: Indirect command buffer support for memory barriers (compute), from Apple3
+        Scene::new("kernel-command-states-drawn-by-lot", dispatches_of_states),
     ]
 }
 
 const FIXTURE: &str = "shader_programs/command_edits_by_lot";
+/// The kernel that chooses pipelines too.
+const STATES: &str = "shader_programs/command_states_by_lot";
 /// Whether a row's commands inherit the pipeline, and the buffers.
 const KINDS: [[bool; 2]; 4] = [[false, false], [true, false], [false, true], [true, true]];
+/// Those of a row whose commands bring pipelines a kernel chooses.
+const OWN: [[bool; 2]; 2] = [[false, false], [false, true]];
 /// The bytes from one place of the words to the next, and of a triangle's indices, one of them unused.
 const PLACE: u64 = 256;
 const INDICES: u64 = 4;
@@ -96,7 +107,8 @@ struct Objects<'a> {
     pipelines: &'a Pipelines,
     concurrent: bool,
     commands: Vec<Handle>,
-    /// The buffer that holds the commands' resource IDs, and the edits of every kernel.
+    /// The buffer that holds the resource IDs of the commands, and of the pipelines a kernel chooses
+    /// from; and the edits of every kernel.
     held: Handle,
     edits: Handle,
     words: Handle,
@@ -139,6 +151,7 @@ fn edit_words(thread: &Thread) -> [u32; EDIT] {
     for (slot, place) in calls.places.iter().enumerate() {
         bits |= u32::from(place.is_some()) << (4 + slot);
     }
+    bits |= u32::from(calls.pipeline.is_some()) << (4 + SLOTS);
     let (from, from_at) = thread.copies.unwrap_or_default();
     let mut words = [0; EDIT];
     words[..5].copy_from_slice(&[thread.at.0 as u32, thread.at.1, bits, from as u32, from_at]);
@@ -168,6 +181,7 @@ fn edit_words(thread: &Thread) -> [u32; EDIT] {
         }) => [2 - u32::from(groups), count, size, 0, 0],
     };
     words[9..14].copy_from_slice(&run);
+    words[14] = calls.pipeline.unwrap_or(0) as u32;
     words
 }
 
@@ -257,9 +271,14 @@ impl<'a> Objects<'a> {
             let encoded: Vec<_> = encoded.iter().map(|calls| objects.encoded(calls)).collect();
             objects.commands.push(b.commands(&descriptor, &encoded)?);
         }
-        let held: Vec<_> = (objects.commands.iter())
+        let commands = objects.commands.iter();
+        let mut held: Vec<_> = commands
             .map(|&commands| ArgumentSlot::Commands(commands))
             .collect();
+        if row.sets {
+            let states = pipelines.run.iter();
+            held.extend(states.map(|&state| ArgumentSlot::ComputePipeline(state)));
+        }
         objects.held = b.arguments(&held)?;
         Ok(objects)
     }
@@ -654,8 +673,8 @@ fn shows(
 
 fn lines(row: &Row, turns: &[Turn], left: &[Vec<u32>], right: &[Vec<u32>]) -> Vec<String> {
     let mut lines = vec![format!(
-        "inherits {:?}, a kernel copies: {}",
-        row.inherits, row.copies
+        "inherits {:?}, a kernel copies: {}, sets pipelines: {}",
+        row.inherits, row.copies, row.sets
     )];
     for turn in turns {
         if turn.begins {
@@ -683,7 +702,7 @@ fn lines(row: &Row, turns: &[Turn], left: &[Vec<u32>], right: &[Vec<u32>]) -> Ve
 fn draws(b: &mut Bench<'_>) {
     for at in 0..24 {
         b.row(&format!("edits-{at}"), |b| {
-            let row = Row::new(&mut Lot::of_row(at), true, KINDS[at as usize % 4]);
+            let row = Row::new(&mut Lot::of_row(at), true, KINDS[at as usize % 4], false);
             let one = BlendFactor::One;
             let colors = [
                 Some(ColorState::new(TARGETS[0])),
@@ -710,19 +729,41 @@ fn draws(b: &mut Bench<'_>) {
 
 fn dispatches(b: &mut Bench<'_>) {
     for at in 0..16 {
-        b.row(&format!("edits-{at}"), |b| {
-            let row = Row::new(&mut Lot::of_row(64 + at), false, KINDS[at as usize % 4]);
-            let mut run = Vec::new();
-            for pipeline in 0..row.pipelines() {
-                let name = format!("ce_kernel_{}", pipeline + 1);
-                run.push(b.kernel_for_commands(FIXTURE, &name)?);
-            }
-            let edits = match row.copies {
-                true => "ce_edit_and_copy_dispatches",
-                false => "ce_edit_dispatches",
-            };
-            let edits = b.kernel(FIXTURE, edits)?;
-            shows(b, &row, &Pipelines { run, edits }, at / 4 % 2 == 1)
-        });
+        let row = Row::new(
+            &mut Lot::of_row(64 + at),
+            false,
+            KINDS[at as usize % 4],
+            false,
+        );
+        dispatched(b, at, &row);
     }
+}
+
+fn dispatches_of_states(b: &mut Bench<'_>) {
+    for at in 0..12 {
+        let row = Row::new(
+            &mut Lot::of_row(192 + at),
+            false,
+            OWN[at as usize % 2],
+            true,
+        );
+        dispatched(b, at, &row);
+    }
+}
+
+fn dispatched(b: &mut Bench<'_>, at: u32, row: &Row) {
+    b.row(&format!("edits-{at}"), |b| {
+        let mut run = Vec::new();
+        for pipeline in 0..row.pipelines() {
+            let name = format!("ce_kernel_{}", pipeline + 1);
+            run.push(b.kernel_for_commands(FIXTURE, &name)?);
+        }
+        let (fixture, edits) = match (row.sets, row.copies) {
+            (true, _) => (STATES, "cs_edit_dispatches"),
+            (_, true) => (FIXTURE, "ce_edit_and_copy_dispatches"),
+            (_, false) => (FIXTURE, "ce_edit_dispatches"),
+        };
+        let edits = b.kernel(fixture, edits)?;
+        shows(b, row, &Pipelines { run, edits }, at / 4 % 2 == 1)
+    });
 }

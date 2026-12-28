@@ -14,10 +14,14 @@
 //! - `set_stage_in_region` writes the region. `set_threadgroup_memory_length` and `set_barrier` are
 //!   facts alone. `clear_barrier` is nothing: a consumer that orders a command no program
 //!   ordered runs it right.
+//! - `set_compute_pipeline_state` writes the low 32 bits of the state's word beside the counts of
+//!   both forms ([`Records::state`]), where a consumer that runs commands of several states reads
+//!   which one a command has, and is a fact ([`RuntimeFact::EncodedDispatchState`]).
 //! - `copy_command` writes the dispatch over the command's, and the words of the slots both
-//!   buffers' commands hold. What no record holds of the copied command, its pipeline state among
-//!   it, the consumer gives the other ([`RuntimeFact::DispatchCopies`]).
-//! - `reset` writes counts of 0 and a stage-in region of zeros; the command's slot words stay.
+//!   buffers' commands hold. What no record holds of the copied command the consumer gives the
+//!   other ([`RuntimeFact::DispatchCopies`]).
+//! - `reset` writes counts of 0, no pipeline state's word and a stage-in region of zeros; the
+//!   command's slot words stay.
 
 use super::{command_at, copy_bytes, headers, put_words, value, wide};
 use crate::air::ir::{InstKind, Value, ValueId};
@@ -310,11 +314,15 @@ pub(super) fn put_dispatch(
     let flag = fb.u32_value(NONUNIFORM)?;
     let past = fb.select(tiled.past, flag, zero)?;
     let ragged = fb.binary(BinOp::IMul, ragged, flag)?;
-    let counts = |[x, y, z]: [SValue; 3]| [x, y, z, zero];
+    // The word past either's counts is the command's pipeline state's ([`put_state`]).
+    for (at, counts) in [
+        (Records::TILES_PAST_SLOTS, tiled.counts),
+        (Records::GROUPS_PAST_SLOTS, groups),
+    ] {
+        put_words(fb, stores, (past_slots, at), &counts)?;
+    }
     let [x, y, z] = in_threads;
     let words = [
-        (Records::TILES_PAST_SLOTS, counts(tiled.counts)),
-        (Records::GROUPS_PAST_SLOTS, counts(groups)),
         (
             Records::TILE_REGION_PAST_SLOTS,
             [zero, zero, zero, tiled.nominal],
@@ -340,6 +348,23 @@ pub(super) fn put_stage_in(
     let ([x, y, z], [w, h, d]) = (lanes(cx, fb, origin)?, lanes(cx, fb, size)?);
     let at = (past_slots, Records::STAGE_IN_REGION_PAST_SLOTS);
     put_words(fb, stores, at, &[x, y, z, w, h, d])
+}
+
+/// Puts in `stores` the word of the pipeline state of word `state` (a `u64`), beside the counts of
+/// each form.
+pub(super) fn put_state(
+    fb: &mut FunctionBuilder<'_>,
+    past_slots: SValue,
+    state: SValue,
+    stores: &mut Vec<(SValue, SValue, u8)>,
+) -> BResult<()> {
+    let u32_ = fb.uint_ty(32)?;
+    let state = fb.convert(ConvOp::UConvert, state, u32_)?;
+    for counts in [Records::TILES_PAST_SLOTS, Records::GROUPS_PAST_SLOTS] {
+        let at = (past_slots, counts + Records::STATE_PAST_COUNTS);
+        put_words(fb, stores, at, &[state])?;
+    }
+    Ok(())
 }
 
 /// Puts in `stores` the words of a reset.

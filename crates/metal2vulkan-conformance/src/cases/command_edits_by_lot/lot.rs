@@ -282,6 +282,9 @@ pub(super) struct Row {
     pub(super) inherits: [bool; 2],
     /// The editing kernel copies commands too.
     pub(super) copies: bool,
+    /// The editing kernel sets the pipelines of commands that bring their own too, and copies commands
+    /// of several.
+    pub(super) sets: bool,
     /// The calls that encode each command before the first command buffer.
     pub(super) encoded: [Vec<Calls>; BUFFERS],
     pub(super) turns: Vec<Turn>,
@@ -454,12 +457,12 @@ pub(super) fn functions(pipeline: usize) -> [usize; 2] {
 // ---- The chance order ----------------------------------------------------------------------------
 
 impl Row {
-    pub(super) fn new(lot: &mut Lot, draws: bool, inherits: [bool; 2]) -> Row {
+    pub(super) fn new(lot: &mut Lot, draws: bool, inherits: [bool; 2], sets: bool) -> Row {
         let mut row = Row {
             draws,
             inherits,
-            // A copy by a kernel of commands of several pipelines is one the runtime lists as a gap.
-            copies: inherits[0] && lot.one_in(2),
+            copies: sets || inherits[0] && lot.one_in(2),
+            sets,
             encoded: Default::default(),
             turns: Vec::new(),
         };
@@ -535,13 +538,13 @@ impl Row {
         }
     }
 
-    /// The calls that encode a command whole. A kernel sets no pipeline, which is a listed gap.
+    /// The calls that encode a command whole.
     fn whole(&self, lot: &mut Lot, host: bool) -> Calls {
         let pipeline = lot.below(self.pipelines() as u32) as usize;
         let places = self.all_places(lot);
         Calls {
             reset: host && lot.one_in(3),
-            pipeline: (host && !self.inherits[0]).then_some(pipeline),
+            pipeline: ((host || self.sets) && !self.inherits[0]).then_some(pipeline),
             places: places.map(|place| (!self.inherits[1]).then_some(place)),
             runs: Some(self.runs(lot, host)),
             waits: (!self.draws).then(|| self.inherits[1] || lot.one_in(3)),
@@ -711,10 +714,11 @@ impl Row {
                 ..Calls::default()
             });
         }
-        if self.inherits[0] || state.commands[at.0][at.1 as usize].pipeline.is_some() {
+        let brings = state.commands[at.0][at.1 as usize].pipeline.is_some();
+        if self.inherits[0] || self.sets || brings {
             return kernel(self.whole(lot, false));
         }
-        // No kernel sets a pipeline: another command is copied over it, or it is put back.
+        // The row's kernel sets no pipeline: another command is copied over it, or it is put back.
         let from = lot.below(COMMANDS);
         let all = (from..from + COMMANDS).map(|from| (at.0, from % COMMANDS));
         let mut whole = all.filter(|from| {
