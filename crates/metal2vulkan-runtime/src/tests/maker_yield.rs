@@ -221,11 +221,11 @@ mod on_device {
             // device is never quiet, however late this thread runs.
             let clock = stocked(core).clock;
             let made = counters.metrics();
-            // Each class's first unit in the device's making, and the zero source and the ring's
-            // first block on the block-maker thread.
+            // The first unit of each of the pool's stores in the device's making, and the zero
+            // source and the ring's first block on the block-maker thread.
             assert_eq!(
                 (made.maker_memory_calls, made.maker_yields),
-                (4, 0),
+                (core.pool.stores().count() as u64 + 2, 0),
                 "{name}: the memory calls made ahead of need"
             );
             let len = MemoryClass::Shared.block_len();

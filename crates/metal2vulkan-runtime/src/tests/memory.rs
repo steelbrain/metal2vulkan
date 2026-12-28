@@ -1093,11 +1093,11 @@ pub(crate) mod on_device {
         }
     }
 
-    /// The consumer's hook maps each allocation of the pool before any block of it goes out, on
-    /// the thread that made it, counted where it ran: each class's first in the device's making,
-    /// on the thread that made the device; one a take that no free range fits makes, inside the
-    /// take, on the taker's thread; one made ahead of need, on the block-maker thread. While the
-    /// hook maps nothing, a take that no free range fits is refused with
+    /// The consumer's hook maps each allocation of the pool before any block of it goes out, on the
+    /// thread that made it, counted where it ran: the first of each of the pool's stores in the
+    /// device's making, on the thread that made the device; one a take that no free range fits
+    /// makes, inside the take, on the taker's thread; one made ahead of need, on the block-maker
+    /// thread. While the hook maps nothing, a take that no free range fits is refused with
     /// `Limit::AllocationNotMapped`, its allocation freed and counted, the gauges as they were;
     /// once it maps again, the same take is a block. Teardown unmaps each allocation mapped once,
     /// and never the one refused.
@@ -1114,14 +1114,21 @@ pub(crate) mod on_device {
             let core = device.core();
             let counters = device.counters();
             let made = hook.mapped();
+            let first: Vec<_> = (core.pool.stores())
+                .map(|store| {
+                    let class = store.class();
+                    let mapped = class == MemoryClass::Shared;
+                    (class, class.block_len(), mapped, this_thread.clone())
+                })
+                .collect();
             assert_eq!(
                 (made.iter())
                     .map(|m| (m.class, m.len, m.contents.is_some(), m.thread.clone()))
                     .collect::<Vec<_>>(),
-                [(MemoryClass::Private, false), (MemoryClass::Shared, true)]
-                    .map(|(class, mapped)| (class, class.block_len(), mapped, this_thread.clone())),
-                "{name}: each class's first allocation, mapped in the device's making"
+                first,
+                "{name}: each store's first allocation, mapped in the device's making"
             );
+            let first = first.len();
             let metrics = counters.metrics();
             assert_eq!(
                 (
@@ -1129,7 +1136,7 @@ pub(crate) mod on_device {
                     metrics.allocations_mapped_on_takes,
                     metrics.allocation_map_refusals
                 ),
-                (2, 0, 0),
+                (first as u64, 0, 0),
                 "{name}"
             );
 
@@ -1146,11 +1153,11 @@ pub(crate) mod on_device {
             assert_eq!(
                 (
                     mapped.len(),
-                    mapped[2].allocation,
-                    mapped[2].len,
-                    mapped[2].thread.as_deref()
+                    mapped[first].allocation,
+                    mapped[first].len,
+                    mapped[first].thread.as_deref()
                 ),
-                (3, long.allocation, 24 * MIB, Some("m2v-test-taker")),
+                (first + 1, long.allocation, 24 * MIB, Some("m2v-test-taker")),
                 "{name}: the take's allocation, mapped on the taker's thread"
             );
 
@@ -1160,9 +1167,9 @@ pub(crate) mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: a block of 12 MiB: {error}"));
             hook.assert_mapped(name, &low);
             within("the allocation made ahead", || {
-                hook.mapped().len() == 4 && core.pool.stocked(MemoryClass::Shared)
+                hook.mapped().len() == first + 2 && core.pool.stocked(MemoryClass::Shared)
             });
-            let ahead = hook.mapped()[3].clone();
+            let ahead = hook.mapped()[first + 1].clone();
             assert_eq!(
                 (ahead.class, ahead.len, ahead.thread.as_deref()),
                 (
@@ -1178,7 +1185,7 @@ pub(crate) mod on_device {
                     metrics.allocations_mapped,
                     metrics.allocations_mapped_on_takes
                 ),
-                (3, 1),
+                (first as u64 + 1, 1),
                 "{name}"
             );
 
