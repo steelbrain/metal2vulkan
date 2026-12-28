@@ -4188,6 +4188,11 @@ impl RenderCommandEncoder {
             self.dirty |= STENCIL;
         }
         self.tests = tests;
+        // The next draw may write what the rendering attaches read-only, which a full draw asks
+        // ([`render_still`](Self::render_still)).
+        if self.writes_still() {
+            self.settled = Settled::No;
+        }
         Ok(())
     }
 
@@ -5417,6 +5422,13 @@ impl RenderCommandEncoder {
             attached |= vk::ImageAspectFlags::STENCIL;
         }
         self.tests.writes() & attached
+    }
+
+    /// Whether the next draw may write an aspect the rendering attaches read-only, where a write
+    /// is lost to the store and unordered with the reads.
+    fn writes_still(&self) -> bool {
+        let still = self.pass.still();
+        !still.is_empty() && self.written_aspects().intersects(still)
     }
 
     /// Has the rendering attach each aspect of the depth and stencil attachment the next draw
@@ -7475,6 +7487,10 @@ impl RenderCommandEncoder {
         }
         // The rendering ended for this draw's writes where earlier draws may read what they reach.
         debug_assert!(!(self.follows || self.read_before) || !writes_memory);
+        debug_assert!(
+            !self.writes_still(),
+            "a draw writes what is attached read-only"
+        );
         // A draw through a content made for the kind of a texture has the next ask all it asks too:
         // it counts such draws, and asks the content of the samplers set since.
         if PLAIN && lasts && !asks && run == WordsRun::Plain && !of_kinds {
@@ -7880,7 +7896,8 @@ impl RenderCommandEncoder {
         let Self {
             // The next draw looks at these itself, whatever was called since (`draw_again`): the
             // facts and the push bytes, patched in place or found again; the vertex buffers and the
-            // dynamic state that moved; the topology; the open mode's query.
+            // dynamic state that moved; the topology; the open mode's query. Tests that write what
+            // the rendering attaches read-only have the next draw ask all as they are set.
             command_buffer: _,
             core: _,
             building: _,
@@ -8116,6 +8133,10 @@ impl RenderCommandEncoder {
         // Once a pass's every stage waits, each of its barriers does (`order_rendering`), and the
         // draw that settled the encoder found none before it that does not (`early_ordered`).
         debug_assert!(self.early.is_none() || !self.building().unordered().waits());
+        debug_assert!(
+            !self.writes_still(),
+            "a draw writes what is attached read-only"
+        );
         let index = match indexed {
             Some((indices, count)) => {
                 Some((indices.buffer, index_place(&self.core, indices, count)?))
@@ -9177,17 +9198,23 @@ impl RenderCommandEncoder {
             }
             // A depth or stencil attachment is read from any function where the pass attaches the
             // aspect read-only, which every draw that does not write it lets it; and one the draw
-            // writes, beside the level and layers it writes (`samples_depth_beside`).
+            // writes, beside the level and layers it writes (`samples_depth_beside`). A texture
+            // that reaches none reads the image in the general layout the pass moved it to, and
+            // asks nothing of what the pass attaches; none names another layout than its image's
+            // home (`TextureObject::read_elsewhere`), as a colour's alone may.
             if let Some(aspect) = texture.depth_stencil_read() {
-                let written = reaches && self.written_aspects().intersects(aspect);
-                if written && !self.samples_depth_beside(texture, target, aspect, moved) {
+                if !reaches {
+                    continue;
+                }
+                if !self.written_aspects().intersects(aspect) {
+                    found.still |= aspect;
+                    continue;
+                }
+                if !self.samples_depth_beside(texture, target, aspect, moved) {
                     return Err(attachment_read(AttachmentReadCause::DepthStencil));
                 }
-                if written && !moved && a.home != vk::ImageLayout::GENERAL {
+                if !moved && a.home != vk::ImageLayout::GENERAL {
                     found.moves.push(Moved::beside(texture));
-                }
-                if !written {
-                    found.still |= aspect;
                 }
                 continue;
             }

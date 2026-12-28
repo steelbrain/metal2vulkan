@@ -73,8 +73,9 @@ mod on_device {
     type Pass = (u32, LoadAction, &'static [Act]);
 
     /// Passes, and how many of them move an image that is not at home in the general layout, with
-    /// the renderings ended early on a device whose images are.
-    const ROWS: [(&str, &[Pass], u64, u64); 10] = [
+    /// the renderings ended early on a device whose images are, and on one whose images are not:
+    /// there a move behind a draw ends one, and a texture of other levels alone ends none.
+    const ROWS: [(&str, &[Pass], u64, [u64; 2]); 10] = [
         (
             "down and up",
             &[
@@ -87,7 +88,7 @@ mod on_device {
                 (0, LoadAction::Clear, &[Act::Step(Over::All, 1)]),
             ],
             6,
-            0,
+            [0, 0],
         ),
         (
             "a level above and one below, in a pass that keeps nothing",
@@ -101,13 +102,13 @@ mod on_device {
                 ],
             )],
             1,
-            0,
+            [0, 1],
         ),
         (
             "a texture of other levels beside the whole pyramid",
             &[(1, LoadAction::Clear, &[Act::Pair(Over::All, 2)])],
             1,
-            0,
+            [0, 0],
         ),
         (
             "a texture of other levels, then the pyramid, then that texture",
@@ -121,7 +122,7 @@ mod on_device {
                 ],
             )],
             1,
-            0,
+            [0, 1],
         ),
         (
             "a loaded level, and a texture of others",
@@ -131,7 +132,7 @@ mod on_device {
                 &[Act::Below(Over::Left, 2), Act::Fill(Over::Right)],
             )],
             0,
-            0,
+            [0, 0],
         ),
         (
             "a loaded level",
@@ -141,7 +142,7 @@ mod on_device {
                 &[Act::Refused(Over::Left, 0), Act::Below(Over::Right, 3)],
             )],
             0,
-            0,
+            [0, 0],
         ),
         (
             "after a barrier",
@@ -156,7 +157,7 @@ mod on_device {
                 ],
             )],
             1,
-            0,
+            [0, 0],
         ),
         (
             "a pass cut before its first read",
@@ -166,7 +167,7 @@ mod on_device {
                 &[Act::Fill(Over::All), Act::Cut, Act::Step(Over::Left, 0)],
             )],
             1,
-            0,
+            [0, 0],
         ),
         // A draw that writes no depth has the pass render it read-only, which ends the rendering
         // behind the draw that wrote it, and so does the next that writes it.
@@ -182,7 +183,7 @@ mod on_device {
                 ],
             )],
             1,
-            2,
+            [2, 2],
         ),
         (
             "a draw that writes no depth first",
@@ -192,7 +193,7 @@ mod on_device {
                 &[Act::Mark(Over::All, 3), Act::Step(Over::Right, 1)],
             )],
             1,
-            2,
+            [2, 3],
         ),
     ];
 
@@ -510,13 +511,11 @@ mod on_device {
                 0,
                 "{name}: {row}: copies"
             );
-            if general {
-                assert_eq!(
-                    after.rendering_interrupts - before.rendering_interrupts,
-                    interrupts,
-                    "{name}: {row}: renderings ended early"
-                );
-            }
+            assert_eq!(
+                after.rendering_interrupts - before.rendering_interrupts,
+                interrupts[usize::from(!general)],
+                "{name}: {row}: renderings ended early, home general {general}"
+            );
             println!(
                 "beside_depth_reads: {name}: home general {general}: {row}: {} of {moves} moved, {} \
                  renderings ended early, {} barriers",

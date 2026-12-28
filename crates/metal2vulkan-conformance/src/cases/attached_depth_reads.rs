@@ -8,6 +8,7 @@
 //! | `attached-depth-read-by-a-vertex-function` | one draw whose vertex function reads the depth |
 //! | `attached-depth-read-beside-stencil-writes` | one draw reads the depth and replaces the stencil |
 //! | `attached-depth-read-around-a-depth-write` | a draw reads the depth, a second writes the depth of other pixels, a third reads the depth of pixels no draw of the pass wrote |
+//! | `attached-depth-read-then-a-depth-state-that-writes` | the same, with a draw ahead of the second that reads and writes no depth and differs from it by the depth state and the depth alone |
 //!
 //! An earlier pass clears the 16x16 `Depth32Float_Stencil8` attachment to a depth of 0.75 and a
 //! stencil of 0x40, and draws its left half at 0.25 with the stencil 0x21. No draw reads a texel a
@@ -64,7 +65,7 @@ const RUNS: u32 = 3;
 
 const LEFT: ScissorBox = ScissorBox::new(0, 0, 8, 16);
 const WHOLE: ScissorBox = ScissorBox::new(0, 0, 16, 16);
-/// The areas of the three draws of the last row: they share no pixel.
+/// The areas of the draws around a depth write: a read shares no pixel with the write.
 const FIRST: ScissorBox = ScissorBox::new(0, 0, 16, 5);
 const SECOND: ScissorBox = ScissorBox::new(2, 5, 12, 5);
 const THIRD: ScissorBox = ScissorBox::new(0, 10, 16, 6);
@@ -158,7 +159,7 @@ const fn read(area: ScissorBox, z: f32) -> Draw {
     }
 }
 
-const ROWS: [Row; 5] = [
+const ROWS: [Row; 6] = [
     Row {
         case: "attached-depth-read",
         draws: &[read(WHOLE, 0.5)],
@@ -200,6 +201,29 @@ const ROWS: [Row; 5] = [
         case: "attached-depth-read-around-a-depth-write",
         draws: &[
             read(FIRST, 0.0),
+            Draw {
+                vertex: VERTEX,
+                fragment: SOLID,
+                z: BETWEEN,
+                area: SECOND,
+                tests: Tests::DepthWritten,
+                reference: 0,
+            },
+            read(THIRD, 0.0),
+        ],
+    },
+    Row {
+        case: "attached-depth-read-then-a-depth-state-that-writes",
+        draws: &[
+            read(FIRST, 0.0),
+            Draw {
+                vertex: VERTEX,
+                fragment: SOLID,
+                z: 0.0,
+                area: SECOND,
+                tests: Tests::DepthTested,
+                reference: 0,
+            },
             Draw {
                 vertex: VERTEX,
                 fragment: SOLID,

@@ -39,8 +39,10 @@ enum Draw {
     Write { left: bool, depth: f32 },
     /// Reads the attached depth into the colour, writing no depth.
     Read { left: bool },
+    /// Does neither.
+    Neither { left: bool },
 }
-use Draw::{Read, Write};
+use Draw::{Neither, Read, Write};
 
 /// A pass of each shape: its depth's load, its draws, the rendering interruptions it takes, and
 /// what the colour holds after, the left half's and the right's (0 where no draw read).
@@ -52,7 +54,7 @@ struct Shape {
     colors: [f32; 2],
 }
 
-const SHAPES: [Shape; 5] = [
+const SHAPES: [Shape; 6] = [
     Shape {
         what: "no read",
         load: LoadAction::Clear,
@@ -110,6 +112,23 @@ const SHAPES: [Shape; 5] = [
         ],
         interrupts: 2,
         colors: [NEAR, NEARER],
+    },
+    // The write differs from the draw before it by its depth state and its depth alone, so it is
+    // recorded through what that draw left (`RenderCommandEncoder::draw_again`).
+    Shape {
+        what: "a read, a draw that does neither, a write by its depth state alone, a read",
+        load: LoadAction::Load,
+        draws: &[
+            Read { left: true },
+            Neither { left: false },
+            Write {
+                left: false,
+                depth: FAR,
+            },
+            Read { left: false },
+        ],
+        interrupts: 2,
+        colors: [NEAR, FAR],
     },
 ];
 
@@ -190,6 +209,9 @@ fn every_device_reads_the_depth_its_pass_attaches() {
                     Read { left } => {
                         encode(&mut encoder, &depths, FAR, left, (&reads, &still), &depth);
                     }
+                    Neither { left } => {
+                        encode(&mut encoder, &depths, FAR, left, (&solid, &still), &depth);
+                    }
                 }
             }
             encoder.end_encoding();
@@ -214,7 +236,9 @@ fn every_device_reads_the_depth_its_pass_attaches() {
                     Read { left: at } if at == left => {
                         Some([shape.colors[usize::from(!left)], 5.0, 6.0, 7.0])
                     }
-                    Write { left: at, .. } if at == left => Some([1.0, 2.0, 3.0, 4.0]),
+                    Write { left: at, .. } | Neither { left: at } if at == left => {
+                        Some([1.0, 2.0, 3.0, 4.0])
+                    }
                     _ => None,
                 });
                 assert_eq!(
