@@ -1516,7 +1516,7 @@ discard the bytes ("If the old layout is VK_IMAGE_LAYOUT_UNDEFINED, the contents
 be discarded", section 7.1.1), and host memory has no other side whose release an acquire could
 match ("Importing memory from a host pointer shares ownership of the memory between the host and the
 Vulkan implementation", section 11.2.6). So the image's one move home goes between a copy of the
-bytes bound under it into a Private block of the runtime's and a copy of them back, inside the
+texture's texels into a Private block of the runtime's and a copy of them back, inside the
 make: the make has the upload that holds them go at once, in the submit thread's next submission,
 and returns once that upload completed. That submission is the runtime's own where no queue's group
 goes at that turn; otherwise it is a group's, the upload in a batch of its own ahead of the group's
@@ -1531,35 +1531,37 @@ records a barrier from every earlier
 command's writes (earlier submissions on the runtime's one queue among them) to the save, the save,
 the move in a barrier that waits for the save's reads, the write-back, and a barrier from it to
 every later command and the host. Nothing of the consumer's runs between the save and the
-write-back. The bytes the host wrote before the make, and those the commands submitted before it
-wrote, are what the image holds after it (the save runs on the GPU after the submission, section
-7.9), and a host write once the make returns is the program's, which no later submission from any
-queue touches. Metal's make touches no bytes, and a CPU write to a Shared buffer that no pending GPU
-command uses is defined; a save and write-back at a later submission would let one thread's commit
-revert another thread's write. The make waits for the GPU work already submitted. Its wait
-for the batch returns only once the batch completed or the device is lost: a `vkWaitSemaphores` that
-fails for want of memory or with `VK_ERROR_UNKNOWN` leaves the batch pending, so the call is made
-again, and no write-back runs after the make returns, with an error or without. The two
-copies count under `OverCause::HostMemoryRestore` (a cause of their own, so that
-`OverCause::HostMemory` counts a copied texture's copies at its uses alone),
-each of the bytes bound under the image (and in `over_copies`, `over_copies_imported` and
-`bytes_copied`), the block goes back once the upload retires, and the texture counts in
-`Metrics::textures_in_place_over_imports` at its making. From then on the image stays in the general
-layout, a host-accessible alias of the buffer (section 12.11): a later use copies nothing, and the
-host and the device see each other's writes through it as through the buffer. While the make runs,
-a host write to those bytes from another thread may be lost and a host read of them may see them
-undefined (Known gaps of memory blocks). On a discrete or virtual device the texture is the counted
-copy below, since
-its shaders would read the host's memory across the device's link at each use, slower there than the
-copy (Known gaps of memory blocks).
+write-back. Both copy the texels alone, row by row: no byte between two rows and none behind the
+last one, which are the program's, and a CPU that writes them while the make runs loses nothing.
+(Vulkan lets the move write "all memory bound to the image subresource range", section 7.6, and so
+those bytes too, where the image's memory holds them.) The bytes the host wrote before the make,
+and those the commands submitted before it wrote, are what the image holds after it (the save runs
+on the GPU after the submission, section 7.9), and a host write once the make returns is the
+program's, which no later submission from any queue touches. Metal's make touches no bytes, and a
+CPU write to a Shared buffer that no pending GPU command uses is defined; a save and write-back at a
+later submission would let one thread's commit revert another thread's write. The make waits for the
+GPU work already submitted. Its wait for the batch returns only once the batch completed or the
+device is lost: a `vkWaitSemaphores` that fails for want of memory or with `VK_ERROR_UNKNOWN` leaves
+the batch pending, so the call is made again, and no write-back runs after the make returns, with an
+error or without. The two copies count under `OverCause::HostMemoryRestore` (a cause of their own,
+so that `OverCause::HostMemory` counts a copied texture's copies at its uses alone), each of the
+texels' bytes (and in `over_copies`, `over_copies_imported` and `bytes_copied`), the block goes back
+once the upload retires, and the texture counts in `Metrics::textures_in_place_over_imports` at its
+making. From then on the image stays in the general layout, a host-accessible alias of the buffer
+(section 12.11): a later use copies nothing, and the host and the device see each other's writes
+through it as through the buffer. While the make runs, a host write to a texel from another thread
+may be lost and a host read of one may see it undefined (Known gaps of memory blocks). On a discrete
+or virtual device the texture is the counted copy below, since its shaders would read the host's
+memory across the device's link at each use, slower there than the copy (Known gaps of memory
+blocks).
 
 The caller's fence. `Buffer::new_texture_in_place_fenced` makes the texture as
 `new_texture_in_place` does, and takes a `RestoreFence`, two calls of the caller's that the runtime
 makes on this make alone, the one that restores, on the make's thread. In order: the make waits for
 the GPU work already submitted, calls `before`, adds the image's move home to the upload, flushes
 it, waits for the batch that carries it, and calls `after`. Between `before` and `after` the runtime
-saves, moves and writes back the block's bytes, so a host write to them in that span is lost, and a
-host read of them then may see them undefined. The span holds the upload's batch and the GPU work
+saves, moves and writes back the texels, so a host write to one in that span is lost, and a
+host read of one then may see it undefined. The span holds the upload's batch and the GPU work
 submitted ahead of it since the make's first wait. It holds no command buffer of a group that goes
 in the same submission. Each restoring make counts in `Metrics::restoring_makes` once its wait
 returns, with its two waits apart: `restoring_make_drain_nanos`, the fenced make's wait for the GPU
@@ -2392,14 +2394,14 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   The RX 550 was not run.
 
   In place (Imported blocks) it costs one pair of counted copies in its life, where Metal copies
-  nothing: the save and the write-back of the bytes bound under its image around its move out of
+  nothing: the save and the write-back of its texels' bytes around its image's move out of
   the undefined layout, the layout Vulkan makes such an image start in
   (`VUID-vkBindImageMemory-memory-02989`, `VUID-VkImageCreateInfo-pNext-01443`) and lets that move
   discard the bytes. The make runs the pair in the submit thread's next submission, its own or, in a
   batch of its own ahead of the group's command buffers, a group's, and returns once that batch
   completed (Imported blocks), so a host write before the make, or after it returns, holds. A
-  host write to those bytes from another thread while the make runs may be lost, and a host read
-  of them then may see them undefined, where Metal's make touches no bytes; the make waits for the
+  host write to a texel from another thread while the make runs may be lost, and a host read of
+  one then may see it undefined, where Metal's make touches no bytes; the make waits for the
   GPU work already submitted, as well as for its own. A caller that can have such a writer gives
   the make a `RestoreFence` (Imported blocks) and fences the writer between its `before` and
   `after`, which hold the save, the move and the write-back. The pair copies the texture's bytes

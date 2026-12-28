@@ -806,13 +806,14 @@ impl Upload {
     /// ([`Restoring`]), which may discard the bytes under them (Vulkan 1.4, section 7.1.1: "If the
     /// old layout is VK_IMAGE_LAYOUT_UNDEFINED, the contents of that range may be discarded"):
     /// a barrier from every earlier command's writes, those of earlier submissions on the one
-    /// queue among them, to the saves; each range's save into its block; one barrier with every
-    /// image's move, after the saves' reads, that makes the saves' writes visible to the
-    /// write-backs; each range's write-back, a barrier between each two, as two imports of the
-    /// same pages may meet; and a barrier from the write-backs to every later command and the
-    /// host. Each copy counts as an over-copy of host memory ([`Counters::over_copied`]), and the
-    /// upload holds each block until it retires. Nothing of the consumer's runs between a save and
-    /// its write-back: they are in this one command buffer. Answers how many barriers it recorded.
+    /// queue among them, to the saves; the save of each image's texels into its block; one
+    /// barrier with every image's move, after the saves' reads, that makes the saves' writes
+    /// visible to the write-backs; each image's write-back, of its texels alone, a barrier
+    /// between each two, as two imports of the same pages may meet; and a barrier from the
+    /// write-backs to every later command and the host. Each copy counts as an over-copy of host
+    /// memory ([`Counters::over_copied`]), and the upload holds each block until it retires.
+    /// Nothing of the consumer's runs between a save and its write-back: they are in this one
+    /// command buffer. Answers how many barriers it recorded.
     fn restore(&mut self, core: &Core, restored: &[&Homing]) -> u64 {
         let restores: Vec<&Restoring> = (restored.iter())
             .filter_map(|home| home.restore.as_ref())
@@ -844,17 +845,14 @@ impl Upload {
             recorded.set(recorded.get() + 1);
         };
         let copy = |from: (vk::Buffer, u64), to: (vk::Buffer, u64), restore: &Restoring| {
-            let region = [vk::BufferCopy {
-                src_offset: from.1,
-                dst_offset: to.1,
-                size: restore.size,
-            }];
-            // SAFETY: as above; the import's buffer spans its memory, which holds the range, and
-            // the block holds `size` bytes, both held by the upload.
-            unsafe { device.cmd_copy_buffer(command, from.0, to.0, &region) };
+            let regions = restore.rows.regions(from.1, to.1);
+            // SAFETY: as above; the import's buffer spans its memory, which holds the texels, and
+            // the block holds their span, both held by the upload; no two rows overlap, the pitch
+            // being at least a row's bytes.
+            unsafe { device.cmd_copy_buffer(command, from.0, to.0, &regions) };
             // An image in place over the import: none of its own.
             let (class, kind) = (Some(restore.class), restore.kind);
-            (core.counters).over_copied(restore.size, true, class, kind);
+            (core.counters).over_copied(restore.rows.len(), true, class, kind);
         };
         let copy_writes = (Stage::COPY, Access::TRANSFER_WRITE);
         barrier(
@@ -872,6 +870,16 @@ impl Upload {
             copy_writes,
             (Stage::COPY, Access::TRANSFER_READ | Access::TRANSFER_WRITE),
         );
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some((size, word)) = *crate::device::lock(&core.stands.written_in_a_restore) {
+            let filled = (Stage::CLEAR, Access::TRANSFER_WRITE);
+            barrier(&[], copy_writes, filled);
+            for restore in &restores {
+                // SAFETY: as above; the test names bytes of the one import it restores over.
+                unsafe { device.cmd_fill_buffer(command, restore.buffer, 0, size, word) };
+            }
+            barrier(&[], filled, copy_writes);
+        }
         for (at, restore) in restores.iter().enumerate() {
             if at > 0 {
                 barrier(&[], copy_writes, copy_writes);

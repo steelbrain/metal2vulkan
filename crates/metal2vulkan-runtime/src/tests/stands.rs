@@ -203,6 +203,10 @@ pub(crate) struct Stands {
     /// runtime's own (an upload's or a copy-in's), in the order it retired them, in raw ticks
     /// ([`Stamped`](crate::times::Stamped)).
     pub(crate) stamped: Mutex<Vec<crate::times::Stamped>>,
+    /// Where set, how many bytes of the import a restoring make's upload fills with the word, from
+    /// its first, between its save of the texels and their write-back: what a CPU that writes the
+    /// pages at that moment, and an image's move that discards what is under it, leave there.
+    pub(crate) written_in_a_restore: Mutex<Option<(u64, u32)>>,
     /// Where set, the next making of a staging region takes the barrier and meets the test at it
     /// twice before it allocates, once parked and once released; a later making finds none and
     /// meets nothing.

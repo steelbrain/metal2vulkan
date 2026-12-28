@@ -6,8 +6,8 @@
 //! `lvp_formats.c` answers that handle importable), the texture is in place: its image is bound in
 //! the import's own memory, made undefined, as an image for imported memory is
 //! (`VUID-VkImageCreateInfo-pNext-01443`), and moved to the general layout once, inside its
-//! making, in a submission of the runtime's own that the make waits for, between a save of the
-//! bytes under it and their write-back: one pair of counted copies by the make's return, the
+//! making, in a submission of the runtime's own that the make waits for, between a save of its
+//! texels and their write-back: one pair of counted copies by the make's return, the
 //! restore pair (`OverCause::HostMemoryRestore`), no other. Three command buffers, each
 //! read exact:
 //!
@@ -24,6 +24,36 @@
 //! its making. Elsewhere, the texture is the counted copy, printed, counted there not at all, and
 //! the same reads hold. A second test runs each device in both forms and checks that the device
 //! type alone chooses.
+
+/// The copies of a restore: one region where no byte lies between two rows, as in a texture of
+/// 3840 by 2160 at four bytes a texel and its least pitch; else a region a row, 2160 of it at a
+/// wider pitch, which hold the texels' bytes and no other.
+#[test]
+fn a_restore_copies_a_tight_texture_whole_and_any_other_row_by_row() {
+    let rows = |pitch| crate::texture::RowBytes {
+        bytes: 3840 * 4,
+        pitch,
+        count: 2160,
+    };
+    let tight = rows(3840 * 4).regions(512, 0);
+    let at = |region: &ash::vk::BufferCopy| (region.src_offset, region.dst_offset, region.size);
+    assert_eq!(
+        tight.iter().map(at).collect::<Vec<_>>(),
+        [(512, 0, 33_177_600)]
+    );
+    let wide = rows(16384);
+    let regions = wide.regions(512, 0);
+    assert_eq!(regions.len(), 2160);
+    assert_eq!(at(&regions[1]), (512 + 16384, 16384, 15360));
+    assert_eq!(
+        at(&regions[2159]),
+        (512 + 2159 * 16384, 2159 * 16384, 15360)
+    );
+    assert_eq!(
+        regions.iter().map(|region| region.size).sum::<u64>(),
+        wide.len()
+    );
+}
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -159,20 +189,15 @@ mod on_device {
                 "{name}: {taken}: counted at its making"
             );
             if in_place {
-                // One save and one write-back of the bytes under the image, which hold at least
-                // its texels' rows and at most the import, counted as the restore pair by the
+                // One save and one write-back of its texels, counted as the restore pair by the
                 // make's return, and no other copy.
-                let spans = (u64::from(HEIGHT) - 1) * pitch + ROW;
                 let (count, bytes) = restore_pair(&start, &made);
                 assert_eq!(
                     (count, made.over_copies - start.over_copies),
                     (2, 2),
                     "{name}: the make's restore pair alone"
                 );
-                assert!(
-                    bytes % 2 == 0 && bytes / 2 >= spans && bytes / 2 <= len,
-                    "{name}: the pair's bytes {bytes}, of {spans} to {len} each"
-                );
+                assert_eq!(bytes, 2 * out_len, "{name}: the pair's bytes");
             }
 
             // The CPU's second bytes, after the making and before the commit.
@@ -286,6 +311,84 @@ mod on_device {
             );
             drop((queue, fill, command_buffer, texture, out, source, out_block));
             host.end(&device);
+        });
+    }
+
+    /// The restore writes the texels back and no other byte. Between its save and its write-back
+    /// the whole import is filled with a word, as a CPU that writes the pages just then leaves the
+    /// bytes between two rows and behind the last one, which are the program's and no part of the
+    /// texture (and as a move that discards what lies under the image would leave its texels).
+    /// After the make each texel holds what it held before it, and each other byte the word, for
+    /// a texture whose image's memory ends behind its last row too. Where a row may start at any
+    /// texel (an Iris Xe) no byte lies between two, and those behind the last one are held; at
+    /// lavapipe's alignment every texture here has both. On unified memory alone: elsewhere the
+    /// make restores nothing.
+    #[test]
+    fn a_restore_writes_the_texels_back_and_no_byte_beside_them() {
+        each_device(|name, _, device| {
+            if !device.has_unified_memory() {
+                crate::tests::skips::skipped(name, "restores nothing off unified memory");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            for (index, (format, texel, [width, height], offset)) in (first..).zip([
+                (PixelFormat::RGBA8Unorm, 4, [13u32, 5u32], 0),
+                (PixelFormat::RGBA8Unorm, 4, [13, 5], 1),
+                (PixelFormat::R8Unorm, 1, [131, 7], 0),
+                (PixelFormat::RGBA16Float, 8, [67, 3], 0),
+            ]) {
+                let answer = (device.minimum_linear_texture_alignment(format))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let row = u64::from(width) * texel;
+                let pitch = row.next_multiple_of(answer);
+                let at = offset * answer;
+                let what = format!("{name}: {format:?}, {width} by {height} at {at}");
+                let texels = pitch * u64::from(height);
+                let Some(host) = HostImport::sized(name, &device, at + texels) else {
+                    return;
+                };
+                let old = |at: u64| (at * 7 + 3) as u8;
+                for at in 0..host.len {
+                    // SAFETY: the test's allocation, which no command uses yet.
+                    unsafe { host.pointer.add(at as usize).write(old(at)) };
+                }
+                *crate::device::lock(&device.core().stands.written_in_a_restore) =
+                    Some((host.len, 0xeeee_eeee));
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, width, height);
+                d.usage = TextureUsage::SHADER_READ;
+                let before = device.counters().metrics();
+                let texture = (host.buffer.new_texture(&d, Some(index), at, pitch))
+                    .unwrap_or_else(|error| panic!("{what}: {error}"));
+                let copied = restore_pair(&before, &device.counters().metrics());
+                *crate::device::lock(&device.core().stands.written_in_a_restore) = None;
+                assert!(texture.copied_over().is_none(), "{what}: in place");
+                let wrong: Vec<u64> = (0..host.len)
+                    .filter(|&byte| {
+                        let texel = byte
+                            .checked_sub(at)
+                            .is_some_and(|from| from < texels && from % pitch < row);
+                        // SAFETY: the make returned once its upload completed.
+                        let held = unsafe { host.pointer.add(byte as usize).read() };
+                        held != if texel { old(byte) } else { 0xee }
+                    })
+                    .collect();
+                assert!(
+                    wrong.is_empty(),
+                    "{what}: {} bytes of {} are not what the program left, the first at {}",
+                    wrong.len(),
+                    host.len,
+                    wrong[0]
+                );
+                assert_eq!(
+                    copied,
+                    (2, 2 * row * u64::from(height)),
+                    "{what}: the texels out and back"
+                );
+                println!("host_texels: {what}: pitch {pitch}, import {}", host.len);
+                drop(texture);
+                host.end(&device);
+            }
         });
     }
 
