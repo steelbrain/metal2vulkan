@@ -31,7 +31,9 @@
 //! [meet](super::share::Node::meets) anywhere no round is made, as threads would come to the
 //! meeting in different turns; and a function they meet in, or that calls such a one, keeps its
 //! copies: the threads that answer together are those that made the same call. So does one an
-//! intrinsic's immediates come to as parameters ([`super::share::Node::binds`]).
+//! intrinsic's immediates come to as parameters ([`super::share::Node::binds`]). Nothing merges
+//! under an entry whose functions hand each other an object that holds an address
+//! ([`super::share::Node::hands`]).
 //!
 //! **Which functions.** Those whose copies cost more than the calls, callers first: a function's
 //! calls have then all come into the entry's body when they merge, and those of two callers that
@@ -89,11 +91,12 @@ pub(super) fn merge(
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<(), Error> {
-    let Some(calls) = Calls::of(&parts.funcs, &parts.types, entry, m, held)? else {
+    let Some(calls) = Calls::of(&parts.funcs, (&parts.types, &parts.consts), entry, m, held)?
+    else {
         return Ok(());
     };
     let chosen = chosen(&calls, m, held)?;
-    if chosen.is_empty() {
+    if chosen.is_empty() || calls.0.iter().any(|node| node.hands) {
         return Ok(());
     }
     let (_, without) = calls.shared(m, held)?;

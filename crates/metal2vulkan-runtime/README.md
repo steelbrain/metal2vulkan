@@ -7499,6 +7499,8 @@ other form, it is made in that form: from its own body, with one body of each fu
 cost more than its calls, a call counted as 64 instructions, and a call enters the body and returns
 from it over a stack in thread memory. A kernel with a barrier or another operation among threads
 then keeps every copy, as its threads would no longer meet in a body entered from many places.
+So does, in both forms, a kernel whose functions hand each other an object in thread memory that
+holds an address, as one does that keeps its buffers in a struct and passes that by reference.
 
 The four was measured with kernels made in both forms, over 65,536 threads in groups of 64 (524,288
 for the generated two), the two forms' answers equal. The first three are the validation crate's

@@ -630,13 +630,14 @@ pub fn specialize_dynamic(
     // or, where that is not enough, keeps those with many callers as one body each.
     if recursion.is_none() && matches!(ep.stage, Stage::Kernel { .. }) {
         scoped(m, |m, held| {
-            if share::reads_immediates(&parts.funcs, &parts.types, func, m, held)? {
+            if share::reads_immediates(&parts.funcs, (&parts.types, &parts.consts), func, m, held)?
+            {
                 read_own(&mut parts, func, &mut None, m, held)?;
             }
             merge::merge(&mut parts, &stubs, func, m, held)
         })?;
         recursion = scoped(m, |m, held| {
-            let shared = share::choose(&parts.funcs, &parts.types, func, m, held)?;
+            let shared = share::choose(&parts.funcs, (&parts.types, &parts.consts), func, m, held)?;
             shared
                 .map(|(shared, deep)| {
                     let shared = (shared.as_slice(), deep);

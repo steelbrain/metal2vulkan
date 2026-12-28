@@ -122,7 +122,8 @@ that needs an internal item is one of the crate's own tests (`src/tests/`).
   most (`air::canon::share`), where a call enters the body and its return goes back through switches
   on the call's number, over a stack of frames in thread memory for what a caller keeps
   (`air::canon::recursion`, which makes a recursion's machine too). That machine takes no kernel in
-  which threads meet. The module and fixed bounds decide, on every device alike.
+  which threads meet. A kernel whose functions hand each other an object that holds an address keeps
+  every copy (`share::Node::hands`). The module and fixed bounds decide, on every device alike.
 - **Structure, not names.** Families decide from IR types, address spaces, the metadata ABI and the
   `air.*` and `llvm.*` intrinsic contract. No branch keys on a function, type or variable name.
 - **Typed refusals.** An input the device cannot run exactly is `Error::Unsupported`, naming the

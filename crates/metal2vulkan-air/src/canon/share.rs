@@ -17,17 +17,22 @@
 //!
 //! The machine is a loop entered at many places, where threads that belong together no longer meet. So
 //! only a kernel shares, whose texture reads take no level from their neighbours, and only one
-//! without a [meeting](meets) in it: one with a barrier keeps every copy. A function an
+//! without a [meeting](meets) in it: one with a barrier keeps every copy. So does one whose functions
+//! hand each other an object that holds an address ([`Node::hands`]): inlined, the address is read
+//! back as the value it is, where the machine would leave it in memory. A function an
 //! intrinsic's immediates come to as parameters ([`Node::binds`]), as Metal's compiler leaves
 //! `atomic_fetch_add_explicit` with its memory order where it does not optimize, is copied for
 //! each call, as each copy's are the constants of its call.
 //!
 //! [`Recursion`]: super::recursion::Recursion
 
+use std::collections::BTreeSet;
+
 use crate::budget::Meter;
 use crate::error::{Error, Limit};
 use crate::intrinsics::{AirIntrinsic, LlvmIntrinsic, Sync, Template};
-use crate::ir::{Arena, ArgIdx, Callee, FuncId, Function, Idx, Inst, InstKind, TypeTable, Value};
+use crate::ir::{Arena, ArgIdx, Body, Callee, ConstTable, FuncId, Function, Idx, Inst, InstId};
+use crate::ir::{InstKind, Type, TypeTable, Value};
 
 use super::inline::{inlined_callee, takes};
 use super::merge::{BODY, KEEP};
@@ -84,6 +89,10 @@ pub(super) struct Node {
     pub calls: Vec<(usize, u64)>,
     /// An operation among threads is in its body ([`meets`]).
     pub meets: bool,
+    /// It puts an address in an object another function reads: one it is given, or one of its own
+    /// that a call or another address reaches. A block copy into an object it is given tells nothing
+    /// of the addresses among the bytes, so it is not one.
+    pub hands: bool,
     /// The parameters an intrinsic's immediates come from ([`Callee::Unbound`]), in its body or
     /// in one it calls: each call gives them as constants, which only a copy of its own can read.
     pub binds: Vec<ArgIdx>,
@@ -136,6 +145,78 @@ fn meets(kind: &InstKind) -> bool {
     }
 }
 
+/// The allocation of `body` that `v` addresses, through the address steps between.
+fn allocation(body: &Body, mut v: Value, m: &mut Meter) -> Result<Option<InstId>, Error> {
+    for _ in 0..=body.insts.len() {
+        m.tick(1)?;
+        let Value::Inst(i) = v else {
+            return Ok(None);
+        };
+        match body.insts.get(i).map(|inst| &inst.kind) {
+            Some(InstKind::Alloca { .. }) => return Ok(Some(i)),
+            Some(InstKind::Gep { base, .. }) => v = *base,
+            Some(InstKind::Cast { v: of, .. }) => v = *of,
+            _ => return Ok(None),
+        }
+    }
+    Ok(None)
+}
+
+/// Whether `f` puts an address in an object another function reads ([`Node::hands`]).
+fn hands(
+    funcs: &Arena<FuncId, Function>,
+    types: &TypeTable,
+    consts: &ConstTable,
+    f: FuncId,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<bool, Error> {
+    let f = (funcs.get(f)).ok_or_else(|| invariant("a function out of range"))?;
+    let body = (f.body.as_deref()).ok_or_else(|| invariant("a callee without a body"))?;
+    let Some(Type::Function { params, .. }) = types.get(f.ty) else {
+        return Err(invariant("a function without a function type"));
+    };
+    let address = |v: Value| {
+        let ty = body.value_ty(consts, params, v);
+        ty.is_some_and(|ty| types.holds_pointer(ty))
+    };
+    // The function's own objects that hold an address: by their type, whoever fills them, or by what
+    // is stored in them.
+    let mut own_objects: BTreeSet<InstId> = BTreeSet::new();
+    for (i, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let own = match &inst.kind {
+            InstKind::Alloca { ty, .. } if types.holds_pointer(*ty) => i,
+            InstKind::Store { val, ptr, .. } if address(*val) => match allocation(body, *ptr, m)? {
+                Some(own) => own,
+                None => return Ok(true),
+            },
+            _ => continue,
+        };
+        if own_objects.insert(own) {
+            hold(m, held, std::mem::size_of::<InstId>() * 2)?;
+        }
+    }
+    if own_objects.is_empty() {
+        return Ok(false);
+    }
+    let mut out = Vec::new();
+    for inst in body.insts.values() {
+        m.tick(1)?;
+        match &inst.kind {
+            InstKind::Gep { .. } | InstKind::Cast { .. } | InstKind::Load { .. } => {}
+            InstKind::Store { val, .. } => out.push(*val),
+            kind => kind.for_each_value(|v| out.push(v)),
+        }
+        for v in out.drain(..) {
+            if allocation(body, v, m)?.is_some_and(|own| own_objects.contains(&own)) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// How the operands `positions` of a call with `args` come to constants.
 enum Constants {
     /// They are, but for those that are parameters of the function that makes the call: these.
@@ -183,7 +264,7 @@ impl Graph {
     /// inlining then names.
     pub fn of(
         funcs: &Arena<FuncId, Function>,
-        types: &TypeTable,
+        (types, consts): (&TypeTable, &ConstTable),
         entry: FuncId,
         m: &mut Meter,
         held: &mut usize,
@@ -231,6 +312,7 @@ impl Graph {
                 own: body.insts.len() as u64,
                 calls: Vec::new(),
                 meets: false,
+                hands: hands(funcs, types, consts, f, m, held)?,
                 binds: Vec::new(),
                 shares: fixed_memory(function),
             };
@@ -315,7 +397,10 @@ impl Graph {
         let (mut total, mut saves) = self.sizes(&shared, m)?;
         // The entry's own body becomes a part of the machine.
         let shares = nodes.last().is_some_and(|entry| entry.shares);
-        if total <= Bounds::now().whole || !shares || nodes.iter().any(|node| node.meets) {
+        if total <= Bounds::now().whole
+            || !shares
+            || nodes.iter().any(|node| node.meets || node.hands)
+        {
             return Ok((shared, total));
         }
         loop {
@@ -338,7 +423,7 @@ impl Graph {
 /// constant it is.
 pub(super) fn reads_immediates(
     funcs: &Arena<FuncId, Function>,
-    types: &TypeTable,
+    types: (&TypeTable, &ConstTable),
     entry: FuncId,
     m: &mut Meter,
     held: &mut usize,
@@ -369,7 +454,7 @@ pub(super) fn reads_immediates(
 /// instructions at most.
 pub(super) fn choose(
     funcs: &Arena<FuncId, Function>,
-    types: &TypeTable,
+    types: (&TypeTable, &ConstTable),
     entry: FuncId,
     m: &mut Meter,
     held: &mut usize,

@@ -252,3 +252,87 @@ fn a_shared_function_that_may_never_return_is_kept_without_what_follows() {
     // In line, the kernel has the multiply 2^LEVELS times and more.
     assert!(counted(&e).0 < 64, "{}", counted(&e).0);
 }
+
+/// An object in the thread's memory that the kernel of [`handing`] makes.
+#[derive(Clone, Copy, PartialEq)]
+enum Object {
+    /// It holds the buffer's address, and the helper takes it.
+    Filled,
+    /// Its type holds an address, which nothing the kernel stores names, and the helper takes it.
+    Typed,
+    /// It holds the buffer's address, and the kernel alone reads it.
+    Kept,
+}
+
+/// A kernel that calls a helper of [`HELPER`] multiplies `calls` times, with the buffer and, but
+/// where it keeps it, its `object`.
+fn handing(calls: u64, object: Object) -> Entry {
+    let mut m = ModuleBuilder::new();
+    let (void, dev, i32t, i64t) = (m.void(), m.ptr(AddrSpace::Device), m.int(32), m.int(64));
+    let thread = m.ptr(AddrSpace::Thread);
+    let pair = m.struct_ty(&[dev, i32t]);
+    let zero = m.const_int(i64t, 0);
+    let (first, second) = (m.const_int(i32t, 0), m.const_int(i32t, 1));
+    let field = |f: &mut FunctionBuilder<'_>, base: Value, at: Value| {
+        let indices = [zero, at].into();
+        let inbounds = true;
+        f.push(
+            thread,
+            InstKind::Gep {
+                src_ty: pair,
+                base,
+                indices,
+                inbounds,
+            },
+        )
+    };
+    let hty = match object {
+        Object::Kept => m.fn_ty(void, &[dev]),
+        Object::Filled | Object::Typed => m.fn_ty(void, &[dev, thread]),
+    };
+    let mut h = m.define("helper", hty);
+    let mut v = match object {
+        Object::Kept => load(&mut h, i32t, arg(0)),
+        Object::Filled | Object::Typed => {
+            let number = field(&mut h, arg(1), second);
+            load(&mut h, i32t, number)
+        }
+    };
+    for _ in 0..HELPER {
+        v = h.bin(BinOp::Mul, v, v);
+    }
+    store(&mut h, v, arg(0));
+    h.ret(None);
+    let helper = h.finish();
+    let kty = m.fn_ty(void, &[dev]);
+    let mut f = m.define("k", kty);
+    let own = f.push(thread, InstKind::alloca(pair, second, None));
+    let number = field(&mut f, own, second);
+    let v = load(&mut f, i32t, arg(0));
+    store(&mut f, v, number);
+    let address = field(&mut f, own, first);
+    if object != Object::Typed {
+        store(&mut f, arg(0), address);
+    }
+    for _ in 0..calls {
+        let args = match object {
+            Object::Kept => vec![load(&mut f, dev, address)],
+            Object::Filled | Object::Typed => vec![arg(0), own],
+        };
+        call(&mut f, void, Callee::Direct(helper), &args);
+    }
+    f.ret(None);
+    let k = f.finish();
+    let module = m.finish().unwrap();
+    let abi = abi(vec![kernel(k, vec![buffer(0, 0)])], Vec::new());
+    specialize(module, &abi, &request(&[]), &mut meter()).unwrap()
+}
+
+#[test]
+fn a_kernel_that_hands_its_functions_an_object_with_an_address_keeps_every_copy() {
+    let calls = WHOLE / HELPER + 1;
+    for object in [Object::Filled, Object::Typed] {
+        assert_eq!(counted(&handing(calls, object)).0, calls * HELPER);
+    }
+    assert_eq!(counted(&handing(calls, Object::Kept)).0, HELPER);
+}
