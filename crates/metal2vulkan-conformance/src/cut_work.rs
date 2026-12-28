@@ -26,10 +26,10 @@
 use crate::case::{Answer, Case, Failure};
 use crate::device::Venues;
 use crate::known_gaps::{self, Expectation, KnownGap};
-use crate::late::{brought, process_cpu, HANGS};
 use crate::render::RenderStep;
 use crate::replay::{replay, Replayed};
 use crate::rt_side::{waited_for, RtDevice, RtSide, WAIT};
+use metal2vulkan_devtools::waits::{brought, process_cpu, HANGS};
 use metal2vulkan_runtime as rt;
 use std::cell::RefCell;
 use std::collections::BTreeMap;

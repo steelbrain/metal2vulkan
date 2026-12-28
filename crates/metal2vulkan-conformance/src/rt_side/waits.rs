@@ -5,7 +5,7 @@ use super::events::{fill, status, Raise};
 use super::{waited_for, waited_within, RtDevice, RtSide, WAIT};
 use crate::device::Venues;
 use crate::event_orders::Status;
-use crate::late::{process_cpu, HANGS};
+use metal2vulkan_devtools::waits::{process_cpu, HANGS};
 use metal2vulkan_runtime as rt;
 use std::time::{Duration, Instant};
 

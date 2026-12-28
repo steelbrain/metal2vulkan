@@ -456,7 +456,7 @@ one.
 | `cut_work` | Every case replayed with its work cut into more command buffers than it made |
 | `moved_blocks` | Every case replayed with its Shared buffers' memory moved ahead of each commit |
 | `second_process` | Every case replayed in a second process, over the first one's cache directory |
-| `late` | The translations the host held up past the translator's deadline, and the one more run their case gets; and how long a wait goes on for work the host holds up |
+| `late` | The translations the host held up past the translator's deadline, and the one more run their case gets |
 | `lost_writes` | The colour writes a driver loses now and then, and which difference passes for one |
 | `record`, `replay` | Taking Metal's answer, and comparing a run against it |
 | `report` | Verdict counts and the matrix of case against venue |

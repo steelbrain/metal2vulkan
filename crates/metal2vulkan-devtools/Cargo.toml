@@ -14,8 +14,9 @@ publish = false
 # The synthetic metallib writer's function hashes (`metallib`).
 sha2.workspace = true
 
-# The user-space instruction counters (`instructions`): perf_event_open and its ioctls.
-[target.'cfg(target_os = "linux")'.dependencies]
+# The user-space instruction counters (`instructions`): perf_event_open and its ioctls, on Linux. The
+# CPU time a wait goes by (`waits`).
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 # The scratch locks' file identity on Windows (`scratch.rs`'s `same_file`).

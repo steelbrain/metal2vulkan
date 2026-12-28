@@ -11,6 +11,7 @@ use crate::report::Report;
 use crate::stability::Stability;
 use crate::transcript::Transcript;
 use crate::verdict::Verdict;
+use metal2vulkan_devtools::waits::thread_cpu;
 
 /// The runs record mode takes a case's answer over by default, so a case whose behaviour varies
 /// records its outcomes with their frequencies rather than whichever run came last.
@@ -103,7 +104,7 @@ pub fn replay_rt_on_under(
             let gauges_before = counters.gauges();
             let mut side = crate::rt_side::RtSide::new(&device);
             // Asked again, on a side of its own, where the host held a translation of it up.
-            let (result, late) = crate::late::asked(case.name(), crate::late::thread_cpu, || {
+            let (result, late) = crate::late::asked(case.name(), thread_cpu, || {
                 side = crate::rt_side::RtSide::new(&device);
                 replay(case.as_ref(), &mut side)
             });

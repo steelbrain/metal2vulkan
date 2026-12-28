@@ -295,6 +295,7 @@ pub(crate) mod on_device {
         TextureUsage,
     };
     use ash::vk;
+    use metal2vulkan_devtools::waits::{others_cpu, threads, waited, HANGS};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex};
@@ -374,11 +375,28 @@ pub(crate) mod on_device {
         }
     }
 
+    /// Waits until `done`, for [`PATIENCE`] and as long after it as this process's other threads
+    /// still work ([`waited`]): a CPU device's work is theirs, and a loaded host holds it up.
+    #[track_caller]
     pub(crate) fn within(what: &str, mut done: impl FnMut() -> bool) {
-        let deadline = Instant::now() + PATIENCE;
-        while !done() {
-            assert!(Instant::now() < deadline, "timed out waiting for {what}");
-            thread::sleep(Duration::from_millis(1));
+        let (began, cpu) = (Instant::now(), others_cpu());
+        let came = waited((PATIENCE, HANGS), others_cpu, |silent| {
+            let deadline = Instant::now() + silent;
+            while !done() {
+                if Instant::now() >= deadline {
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
+            Some(())
+        });
+        if came.is_none() {
+            let worked = (others_cpu().zip(cpu)).map(|(now, cpu)| now.saturating_sub(cpu));
+            panic!(
+                "timed out waiting for {what}: in {:?} the other threads worked for {worked:?}; now: {}",
+                began.elapsed(),
+                threads()
+            );
         }
     }
 

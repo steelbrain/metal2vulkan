@@ -39,13 +39,13 @@ use crate::empty_command_buffers::{
     Alone, Behind, EmptyCommandBuffers, ARRIVAL, EMPTY, FILL, FILL_BYTES,
 };
 use crate::event_orders::Status;
-use crate::late::{brought, process_cpu, HANGS};
 use crate::render::StepResource;
 use crate::residency::Residency;
 use crate::transcript::{Negative, Value};
 use ash::vk;
 use metal2vulkan::device::{ApiVersion, DeviceDescription, VkFeature};
 use metal2vulkan::metal::PixelFormat;
+use metal2vulkan_devtools::waits::{brought, process_cpu, HANGS};
 use metal2vulkan_runtime as rt;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
