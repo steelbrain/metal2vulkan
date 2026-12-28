@@ -1,23 +1,30 @@
-//! `lanes-of-packed-vectors-in-an-imageblock`: every thread writes lanes the run picks of packed
-//! vectors of 8- and 16-bit numbers in its cell of an imageblock, and behind a barrier reads its
-//! neighbour's.
+//! What a kernel does with the cells of its explicit imageblock.
+//!
+//! - `lanes-of-packed-vectors-in-an-imageblock`: every thread writes lanes the run picks of packed
+//!   vectors of 8- and 16-bit numbers in its cell of an imageblock, and behind a barrier reads its
+//!   neighbour's.
+//! - `cells-beside-a-null-threadgroup-pointer`: every thread writes its cell and reads its
+//!   neighbour's in a kernel that also has a pointer into threadgroup memory the run may leave null;
+//!   from the compiler with its optimizations and without.
 //!
 //! # Why this family is safe
 //!
-//! One threadgroup of 8 by 8 threads, whose imageblock has a cell for each. Every lane is taken
-//! modulo the vector's length, and each word a thread writes and each value it reads lies in its
-//! buffer.
+//! One threadgroup of 8 by 8 or 16 by 8 threads, whose imageblock has a cell for each. Every lane
+//! is taken modulo the vector's length, every cell named lies in the imageblock, nothing is read or
+//! written through null, each thread writes its own word of the threadgroup's memory alone, and
+//! each word a thread writes and each value it reads lies in its buffer.
 
 use crate::compute_pass::ComputeStep;
 use crate::scene::{Bench, Scene};
 use crate::transcript::Element;
 
 /// Every case of the family.
-pub fn all() -> [Scene; 1] {
-    [Scene::new(
-        "lanes-of-packed-vectors-in-an-imageblock",
-        lanes,
-    )]
+pub fn all() -> [Scene; 2] {
+    [
+        Scene::new("lanes-of-packed-vectors-in-an-imageblock", lanes),
+        // Row: none, core Metal
+        Scene::new("cells-beside-a-null-threadgroup-pointer", beside_null),
+    ]
 }
 
 const SIDE: u32 = 8;
@@ -55,4 +62,65 @@ fn lanes(b: &mut Bench<'_>) {
         b.shows("words", words, Element::U32, WORDS);
         Ok(())
     });
+}
+
+fn beside_null(b: &mut Bench<'_>) {
+    for (fixture, form) in [
+        ("shader_programs/imageblock_beside_null", ""),
+        (
+            "shader_programs/imageblock_beside_null_o0",
+            "-without-optimization",
+        ),
+    ] {
+        // Every word of the threadgroup's memory is written and read: 256 bytes of it, 512, and
+        // 512 of the kernel's own.
+        for (entry, row, width, passed) in [
+            ("ib_beside_null", "neighbours", SIDE, true),
+            ("ib_beside_null", "neighbours-of-512-bytes", 2 * SIDE, true),
+            (
+                "ib_beside_null_own",
+                "neighbours-of-its-own",
+                2 * SIDE,
+                false,
+            ),
+        ] {
+            b.row(&format!("{row}{form}"), |b| {
+                let threads = width * SIDE;
+                let length = (threads * 4 * 4) as usize;
+                let out = b.zeroed(length)?;
+                // Odd where the thread has a pointer, and the thread's own index in some.
+                let picks: Vec<u32> = (0..threads).map(|n| (n * 5 + 4) % 16).collect();
+                let picks = b.words(&picks)?;
+                let pipeline = b.kernel(fixture, entry)?;
+                let buffer = |buffer, index| ComputeStep::Buffer {
+                    buffer,
+                    offset: 0,
+                    index,
+                };
+                let mut steps = vec![
+                    ComputeStep::Pipeline(pipeline),
+                    buffer(out, 0),
+                    buffer(picks, 1),
+                    ComputeStep::ImageblockSize {
+                        width,
+                        height: SIDE,
+                    },
+                ];
+                if passed {
+                    steps.push(ComputeStep::ThreadgroupMemory {
+                        length: 4 * threads,
+                        index: 0,
+                    });
+                }
+                steps.push(ComputeStep::DispatchThreads {
+                    grid: [width, SIDE, 1],
+                    threads: [width, SIDE, 1],
+                });
+                b.compute(&steps)?;
+                let words = b.read(out, length)?;
+                b.shows("words", words, Element::U32, 4);
+                Ok(())
+            });
+        }
+    }
 }

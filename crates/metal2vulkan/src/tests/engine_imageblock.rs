@@ -1171,3 +1171,74 @@ fn an_integer_slice_saturates_to_its_channels() {
     }
     assert!(ran > 0, "no profile writes an integer slice: {refused:#?}");
 }
+
+/// What thread `i` of a cell-pointer kernel is given: its own index in some, whose lowest bit is
+/// set.
+fn pick_of(i: u32) -> u32 {
+    (i * 5 + 4) % 16
+}
+
+/// `entry` of the owned cell-pointer fixture, with and without the compiler's optimizations, on
+/// every profile that takes it, over one threadgroup of `grid` threads, each with a cell: each
+/// thread's four words are `want` of its index and its pick.
+fn cell_pointers(
+    entry: &str,
+    grid: [u32; 2],
+    threadgroup: &[(u32, u64)],
+    want: impl Fn(u32, u32) -> [u32; 4],
+) {
+    let n = grid[0] * grid[1];
+    let picks: Vec<u32> = (0..n).map(pick_of).collect();
+    let mut ran = 0;
+    for fixture in ["imageblock_beside_null", "imageblock_beside_null_o0"] {
+        let bc = assemble(engine_dir().join(format!("../shader_programs/{fixture}.ll")));
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let Some((plan, m)) = module(&bc, entry, &stem, &p) else {
+                continue;
+            };
+            let d = Dispatch {
+                local: grid,
+                block: grid,
+                buffers: &[
+                    vec![0; (n * 16) as usize],
+                    picks.iter().flat_map(|p| p.to_le_bytes()).collect(),
+                ],
+                threadgroup,
+            };
+            let (bufs, _) = run(&plan, &m, &d, &[]);
+            let out = le_words(&bufs[0]);
+            for i in 0..n {
+                let at = 4 * i as usize;
+                let want = want(i, picks[i as usize]);
+                assert_eq!(out[at..at + 4], want, "{entry} {fixture} {stem} thread {i}");
+            }
+            ran += 1;
+        }
+    }
+    assert!(ran > 0);
+}
+
+/// A cell's pointer lies above null's 0 as every pointer into threadgroup memory does where one of
+/// them may be null, so an access through it reaches its cell, and no other word of the
+/// threadgroup's memory, beside a threadgroup pointer that may be null: with memory the encoder
+/// sizes, and with the kernel's own.
+#[test]
+fn a_cell_is_reached_beside_a_threadgroup_pointer_that_may_be_null() {
+    let odd = |i: u32| pick_of(i) & 1 == 1;
+    for (entry, grid, threadgroup) in [
+        ("ib_beside_null", [8, 2], &[(0, 64)][..]),
+        ("ib_beside_null_own", [16, 8], &[]),
+    ] {
+        cell_pointers(entry, grid, threadgroup, |i, pick| {
+            let next = i ^ 1;
+            let (x, y) = (next % grid[0], next / grid[0]);
+            let shared = if odd(next) { 2000 + next } else { 5 };
+            let own = match odd(i) {
+                true if i == pick => 20000,
+                true => 0,
+                false => 10000,
+            };
+            [7 * next + 3, 1000 + next, y | (x << 16), shared + own]
+        });
+    }
+}

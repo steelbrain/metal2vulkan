@@ -50,7 +50,7 @@ use super::local::{self, LocalAccess, LocalPtr};
 /// An imageblock intrinsic.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImageblockStrategy {
-    /// `air.imageblock_data(coord, 0, 0)`: the arena offset of cell `coord`.
+    /// `air.imageblock_data(coord, 0, 0)`: the arena pointer of cell `coord`.
     Cell { coord: ValueId, cell_bytes: u32 },
     /// `air.get_imageblock_width` (`height: false`) or `_height`: the specialized extent.
     Extent { height: bool },
@@ -66,8 +66,8 @@ impl ImageblockStrategy {
 
     pub fn words(&self) -> u32 {
         match self {
-            // Two extracts, a multiply-add, the scale, and the region's offset.
-            ImageblockStrategy::Cell { .. } => 40,
+            // Two extracts, a multiply-add, the scale, the region's offset and null's bias.
+            ImageblockStrategy::Cell { .. } => 44,
             ImageblockStrategy::Extent { .. } => 4,
         }
     }
@@ -267,7 +267,8 @@ pub fn emit(
             let c = cx.operand(fb, *coord)?;
             let x = fb.composite_extract(c, &[0])?;
             let y = fb.composite_extract(c, &[1])?;
-            cell_offset(cx, fb, x, y, *cell_bytes)?
+            let at = cell_offset(cx, fb, x, y, *cell_bytes)?;
+            local::threadgroup_value(cx, fb, at)?
         }
         ImageblockStrategy::Extent { height } => {
             let (w, h) = extent(fb)?;

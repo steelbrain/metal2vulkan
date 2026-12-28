@@ -1281,23 +1281,27 @@ pub fn param_value(
     match (off, &b.role) {
         (Some(c), ParamRole::Threadgroup(_)) => {
             let at = fb.module().const_value(c)?;
-            match cx
-                .plan
-                .families
-                .access
-                .local
-                .tg
-                .as_ref()
-                .map_or(0, |t| t.bias)
-            {
-                0 => Ok(at),
-                bias => {
-                    let bias = fb.u32_value(bias)?;
-                    fb.binary(BinOp::IAdd, at, bias)
-                }
-            }
+            threadgroup_value(cx, fb, at)
         }
         _ => Err(cx.fail(format!("parameter {} has no threadgroup region", b.param))),
+    }
+}
+
+/// The value of a pointer at byte offset `at` of the threadgroup arena: above it where some pointer
+/// into the arena may be null (`memory::plan::ArenaLayout::null_below`). Every place that makes an
+/// address of the arena goes through here, or adds the plan's bias (`memory::plan::ArenaLayout::bias`)
+/// to one it knows at translation time; an access takes it off again in [`arena_offset`].
+pub(super) fn threadgroup_value(
+    cx: &EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    at: SValue,
+) -> BResult<SValue> {
+    match (cx.plan.families.access.local.tg.as_ref()).map_or(0, |t| t.bias) {
+        0 => Ok(at),
+        bias => {
+            let bias = fb.u32_value(bias)?;
+            fb.binary(BinOp::IAdd, at, bias)
+        }
     }
 }
 
