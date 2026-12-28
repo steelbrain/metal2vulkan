@@ -79,6 +79,12 @@ fn written_by_the_host(piece: &RenderWork) -> bool {
     )
 }
 
+/// Whether the host writes behind something `work` encodes: the pieces a list is cut into then wait
+/// for the case's own commit, as the whole list does. What it writes ahead of everything holds none.
+fn written_behind(work: &[RenderWork]) -> bool {
+    (work.iter().skip_while(|piece| written_by_the_host(piece))).any(written_by_the_host)
+}
+
 /// What the encoding of a case's command buffer came to.
 struct Encoded {
     /// Why each piece of the work was refused, where one was.
@@ -590,7 +596,7 @@ impl RtSide<'_> {
     pub(super) fn run_render(&mut self, work: &[RenderWork]) -> Answer<PassOutcome> {
         let queue = self.queue()?.clone();
         let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
-        self.pieces_wait(work.iter().any(written_by_the_host));
+        self.pieces_wait(written_behind(work));
         let encoded = self.encode_list(&queue, &mut command_buffer, work, None);
         {
             self.ahead_of_the_commits()?;
@@ -618,7 +624,7 @@ impl RtSide<'_> {
             let queue = queue?;
             let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
             self.pieces_wait(match commits {
-                CommitsAt::AsEncoded => work.iter().any(written_by_the_host),
+                CommitsAt::AsEncoded => written_behind(work),
                 CommitsAt::AfterTheLast => {
                     (queued.iter()).any(|queued| queued.work.iter().any(written_by_the_host))
                 }
