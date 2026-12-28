@@ -1417,6 +1417,13 @@ impl Device {
     /// allocations fail too: a device-local one after either refusal, and a host-cached one after
     /// the refusal in the host-cached type.
     ///
+    /// Under Linux's amdgpu kernel driver before Linux 7.3.10 (6.18 among them, 6.12 and 6.6 not),
+    /// the free of such an import can fault the kernel and stop the whole machine, where the kernel
+    /// moves one of its pages meanwhile. Vulkan does not report the kernel's version, so this call
+    /// neither refuses nor warns: a consumer there keeps the memory in a memfd and hands a dma-buf of
+    /// its pages to `Device::import_dma_buf` (Unix) instead. The runtime's README has the kernels, in
+    /// its known gaps of memory blocks.
+    ///
     /// The block lives, and `release` runs, as for `Device::import_dma_buf` (Unix): `release`,
     /// Metal's deallocator, runs once the memory is freed, and from then the pages are the
     /// consumer's alone. The memory is freed only once a submission begun after the import was

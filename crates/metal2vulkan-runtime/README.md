@@ -1120,7 +1120,9 @@ consumer's.
   udmabuf is refused with `VK_ERROR_OUT_OF_DEVICE_MEMORY` in each type its query offers, and the
   process's later allocations fail too: a device-local one after either refusal, and a host-cached
   one after the refusal in the host-cached type. Its memory is freed, and `release` runs, only once
-  a submission begun after the import was made has completed (Settled imports, below).
+  a submission begun after the import was made has completed (Settled imports, below). Under
+  Linux's amdgpu before 7.3.10 that free can stop the whole machine, so there a consumer hands over
+  a dma-buf of a memfd's pages instead (Known gaps of memory blocks).
 - `Device::import_dma_buf((fd, bytes), length, release)` (unix) imports `bytes` of a dma-buf as a
   block of `length` bytes (Padding, below)
   (`VK_EXT_external_memory_dma_buf`) only on a device whose Shared memory type is host-coherent,
@@ -2147,6 +2149,20 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   pages under that wider condition; whether GFX12 misreads such a plane is not measured. A card's
   measurement of either revisits the row, and only a narrower condition on the plane's structure may
   narrow it, never a key on the GPU's generation.
+- Under Linux's amdgpu kernel driver without its commit 2d5be782e120 ("drm/amdgpu: unlink userptr
+  bo_vas under the notifier_lock"), the free of a host-memory import (`Device::import_host_memory`)
+  can fault the kernel, after which every program that uses the GPU hangs until a reboot. The fault
+  needs a change of the import's pages in the process's page tables while the free runs, and the
+  kernel makes such changes by itself: seen once as it compacted memory, on Linux 7.3.8 with an
+  RX 7900 XTX. So no order of the runtime's or the consumer's calls, and no later or rarer free,
+  avoids it. As read in the kernel's sources, Linux 7.4 and 7.3.10 hold the commit; 7.3 to 7.3.9,
+  7.2, 7.1, 7.0.14 and 6.18 up to 6.18.71 have the fault and not the commit; 6.12 and 6.6 have no such
+  fault. The runtime cannot tell them apart, as Vulkan reports Mesa's version and not the kernel's,
+  so `import_host_memory` neither refuses nor warns there. A consumer on such a kernel keeps the
+  memory in a memfd and hands over a dma-buf of its pages, from `/dev/udmabuf`
+  (`Device::import_dma_buf`, `Device::import_dma_bufs`): the kernel holds those pages in place while
+  the dma-buf lives. RADV imports nothing but private anonymous memory by its address, for which
+  udmabuf makes no dma-buf.
 - On the Iris Xe of RPL-P (ANV, Mesa 26.2.6, the i915 kernel driver) a udmabuf's query offers types
   0 to 6, the first device-local only, and the buffer lists 0 to 2, all of one heap: the dma-buf
   rule takes type 1, device-local, host-visible and host-coherent. There the GPU read 65,536 bytes
