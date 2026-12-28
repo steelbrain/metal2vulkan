@@ -60,6 +60,7 @@ fn the_functions_drawn_by_lot_are_as_drawn() {
     python(&["scripts/drawn-programs/simd_flow.py", "--check"]);
     python(&["scripts/drawn-programs/sampled_textures.py", "--check"]);
     python(&["scripts/drawn-programs/specialized_functions.py", "--check"]);
+    python(&["scripts/drawn-programs/linked_functions.py", "--check"]);
     python(&["scripts/drawn-programs/written_textures.py", "--check"]);
     python(&["scripts/drawn-programs/stage_links.py", "--check"]);
     python(&["scripts/drawn-programs/patch_points.py", "--check"]);
