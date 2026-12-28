@@ -2774,7 +2774,12 @@ pub enum AttachmentReadCause {
     StoredPlane,
     /// The depth or the stencil of the pass's attachment, read by a draw whose own depth and
     /// stencil state writes it. A draw that does not write it reads it on every device, from any
-    /// function. Metal's counterpart is a depth or stencil render target bound as a texture under a
+    /// function. One that writes it samples the texture's other levels and slices all the same
+    /// where Metal leaves the attached ones undefined to it: the pass's load wrote them whole
+    /// (`Clear` or `DontCare`) and no memory barrier came in the pass. Elsewhere a program binds a
+    /// texture view of the levels and slices the function reads, without the attached ones
+    /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view)), which reads them in every
+    /// pass. Metal's counterpart is a depth or stencil render target bound as a texture under a
     /// state that writes it, where Metal orders no read of a texel against the draw's writes of it.
     DepthStencil,
     /// A colour attachment's image that takes neither the attachment feedback usage nor a shadow:

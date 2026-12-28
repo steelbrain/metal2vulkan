@@ -878,7 +878,14 @@ impl ShadowView {
                 natural: plan.natural.into(),
                 placed: PlacedView::default(),
             });
-        (image.shadowing.is_some() || fetch.is_some()).then(|| ShadowView {
+        // A depth or stencil image is read beside the level its pass writes from the image itself,
+        // in the general layout, which its own element names where that is its home.
+        let beside = plan.aspects != vk::ImageAspectFlags::COLOR
+            && image.home != vk::ImageLayout::GENERAL
+            && (image.usage).contains(
+                vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
+            );
+        (image.shadowing.is_some() || fetch.is_some() || beside).then(|| ShadowView {
             view_type,
             components,
             range: range(aspect),
@@ -11973,7 +11980,8 @@ pub(crate) trait TextureObject {
     }
 
     /// The element of set 1 through which a draw samples its image in the general layout, beside
-    /// the level and layers its pass renders, on a device that reads attachments through shadows:
+    /// the level and layers its pass renders (a colour's on a device that reads attachments through
+    /// shadows, a depth's or a stencil's on every device):
     /// its own where the image's home is the general layout, else one of the fetch tail, taken at
     /// the first ask and kept for the texture's life. `None` where the texture has no view for
     /// attachment reads, its own element is not that view, or the tail is absent or full.
@@ -11981,14 +11989,14 @@ pub(crate) trait TextureObject {
     /// Err: [`Error::Vulkan`] where the view cannot be made.
     fn element_beside(&self) -> Result<Option<u32>, Error> {
         let (object, general) = (self.object(), vk::ImageLayout::GENERAL);
-        let Some(at) = &object.shadow else {
-            return Ok(None);
-        };
         let (core, image) = (&object.core, object.imaged());
         if image.home == general {
             let own = self.has_sampled_element() && self.read_elsewhere().is_none();
             return Ok(own.then(|| self.gpu_resource_id().index));
         }
+        let Some(at) = &object.shadow else {
+            return Ok(None);
+        };
         if core.arrays.fetch_elements == 0 || !image.usage.contains(vk::ImageUsageFlags::SAMPLED) {
             return Ok(None);
         }

@@ -119,6 +119,7 @@ pub mod depth_hand_overs;
 pub mod depth_layers;
 pub mod depth_past_range;
 pub mod depth_past_unit;
+pub mod depth_pyramids;
 pub mod depth_qualifiers;
 pub mod depth_resolve_pairs;
 pub mod depth_stencil_copies;
@@ -853,6 +854,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([fetch_commands::FetchCommands]),
         boxed([color_chains::ColorChains]),
         boxed([pyramid_steps::PyramidSteps]),
+        depth_pyramids::all(),
         boxed(srgb_fetch::all()),
         boxed(shader_handles::all()),
         boxed(shader_words::all()),

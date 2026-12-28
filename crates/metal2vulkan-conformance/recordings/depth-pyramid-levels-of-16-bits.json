@@ -1,0 +1,1007 @@
+{
+  "format": 1,
+  "case": "depth-pyramid-levels-of-16-bits",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/depth_pyramids.ll",
+      "entry": "depth_pyramid_whole+depth_pyramid_fill+depth_pyramid_step+depth_pyramid_pair+depth_pyramid_mark",
+      "source_sha256": "41cbf8afb7d3829fec904f4378e2d090a36ad2108035b42f0af29c3f15d9f36b"
+    },
+    {
+      "fixture": "forms/depth_pyramids.air.ll",
+      "entry": "depth_pyramid_whole+depth_pyramid_fill+depth_pyramid_step+depth_pyramid_pair+depth_pyramid_mark",
+      "source_sha256": "6f77f8b61c49539a80b1e6a7d200ff6ce7afaa8440e5d3cd433bb82644931004"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41cbf8afb7d3829fec904f4378e2d090a36ad2108035b42f0af29c3f15d9f36b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f77f8b61c49539a80b1e6a7d200ff6ce7afaa8440e5d3cd433bb82644931004"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pyramid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98569356f69c0c6fec68f61d62e246888dc39fb46451b29787a5c3d9370f8ff3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "view:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b49dfb9a1d95a7616ac8ec21dfabf789fb28d700a5de9d840c4b335d8a0b60e3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "view:2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "955dabb7dbda9acaea2da60da16580d192050dae398be05bb498cfeee2242169"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:depth_pyramid_fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd2e42f92c30481d01821c53435e96a33fcc83baee13b08758516434056ed3a7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:depth_pyramid_step",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f694c361eafa17a8a7b9fcd38118f4c99b7be6ffbd2fb5dae2fcff36adf0676e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:depth_pyramid_pair",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e5dc8dfef086ed166b73590a0459c1bd1e5f38a13407b042326fceedf9c69224"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:depth_pyramid_mark",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6a68629931057c74ef99e75bfa6b7cc5246d2d4371a599fcf9a2f0a48c65c693"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "221706a4381578ffa40f245ae668303aaa43f4c0ba5abc4ed0943f51de6ce425"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:down-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d72372137cbb960837771182cef4bae91c279e1a06be256eb62275b302f8075d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:down-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "239c578498ebc0f7e35a9529c46b3187c1126b51b17750451134c17e5f023a60"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:down-3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a6bd6bfd53c9e064f2439fc1141eca474421ae0973958fa621892ac902ed6eb1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:up-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "765fd631e7f8105f0fdd701c19a84bbfadf147b9e03004682f68c1c92f5e3db7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:up-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7f7f6e3cf4dc85b5627e64704bbfae1952cc634543887137a6fb74dd2ab7bd52"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:up-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "347a2d278073881b260e9a5135e347f1264539a90b7c605abbb6eeca69d5677a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:both-sides",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d3e3e8ad505a158986166f592f6dee1a0013f1268266608a75cbdd3a9d6167bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:with-a-view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b1ca2417eb6fa087a67fd1c835032c61dd9b2d6d9c3505749025503f23befe83"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:loaded-beside-views",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8dd2123e70927bf79ca12d0e7102b82e30c56fb476a53901f1c58386fa7bb6f4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth_pyramid_fill",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth_pyramid_step",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth_pyramid_pair",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth_pyramid_mark",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state/writes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state/marks",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pyramid",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "view/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "view/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/fill/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/down-1/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/down-2/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/down-3/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-2/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-1/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-0/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/both-sides/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/with-a-view/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/loaded-beside-views/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/fill/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/down-1/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/down-2/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/down-3/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/up-2/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/up-1/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/up-0/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/both-sides/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/with-a-view/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/loaded-beside-views/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texels",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "fill/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 32,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "down-1/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "n+1/bl/vP3Af8f9x3/K/c5/0f3Vf9j93H/j/eN/5v3r/7d9uv++fcH/xX3I/8x90//Tfdb/2n3d/+F95P/ofe1/uP28f8P9w3/G/cp/zf3Rf9T92H/f/d9/4v3mf+n97v+6fb3/wX3E/8h9z//PfdL/1n3Z/9194P/kfev/633sf7/9v3/C/cZ/yf3Nf9D91H/b/dt/3v3if+X96X/s/fH/vX3A/8R9y//Lfc7/0n3V/9l93P/gfef/533q/+5983++/cJ/xf3Jf8z90H/X/dd/2v3ef+H95X/o/ex/8/3w/8B9x//Hfcr/zn3R/9V92P/cfeP/433m/+p97f/xffZ/wf3Ff8j9zH/T/dN/1v3af9394X/k/eh/7/3vf/L99//Dfcb/yn3N/9F91P/Yfd//333i/+Z96f/tffD/9H35f8T9yH/P/c9/0v3Wf9n93X/g/eR/6/3rf+798n/1/fr/xn3J/8190P/Ufdv/233e/+J95f/pfez/8H33//d9+H/L/ct/zv3Sf9X92X/c/eB/5/3nf+r97n/x/fV/+P39/8l9zP/Qfdf/133a/9594f/lfej/7H3z//N99v/6ff9/yv3Of9H91X/Y/dx/4/3jf+b96n/t/fF/9P34f//9/P/MfdP/033W/9p93f/hfeT/6H3v/+998v/2ffn//X4A="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 32,
+                            "rows": 16,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "down-2/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "lueWA5YfljuWV5Zzlo+Wq5bzlg+WK5ZHlmOWf5ablreW/5YbljeWU5ZvlouWp5bDlguWJ5ZDll+We5aXlrOWz5YXljOWT5ZrloeWo5a/ltuWI5Y/lluWd5aTlq+Wy5bnli+WS5ZnloOWn5a7lteW85Y7lleWc5aPlquWx5bjlv8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "down-3/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "xyHHocchx6HHocchx6HHIcchx6HHIcehx6HHIcehxyE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  4,
+                                  4,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 8,
+                            "rows": 4,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "up-2/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "Oh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh06HTodOh0="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "up-1/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "adRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadRp1GnUadQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 32,
+                            "rows": 16,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "up-0/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "WEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEdYR1hHWEc="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 32,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "both-sides/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "vUe9R71HvUeeHZ4dnh2eHb1HvUe9R71Hnh2eHZ4dnh29R71HvUe9R54dnh2eHZ4dvUe9R71HvUeeHZ4dnh2eHb1HvUe9R71Hnh2eHZ4dnh29R71HvUe9R54dnh2eHZ4d//////////////////////////////////////////8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "with-a-view/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "wh/CH8Ifwh/CH8Ifwh/CH2WhZaFloWWhZaFloWWhZaHCH8Ifwh/CH8Ifwh/CH8IfZaFloWWhZaFloWWhZaFlocIfwh/CH8Ifwh/CH8Ifwh9loWWhZaFloWWhZaFloWWhwh/CH8Ifwh/CH8Ifwh/CH2WhZaFloWWhZaFloWWhZaHCH8Ifwh/CH8Ifwh/CH8IfZaFloWWhZaFloWWhZaFlocIfwh/CH8Ifwh/CH8Ifwh9loWWhZaFloWWhZaFloWWhwh/CH8Ifwh/CH8Ifwh/CH2WhZaFloWWhZaFloWWhZaHCH8Ifwh/CH8Ifwh/CH8IfZaFloWWhZaFloWWhZaFlocIfwh/CH8Ifwh/CH8Ifwh9loWWhZaFloWWhZaFloWWhwh/CH8Ifwh/CH8Ifwh/CH2WhZaFloWWhZaFloWWhZaHCH8Ifwh/CH8Ifwh/CH8IfZaFloWWhZaFloWWhZaFlocIfwh/CH8Ifwh/CH8Ifwh9loWWhZaFloWWhZaFloWWhiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEiISIhIiEg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 32,
+                            "rows": 16,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "loaded-beside-views/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "r3avdq92r3avdq92r3avdmWhZaFloWWhZaFloWWhZaGvdq92r3avdq92r3avdq92ZaFloWWhZaFloWWhZaFloa92r3avdq92r3avdq92r3ZloWWhZaFloWWhZaFloWWhr3avdq92r3avdq92r3avdmWhZaFloWWhZaFloWWhZaGvdq92r3avdq92r3avdq92ZaFloWWhZaFloWWhZaFloa92r3avdq92r3avdq92r3ZloWWhZaFloWWhZaFloWWhr3avdq92r3avdq92r3avdmWhZaFloWWhZaFloWWhZaGvdq92r3avdq92r3avdq92ZaFloWWhZaFloWWhZaFloa92r3avdq92r3avdq92r3agHaAdoB2gHaAdoB2gHaAdr3avdq92r3avdq92r3avdqAdoB2gHaAdoB2gHaAdoB2vdq92r3avdq92r3avdq92oB2gHaAdoB2gHaAdoB2gHa92r3avdq92r3avdq92r3agHaAdoB2gHaAdoB2gHaAdr3avdq92r3avdq92r3avdqAdoB2gHaAdoB2gHaAdoB2vdq92r3avdq92r3avdq92oB2gHaAdoB2gHaAdoB2gHa92r3avdq92r3avdq92r3agHaAdoB2gHaAdoB2gHaAdr3avdq92r3avdq92r3avdqAdoB2gHaAdoB2gHaAdoB0="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 32,
+                            "rows": 16,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "Fragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is currently being written to in this render pass. This may be a conflict.\nFragment Function(depth_pyramid_pair): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled."
+        }
+      }
+    }
+  ]
+}

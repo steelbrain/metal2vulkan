@@ -164,6 +164,7 @@ impl RenderCommandEncoder {
             depth_bias,
             declared,
             object_lengths,
+            undefined,
             // Every other field is named, with no `..`: the runtime does not compile with a new one
             // until it is said here whether the next piece takes it. The encoder's making gives
             // these: its command buffer and pass, whose attachments it loads, the visibility
@@ -260,6 +261,7 @@ impl RenderCommandEncoder {
         // the piece is ordered before it, so it reads nothing one of them wrote unordered.
         building.unordered().read_any();
         self.memoryless = *memoryless;
+        self.undefined = *undefined;
         self.samples_away = *samples_away;
         self.factors = (factors.as_ref()).map(|(buffer, offset)| {
             // SAFETY: as above.

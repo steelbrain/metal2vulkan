@@ -1,0 +1,1257 @@
+{
+  "format": 1,
+  "case": "depth-pyramid-levels-beside-a-stencil",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/depth_pyramids.ll",
+      "entry": "depth_pyramid_whole+depth_pyramid_fill+depth_pyramid_step+depth_pyramid_pair+depth_pyramid_mark",
+      "source_sha256": "41cbf8afb7d3829fec904f4378e2d090a36ad2108035b42f0af29c3f15d9f36b"
+    },
+    {
+      "fixture": "forms/depth_pyramids.air.ll",
+      "entry": "depth_pyramid_whole+depth_pyramid_fill+depth_pyramid_step+depth_pyramid_pair+depth_pyramid_mark",
+      "source_sha256": "6f77f8b61c49539a80b1e6a7d200ff6ce7afaa8440e5d3cd433bb82644931004"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41cbf8afb7d3829fec904f4378e2d090a36ad2108035b42f0af29c3f15d9f36b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f77f8b61c49539a80b1e6a7d200ff6ce7afaa8440e5d3cd433bb82644931004"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pyramid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5941a9688aeb1ced79e1abc6ff5c614aebdeaca63de942de19d6b8446cf29732"
+                        }
+                      }
+                    },
+                    {
+                      "name": "view:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b49dfb9a1d95a7616ac8ec21dfabf789fb28d700a5de9d840c4b335d8a0b60e3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "view:2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "955dabb7dbda9acaea2da60da16580d192050dae398be05bb498cfeee2242169"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:depth_pyramid_fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6bf978e30b85b99eb8c7c545e462af60c3f1402d12756e4995b06603cf485e5e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:depth_pyramid_step",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7cbec8e4352949d42b354efca8d849e50f521753967ede88599be49a916a06e5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:depth_pyramid_pair",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b5a458a27bb0ee5fc09957f4cc272d486a200e280a3e73c3a7e39e62acd8f95b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:depth_pyramid_mark",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b11539b9e1d3f76d3a942bddd3f608e1dd361e4b101de76f7a6c3f550484588d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7ef39a9e319d11b5a666f6d75017173af6d611120d85bf16e2618645b81c508d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:down-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49eed3ce5edb139e7232e855e338173526ccf455229378202f474c2734feda5d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:down-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d456bbece59119a47dbbe41b17d60a16d62cdadf82a675d7b1ea4a4718a20f1d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:down-3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec0ace7cb5be7028e7403d35b0ec87c2383473254054e136fa53fbd4ae18604c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:up-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f574b9c1287d749331e041abb50f027e7fa4243612318caf34c3b42a8deb71c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:up-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4e93c048b7b110965a807c54df6ee34d74f13fd95dbc29b0b9b259a365178c59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:up-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a1ab105d8d17575c83fd9b26d9c3dcf0d6953f551fbfe394c648411bbd2d4653"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:both-sides",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1cfaaa409b88d274556f09726d2c012cf6da35b47b9682700acdda6416cac8f9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:with-a-view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dba83d00d9bdb74875a6ed7387ea131da77720b08561426ea566ff9e6ea02d39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:loaded-beside-views",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a1d0a5ffb296e70ffb77e49c956cb6d14414c05391fa7ac6d6735ff2072fddb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:marked",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "14b93816305c2212412810e3c97d236e67f1f7c6b4a64f7042b25b182afd4d37"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth_pyramid_fill",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth_pyramid_step",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth_pyramid_pair",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth_pyramid_mark",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state/writes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state/marks",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pyramid",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "view/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "view/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/fill/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/fill/stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/down-1/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/down-2/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/down-3/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-2/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-1/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-0/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-0/stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/both-sides/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/with-a-view/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/loaded-beside-views/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/marked/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/marked/stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/fill/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/fill/stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/down-1/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/down-2/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/down-3/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/up-2/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/up-1/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/up-0/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/up-0/stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/both-sides/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/with-a-view/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/loaded-beside-views/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/marked/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/marked/stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texels",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "fill/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fill/stencil",
+                      "observed": {
+                        "value": {
+                          "bytes": "TU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "stencil",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 32,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "down-1/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AJ9tPwD+3D4AX28/AH7gPgAfcT8A/uM+AN9yPwB+5z4An3Q/AP7qPgBfdj8Afu4+AB94PwD+8T4A33k/AH71PgD/bT8Avt0+AL9vPwA+4T4Af3E/AL7kPgA/cz8APug+AP90PwC+6z4Av3Y/AD7vPgB/eD8AvvI+AD96PwA+9j4AX24/AH7ePgAfcD8A/uE+AN9xPwB+5T4An3M/AP7oPgBfdT8Afuw+AB93PwD+7z4A33g/AH7zPgCfej8A/vY+AL9uPwA+3z4Af3A/AL7iPgA/cj8APuY+AP9zPwC+6T4Av3U/AD7tPgB/dz8AvvA+AD95PwA+9D4A/3o/AL73PgAfbz8A/t8+AN9wPwB+4z4An3I/AP7mPgBfdD8Afuo+AB92PwD+7T4A33c/AH7xPgCfeT8A/vQ+AF97PwB++D4Af28/AL7gPgA/cT8APuQ+AP9yPwC+5z4Av3Q/AD7rPgB/dj8Avu4+AD94PwA+8j4A/3k/AL71PgC/ez8APvk+AN9vPwB+4T4An3E/AP7kPgBfcz8Afug+AB91PwD+6z4A33Y/AH7vPgCfeD8A/vI+AF96PwB+9j4AH3w/AP75PgA/cD8APuI+AP9xPwC+5T4Av3M/AD7pPgB/dT8Avuw+AD93PwA+8D4A/3g/AL7zPgC/ej8APvc+AH98PwC++j4An3A/AP7iPgBfcj8AfuY+AB90PwD+6T4A33U/AH7tPgCfdz8A/vA+AF95PwB+9D4AH3s/AP73PgDffD8Afvs+AP9wPwC+4z4Av3I/AD7nPgB/dD8Avuo+AD92PwA+7j4A/3c/AL7xPgC/eT8APvU+AH97PwC++D4AP30/AD78PgBfcT8AfuQ+AB9zPwD+5z4A33Q/AH7rPgCfdj8A/u4+AF94PwB+8j4AH3o/AP71PgDfez8Afvk+AJ99PwD+/D4Av3E/AD7lPgB/cz8Avug+AD91PwA+7D4A/3Y/AL7vPgC/eD8APvM+AH96PwC+9j4AP3w/AD76PgD/fT8Avv0+AB9yPwD+5T4A33M/AH7pPgCfdT8A/uw+AF93PwB+8D4AH3k/AP7zPgDfej8Afvc+AJ98PwD++j4AX34/AH7+PgB/cj8AvuY+AD90PwA+6j4A/3U/AL7tPgC/dz8APvE+AH95PwC+9D4AP3s/AD74PgD/fD8Avvs+AL9+PwA+/z4A33I/AH7nPgCfdD8A/uo+AF92PwB+7j4AH3g/AP7xPgDfeT8AfvU+AJ97PwD++D4AX30/AH78PgAffz8A/v8+AD9zPwA+6D4A/3Q/AL7rPgC/dj8APu8+AH94PwC+8j4AP3o/AD72PgD/ez8Avvk+AL99PwA+/T4Af38/AF8APw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "down-2/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AJZnPwCAZTwAsPw9AFhuPgAsrz4ALOc+AJYPPwCWKz8AlnM/AGB5PQBYLj4ALI8+ACzHPgAs/z4Alhs/AJY3PwCWfz8AsNw9AFhePgAspz4ALN8+AJYLPwCWJz8AlkM/AGA5PQBYHj4ALIc+ACy/PgAs9z4Alhc/AJYzPwCWTz8AsLw9AFhOPgAsnz4ALNc+AJYHPwCWIz8Alj8/AJZbPwBYDj4AWH4+ACy3PgAs7z4AlhM/AJYvPwCWSz8Almc/AFg+PgAslz4ALM8+AJYDPwCWHz8Aljs/AJZXPwCWcz8AWG4+ACyvPgAs5z4Alg8/AJYrPwCWRz8AlmM/AJZ/Pw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "down-3/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "ABwHPgDHIT8AHAc+AMchPwDHIT8AHAc+AMchPwAcBz4AHAc+AMchPwAcBz4AxyE/AMchPwAcBz4AxyE/ABwHPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  4,
+                                  4,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "up-2/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQDQ6T0A0Ok9ANDpPQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "up-1/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPwBpVD8AaVQ/AGlUPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "up-0/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPgCwjj4AsI4+ALCOPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "up-0/stencil",
+                      "observed": {
+                        "value": {
+                          "bytes": "yMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "stencil",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 32,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "both-sides/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AHqPPgB6jz4Aeo8+AHqPPgDw7D0A8Ow9APDsPQDw7D0Aeo8+AHqPPgB6jz4Aeo8+APDsPQDw7D0A8Ow9APDsPQB6jz4Aeo8+AHqPPgB6jz4A8Ow9APDsPQDw7D0A8Ow9AHqPPgB6jz4Aeo8+AHqPPgDw7D0A8Ow9APDsPQDw7D0Aeo8+AHqPPgB6jz4Aeo8+APDsPQDw7D0A8Ow9APDsPQB6jz4Aeo8+AHqPPgB6jz4A8Ow9APDsPQDw7D0A8Ow9AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "with-a-view/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AEP49ABD+PQAQ/j0AEP49ABD+PQAQ/j0AEP49ABD+PQBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPgAWkT4AFpE+ABaRPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "loaded-beside-views/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AGUhPwBlIT8AZSE/AGUhPwBlIT8AZSE/AGUhPwBlIT8AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgAA7T0AAO09AADtPQAA7T0AAO09AADtPQAA7T0AAO09AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AAO09AADtPQAA7T0AAO09AADtPQAA7T0AAO09AADtPQBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AADtPQAA7T0AAO09AADtPQAA7T0AAO09AADtPQAA7T0AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgAA7T0AAO09AADtPQAA7T0AAO09AADtPQAA7T0AAO09AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AAO09AADtPQAA7T0AAO09AADtPQAA7T0AAO09AADtPQBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AADtPQAA7T0AAO09AADtPQAA7T0AAO09AADtPQAA7T0AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgAA7T0AAO09AADtPQAA7T0AAO09AADtPQAA7T0AAO09AF7tPgBe7T4AXu0+AF7tPgBe7T4AXu0+AF7tPgBe7T4AAO09AADtPQAA7T0AAO09AADtPQAA7T0AAO09AADtPQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "marked/depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AELYPgBC2D4AQtg+AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOwAAmTsAAJk7AACZOw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "marked/stencil",
+                      "observed": {
+                        "value": {
+                          "bytes": "MTExMTExMTExMTExMTExMQMDAwMDAwMDAwMDAwMDAwMxMTExMTExMTExMTExMTExAwMDAwMDAwMDAwMDAwMDAzExMTExMTExMTExMTExMTEDAwMDAwMDAwMDAwMDAwMDMTExMTExMTExMTExMTExMQMDAwMDAwMDAwMDAwMDAwMxMTExMTExMTExMTExMTExAwMDAwMDAwMDAwMDAwMDAzExMTExMTExMTExMTExMTEDAwMDAwMDAwMDAwMDAwMDMTExMTExMTExMTExMTExMQMDAwMDAwMDAwMDAwMDAwMxMTExMTExMTExMTExMTExAwMDAwMDAwMDAwMDAwMDAzExMTExMTExMTExMTExMTEDAwMDAwMDAwMDAwMDAwMDMTExMTExMTExMTExMTExMQMDAwMDAwMDAwMDAwMDAwMxMTExMTExMTExMTExMTExAwMDAwMDAwMDAwMDAwMDAzExMTExMTExMTExMTExMTEDAwMDAwMDAwMDAwMDAwMDMTExMTExMTExMTExMTExMQMDAwMDAwMDAwMDAwMDAwMxMTExMTExMTExMTExMTExAwMDAwMDAwMDAwMDAwMDAzExMTExMTExMTExMTExMTEDAwMDAwMDAwMDAwMDAwMDMTExMTExMTExMTExMTExMQMDAwMDAwMDAwMDAwMDAwMxMTExMTExMTExMTExMTExAwMDAwMDAwMDAwMDAwMDAzExMTExMTExMTExMTExMTEDAwMDAwMDAwMDAwMDAwMDMTExMTExMTExMTExMTExMQMDAwMDAwMDAwMDAwMDAwMxMTExMTExMTExMTExMTExAwMDAwMDAwMDAwMDAwMDAzExMTExMTExMTExMTExMTEDAwMDAwMDAwMDAwMDAwMDMTExMTExMTExMTExMTExMQMDAwMDAwMDAwMDAwMDAwMxMTExMTExMTExMTExMTExAwMDAwMDAwMDAwMDAwMDAzExMTExMTExMTExMTExMTEDAwMDAwMDAwMDAwMDAwMDMTExMTExMTExMTExMTExMTIyMjIyMjIyMjIyMjIyMjIxMTExMTExMTExMTExMTExMjIyMjIyMjIyMjIyMjIyMjExMTExMTExMTExMTExMTEyMjIyMjIyMjIyMjIyMjIyMTExMTExMTExMTExMTExMTIyMjIyMjIyMjIyMjIyMjIxMTExMTExMTExMTExMTExMjIyMjIyMjIyMjIyMjIyMjExMTExMTExMTExMTExMTEyMjIyMjIyMjIyMjIyMjIyMTExMTExMTExMTExMTExMTIyMjIyMjIyMjIyMjIyMjIxMTExMTExMTExMTExMTExMjIyMjIyMjIyMjIyMjIyMg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "stencil",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 32,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "Fragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is currently being written to in this render pass. This may be a conflict.\nFragment Function(depth_pyramid_pair): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_mark): uses Texture binding at index 0 for pyramid[0] which is currently being written to in this render pass. This may be a conflict.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled.\nFragment Function(depth_pyramid_step): uses Texture binding at index 0 for pyramid[0] which is currently being written to in this render pass. This may be a conflict."
+        }
+      }
+    }
+  ]
+}

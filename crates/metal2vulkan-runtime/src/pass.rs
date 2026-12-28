@@ -1407,6 +1407,17 @@ impl Pass {
         (self.each_target()).any(|t| t.load != vk::AttachmentLoadOp::LOAD)
     }
 
+    /// The aspects of its depth and stencil attachment its load writes whole
+    /// ([`Target::writes_whole`]).
+    pub(crate) fn whole_aspects(&self) -> vk::ImageAspectFlags {
+        let whole = |t: &Option<Target>, aspect| match t {
+            Some(t) if t.writes_whole(self.reach) => aspect,
+            _ => vk::ImageAspectFlags::empty(),
+        };
+        whole(&self.depth, vk::ImageAspectFlags::DEPTH)
+            | whole(&self.stencil, vk::ImageAspectFlags::STENCIL)
+    }
+
     /// The aspects of its depth and stencil attachment the pass renders read-only now
     /// ([`set_still`](Self::set_still)).
     pub(crate) fn still(&self) -> vk::ImageAspectFlags {
@@ -1423,7 +1434,13 @@ impl Pass {
         let stencil = (self.stencil.iter_mut()).map(|t| (t, vk::ImageAspectFlags::STENCIL));
         for (t, aspect) in depth.chain(stencil) {
             t.still = still.contains(aspect);
-            t.layout = still_in(t.attachment.home, t.attachment.aspects, still);
+            // One the pass moved to the general layout, for a draw that samples the image beside it,
+            // stays there.
+            let home = match t.layout {
+                vk::ImageLayout::GENERAL => t.layout,
+                _ => t.attachment.home,
+            };
+            t.layout = still_in(home, t.attachment.aspects, still);
         }
     }
 

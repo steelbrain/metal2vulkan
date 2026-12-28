@@ -9768,6 +9768,17 @@ cache is answered compile-required on both.
   declaration (`use_resource`, `use_heap`) covers the image before the pass moved it, as a read
   beyond a draw's slots names the texture's home layout, where the pass renders the attachment in
   another layout, and where the fetch tail is absent or full.
+- Beside the depth or the stencil a draw writes, on every device: a draw whose state writes the
+  attached level samples the image itself through a texture that reaches that level and others, as
+  each pass of a pyramid of depths, down or up, samples the whole of it and writes one level. It is
+  the rule of the colours above, on devices with the feedback loop too, as a depth takes no feedback
+  usage: the general layout (VUID-vkCmdDraw-None-10796 and -12339, -10797 and -12340 for the
+  stencil), an image at home there moving nowhere, another once a pass and home at its end, and only
+  where the pass's load wrote the level whole and no memory barrier came in the pass. Where the pass
+  loaded the level or a barrier came, Metal defines what the function reads there, no device reads it
+  in a draw that writes it, and the draw is refused (`AttachmentReadCause::DepthStencil`, Known gaps
+  of render encoders). A texture view of the levels the function reads, without the attached one, is
+  no such read, and reads them in every pass.
 - Through a copy, on a device without the feedback loop where the read is neither beside what the
   pass renders (above) nor in place (below),
   and for a surface plane or a texture in
@@ -10339,7 +10350,10 @@ cache is answered compile-required on both.
   (`AttachmentRead`, its `AttachmentReadCause` naming why): on every device, with the attachment
   feedback loop or without it, a written one, one of the
   depth or the stencil of the pass's attachment by a draw whose own depth and stencil state writes
-  it (`DepthStencil`; a draw that does not write it reads it, Render encoders), one of a texture
+  it, where the pass loaded it or a memory barrier came in the pass (`DepthStencil`; a draw that does
+  not write it reads it, and one of a pass that cleared it samples the image's other levels and
+  slices, Render encoders; a texture view of the levels and slices the function reads, without the
+  attached ones, reads them in every pass), one of a texture
   that shares its storage with another attachment (`SharedImage`): two planes of one surface, two
   textures in place over one buffer whose bytes meet (one over other bytes of the buffer than the
   attachments' reads its own, and none of them), two over one heap range, two depth planes of a 3D
