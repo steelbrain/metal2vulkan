@@ -302,6 +302,7 @@ pub mod pass_unattached_between;
 pub mod pass_unattached_colors;
 pub mod passes_by_lot;
 pub mod patch_frames;
+pub mod payloads_by_lot;
 pub mod pipeline_descriptors;
 pub mod pipeline_facts;
 pub mod pipeline_functions;
@@ -576,6 +577,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(binary_archives::all()),
         boxed(bindings_by_lot::all()),
         boxed(command_edits_by_lot::all()),
+        boxed(payloads_by_lot::all()),
         boxed(meshes_by_lot::all()),
         boxed(dynamic_libraries::all()),
         boxed(compute_pipeline_descriptors::all()),
