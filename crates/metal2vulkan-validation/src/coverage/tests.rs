@@ -614,18 +614,71 @@ fn the_out_of_bounds_fixtures_contain_each_target_as_declared() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// A kernel whose one thread-local object is an array of four words, stored to and loaded at
+/// indices of a buffer that nothing bounds: `array_alone`.
+fn array_alone() -> String {
+    let buffer = |at: u32, access: &str| {
+        format!(
+            r#"!{{i32 {at}, !"air.buffer", !"air.location_index", i32 {at}, i32 1, !"air.{access}", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"b{at}"}}"#
+        )
+    };
+    let words: String = (0..4)
+        .map(|k| {
+            format!(
+                "  %w{k} = getelementptr inbounds [4 x i32], ptr %a, i64 0, i64 {k}\n  store i32 {k}, ptr %w{k}, align 4\n"
+            )
+        })
+        .collect();
+    format!(
+        r#"target triple = "air64_v28-apple-macosx26.0.0"
+define void @array_alone(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t) {{
+  %a = alloca [4 x i32], align 4
+{words}  %tz = zext i32 %t to i64
+  %ip = getelementptr inbounds i32, ptr addrspace(1) %in, i64 %tz
+  %i = load i32, ptr addrspace(1) %ip, align 4
+  %iz = sext i32 %i to i64
+  %p = getelementptr inbounds [4 x i32], ptr %a, i64 0, i64 %iz
+  store i32 %t, ptr %p, align 4
+  %j = xor i32 %i, 2
+  %jz = sext i32 %j to i64
+  %q = getelementptr inbounds [4 x i32], ptr %a, i64 0, i64 %jz
+  %v = load i32, ptr %q, align 4
+  %op = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %tz
+  store i32 %v, ptr addrspace(1) %op, align 4
+  ret void
+}}
+!air.kernel = !{{!0}}
+!air.version = !{{!6}}
+!air.language_version = !{{!7}}
+!0 = !{{ptr @array_alone, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !4, !5}}
+!3 = {in_}
+!4 = {out}
+!5 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}}
+!6 = !{{i32 2, i32 8, i32 0}}
+!7 = !{{!"Metal", i32 4, i32 0, i32 0}}
+"#,
+        in_ = buffer(0, "read"),
+        out = buffer(1, "read_write"),
+    )
+}
+
 /// The fixtures of the authorable forms (`engine/ob2_*`) compile each target to its form on every
 /// committed profile, in both legs: the buffer a loaded pointer reaches is the device address the
-/// pointer holds, used as given and checked nowhere, the thread-local array a typed object checked
-/// per array level, and the argument buffer's texture array its resource ids, each index masked
+/// pointer holds, used as given and checked nowhere, the thread-local array beside other members its
+/// object's bytes in the private arena, a thread-local array alone a typed object checked per array
+/// level, and the argument buffer's texture array its resource ids, each index masked
 /// onto the descriptor arrays in the shader. A device without device addresses or 64-bit integers
 /// refuses the loaded pointer, and one without descriptor indexing the argument buffer's textures,
 /// with what it lacks; every committed profile has them.
 #[test]
 fn the_ob2_fixtures_contain_each_target_by_its_form_on_every_profile() {
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text};
     use ContainmentForm as F;
     use OutOfBoundsResource as R;
+    /// The kernel of [`array_alone`], which no fixture holds.
+    const ALONE: &str = "array_alone";
     let table = committed_profiles().unwrap();
     let fixtures = [
         (
@@ -641,6 +694,11 @@ fn the_ob2_fixtures_contain_each_target_by_its_form_on_every_profile() {
         ),
         (
             "ob2_sized_array",
+            target(R::ThreadMemory, F::SizedArray),
+            "private-arena:shader",
+        ),
+        (
+            ALONE,
             target(R::ThreadMemory, F::SizedArray),
             "typed-object:shader",
         ),
@@ -659,8 +717,10 @@ fn the_ob2_fixtures_contain_each_target_by_its_form_on_every_profile() {
     let mut refused = BTreeSet::new();
     let mut wrong = Vec::new();
     for (fixture, declared, mechanism) in fixtures {
-        let path = engine_dir().join(format!("{fixture}.ll"));
-        let bitcode = llvm_assemble(&path);
+        let bitcode = match fixture {
+            ALONE => llvm_assemble_text(&array_alone()),
+            _ => llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))),
+        };
         let inputs = CaseInputs {
             out_of_bounds: vec![declared.clone()],
             ..CaseInputs::defaults()

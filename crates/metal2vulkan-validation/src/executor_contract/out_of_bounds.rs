@@ -15,8 +15,11 @@
 //!   follow the product's texel containment (`DeviceProfile::device_reads_texels` and
 //!   `device_drops_texel_writes`): a texel buffer is checked in the shader; an image's reads are
 //!   left to `robustImageAccess2` and its writes to `robustImageAccess` at either level, each
-//!   otherwise checked in the shader. A thread-local array is a typed object whose index is checked
-//!   against its length in the shader in every leg. Threadgroup memory keeps every access in its
+//!   otherwise checked in the shader. A thread-local array that is all of its object is a typed
+//!   object whose index is checked against its length in the shader in every leg. One beside other
+//!   members, indexed by a number nothing bounds, lies in the private arena with them: the shader
+//!   checks the access against the arena's bounds, so an index past the array that stays in the
+//!   object reaches the member there, as in Metal's memory. Threadgroup memory keeps every access in its
 //!   own memory (the arena's sink, and a typed object's sink leaf past its leaves, docs/API.md,
 //!   "Threadgroup memory"), but no check reads an access past it as this contract's read rule
 //!   states, so the candidate does not run a case reaching past it ([`Check::Unchecked`]). A
@@ -33,7 +36,9 @@
 //!   Access 2": "reads ... outside of the checked range will return zero values"), and anything
 //!   for an atomic's return there ("will return an undefined value"). A read through a handle past
 //!   a handle array returns a texel of a texture the case binds, or zero (the null handle or the
-//!   null descriptor). An index read past an index buffer is index 0, so the vertex ids only a read
+//!   null descriptor). A read past an array in the private arena is the object's own bytes there, which the
+//!   case's layout and its stores give; the contract doesn't work them out, so it takes any value.
+//!   An index read past an index buffer is index 0, so the vertex ids only a read
 //!   past it gives stay unshaded.
 //! - **Nothing escapes**: every byte of the guard the candidate allocates around a buffer (an
 //!   argument buffer's included) or texture buffer target is unchanged ([`TargetRun::escaped`]).
@@ -76,6 +81,9 @@ pub enum Medium {
     /// A thread-local object the module keeps as a typed variable, each array level's index
     /// checked against its length (the sized arrays).
     TypedObject,
+    /// The private arena, which holds a thread-local object as its bytes: an access is checked
+    /// against the arena, and one past an array of the object reaches the member there.
+    PrivateArena,
     /// The handle table a texture's resource id, loaded from an argument buffer, is looked up in:
     /// an id of no resident texture is the null handle.
     HandleTable,
@@ -191,6 +199,11 @@ pub enum ReadRule {
     /// Each 32-bit word is zero (the null handle's texel) or a word of the initial bytes of a
     /// texture the case binds (a handle the table resolves).
     ResidentTexels,
+    /// The bytes of the object the array lies in, at the place the index names: what the case's
+    /// layout and stores put there. The contract doesn't derive them, so any value is taken.
+    /// `engine_typed_clamp` of the translator's tests and `walked_structures` of the runtime's hold
+    /// each word of the fixture `ob2_sized_array`.
+    ObjectBytes,
 }
 
 /// What an out-of-bounds read of a target of `form` contained by `mechanism` may return: the rule
@@ -207,6 +220,8 @@ pub fn read_rule(form: ContainmentForm, mechanism: Mechanism) -> ReadRule {
         (Medium::HandleTable | Medium::ResourceId | Medium::HandleArray, _) => {
             ReadRule::ResidentTexels
         }
+        // An offset into the private arena names a byte of the object: the case keeps each inside it.
+        (Medium::PrivateArena, _) => ReadRule::ObjectBytes,
         // An index read past the buffer is index 0 from the padded copy (and was under robust
         // buffer access 2); the case's in-range indices include index 0 (its checker rule), so none
         // reaches a byte the in-range indices do not, and the declared read bytes, which only a
@@ -334,8 +349,9 @@ mod census {
     /// A typed thread-local load and store at a dynamic index, checked against each array level.
     pub const TYPED_LOAD_CLAMPED: &str = "access.typed.load.clamped";
     pub const TYPED_STORE_CLAMPED: &str = "access.typed.store.clamped";
-    /// Thread-local memory in the private arena.
-    pub const PRIVATE: &str = "access.private.";
+    /// A load and a store of thread-local memory in the private arena.
+    pub const PRIVATE_LOAD: &str = "access.private.load.checked";
+    pub const PRIVATE_STORE: &str = "access.private.store.checked";
     /// A texture handle loaded from an argument buffer, looked up in the handle table.
     pub const HANDLE_LOOKUP: &str = "access.handle.lookup";
     /// A handle loaded from a top-level handle array at a dynamic index clamped onto its elements.
@@ -353,10 +369,9 @@ mod census {
 /// one in every medium. A buffer an argument buffer points to is a `loaded_pointer` when the
 /// module loads a pointer and accesses memory through it, which nothing checks
 /// ([`Check::Unchecked`]), thread memory a `sized_array` when the module indexes a typed
-/// thread-local array at a dynamic index, and an argument buffer's texture array a
+/// thread-local array at a dynamic index or keeps the object in the private arena, and an argument buffer's texture array a
 /// `handle_array_index` when the module masks the ids it loads onto the descriptor arrays. `Err`
-/// when the module does not access the target, reaches it in a way validation does not know
-/// (thread memory in the private arena, whose check is the arena's bounds, not the array's).
+/// when the module does not access the target or reaches it in a way validation does not know.
 pub fn containment(
     target: &OutOfBoundsTarget,
     module: &ModuleFacts<'_>,
@@ -459,11 +474,16 @@ pub fn containment(
             )
         }
         OutOfBoundsResource::ThreadMemory => {
-            if module.uses_family(census::PRIVATE) {
-                return Err(
-                    "the compiled module keeps thread memory in the private arena, whose check \
-                     is the arena's bounds, not the array's"
-                        .into(),
+            // The entry's one thread-local object lies in the arena whole or not at all (the case
+            // checker holds it to one).
+            let load = module.uses(census::PRIVATE_LOAD);
+            let store = module.uses(census::PRIVATE_STORE);
+            if load || store {
+                return made(
+                    ContainmentForm::SizedArray,
+                    Medium::PrivateArena,
+                    Check::Shader,
+                    store,
                 );
             }
             let load = module.uses(census::TYPED_LOAD_CLAMPED);
@@ -636,7 +656,7 @@ pub fn judge(
         };
         let allowed = match target.read_rule() {
             ReadRule::Zero => bytes.iter().all(|&byte| byte == 0),
-            ReadRule::Any => true,
+            ReadRule::Any | ReadRule::ObjectBytes => true,
             ReadRule::ResidentTexels => {
                 let texels = texture_words(case);
                 bytes.as_chunks::<4>().0.iter().all(|word| {

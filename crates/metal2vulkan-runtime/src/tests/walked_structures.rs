@@ -23,11 +23,12 @@ fn libraries(name: &str) -> [(String, Library); 2] {
     })
 }
 
-/// The `count` words that `threads` threads of `kernel` write to buffer 0, given those of buffer 1.
+/// The `count` words that `threads` threads of `kernel` write to the first of the two buffers `at`,
+/// given those of the second.
 fn written(
     device: &Device,
     (name, library): &(String, Library),
-    kernel: &str,
+    (kernel, at): (&str, [u32; 2]),
     threads: u32,
     given: &[u32],
     count: usize,
@@ -42,8 +43,8 @@ fn written(
     let output = words_buffer(device, &vec![0xDDDD_DDDD; count]);
     let input = words_buffer(device, given);
     dispatched(&what, device, &state, |encoder| {
-        encoder.set_buffer(Some(&output), 0, 0)?;
-        encoder.set_buffer(Some(&input), 0, 1)?;
+        encoder.set_buffer(Some(&output), 0, at[0])?;
+        encoder.set_buffer(Some(&input), 0, at[1])?;
         encoder.dispatch_threads([threads, 1, 1], [threads, 1, 1])
     });
     words(&output)
@@ -70,7 +71,7 @@ fn both_settings_walk_past_an_array_alike() {
             let given: Vec<u32> = STARTS.into_iter().chain([place, 0, 0, 0]).collect();
             let [one, other] = libraries
                 .each_ref()
-                .map(|library| written(&device, library, kernel, 8, &given, 8 * count));
+                .map(|library| written(&device, library, (kernel, [0, 1]), 8, &given, 8 * count));
             assert_eq!(one, other, "{name}: {kernel}");
         }
     });
@@ -96,7 +97,7 @@ fn a_constant_tables_bytes_are_read_past_its_first_array() {
     let libraries = libraries("walked_bytes");
     each_device(|name, _, device| {
         for library in &libraries {
-            let held = written(&device, library, "table", 8, &given, want.len());
+            let held = written(&device, library, ("table", [0, 1]), 8, &given, want.len());
             assert_eq!(held, want, "{name}: {}", library.0);
         }
     });
@@ -123,9 +124,44 @@ fn structures_walked_by_lot_hold_their_bytes() {
     each_device(|name, _, device| {
         for library in &libraries {
             for (kernel, want) in &kernels {
-                let held = written(&device, library, kernel, 16, &given, want.len());
+                let held = written(&device, library, (kernel, [0, 1]), 16, &given, want.len());
                 assert_eq!(&held, want, "{name}: {}: {kernel}", library.0);
             }
         }
+    });
+}
+
+/// The authored case of `engine/ob2_sized_array`: an array of four words between four words before it
+/// and eight past it, stored to and loaded at signed indices that stay in the structure and may leave
+/// the array. That is undefined in Metal's language; ours reaches the word that lies there, so the
+/// load past the array and the bits a store changed beside it are the structure's own.
+#[test]
+fn an_index_past_a_thread_local_array_reaches_the_word_beside_it() {
+    let program = fixtures_dir().join("engine/ob2_sized_array.ll");
+    let library = Library::from_air(&llvm_assemble(&program)).expect("the library");
+    let library = ("ob2_sized_array".to_string(), library);
+    let loads: [i32; 8] = [0, 1, 2, 3, 4, 11, -1, -4];
+    let stores: [i32; 8] = [2, 3, 4, 11, -1, -4, 7, 0];
+    let given: Vec<u32> = loads.iter().chain(&stores).map(|&i| i as u32).collect();
+    let first: Vec<u32> = [(0xB000_0000, 4), (0xA000_0000, 4), (0xD000_0000, 8)]
+        .into_iter()
+        .flat_map(|(tag, words)| (0..words).map(move |k| tag | k))
+        .collect();
+    let mut want = Vec::new();
+    for t in 0..8u32 {
+        let word = |i: i32| usize::try_from(4 + i).expect("a word of the frame");
+        let mut frame = first.clone();
+        frame[word(stores[t as usize])] = 0xC000_0000 | t;
+        let changed = |at: std::ops::Range<usize>| {
+            (frame[at.clone()].iter().zip(&first[at])).fold(0, |all, (now, was)| all | (now ^ was))
+        };
+        want.push(frame[word(loads[t as usize])]);
+        want.extend(&frame[4..8]);
+        want.extend([changed(0..4), changed(8..16), 0xF000_0000 | t]);
+    }
+    each_device(|name, _, device| {
+        let kernel = ("ob2_sized_array", [1, 0]);
+        let held = written(&device, &library, kernel, 8, &given, want.len());
+        assert_eq!(held, want, "{name}");
     });
 }

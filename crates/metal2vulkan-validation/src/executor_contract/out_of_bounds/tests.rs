@@ -28,6 +28,7 @@ impl Label for Mechanism {
             Medium::TexelBuffer => "texel-buffer",
             Medium::Image => "image",
             Medium::TypedObject => "typed-object",
+            Medium::PrivateArena => "private-arena",
             Medium::HandleTable => "handle-table",
             Medium::ResourceId => "resource-id",
             Medium::VertexInput => "vertex-input",
@@ -327,9 +328,9 @@ fn a_loaded_pointers_buffer_reads_zero_and_is_guarded() {
     assert_eq!(buffer_reach(&case, 0), None);
 }
 
-/// A thread-local array is a typed object and a handle array lies in its argument buffer: no
-/// host memory holds either beside the case's own, so neither has a guard. A read past the array is
-/// zero; a read past the handle array, through the handle table or a masked resource id, is a texel
+/// A thread-local array is a typed object or lies in the private arena, and a handle array lies in
+/// its argument buffer: no host memory holds either beside the case's own, so neither has a guard. A
+/// read past the typed array is zero, one past the array in the arena the object's own bytes; a read past the handle array, through the handle table or a masked resource id, is a texel
 /// of a texture the case binds, or zero (the null handle or descriptor), never another value.
 #[test]
 fn an_in_layout_target_has_no_guard_and_its_own_read_rule() {
@@ -370,7 +371,25 @@ fn an_in_layout_target_has_no_guard_and_its_own_read_rule() {
         let foreign = with_reads([0xA000_0005, 0, 0, 0]);
         assert!(!matches(&case, &golden(), &foreign, Some(&ran(None))));
     }
+    // The object's own bytes past an array in the private arena: a value of the case's layout. A
+    // word outside the declared reads still compares with Metal.
+    let thread = (
+        OutOfBoundsResource::ThreadMemory,
+        ContainmentForm::SizedArray,
+    );
+    let case = embedded_case(thread.0, thread.1, texel);
+    let run = embedded_run(thread.0, thread.1, Medium::PrivateArena, None);
+    assert!(run.tolerates_differences());
+    let own = with_reads([0xD000_0001, 0xB000_0003, 0, 0]);
+    assert!(matches(&case, &golden(), &own, Some(&run)));
+    let mut elsewhere = own;
+    elsewhere[0] ^= 1;
+    assert!(!matches(&case, &golden(), &elsewhere, Some(&run)));
     let rule = |medium, check| read_rule(ContainmentForm::SizedArray, Mechanism { medium, check });
+    assert_eq!(
+        rule(Medium::PrivateArena, Check::Shader),
+        ReadRule::ObjectBytes
+    );
     for check in [Check::Shader, Check::Robust2] {
         assert_eq!(rule(Medium::TypedObject, check), ReadRule::Zero);
         assert_eq!(rule(Medium::HandleTable, check), ReadRule::ResidentTexels);
@@ -531,11 +550,11 @@ fn an_escape_that_leaves_the_output_unchanged_is_a_mismatch_row() {
 }
 
 /// Thread memory is contained when the module keeps it as a typed variable and checks a dynamic
-/// index against its array's length; the private arena checks only the arena's bounds, and a
-/// module that indexes no thread-local array dynamically exercises nothing. A target in an argument
+/// index against its array's length, or keeps it in the private arena and checks each access
+/// against the arena: each its own mechanism, with a read rule of its own. A module that indexes no thread-local array dynamically exercises nothing. A target in an argument
 /// buffer the module does not bind is not accessed.
 #[test]
-fn thread_memory_is_contained_by_the_typed_arrays_check_only() {
+fn thread_memory_is_contained_by_the_typed_arrays_check_or_the_arenas() {
     use metal2vulkan::pipeline::{StrategyCensus, StrategyUse};
     let profiles = crate::coverage::tier_table::committed_profiles().unwrap();
     let profile = &profiles
@@ -593,12 +612,33 @@ fn thread_memory_is_contained_by_the_typed_arrays_check_only() {
             .unwrap()
             .written
     );
-    assert!(contain(
-        thread,
-        &["access.typed.load.clamped", "access.private.load.checked"]
-    )
-    .unwrap_err()
-    .contains("private arena"));
+    for (names, written) in [
+        (
+            vec!["access.private.alloca", "access.private.load.checked"],
+            false,
+        ),
+        (
+            vec![
+                "access.private.load.checked",
+                "access.private.store.checked",
+            ],
+            true,
+        ),
+    ] {
+        let arena = contain(thread, &names).unwrap();
+        assert_eq!(
+            (arena.form, arena.mechanism.label(), arena.written),
+            (
+                ContainmentForm::SizedArray,
+                "private-arena:shader".into(),
+                written
+            )
+        );
+        assert_eq!(
+            read_rule(arena.form, arena.mechanism),
+            ReadRule::ObjectBytes
+        );
+    }
     assert!(contain(thread, &["access.typed.load"])
         .unwrap_err()
         .contains("no thread-local array at a dynamic index"));

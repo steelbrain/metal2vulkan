@@ -169,9 +169,10 @@ pub enum ContainmentForm {
     /// the buffer an argument buffer points to.
     LoadedPointer,
     /// A dynamic index into a sized thread-local, `constant`, or stage-IO array (the sized arrays
-    /// and the constant blob): each array level's index is checked against its length, a load past
-    /// it yielding zero and a store past it skipped. A case reaches past a thread-local array
-    /// inside a larger thread-local object.
+    /// and the constant blob). In an array that is all of its object each level's index is checked
+    /// against its length, a load past it yielding zero and a store past it skipped; past an array
+    /// beside other members, an access that stays in the object reaches the member there. A case
+    /// reaches past a thread-local array inside a larger thread-local object.
     SizedArray,
     /// A vertex attribute fetch past its vertex buffer: fixed-function input under buffer
     /// robustness, else the pulled fetch with the check. A case reaches past a vertex input's
