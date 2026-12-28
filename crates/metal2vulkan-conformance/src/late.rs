@@ -9,9 +9,16 @@
 //! first run of more than [`MOST_CPU`] did translate for long and is not asked again, nor is one
 //! whose thread's CPU time the host does not tell; and more than [`MOST_CASES`] such cases in one
 //! replay fail it.
+//!
+//! A wait for a command buffer (`brought`) has the same host behind it: a CPU device compiles and
+//! runs a command buffer's work in this process, and a compile of half a minute took more than a
+//! minute of wall time on a machine with twice as many threads at work as it has. So such a wait goes
+//! on past its bound while the process still works, by the CPU time it gets, until it had
+//! `HANGS` of it.
 
 use metal2vulkan::error::{Error, Retry};
 use std::cell::Cell;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 /// The most CPU time the thread of a case's first run may have taken for the case to be asked again.
@@ -122,6 +129,52 @@ pub(crate) fn thread_cpu() -> Option<Duration> {
     None
 }
 
+/// The most CPU time this process gets for one thing it waits for: what takes more runs for ever.
+pub(crate) const HANGS: Duration = Duration::from_secs(150);
+
+/// This process's CPU time so far, where the host tells it.
+pub(crate) fn process_cpu() -> Option<Duration> {
+    #[cfg(unix)]
+    return clock(libc::CLOCK_PROCESS_CPUTIME_ID);
+    #[cfg(not(unix))]
+    None
+}
+
+/// Whether what a process waits for, silent for `silent` once more, may be held up by its host
+/// alone, by the process's CPU time as the wait `began`, `silent` ago (`before`) and `now`. It gets
+/// some, which a wait for what never comes does not, and had less than `most` in all, which work that
+/// runs for ever has.
+fn still_works(
+    [began, before, now]: [Option<Duration>; 3],
+    (silent, most): (Duration, Duration),
+) -> bool {
+    let since = |then: Option<Duration>| Some(now?.saturating_sub(then?));
+    since(before).is_some_and(|got| got > silent / 20)
+        && since(began).is_some_and(|spent| spent < most)
+}
+
+/// What `arrives` brings, looked for again each `silent` of wall time while the process still works
+/// ([`still_works`]) by `cpu`, its CPU time so far, for `most` of it at most.
+pub(crate) fn brought<T>(
+    arrives: &Receiver<T>,
+    (silent, most): (Duration, Duration),
+    cpu: impl Fn() -> Option<Duration>,
+) -> Result<T, RecvTimeoutError> {
+    let began = cpu();
+    let mut before = began;
+    loop {
+        let next = arrives.recv_timeout(silent);
+        if !matches!(next, Err(RecvTimeoutError::Timeout)) {
+            return next;
+        }
+        let now = cpu();
+        if !still_works([began, before, now], (silent, most)) {
+            return next;
+        }
+        before = now;
+    }
+}
+
 /// What the host's clock `of` says.
 #[cfg(unix)]
 pub(crate) fn clock(of: libc::clockid_t) -> Option<Duration> {
@@ -184,6 +237,60 @@ mod tests {
             let met = met.expect("a late case");
             assert!(!met.again && !few(&[met]));
         }
+    }
+
+    /// The bug class: work that a loaded host gave little of a processor counted as hanging, and
+    /// turned the replay red.
+    #[test]
+    fn work_hangs_by_what_it_was_given_not_by_the_time_that_passed() {
+        let at = |seconds: [u64; 3]| {
+            let cpu = seconds.map(|seconds| Some(Duration::from_secs(seconds)));
+            still_works(cpu, (HANGS, HANGS))
+        };
+        // Held up: 40 seconds of a processor in each of the first three periods.
+        assert!(at([5, 5, 45]));
+        assert!(at([5, 45, 85]));
+        assert!(at([5, 85, 125]));
+        // It waits for what never comes, from the start or behind some work.
+        assert!(!at([5, 5, 5]));
+        assert!(!at([5, 45, 46]));
+        // It ran for all of a period, or for as long in parts.
+        assert!(!at([5, 5, 155]));
+        assert!(!at([5, 125, 165]));
+        // A host that tells no such time.
+        assert!(!still_works([None; 3], (HANGS, HANGS)));
+        // This process's own clock goes on with its work.
+        if cfg!(unix) {
+            let before = process_cpu().unwrap();
+            while process_cpu().unwrap() <= before {}
+        }
+    }
+
+    /// A wait whose process has the CPU times `cpu`, in seconds, as it begins and at the end of each
+    /// period, and for which something arrives after `arrives` periods: what it brought, and after how
+    /// many periods.
+    fn waited(cpu: &[u64], arrives: Option<usize>) -> (bool, usize) {
+        let (sent, received) = std::sync::mpsc::channel();
+        let looked = Cell::new(0);
+        let clock = || {
+            let at = looked.replace(looked.get() + 1);
+            if Some(at) == arrives {
+                sent.send(()).unwrap();
+            }
+            Some(Duration::from_secs(cpu[at]))
+        };
+        let brought = brought(&received, (Duration::from_millis(1), HANGS), clock);
+        (brought.is_ok(), looked.get() - 1)
+    }
+
+    /// A wait goes on over the periods in which its process works, and brings what arrives late. It
+    /// ends after the first period without work, and once the process had [`HANGS`] of CPU time.
+    #[test]
+    fn a_wait_goes_on_while_its_process_works() {
+        assert_eq!(waited(&[5, 25, 45], Some(2)), (true, 2));
+        assert_eq!(waited(&[5, 5], None), (false, 1));
+        assert_eq!(waited(&[5, 45, 45], None), (false, 2));
+        assert_eq!(waited(&[5, 65, 125, 185], None), (false, 3));
     }
 
     /// The third such case of a replay fails it.

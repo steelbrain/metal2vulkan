@@ -39,6 +39,7 @@ use crate::empty_command_buffers::{
     Alone, Behind, EmptyCommandBuffers, ARRIVAL, EMPTY, FILL, FILL_BYTES,
 };
 use crate::event_orders::Status;
+use crate::late::{brought, process_cpu, HANGS};
 use crate::render::StepResource;
 use crate::residency::Residency;
 use crate::transcript::{Negative, Value};
@@ -83,9 +84,12 @@ mod surface_turns;
 mod table_draws;
 mod tables;
 mod tiled_textures;
+#[cfg(all(test, m2v_cpu_icd))]
+mod waits;
 mod work;
 
-/// How long a wait for a command buffer waits before the side records that it never returned.
+/// How long a wait for a command buffer waits before the side records that it never returned, on a
+/// host that does not hold the work up ([`waited_for`]).
 pub(crate) const WAIT: Duration = Duration::from_secs(60);
 
 /// The bytes the command-buffer facts' one blit fills, as the other sides fill.
@@ -989,9 +993,18 @@ fn viewed(error: rt::Error) -> Failure {
 }
 
 /// The status word once `command_buffer`'s wait returned, or `None` where it did not within
-/// `bound`; the refusal's text where the runtime refused the wait. The runtime's wait has no
-/// bound, so it runs on a thread of its own, which a wait that never returns leaves behind.
+/// `bound`; the refusal's text where the runtime refused the wait. A host that holds up the work this
+/// process still does, as a CPU device's is, gets longer ([`brought`]).
 pub(crate) fn waited_for(command_buffer: &rt::CommandBuffer, bound: Duration) -> Option<String> {
+    waited_within(command_buffer, (bound, HANGS))
+}
+
+/// [`waited_for`] with [`brought`]'s limits. The runtime's wait has no bound, so it runs on a thread
+/// of its own, which a wait that never returns leaves behind.
+fn waited_within(
+    command_buffer: &rt::CommandBuffer,
+    limits: (Duration, Duration),
+) -> Option<String> {
     let (sent, received) = mpsc::channel();
     let waiting = command_buffer.clone();
     std::thread::spawn(move || {
@@ -1001,7 +1014,7 @@ pub(crate) fn waited_for(command_buffer: &rt::CommandBuffer, bound: Duration) ->
         };
         let _ = sent.send(word);
     });
-    let word = received.recv_timeout(bound).ok()?;
+    let word = brought(&received, limits, process_cpu).ok()?;
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     crate::cut_work::goes_on();
     Some(word)

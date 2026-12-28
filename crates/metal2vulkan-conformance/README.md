@@ -205,6 +205,11 @@ case once more, whose answer is then the row, and its last lines name the case, 
 thread's CPU time, and count such cases. A first run of more than 5 seconds of CPU time is not run again
 and fails, as do more than two such cases in one replay (`late`).
 
+A wait for a command buffer ends after 60 seconds of wall time, and the case then answers that it never
+returned. A CPU device compiles and runs the work in `replay`'s own process, which a busy host holds up:
+while the process still gets CPU time the wait goes on, until it had 150 seconds of it. So a device that
+hangs ends the wait after its 60 seconds, a shader that never ends after its 150, and a busy host neither.
+
 A row may also name the **venue** it is expected on, because a gap can be one venue's and not
 another's: a pipeline the runtime refuses on MoltenVK for a structural reason can translate on
 lavapipe, and a global row would then fail the lavapipe run for existing. The field is held, without
@@ -451,7 +456,7 @@ one.
 | `cut_work` | Every case replayed with its work cut into more command buffers than it made |
 | `moved_blocks` | Every case replayed with its Shared buffers' memory moved ahead of each commit |
 | `second_process` | Every case replayed in a second process, over the first one's cache directory |
-| `late` | The translations the host held up past the translator's deadline, and the one more run their case gets |
+| `late` | The translations the host held up past the translator's deadline, and the one more run their case gets; and how long a wait goes on for work the host holds up |
 | `lost_writes` | The colour writes a driver loses now and then, and which difference passes for one |
 | `record`, `replay` | Taking Metal's answer, and comparing a run against it |
 | `report` | Verdict counts and the matrix of case against venue |
