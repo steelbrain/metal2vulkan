@@ -2,6 +2,7 @@
 //! device cfg on every device of the cfg's kind: the fixture `metadata/open_gl_language.ll` with the
 //! names taken out. Its pipelines are asked for their reflection, which states each buffer's size and
 //! no type, then made, and what they draw and write is what the module with the names draws and writes.
+//! Each module is a library as bare AIR and as a metallib, the form a program hands over.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -19,6 +20,7 @@ mod on_device {
     };
     use metal2vulkan::reflection::Binding;
     use metal2vulkan::Budget;
+    use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble_text};
 
     /// The kernel's threads, in one threadgroup.
@@ -34,8 +36,39 @@ mod on_device {
         [1.0, 1.0, 0.0, 1.0],
     ];
 
-    /// The fixture's library, and the one of the same module where no buffer names its type.
-    fn libraries() -> [Library; 2] {
+    /// A metallib of the functions of `text` the test runs, each over a module whose one entry point
+    /// it is, as Apple's toolchain writes one.
+    fn packed(text: &str) -> Vec<u8> {
+        let kinds = ["!air.vertex = ", "!air.fragment = ", "!air.kernel = "];
+        let entry = |(name, type_code): (&'static str, u8)| {
+            let states = format!(" = !{{ptr @{name}, ");
+            let node = (text.lines().find_map(|line| line.split_once(&states))).expect(name);
+            let mut alone = String::new();
+            for line in text.lines() {
+                match kinds.iter().position(|kind| line.starts_with(kind)) {
+                    None => alone += line,
+                    Some(kind) if kind == usize::from(type_code) => {
+                        alone += &format!("{}!{{{}}}", kinds[kind], node.0);
+                    }
+                    Some(_) => {}
+                }
+                alone += "\n";
+            }
+            MtlbFunction {
+                name,
+                type_code,
+                bitcode: wrap(&llvm_assemble_text(&alone)),
+                constants: Vec::new(),
+                public: Vec::new(),
+                tags: Vec::new(),
+            }
+        };
+        metallib(&[("gl_vertex", 0), ("gl_cutout", 1), ("gl_transform", 2)].map(entry))
+    }
+
+    /// The fixture's module and the one where no buffer names its type, each a library of either
+    /// form, with the data type its buffers answer.
+    fn libraries() -> Vec<(String, Library, DataType)> {
         let path = fixtures_dir().join("metadata/open_gl_language.ll");
         let named = std::fs::read_to_string(&path).expect("the fixture");
         let name = "!\"air.arg_type_name\", !\"float4\", ";
@@ -51,8 +84,17 @@ mod on_device {
             unnamed += "\n";
         }
         assert_eq!(taken, 5, "the buffers' names");
-        [&named, &unnamed]
-            .map(|text| Library::from_air(&llvm_assemble_text(text)).expect("the library"))
+        let mut libraries = Vec::new();
+        for (what, text, ty) in [
+            ("named", &named, DataType::Float4),
+            ("unnamed", &unnamed, DataType::None),
+        ] {
+            let air = Library::from_air(&llvm_assemble_text(text)).expect("the library");
+            let packed = Library::from_metallib(&packed(text)).expect("the metallib");
+            libraries.push((format!("{what}, AIR"), air, ty));
+            libraries.push((format!("{what}, a metallib"), packed, ty));
+        }
+        libraries
     }
 
     /// The vertex function and the fragment function that discards every other pixel.
@@ -131,15 +173,15 @@ mod on_device {
 
     #[test]
     fn every_device_draws_a_program_whose_buffers_name_no_type() {
-        let [named, unnamed] = libraries();
+        let libraries = libraries();
         let budget = Budget::standard();
-        for (library, ty) in [(&named, DataType::Float4), (&unnamed, DataType::None)] {
-            let drawing = drawing(library).reflection(&budget).expect("reflection");
-            assert_eq!(buffers(drawing.vertex_bindings()), [(ty, 16)]);
-            assert_eq!(buffers(drawing.fragment_bindings()), [(ty, 16)]);
+        for (what, library, ty) in &libraries {
+            let drawing = drawing(library).reflection(&budget).expect(what);
+            assert_eq!(buffers(drawing.vertex_bindings()), [(*ty, 16)], "{what}");
+            assert_eq!(buffers(drawing.fragment_bindings()), [(*ty, 16)], "{what}");
             let kernel = ComputePipelineDescriptor::new(stage(library, "gl_transform"));
-            let kernel = kernel.reflection(&budget).expect("reflection");
-            assert_eq!(buffers(kernel.bindings()), [(ty, 16); 3]);
+            let kernel = kernel.reflection(&budget).expect(what);
+            assert_eq!(buffers(kernel.bindings()), [(*ty, 16); 3], "{what}");
         }
         let texels: Vec<u8> = (0..SIDE * SIDE)
             .flat_map(|at| match (at % SIDE + at / SIDE) & 1 {
@@ -152,7 +194,7 @@ mod on_device {
             .flat_map(|i| std::array::from_fn::<f32, 4, _>(|c| given[i ^ 1][c] + UNIFORMS[4][c]))
             .collect();
         each_device(|name, _, device| {
-            for (what, library) in [("named", &named), ("unnamed", &unnamed)] {
+            for (what, library, _) in &libraries {
                 let case = format!("{name}: {what}");
                 assert_eq!(drawn(&case, &device, &drawing(library)), texels, "{case}");
                 assert_eq!(written(&case, &device, library), floats(&words), "{case}");
