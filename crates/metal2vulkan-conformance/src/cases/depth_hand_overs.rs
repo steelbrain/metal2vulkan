@@ -14,6 +14,11 @@
 //! - `depth-from-a-command-buffer-of-its-own-then-tested`: the writer in the command buffer before.
 //! - `depth-left-by-one-command-buffer-written-by-the-next`: a clear or a draw in one command buffer,
 //!   and a blit or a copy over the whole of it in the next, with the draws in that one or in a third.
+//! - `depth-copied-behind-a-pass-over-another-part-then-tested`: a texture of two slices or of two
+//!   levels: a pass clears or draws the second one, a copy writes the first one from it, from another
+//!   texture or from a buffer, and the draws test what was copied, as a cascade's kept casters are
+//!   laid under the moving ones. The first one held another depth or stencil from the command buffer
+//!   before.
 //! - `depth-uploaded-then-tested-at-each-size`: targets from one texel to 130 by 70.
 //! - `depth-copied-from-and-into-odd-places`: a depth of 16 bits and a stencil uploaded from, and
 //!   copied out into, a buffer at an offset and with rows that are whole texels and not whole words.
@@ -36,8 +41,9 @@ use super::surface_composites::SIZE;
 use crate::case::{Abort, Handle};
 use crate::degradation::Degradation;
 use crate::render::{
-    ColorState, PassColor, PassDepth, PassStencil, Plane, Queued, ReadAt, RenderPass,
-    RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction, TargetSpec,
+    AttachmentPlace, BlitPass, BlitStep, ColorState, PassColor, PassDepth, PassStencil, Plane,
+    Queued, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox,
+    StageFunction, TargetShape, TargetSpec, TexelPlace,
 };
 use crate::scene::{draw, Bench, Scene};
 use crate::transcript::Element;
@@ -64,6 +70,12 @@ pub fn all() -> Vec<Scene> {
         Scene::new(
             "depth-left-by-one-command-buffer-written-by-the-next",
             over_the_last,
+        )
+        .announcing(UPLOADS),
+        // Row: none, core Metal
+        Scene::new(
+            "depth-copied-behind-a-pass-over-another-part-then-tested",
+            behind_another_part,
         )
         .announcing(UPLOADS),
         Scene::new("depth-uploaded-then-tested-at-each-size", at_each_size).announcing(UPLOADS),
@@ -158,6 +170,8 @@ struct Held {
     format: PixelFormat,
     size: [u32; 2],
     texture: Handle,
+    /// The slice and the level a clear and a draw write.
+    place: AttachmentPlace,
     /// Whether a blit, a kernel and a copy write the columns the other way round.
     odd_first: bool,
 }
@@ -168,6 +182,7 @@ impl Held {
             format,
             size,
             texture: b.target(&TargetSpec::read(format, size))?,
+            place: AttachmentPlace::BASE,
             odd_first: false,
         })
     }
@@ -275,14 +290,22 @@ impl Held {
     }
 
     fn cleared(&self) -> RenderWork {
-        let pass = RenderPass::clearing(Vec::new());
-        RenderWork::Pass(match self.format {
-            PixelFormat::Stencil8 => pass.with_stencil(PassStencil::cleared(self.texture, 1)),
-            PixelFormat::Depth32FloatStencil8 => pass
-                .with_depth(PassDepth::cleared(self.texture, FAR.into()))
-                .with_stencil(PassStencil::cleared(self.texture, 1)),
-            _ => pass.with_depth(PassDepth::cleared(self.texture, FAR.into())),
-        })
+        self.cleared_to(FAR.into(), 1)
+    }
+
+    fn cleared_to(&self, depth: f64, stencil: u32) -> RenderWork {
+        let mut pass = RenderPass::clearing(Vec::new());
+        if self.format != PixelFormat::Stencil8 {
+            pass = pass.with_depth(PassDepth::cleared(self.texture, depth).placed(self.place));
+        }
+        if matches!(
+            self.format,
+            PixelFormat::Stencil8 | PixelFormat::Depth32FloatStencil8
+        ) {
+            pass =
+                pass.with_stencil(PassStencil::cleared(self.texture, stencil).placed(self.place));
+        }
+        RenderWork::Pass(pass)
     }
 
     /// The pass that draws a depth's stripes, or a stencil's halves: 5, and 1 in the left one.
@@ -334,10 +357,10 @@ impl Held {
         }
         let mut pass = RenderPass::clearing(Vec::new());
         if with_depth {
-            pass = pass.with_depth(PassDepth::cleared(self.texture, 1.0));
+            pass = pass.with_depth(PassDepth::cleared(self.texture, 1.0).placed(self.place));
         }
         if with_stencil {
-            pass = pass.with_stencil(PassStencil::cleared(self.texture, 0));
+            pass = pass.with_stencil(PassStencil::cleared(self.texture, 0).placed(self.place));
         }
         Ok(RenderWork::Pass(pass.drawing(steps)))
     }
@@ -714,6 +737,119 @@ fn committed(
         .map(|work| Queued { other: false, work })
         .collect();
     b.render_on_queues(&queued)
+}
+
+/// What the copy into the first part reads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Copied {
+    ThatPart,
+    Other,
+    Buffer,
+}
+
+fn behind_another_part(b: &mut Bench<'_>) {
+    /// The slices' and the first level's size.
+    const WHOLE: [u32; 2] = [32, 16];
+    const PARTS: [(&str, AttachmentPlace); 2] = [
+        ("slice", AttachmentPlace::slice(1)),
+        ("level", AttachmentPlace::level(1)),
+    ];
+    const COPIES: [(&str, Copied); 3] = [
+        ("that-part", Copied::ThatPart),
+        ("another-texture", Copied::Other),
+        ("a-buffer", Copied::Buffer),
+    ];
+    // What the first part held before: the depth and the stencil that make each draw's answer the
+    // other one, over a clear and over a drawing.
+    for (format_name, format, held_before) in [
+        ("depth32float", PixelFormat::Depth32Float, [(0.0, 0); 2]),
+        ("depth16unorm", PixelFormat::Depth16Unorm, [(0.0, 0); 2]),
+        ("stencil8", PixelFormat::Stencil8, [(0.0, 5), (0.0, 1)]),
+        (
+            "depth-of-both",
+            PixelFormat::Depth32FloatStencil8,
+            [(0.0, 1); 2],
+        ),
+        (
+            "stencil-of-both",
+            PixelFormat::Depth32FloatStencil8,
+            [(FAR.into(), 5), (FAR.into(), 1)],
+        ),
+    ] {
+        for (part_name, place) in PARTS {
+            for ((left_name, left), (depth, stencil)) in
+                [("cleared", Writer::Clear), ("drawn", Writer::Draw)]
+                    .into_iter()
+                    .zip(held_before)
+            {
+                for (from_name, from) in COPIES {
+                    let both = format == PixelFormat::Depth32FloatStencil8;
+                    // A buffer's rows hold one aspect, and a driver keeps the stencil a pass wrote
+                    // past the first level of such a format from every copy (the runtime README's
+                    // known gaps).
+                    if both
+                        && (from == Copied::Buffer || from == Copied::ThatPart && place.level > 0)
+                    {
+                        continue;
+                    }
+                    let row = format!("{format_name}/{left_name}-{part_name}/from-{from_name}");
+                    b.row(&row, |b| {
+                        let size = TargetShape::level_size(WHOLE, place.level);
+                        let shape = match place.level {
+                            0 => TargetShape::array(2),
+                            _ => TargetShape::chain(2),
+                        };
+                        let texture = b.target(&TargetSpec::read(format, WHOLE).shaped(shape))?;
+                        let of = |size, place| Held {
+                            format,
+                            size,
+                            texture,
+                            place,
+                            odd_first: false,
+                        };
+                        let (first, second) = (of(WHOLE, AttachmentPlace::BASE), of(size, place));
+                        let mut before = vec![first.cleared_to(depth, stencil)];
+                        let mut work = second.written(b, left)?;
+                        let onto = TexelPlace::first(ReadAt::BASE);
+                        let across = |from: Handle, at: ReadAt| {
+                            RenderWork::Blit(BlitPass::new(vec![BlitStep::Across {
+                                from,
+                                from_place: TexelPlace::first(at),
+                                size,
+                                into: texture,
+                                into_place: onto,
+                            }]))
+                        };
+                        work.push(match from {
+                            Copied::ThatPart => {
+                                across(texture, ReadAt::new(place.level, place.slice))
+                            }
+                            Copied::Other => {
+                                let other = Held::new(b, format, size)?;
+                                before.extend(other.written(b, left)?);
+                                across(other.texture, ReadAt::BASE)
+                            }
+                            Copied::Buffer => {
+                                let stripes = b.buffer(&second.stripes(false))?;
+                                second.upload(stripes)
+                            }
+                        });
+                        if format == PixelFormat::Stencil8 || both {
+                            let (passes, targets) = by_stencil(b, &first, Fragment::Early)?;
+                            committed(b, before, work, passes, false)?;
+                            for (name, target) in ["first", "second"].into_iter().zip(targets) {
+                                b.shows_texels(name, target, WHOLE, Element::U8, 4)?;
+                            }
+                            return Ok(());
+                        }
+                        let tested = Tested::new(b, &first, Fragment::Early)?;
+                        committed(b, before, work, tested.work.clone(), false)?;
+                        tested.shows(b, &first)
+                    });
+                }
+            }
+        }
+    }
 }
 
 fn at_each_size(b: &mut Bench<'_>) {

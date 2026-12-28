@@ -5279,11 +5279,8 @@ same colour with the larger mantissas.
   with the one barrier that makes their writes visible and records the moves home of every texture
   they keep in one barrier, off the work lock. Consecutive command buffers that no event signal
   separates share one submit info, the uploads with the first: the GPU runs them in order either
-  way, and a driver may pay for each info (the UHD 630's paid about 160 us apiece). A command buffer
-  that copies into a texture with a depth aspect begins an info of its own where another goes before
-  it: NVIDIA's driver tests its draws against the depth an earlier command buffer of the same info
-  left, not the copied one (`crate::submit::infos`). `Metrics::submit_infos` counts the infos. The
-  uploads not yet submitted record at most 4,096 calls and keep at most 64 MiB on their own account:
+  way, and a driver may pay for each info (the UHD 630's paid about 160 us apiece). `Metrics::submit_infos`
+  counts the infos. The uploads not yet submitted record at most 4,096 calls and keep at most 64 MiB on their own account:
   the textures and blocks released while they held them. A call that finds them past either submits
   them and waits for them to complete before recording, so nothing grows without a commit. The
   release of a texture or a block they hold submits them at once, with no wait, so its memory goes
@@ -6455,6 +6452,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   copies its pixels whole, as Metal's copy takes no plane option: each region names both
   aspects. A size of 0 on an axis a texture lacks copies one
   texel there; on another axis the copy copies nothing.
+- A copy of any kind into level 0 of slice 0 of a texture whose depth passes render records an
+  empty rendering before it: one texel of that level and slice, loaded and stored nowhere, so no
+  texel changes. NVIDIA's driver (620.85.02 and 615.71.09) keeps a coarse depth of that level and
+  slice, and renews it at a copy only where they are what the Vulkan command buffer attached last of
+  the image. Without the rendering a draw is tested against the depths from before the copy, behind
+  a pass over another slice or level (a cascade's kept casters copied under the moving ones) and
+  behind an earlier command buffer of the submission that cleared or drew them. The other levels and
+  slices, and a stencil, need none, and no other copy records one.
 - `copy_from_texture_slices_and_levels` is `copyFromTexture:sourceSlice:sourceLevel:toTexture:`
   `destinationSlice:destinationLevel:sliceCount:levelCount:`, the source's slices and levels two
   ranges, and `copy_from_texture_to_texture` is `copyFromTexture:toTexture:`: every slice and

@@ -558,7 +558,6 @@ impl BlitCommandEncoder {
             ),
             (Touched::Texture(destination, into), Access::Write),
         ])?;
-        building.copies_into(destination);
         building.keep_block(&block);
         building.count(Metric::AsideCopies);
         building.count_by(Metric::AsideCopyBytes, len);
@@ -572,6 +571,7 @@ impl BlitCommandEncoder {
         };
         let (read, write) = copy.layouts();
         let (away, back) = (moves.away(), moves.back());
+        attach_copied(core, building, command, destination, away)?;
         // SAFETY: the command buffer records outside any render pass and keeps both images and
         // the block until it retires; each subresource is in its home layout between commands,
         // and in its copy layout between the barriers; each side's region lies in its image and
@@ -630,8 +630,8 @@ impl BlitCommandEncoder {
             ),
             (Touched::Texture(destination, into), Access::Write),
         ])?;
-        building.copies_into(destination);
         let (away, back) = (moves.away(), moves.back());
+        attach_copied(core, building, command, destination, away)?;
         let device = &core.device;
         let (named_read, named_write) = (source.copy_layout(read), destination.copy_layout(write));
         // SAFETY: the command buffer records outside any render pass and keeps both images until
@@ -1416,9 +1416,6 @@ impl BlitCommandEncoder {
             false => Reached::Texture(texture.object()),
         };
         let command = building.touch(&sides((texture, reached), buffer, into_image))?;
-        if into_image {
-            building.copies_into(texture);
-        }
         let (layout, access) = match into_image {
             true => (
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -1436,6 +1433,9 @@ impl BlitCommandEncoder {
             false => texture.away(&copy.placed, layout, access),
         }];
         let back = [texture.back(&copy.placed, layout)];
+        if into_image {
+            attach_copied(core, building, command, texture, &away)?;
+        }
         let device = &core.device;
         let named = texture.copy_layout(layout);
         let through = aside.map(|block| block.memory.range(0));
@@ -2548,6 +2548,76 @@ impl ImageCopy {
             })
         })
     }
+}
+
+/// Before a copy into `texture` whose first barrier makes the moves `away`: where it writes level 0
+/// of slice 0 of a depth image that passes render, an empty rendering of one texel attaches that
+/// level and slice, at home, loads it and stores nothing, so no texel changes.
+///
+/// NVIDIA's driver (620.85.02 on an RTX 3090, 615.71.09 on an RTX 5080 Laptop GPU) keeps a coarse
+/// depth of that level and slice alone, and a copy into them renews it only where they are what
+/// the command buffer attached last of the image. Behind a pass over another slice or level, or
+/// behind an earlier command buffer of the same submit info that cleared or drew them, a draw is
+/// tested against the depths from before the copy, though the copied depths read back right. No
+/// barrier, layout or image flag cures it; attached so, every shape is right, on every device.
+/// It takes no barrier of its own but where an earlier command wrote that level and slice and none
+/// ordered it since (`Unordered::may_load`): any other write there lies behind a barrier already,
+/// and the copy's own barrier orders the load before the copy's write.
+///
+/// Err: [`Error::Vulkan`] where the attachment's view cannot be made.
+fn attach_copied(
+    core: &Core,
+    building: &mut Building,
+    command: vk::CommandBuffer,
+    texture: &Texture,
+    away: &[vk::ImageMemoryBarrier2<'static>],
+) -> Result<(), Error> {
+    let texture = TextureObject::object(texture);
+    let first = |b: &vk::ImageMemoryBarrier2| {
+        let range = b.subresource_range;
+        b.image == texture.image() && range.base_mip_level == 0 && range.base_array_layer == 0
+    };
+    if !texture.renders_depth() || !away.iter().any(first) {
+        return Ok(());
+    }
+    let attachment = texture.first_attachment()?;
+    building.hold_attachment_view(&attachment);
+    let (image, range) = (attachment.image, crate::pass::range(&attachment));
+    if !building.unordered().may_load(image, &range) {
+        building.order(command, &[], Metric::BlitBarriers);
+    }
+    let attached = vk::RenderingAttachmentInfo::default()
+        .image_view(attachment.view)
+        .image_layout(attachment.home)
+        .load_op(vk::AttachmentLoadOp::LOAD)
+        .store_op(vk::AttachmentStoreOp::NONE);
+    let info = vk::RenderingInfo::default()
+        .render_area(
+            vk::Extent2D {
+                width: 1,
+                height: 1,
+            }
+            .into(),
+        )
+        .layer_count(1)
+        .depth_attachment(&attached);
+    let info = match attachment.aspects.contains(vk::ImageAspectFlags::STENCIL) {
+        true => info.stencil_attachment(&attached),
+        false => info,
+    };
+    // SAFETY: the command buffer records outside any rendering and keeps the texture and the view
+    // until it retires; the view is of the image's level and slice, in its home layout, one a
+    // depth and stencil attachment is loaded in, and every earlier write of it is ordered before.
+    unsafe {
+        core.device.cmd_begin_rendering(command, &info);
+        core.device.cmd_end_rendering(command);
+    }
+    // The copy's own barrier orders the load before its write.
+    match texture.memory_alone() {
+        true => building.unordered().image(image, range),
+        false => building.unordered().memory(),
+    }
+    Ok(())
 }
 
 /// The layout moves of a copy between textures ([`ImageCopy::moves`]): for each of its one or two

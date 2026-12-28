@@ -50,6 +50,34 @@ fn list(fill: impl FnOnce(&mut InlineBarriers) -> bool) -> Option<InlineBarriers
     fill(&mut list).then_some(list)
 }
 
+/// A rendering that writes nothing loads a level and slice beside the writes of the others, and
+/// behind a barrier those of its own.
+#[test]
+fn a_load_waits_for_the_writes_of_its_own_level_and_slice() {
+    let (a, b) = (vk::Image::from_raw(1), vk::Image::from_raw(2));
+    let mut unordered = Unordered::default();
+    assert!(unordered.may_load(a, &range(0, 0, 1)), "nothing written");
+    unordered.image(a, range(0, 1, 2));
+    unordered.image(a, range(1, 0, 3));
+    assert!(unordered.may_load(a, &range(0, 0, 1)), "another slice");
+    assert!(unordered.may_load(b, &range(0, 1, 1)), "another image");
+    assert!(
+        !unordered.may_load(a, &range(0, 2, 1)),
+        "one of the slices written"
+    );
+    assert!(!unordered.may_load(a, &range(1, 0, 1)), "its level");
+    let mut named = InlineBarriers::new();
+    assert!(unordered.fragment_barriers(&[], &mut named));
+    assert!(
+        unordered.may_load(a, &range(1, 0, 1)),
+        "ordered before the fragment stages"
+    );
+    unordered.memory();
+    assert!(!unordered.may_load(a, &range(0, 0, 1)), "memory written");
+    unordered.clear();
+    assert!(unordered.may_load(a, &range(0, 0, 1)), "all ordered");
+}
+
 /// What the next barrier names, by what was written and what moves.
 #[test]
 fn a_barrier_names_the_images_written_or_every_write() {
@@ -305,6 +333,8 @@ enum Ordered {
 const WRITES: &[(&str, &str, Ordered)] = &[
     ("blit.rs", "record_texture_copies", Ordered::Ended),
     ("blit.rs", "copy_through_a_block", Ordered::Ended),
+    // A rendering that stores nothing: the copy behind it orders its load.
+    ("blit.rs", "attach_copied", Ordered::Caller),
     // A run of copies between buffers, which the encoder closes with its barrier.
     ("blit.rs", "copy_beside", Ordered::Marked),
     ("blit.rs", "copy_into", Ordered::Marked),

@@ -9284,6 +9284,12 @@ impl TextureInner {
         self.imaged().aspects.contains(vk::ImageAspectFlags::DEPTH)
     }
 
+    /// Whether passes may render the depth aspect of its image.
+    pub(crate) fn renders_depth(&self) -> bool {
+        let attached = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
+        self.holds_depth() && self.imaged().usage.contains(attached)
+    }
+
     /// Whether its depth may still hold its making's clear to 0
     /// ([`clears_depth_apart`](Self::clears_depth_apart)).
     pub(crate) fn depth_zeroed(&self) -> bool {
@@ -12400,6 +12406,16 @@ pub(crate) trait TextureObject {
         stand_in.view = Some(Arc::clone(&view));
         made.push(stand_in);
         Ok((view, image))
+    }
+
+    /// Level 0 of slice 0 of its image, whatever part of it the texture is, as a render pass
+    /// attachment.
+    ///
+    /// Err: as [`attachment_view`](TextureObject::attachment_view).
+    fn first_attachment(&self) -> Result<Attachment, Error> {
+        let whole = self.object();
+        let whole = whole.view.as_ref().map_or(whole, |view| &view.parent);
+        whole.attachment_view(0, 0, None, 1)
     }
 
     /// `level` and the `layers` slices from `slice` of the texture, or a 3D texture's depth plane

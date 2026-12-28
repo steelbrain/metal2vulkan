@@ -300,6 +300,13 @@ impl Unordered {
         self.read_more[0] = false;
     }
 
+    /// Whether a rendering that writes nothing may load `range` of `image` with no barrier first:
+    /// what earlier commands wrote there is ordered before the fragment stages already.
+    pub(crate) fn may_load(&self, image: vk::Image, range: &vk::ImageSubresourceRange) -> bool {
+        !self.memory
+            && !(self.images[..self.len].iter()).any(|(i, r)| *i == image && meets(r, range))
+    }
+
     /// Whether every earlier command runs before every later one already, every write visible to
     /// it: a barrier that moves nothing has nothing to do.
     pub(crate) fn is_ordered(&self) -> bool {
@@ -482,6 +489,22 @@ fn readable(barrier: &vk::ImageMemoryBarrier2<'static>) -> bool {
     use vk::ImageLayout as L;
     barrier.old_layout != L::UNDEFINED
         && ![L::ATTACHMENT_OPTIMAL, L::GENERAL].contains(&barrier.new_layout)
+}
+
+/// Whether two ranges of an image share a subresource.
+fn meets(a: &vk::ImageSubresourceRange, b: &vk::ImageSubresourceRange) -> bool {
+    let share = |[a, a_count]: [u32; 2], [b, b_count]: [u32; 2]| {
+        a < b.saturating_add(b_count) && b < a.saturating_add(a_count)
+    };
+    a.aspect_mask.intersects(b.aspect_mask)
+        && share(
+            [a.base_mip_level, a.level_count],
+            [b.base_mip_level, b.level_count],
+        )
+        && share(
+            [a.base_array_layer, a.layer_count],
+            [b.base_array_layer, b.layer_count],
+        )
 }
 
 /// Whether `whole` holds every subresource of `part`.
