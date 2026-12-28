@@ -90,11 +90,11 @@ mod on_device {
                     "in place"
                 }
             );
-            let dispatch = |state| {
+            let dispatch = |state, buffers: &[&Buffer]| {
                 dispatched_on(name, &queue, state, |encoder| {
-                    encoder.set_buffer(Some(&over), 0, 0)?;
-                    encoder.set_buffer(Some(&how), 0, 1)?;
-                    encoder.set_buffer(Some(&wrong), 0, 2)?;
+                    for (index, buffer) in (0..).zip(buffers) {
+                        encoder.set_buffer(Some(buffer), 0, index)?;
+                    }
                     encoder.set_texture(Some(&texture), 0)?;
                     encoder.dispatch_threads([WIDTH, HEIGHT, 1], [16, 16, 1])
                 });
@@ -105,9 +105,9 @@ mod on_device {
                     let words = [(pitch / 4) as u32, kind, seed, 0];
                     write(&how, &words.map(u32::to_le_bytes).concat());
                     write(&wrong, &[0; 8]);
-                    dispatch(&written[into]);
+                    dispatch(&written[into], &[&how, &over]);
                     run(name, &queue, |cb| fill_with(cb, &others, seed as u8));
-                    dispatch(&counted[out]);
+                    dispatch(&counted[out], &[&how, &wrong, &over]);
                     let count = first_words(&wrong, 1)[0];
                     let line = format!(
                         "{storage:?}, {holds}, {} to {}: {count} wrong texels",

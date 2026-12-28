@@ -215,6 +215,7 @@ pub mod integer_storage_writes;
 pub mod kernel_encoded_commands;
 pub mod kernel_encoded_dispatches;
 pub mod kernel_words;
+pub mod large_overs;
 pub mod late_aspect_stores;
 pub mod layered_attachment_reads;
 pub mod layered_targets;
@@ -942,6 +943,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(stored_fragments::all()),
         boxed(depth_layers::all()),
         boxed(buffer_texture_turns::all()),
+        boxed(large_overs::all()),
         boxed(asked_more::all()),
         boxed(one_pass_limits::all()),
         boxed(attribute_choices::all()),

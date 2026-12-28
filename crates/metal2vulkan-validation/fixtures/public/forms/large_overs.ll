@@ -7,8 +7,8 @@ target triple = "air64_v28-apple-macosx26.0.0"
 %"struct.metal::_atomic" = type { i32 }
 
 ; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: write)
-define void @rows_written(ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(2) noundef readonly align 16 captures(none) dereferenceable(16) "air-buffer-no-alias" %1, <2 x i32> noundef %2) local_unnamed_addr #0 {
-  %4 = load <4 x i32>, ptr addrspace(2) %1, align 16, !alias.scope !33, !noalias !36
+define void @rows_written(ptr addrspace(2) noundef readonly align 16 captures(none) dereferenceable(16) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, <2 x i32> noundef %2) local_unnamed_addr #0 {
+  %4 = load <4 x i32>, ptr addrspace(2) %0, align 16, !alias.scope !35, !noalias !38
   %5 = extractelement <4 x i32> %4, i64 1
   switch i32 %5, label %31 [
     i32 1, label %6
@@ -71,14 +71,14 @@ define void @rows_written(ptr addrspace(1) noundef writeonly captures(none) "air
   %53 = mul i32 %52, %50
   %54 = add i32 %53, %49
   %55 = zext i32 %54 to i64
-  %56 = getelementptr inbounds <4 x i8>, ptr addrspace(1) %0, i64 %55
-  store <4 x i8> %51, ptr addrspace(1) %56, align 4, !tbaa !38, !alias.scope !36, !noalias !33
+  %56 = getelementptr inbounds <4 x i8>, ptr addrspace(1) %1, i64 %55
+  store <4 x i8> %51, ptr addrspace(1) %56, align 4, !tbaa !40, !alias.scope !38, !noalias !35
   ret void
 }
 
 ; Function Attrs: mustprogress nounwind willreturn memory(argmem: readwrite)
 define void @texels_written(ptr addrspace(1) captures(none) %0, ptr addrspace(2) noundef readonly align 16 captures(none) dereferenceable(16) "air-buffer-no-alias" %1, <2 x i32> noundef %2) local_unnamed_addr #1 {
-  %4 = load <4 x i32>, ptr addrspace(2) %1, align 16, !tbaa !38, !alias.scope !41, !noalias !44
+  %4 = load <4 x i32>, ptr addrspace(2) %1, align 16, !tbaa !40, !alias.scope !43, !noalias !46
   %5 = extractelement <4 x i32> %4, i64 1
   switch i32 %5, label %29 [
     i32 1, label %6
@@ -135,7 +135,7 @@ define void @texels_written(ptr addrspace(1) captures(none) %0, ptr addrspace(2)
   %47 = phi <4 x i8> [ %13, %6 ], [ %28, %14 ], [ %45, %29 ]
   %48 = tail call fast <4 x float> @air.convert.f.v4f32.u.v4i8(<4 x i8> %47) #8
   %49 = fmul fast <4 x float> %48, splat (float 0x3F70101020000000)
-  tail call void @air.write_texture_2d.v4f32(ptr addrspace(1) captures(none) %0, <2 x i32> %2, <4 x float> %49, i32 0, i32 2) #9, !alias.scope !44, !noalias !41
+  tail call void @air.write_texture_2d.v4f32(ptr addrspace(1) captures(none) %0, <2 x i32> %2, <4 x float> %49, i32 0, i32 2) #9, !alias.scope !46, !noalias !43
   ret void
 }
 
@@ -143,16 +143,16 @@ define void @texels_written(ptr addrspace(1) captures(none) %0, ptr addrspace(2)
 declare <4 x float> @air.convert.f.v4f32.u.v4i8(<4 x i8>) local_unnamed_addr #2
 
 ; Function Attrs: mustprogress nounwind willreturn
-define void @rows_counted(ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(2) noundef readonly align 16 captures(none) dereferenceable(16) "air-buffer-no-alias" %1, ptr addrspace(1) noundef captures(none) "air-buffer-no-alias" %2, <2 x i32> noundef %3) local_unnamed_addr #3 {
+define void @rows_counted(ptr addrspace(2) noundef readonly align 16 captures(none) dereferenceable(16) "air-buffer-no-alias" %0, ptr addrspace(1) noundef captures(none) "air-buffer-no-alias" %1, ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %2, <2 x i32> noundef %3) local_unnamed_addr #3 {
   %5 = extractelement <2 x i32> %3, i64 1
-  %6 = load <4 x i32>, ptr addrspace(2) %1, align 16, !alias.scope !46, !noalias !49
+  %6 = load <4 x i32>, ptr addrspace(2) %0, align 16, !alias.scope !48, !noalias !51
   %7 = extractelement <4 x i32> %6, i64 0
   %8 = mul i32 %7, %5
   %9 = extractelement <2 x i32> %3, i64 0
   %10 = add i32 %8, %9
   %11 = zext i32 %10 to i64
-  %12 = getelementptr inbounds <4 x i8>, ptr addrspace(1) %0, i64 %11
-  %13 = load <4 x i8>, ptr addrspace(1) %12, align 4, !tbaa !38, !alias.scope !52, !noalias !53
+  %12 = getelementptr inbounds <4 x i8>, ptr addrspace(1) %2, i64 %11
+  %13 = load <4 x i8>, ptr addrspace(1) %12, align 4, !tbaa !40, !alias.scope !54, !noalias !55
   %14 = extractelement <4 x i32> %6, i64 1
   switch i32 %14, label %36 [
     i32 1, label %15
@@ -208,7 +208,7 @@ define void @rows_counted(ptr addrspace(1) noundef readonly captures(none) "air-
   br i1 %54, label %55, label %58
 
 55:                                               ; preds = %51
-  %56 = getelementptr inbounds %"struct.metal::_atomic", ptr addrspace(1) %2, i64 0, i32 0
+  %56 = getelementptr inbounds %"struct.metal::_atomic", ptr addrspace(1) %1, i64 0, i32 0
   %57 = tail call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) captures(none) %56, i32 1, i32 0, i32 2, i1 true) #10
   br label %58
 
@@ -223,7 +223,7 @@ define void @rows_counted(ptr addrspace(1) noundef readonly captures(none) "air-
   %66 = mul i32 %65, 739982445
   %67 = lshr i32 %66, 13
   %68 = xor i32 %67, %66
-  %69 = getelementptr inbounds %"struct.metal::_atomic", ptr addrspace(1) %2, i64 1, i32 0
+  %69 = getelementptr inbounds %"struct.metal::_atomic", ptr addrspace(1) %1, i64 1, i32 0
   %70 = tail call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) captures(none) %69, i32 %68, i32 0, i32 2, i1 true) #10
   ret void
 }
@@ -236,7 +236,7 @@ define void @texels_counted(ptr addrspace(1) readonly captures(none) %0, ptr add
   %8 = fmul fast <4 x float> %7, splat (float 2.550000e+02)
   %9 = tail call fast <4 x float> @air.fast_round.v4f32(<4 x float> %8) #8
   %10 = tail call <4 x i8> @air.convert.u.v4i8.f.v4f32(<4 x float> %9) #8
-  %11 = load <4 x i32>, ptr addrspace(2) %1, align 16, !tbaa !38, !alias.scope !54, !noalias !57
+  %11 = load <4 x i32>, ptr addrspace(2) %1, align 16, !tbaa !40, !alias.scope !56, !noalias !59
   %12 = extractelement <4 x i32> %11, i64 1
   switch i32 %12, label %36 [
     i32 1, label %13
@@ -354,11 +354,11 @@ attributes #11 = { nounwind willreturn memory(inaccessiblemem: read) }
 attributes #12 = { nounwind willreturn memory(argmem: read) }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !15, !18, !24}
-!air.compile_options = !{!27, !28, !29}
-!llvm.ident = !{!30}
-!air.version = !{!31}
-!air.language_version = !{!32}
+!air.kernel = !{!9, !15, !19, !25}
+!air.compile_options = !{!29, !30, !31}
+!llvm.ident = !{!32}
+!air.version = !{!33}
+!air.language_version = !{!34}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -372,51 +372,53 @@ attributes #12 = { nounwind willreturn memory(argmem: read) }
 !9 = !{ptr @rows_written, !10, !11}
 !10 = !{}
 !11 = !{!12, !13, !14}
-!12 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uchar4", !"air.arg_name", !"rows"}
-!13 = !{i32 1, !"air.buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"uint4", !"air.arg_name", !"how"}
+!12 = !{i32 0, !"air.buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"uint4", !"air.arg_name", !"how"}
+!13 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uchar4", !"air.arg_name", !"rows"}
 !14 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint2", !"air.arg_name", !"at"}
 !15 = !{ptr @texels_written, !10, !16}
-!16 = !{!17, !13, !14}
+!16 = !{!17, !18, !14}
 !17 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.write", !"air.arg_type_name", !"texture2d<float, write>", !"air.arg_name", !"texels"}
-!18 = !{ptr @rows_counted, !10, !19}
-!19 = !{!20, !13, !21, !23}
-!20 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uchar4", !"air.arg_name", !"rows"}
-!21 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.struct_type_info", !22, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"metal::_atomic", !"air.arg_name", !"tally"}
+!18 = !{i32 1, !"air.buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"uint4", !"air.arg_name", !"how"}
+!19 = !{ptr @rows_counted, !10, !20}
+!20 = !{!12, !21, !23, !24}
+!21 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.struct_type_info", !22, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"metal::_atomic", !"air.arg_name", !"tally"}
 !22 = !{i32 0, i32 4, i32 0, !"uint", !"__s"}
-!23 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint2", !"air.arg_name", !"at"}
-!24 = !{ptr @texels_counted, !10, !25}
-!25 = !{!26, !13, !21, !23}
-!26 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture2d<float, read>", !"air.arg_name", !"texels"}
-!27 = !{!"air.compile.denorms_disable"}
-!28 = !{!"air.compile.fast_math_enable"}
-!29 = !{!"air.compile.framebuffer_fetch_enable"}
-!30 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!31 = !{i32 2, i32 8, i32 0}
-!32 = !{!"Metal", i32 4, i32 0, i32 0}
-!33 = !{!34}
-!34 = distinct !{!34, !35, !"air-alias-scope-arg(1)"}
-!35 = distinct !{!35, !"air-alias-scopes(rows_written)"}
-!36 = !{!37}
-!37 = distinct !{!37, !35, !"air-alias-scope-arg(0)"}
-!38 = !{!39, !39, i64 0}
-!39 = !{!"omnipotent char", !40, i64 0}
-!40 = !{!"Simple C++ TBAA"}
-!41 = !{!42}
-!42 = distinct !{!42, !43, !"air-alias-scope-arg(1)"}
-!43 = distinct !{!43, !"air-alias-scopes(texels_written)"}
-!44 = !{!45}
-!45 = distinct !{!45, !43, !"air-alias-scope-textures"}
+!23 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uchar4", !"air.arg_name", !"rows"}
+!24 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint2", !"air.arg_name", !"at"}
+!25 = !{ptr @texels_counted, !10, !26}
+!26 = !{!27, !18, !28, !24}
+!27 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture2d<float, read>", !"air.arg_name", !"texels"}
+!28 = !{i32 2, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.struct_type_info", !22, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"metal::_atomic", !"air.arg_name", !"tally"}
+!29 = !{!"air.compile.denorms_disable"}
+!30 = !{!"air.compile.fast_math_enable"}
+!31 = !{!"air.compile.framebuffer_fetch_enable"}
+!32 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!33 = !{i32 2, i32 8, i32 0}
+!34 = !{!"Metal", i32 4, i32 0, i32 0}
+!35 = !{!36}
+!36 = distinct !{!36, !37, !"air-alias-scope-arg(0)"}
+!37 = distinct !{!37, !"air-alias-scopes(rows_written)"}
+!38 = !{!39}
+!39 = distinct !{!39, !37, !"air-alias-scope-arg(1)"}
+!40 = !{!41, !41, i64 0}
+!41 = !{!"omnipotent char", !42, i64 0}
+!42 = !{!"Simple C++ TBAA"}
+!43 = !{!44}
+!44 = distinct !{!44, !45, !"air-alias-scope-arg(1)"}
+!45 = distinct !{!45, !"air-alias-scopes(texels_written)"}
 !46 = !{!47}
-!47 = distinct !{!47, !48, !"air-alias-scope-arg(1)"}
-!48 = distinct !{!48, !"air-alias-scopes(rows_counted)"}
-!49 = !{!50, !51}
-!50 = distinct !{!50, !48, !"air-alias-scope-arg(0)"}
-!51 = distinct !{!51, !48, !"air-alias-scope-arg(2)"}
-!52 = !{!50}
-!53 = !{!47, !51}
-!54 = !{!55}
-!55 = distinct !{!55, !56, !"air-alias-scope-arg(1)"}
-!56 = distinct !{!56, !"air-alias-scopes(texels_counted)"}
-!57 = !{!58, !59}
-!58 = distinct !{!58, !56, !"air-alias-scope-textures"}
-!59 = distinct !{!59, !56, !"air-alias-scope-arg(2)"}
+!47 = distinct !{!47, !45, !"air-alias-scope-textures"}
+!48 = !{!49}
+!49 = distinct !{!49, !50, !"air-alias-scope-arg(0)"}
+!50 = distinct !{!50, !"air-alias-scopes(rows_counted)"}
+!51 = !{!52, !53}
+!52 = distinct !{!52, !50, !"air-alias-scope-arg(1)"}
+!53 = distinct !{!53, !50, !"air-alias-scope-arg(2)"}
+!54 = !{!53}
+!55 = !{!49, !52}
+!56 = !{!57}
+!57 = distinct !{!57, !58, !"air-alias-scope-arg(1)"}
+!58 = distinct !{!58, !"air-alias-scopes(texels_counted)"}
+!59 = !{!60, !61}
+!60 = distinct !{!60, !58, !"air-alias-scope-textures"}
+!61 = distinct !{!61, !58, !"air-alias-scope-arg(2)"}

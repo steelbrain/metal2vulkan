@@ -223,7 +223,8 @@ pub(super) fn buffer_of(
             Ok((buffer, vec![block]))
         }
         Storage::Private => {
-            let block = (device.take_block(rt::MemoryClass::Private, length)).map_err(of_rt)?;
+            let block =
+                (device.take_buffer_block(rt::MemoryClass::Private, length)).map_err(of_rt)?;
             let buffer = (device.new_buffer(block.id, 0, length, Some(0))).map_err(of_rt)?;
             Ok((buffer, vec![block]))
         }
@@ -231,9 +232,9 @@ pub(super) fn buffer_of(
             let (bytes, _) = shared_block(device, length)?;
             let copy = match device.has_unified_memory() {
                 true => None,
-                false => {
-                    Some((device.take_block(rt::MemoryClass::Private, length)).map_err(of_rt)?)
-                }
+                false => Some(
+                    (device.take_buffer_block(rt::MemoryClass::Private, length)).map_err(of_rt)?,
+                ),
             };
             let at = |block: &rt::Block| (block.id, 0);
             let buffer = (device.new_managed_buffer(at(&bytes), copy.as_ref().map(at), length, 0))

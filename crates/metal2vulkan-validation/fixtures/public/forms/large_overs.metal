@@ -1,7 +1,8 @@
 // Owned fixture: texels written to a buffer's rows or to the texture over them, and the count of
 // the texels that are not the ones written and a sum of their words, read from either. `how` holds
 // the texels between two rows' starts, what the texels hold (0: a gradient, one step of each
-// channel in 64 texels; 1: one colour; 2: noise) and the texels' seed.
+// channel in 64 texels; 1: one colour; 2: noise) and the texels' seed. Each kernel's buffers lie at
+// the indices from 0 up, with none between that it does not use.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -18,14 +19,14 @@ static uchar4 texel_at(uint2 at, uint4 how) {
     return uchar4(at.x / 64u + how.z, at.y / 64u + how.z, (at.x + at.y) / 64u + how.z, 255u);
 }
 
-kernel void rows_written(device uchar4 *rows [[buffer(0)]],
-                         constant uint4 &how [[buffer(1)]],
+kernel void rows_written(constant uint4 &how [[buffer(0)]],
+                         device uchar4 *rows [[buffer(1)]],
                          uint2 at [[thread_position_in_grid]]) {
     rows[at.y * how.x + at.x] = texel_at(at, how);
 }
 
 kernel void texels_written(texture2d<float, access::write> texels [[texture(0)]],
-                           constant uint4 &how [[buffer(1)]],
+                           constant uint4 &how [[buffer(0)]],
                            uint2 at [[thread_position_in_grid]]) {
     texels.write(float4(texel_at(at, how)) / 255.0f, at);
 }
@@ -41,16 +42,16 @@ static void tallied(uchar4 texel, uint2 at, uint4 how, device atomic_uint *tally
     atomic_fetch_add_explicit(&tally[1], word ^ (word >> 13), memory_order_relaxed);
 }
 
-kernel void rows_counted(device const uchar4 *rows [[buffer(0)]],
-                         constant uint4 &how [[buffer(1)]],
-                         device atomic_uint *tally [[buffer(2)]],
+kernel void rows_counted(constant uint4 &how [[buffer(0)]],
+                         device atomic_uint *tally [[buffer(1)]],
+                         device const uchar4 *rows [[buffer(2)]],
                          uint2 at [[thread_position_in_grid]]) {
     tallied(rows[at.y * how.x + at.x], at, how, tally);
 }
 
 kernel void texels_counted(texture2d<float, access::read> texels [[texture(0)]],
-                           constant uint4 &how [[buffer(1)]],
-                           device atomic_uint *tally [[buffer(2)]],
+                           constant uint4 &how [[buffer(0)]],
+                           device atomic_uint *tally [[buffer(1)]],
                            uint2 at [[thread_position_in_grid]]) {
     tallied(uchar4(round(texels.read(at) * 255.0f)), at, how, tally);
 }
