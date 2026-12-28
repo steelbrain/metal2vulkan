@@ -47,6 +47,7 @@
 
 use std::collections::BTreeMap;
 
+use super::HeldAlpha;
 use crate::lower::emit::EmitCx;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, SampledType, Stage};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
@@ -152,14 +153,13 @@ pub(crate) fn texel(
 }
 
 /// A `[[color(color)]]` read's texel, in place where `word` (its pushed word) says so: color
-/// `color`'s input attachment's texel ([`texel`]), where `alpha_in_red` as Metal's `(0, 0, 0, a)`
-/// of an `A8Unorm` attachment whose image holds alpha in red, its signed texel's bits as `uint`s
-/// where `signed`; else `pushed`'s texel, the element's read as without it.
+/// `color`'s input attachment's texel ([`texel`]), with Metal's alpha from where the image holds it
+/// (`alpha`), its signed texel's bits as `uint`s where `signed`; else `pushed`'s texel, the element's read as without it.
 pub(crate) fn color_texel<'c>(
     cx: &mut EmitCx<'c>,
     fb: &mut FunctionBuilder<'_>,
     (color, word): (u32, SValue),
-    (alpha_in_red, signed): (bool, bool),
+    (alpha, signed): (HeldAlpha, bool),
     pushed: ArmFn<'_, EmitCx<'c>>,
 ) -> BResult<SValue> {
     let set = in_place(fb, word)?;
@@ -179,8 +179,8 @@ pub(crate) fn color_texel<'c>(
             true => uint_bits(fb, t)?,
             false => t,
         };
-        let t = match alpha_in_red {
-            true => {
+        let t = match alpha {
+            HeldAlpha::Red => {
                 let f32_ = fb.f32_ty()?;
                 let zero = fb.module().constant(Constant::Null { ty: f32_ })?;
                 let zero = fb.module().const_value(zero)?;
@@ -188,7 +188,12 @@ pub(crate) fn color_texel<'c>(
                 let vec4 = fb.module().ty(SType::Vector { elem: f32_, len: 4 })?;
                 fb.composite_construct(vec4, &[zero, zero, zero, a])?
             }
-            false => t,
+            HeldAlpha::One => {
+                let f32_ = fb.f32_ty()?;
+                let one = fb.scalar_value(f32_, u64::from(1f32.to_bits()))?;
+                fb.composite_insert(one, t, &[3])?
+            }
+            HeldAlpha::Own => t,
         };
         Ok(ArmEnd::FallThrough(vec![t]))
     });

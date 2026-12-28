@@ -6937,12 +6937,12 @@ fn effective_lazily_allocated(core: &Core) -> u32 {
 
 /// Whether a fragment function's in-place read of a colour attachment of `pf`, held as
 /// `emulation`, answers what a read through its texture's element does: the image holds the format
-/// itself, an alpha in red, or the codes of a single-plane extended-range format, whose alpha and
-/// channel order the shader gives.
+/// itself, an alpha in red, an RGBX format's X in alpha, or the codes of a single-plane
+/// extended-range format, whose alpha and channel order the shader gives.
 pub(crate) fn fetched_in_place(pf: PixelFormat, emulation: FormatEmulation) -> bool {
     matches!(
         emulation,
-        FormatEmulation::Direct | FormatEmulation::AlphaInRed
+        FormatEmulation::Direct | FormatEmulation::AlphaInRed | FormatEmulation::XChannel
     ) || ExtendedRange::of_codes(pf).is_some()
 }
 

@@ -1449,11 +1449,15 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   `FormatCause::ExtendedRangeCoverage`): the function writes raw texels or codes there, whose alpha
   the device's coverage cannot read.
   `RGBX8Unorm`, `RGBX16Float` and `RGBX32Float` (`metal::format::x_channel_renders`) render
-  into their RGBA twins (`ColorForm::XChannel`). Stores and clears copy green to X; a mask of
+  into their RGBA twins (`ColorForm::XChannel`). Stores and clears copy green to X (another X of a
+  texel no draw covers stays: the runtime README's known gaps of textures); a mask of
   alpha alone writes nothing. A blend reads destination alpha as one. Where it needs source
   alpha, a second output supplies it (`dualSrcBlend` and the attachment limit); a three-component
-  source supplies one. The translator refuses an attachment read (`FormatCause::XChannelRead`),
-  an unrepresentable blend (`XChannelBlend`) or alpha to coverage over color 0 (`XChannelCoverage`).
+  source supplies one. A read of the attachment gives alpha one: the element's view holds one there,
+  and a read in place puts one over X. The translator refuses a blend by the blend color's channels,
+  by a second output of the function's own or, on the two float formats, by the saturated source
+  alpha (`FormatCause::XChannelBlend`), alpha to coverage over color 0
+  (`FormatCause::XChannelCoverage`) and a logic operation (`PrivateRenderState(LogicOperation)`).
   `alphaToOneEnabled` over a color attachment 0 whose image does not hold Metal's alpha as its own
   alpha (an extended-range format, a word attachment with an alpha field, `ARGB8Unorm`, `A8Unorm`
   held in red or a renderable RGBX format) is the fragment function's: `LoweringInputs::opaque_color` makes it take color 0's

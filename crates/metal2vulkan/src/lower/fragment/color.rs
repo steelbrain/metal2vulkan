@@ -70,6 +70,10 @@
 //! Vulkan's Component Swizzle): the read is Metal's `(0, 0, 0, a)` already, converted by nothing
 //! and recorded nowhere.
 //!
+//! **An RGBX attachment** (`ColorForm::XChannel`) holds the bits of green in its image's alpha
+//! lane, where a read gives alpha 1: its element's view gives one there, and a read in place puts
+//! one in its place ([`HeldAlpha::One`]).
+//!
 //! A color input in a raster order group is read like any other: the family runs the whole body
 //! inside the interlock, and the read's ordering against other fragments' color writes is still the
 //! ordering policy's (the interlock orders shader invocations, not the attachment writes that
@@ -105,7 +109,7 @@ use crate::spirv::ir::{
     BinOp, Constant, ConvOp, Dim, ImageOperands, ImageUsage, MemAccess, Type as SType,
 };
 
-use super::not_lowered;
+use super::{not_lowered, HeldAlpha};
 
 /// One used color input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -234,12 +238,6 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         let refused = Unsupported::format_use(FormatCause::RotatedRead);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
-    // A color input of an RGBX attachment Metal renders into reads alpha 1 in Metal, where this
-    // image's alpha lane holds the stored X: the read is not modelled yet.
-    if matches!(held.form, ColorForm::XChannel) {
-        let refused = Unsupported::format_use(FormatCause::XChannelRead);
-        return Err(refused.at_attachment(Attachment::Color(color)).into());
-    }
     // Two reads of one attachment must agree on its numeric class (one element class).
     let known = &cx.families.fragment.colors;
     if known
@@ -278,17 +276,14 @@ pub(crate) fn plan_fetch(
     if let (Some(class), Some(&input)) = (class, cx.inputs.input_attachments.get(&color)) {
         let flat = !class.arrayed && class.dim == ImageDim::D2;
         if flat && plane != Some(AlphaPlane::Element) && class.sampled_type == input {
-            let alpha_in_red = matches!(
-                cx.inputs.held(color).form,
+            let alpha = match cx.inputs.held(color).form {
                 ColorForm::Rotated {
-                    alpha_in_red: true,
-                    ..
-                }
-            );
-            cx.families
-                .fragment
-                .in_place_colors
-                .insert(color, alpha_in_red);
+                    alpha_in_red: true, ..
+                } => HeldAlpha::Red,
+                ColorForm::XChannel => HeldAlpha::One,
+                _ => HeldAlpha::Own,
+            };
+            cx.families.fragment.in_place_colors.insert(color, alpha);
             cx.families.fragment.inputs.insert(color, input);
         }
     }
@@ -626,7 +621,7 @@ pub(crate) fn input_texel<'c>(
     else {
         return Err(cx.fail(format!("fetched color {color} is not planned")));
     };
-    let Some(&alpha_in_red) = cx.plan.families.fragment.in_place_colors.get(&color) else {
+    let Some(&alpha) = cx.plan.families.fragment.in_place_colors.get(&color) else {
         return pushed_texel(cx, fb, color, class);
     };
     let texels = class.sampled_type;
@@ -637,7 +632,7 @@ pub(crate) fn input_texel<'c>(
             cx, fb, color, class,
         )?]))
     });
-    super::input::color_texel(cx, fb, (color, word), (alpha_in_red, signed), pushed)
+    super::input::color_texel(cx, fb, (color, word), (alpha, signed), pushed)
 }
 
 /// Where a word of `PushField::FetchedColor` holds the first plane a pass renders of a 3D texture

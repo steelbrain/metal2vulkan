@@ -1053,10 +1053,6 @@ pub enum FormatCause {
     /// A blend of a 32-bit float attachment without native blending that the fragment function
     /// does not compute: a factor of the blend colour or of a second output.
     FloatBlend,
-    /// A fragment function reads (`[[color(n)]]`) an attachment Metal renders into through an RGBX
-    /// format (`metal::format::x_channel_renders`): the image's alpha lane holds X, where Metal's
-    /// read gives alpha 1.
-    XChannelRead,
     /// The RGBX blend factors cannot preserve both source alpha and the copy of green in X.
     XChannelBlend,
     /// Alpha to coverage over attachment 0 rendered into through an RGBX format

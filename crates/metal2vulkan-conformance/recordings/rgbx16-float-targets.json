@@ -1,0 +1,3520 @@
+{
+  "format": 1,
+  "case": "rgbx16-float-targets",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "pfx_fetch.ll",
+      "entry": "pfx_fetch_vertex",
+      "source_sha256": "50bb466103b36d22e0191178d9371aa9518d2a72e711961f3b90e627eb302af7"
+    },
+    {
+      "fixture": "pfx_fetch.air.ll",
+      "entry": "pfx_fetch_vertex",
+      "source_sha256": "7b499448f3a1d393eb2ce2f1bd9f0aab103bbc027656d541a3a61751f496a2d9"
+    },
+    {
+      "fixture": "pfx_fetch.ll",
+      "entry": "pfx_fetch_read",
+      "source_sha256": "50bb466103b36d22e0191178d9371aa9518d2a72e711961f3b90e627eb302af7"
+    },
+    {
+      "fixture": "pfx_fetch.air.ll",
+      "entry": "pfx_fetch_read",
+      "source_sha256": "7b499448f3a1d393eb2ce2f1bd9f0aab103bbc027656d541a3a61751f496a2d9"
+    },
+    {
+      "fixture": "pfx_fetch.ll",
+      "entry": "pfx_fetch_fill",
+      "source_sha256": "50bb466103b36d22e0191178d9371aa9518d2a72e711961f3b90e627eb302af7"
+    },
+    {
+      "fixture": "pfx_fetch.air.ll",
+      "entry": "pfx_fetch_fill",
+      "source_sha256": "7b499448f3a1d393eb2ce2f1bd9f0aab103bbc027656d541a3a61751f496a2d9"
+    },
+    {
+      "fixture": "pfx_fetch.ll",
+      "entry": "pfx_fetch_read_half",
+      "source_sha256": "50bb466103b36d22e0191178d9371aa9518d2a72e711961f3b90e627eb302af7"
+    },
+    {
+      "fixture": "pfx_fetch.air.ll",
+      "entry": "pfx_fetch_read_half",
+      "source_sha256": "7b499448f3a1d393eb2ce2f1bd9f0aab103bbc027656d541a3a61751f496a2d9"
+    },
+    {
+      "fixture": "rt6_samples.ll",
+      "entry": "rt6_fill_vertex",
+      "source_sha256": "857adcbb6951b3d5348087377c099c2b2b4733fe56cc754501b605496cb30fb9"
+    },
+    {
+      "fixture": "rt6_samples.air.ll",
+      "entry": "rt6_fill_vertex",
+      "source_sha256": "50449c6cad01f47ad3407cbf3bbbdfa4405c43f2cae14639e56d71b307a41d2c"
+    },
+    {
+      "fixture": "rt6_samples.ll",
+      "entry": "rt6_fill_rgba32float",
+      "source_sha256": "857adcbb6951b3d5348087377c099c2b2b4733fe56cc754501b605496cb30fb9"
+    },
+    {
+      "fixture": "rt6_samples.air.ll",
+      "entry": "rt6_fill_rgba32float",
+      "source_sha256": "50449c6cad01f47ad3407cbf3bbbdfa4405c43f2cae14639e56d71b307a41d2c"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "cleared/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cleared/1:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eba878ed2fc2ad46d95dfc300a3af80dab3e4fda6299d04593aa7eaf5b5e19ff"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cleared/2:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cleared/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cleared-and-drawn/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:rt6_samples",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "857adcbb6951b3d5348087377c099c2b2b4733fe56cc754501b605496cb30fb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:rt6_samples",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "50449c6cad01f47ad3407cbf3bbbdfa4405c43f2cae14639e56d71b307a41d2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cleared-and-drawn/1:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83b3ef7e9e4719dbe5dc5673b7f6c538b11e0cd81f91c2578337acf738e306da"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cleared-and-drawn/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cleared-and-drawn/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cleared-and-drawn/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ad180f3117da735d8bdafdae52a6862833e7ed4740dd5edd4cbe9299192a8718"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cleared-and-drawn/5:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cleared-and-drawn/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83b3ef7e9e4719dbe5dc5673b7f6c538b11e0cd81f91c2578337acf738e306da"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-green/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7cb36fe45f8d90e586586eca3cc9cb90d67b6d1159efb611e67774281b55f86e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-green/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-green/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-green/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-green/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-green/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-green/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-green/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-green/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-alpha/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c10aeeab56d895eb35c32c508045a6fecf6cf25224d573b55b643f92a1786748"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-alpha/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-alpha/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-alpha/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-alpha/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-alpha/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-alpha/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-alpha/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-alpha/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-but-green/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ffbf6bf66a7aa8c74303e164482c814f75511c452784b2561df3fe02598bf5a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-but-green/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-but-green/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-but-green/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-but-green/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-but-green/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-but-green/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-but-green/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-but-green/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9397c004ebf3ee6b0d97b542c8d5b012cb687f9c53b653802da34e855e3d4612"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-green/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "142a6b527aab932c6c4577c6fa0167d0ba2de1b2a3a80bd6387a8ca6cfa7bc09"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-green/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-green/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-green/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-green/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-green/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-green/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-green/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-green/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-alpha/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "233fa1ae1c1257f671160e317675235b6529ca018d4d8381e2bde25963adaae5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-alpha/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-alpha/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-alpha/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-alpha/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-alpha/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-alpha/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-alpha/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-alpha/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-but-green/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a2b77b5be17d314091ab634ca118fef4e932844734a471b3dfc29a185d92682"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-but-green/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-but-green/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-but-green/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-but-green/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-but-green/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-but-green/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-but-green/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "straight-but-green/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "premultiplied/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9cc71f0ccc8e80ac1059c329dd972f91a819d12d3ab528b95405e3445c4a6c08"
+                        }
+                      }
+                    },
+                    {
+                      "name": "premultiplied/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "premultiplied/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "premultiplied/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "premultiplied/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "premultiplied/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "premultiplied/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "premultiplied/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "premultiplied/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "alpha-kept/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "666dd39475596b9d8470fb0329506d0abf45b5d125df4888d2b8549aacfe2a3e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "alpha-kept/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "alpha-kept/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "alpha-kept/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "alpha-kept/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "alpha-kept/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "alpha-kept/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "alpha-kept/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "alpha-kept/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "added/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "24efb9def1e8d429c0e8fe88b9aab53408d58494421417a33eedde2b844d8f7d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "added/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "added/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "added/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "added/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "added/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "added/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "added/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "added/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-destinations-alpha/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3db7d27eb442763cec3fc53897d03aea210ad9488bc3ca6de07304716a940d1d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-destinations-alpha/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-destinations-alpha/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-destinations-alpha/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-destinations-alpha/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-destinations-alpha/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-destinations-alpha/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-destinations-alpha/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-destinations-alpha/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-one-minus-the-destinations-alpha/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f250184a2abf09f81b6c0b11a4cc7ac56471902f57c045aaa872e3dde0ba55af"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-one-minus-the-destinations-alpha/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-one-minus-the-destinations-alpha/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-one-minus-the-destinations-alpha/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-one-minus-the-destinations-alpha/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-one-minus-the-destinations-alpha/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-one-minus-the-destinations-alpha/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-one-minus-the-destinations-alpha/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-one-minus-the-destinations-alpha/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "taken-away/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a782a0ec07782bbf0ccc5c59a6d96b17909ea0e44e2fb2e4b7f930d9e48afcf5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "taken-away/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "taken-away/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "taken-away/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "taken-away/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "taken-away/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "taken-away/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "taken-away/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "taken-away/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "smaller/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e0330435f9d319b3b3e339d0fc1e007b6a3c3b25f905305c31b29c643d081f82"
+                        }
+                      }
+                    },
+                    {
+                      "name": "smaller/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "smaller/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "smaller/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "smaller/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "smaller/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "smaller/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "smaller/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "smaller/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "larger/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5576b3e2fa7510bfa623a5023825a64a79bd1b975f9170f7c8cdcb543f67841e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "larger/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "larger/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68d931c116b066a5b16de2628206367e34dcf173766078d8a7008eb8ac857aeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "larger/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "larger/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "larger/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "larger/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "larger/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "larger/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-beside-another-x/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83b3ef7e9e4719dbe5dc5673b7f6c538b11e0cd81f91c2578337acf738e306da"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-beside-another-x/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-beside-another-x/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9f295aa4e5cf47a036a483e9731da4eb847d94f641ff5740e92f6c7abf62df1e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-beside-another-x/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-beside-another-x/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-beside-another-x/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-beside-another-x/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf4141ab0fc262407081efc2e515c98773f0c2bc90acc87ebe505d1495ac8cd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-beside-another-x/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stored-beside-another-x/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "resolved/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab7b8f436e0103274e3344f76b3f009a170779858c0b30b0d21ae2c0cac10430"
+                        }
+                      }
+                    },
+                    {
+                      "name": "resolved/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6c25d22a6c0125a23b9d23b62ee55c93c03f85a65db324531cd1d34d80f2b8f6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "resolved/2:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "resolved/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "263b1730803b93ecf69c14e03440ca980f266605f60dff65b48f0f542c0d8151"
+                        }
+                      }
+                    },
+                    {
+                      "name": "resolved/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cc64e39e1d38c7bf38b8fccf98e0f9c424fd65bd40a7d3926b20ca79a9239df3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "resolved/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f7ea1fb1e289ef532c2be7c5687e127d6c554adfef3e1ebd5721ae8da8219b60"
+                        }
+                      }
+                    },
+                    {
+                      "name": "resolved/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "resolved/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "blended-and-resolved/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "de324a5b4fbb5b31785e30105f205b58b04b025223881c34a6ccf3019694bab8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "blended-and-resolved/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6c25d22a6c0125a23b9d23b62ee55c93c03f85a65db324531cd1d34d80f2b8f6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "blended-and-resolved/2:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "blended-and-resolved/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "263b1730803b93ecf69c14e03440ca980f266605f60dff65b48f0f542c0d8151"
+                        }
+                      }
+                    },
+                    {
+                      "name": "blended-and-resolved/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cc64e39e1d38c7bf38b8fccf98e0f9c424fd65bd40a7d3926b20ca79a9239df3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "blended-and-resolved/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f7ea1fb1e289ef532c2be7c5687e127d6c554adfef3e1ebd5721ae8da8219b60"
+                        }
+                      }
+                    },
+                    {
+                      "name": "blended-and-resolved/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "blended-and-resolved/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83b3ef7e9e4719dbe5dc5673b7f6c538b11e0cd81f91c2578337acf738e306da"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "24247fb9d7c502831abc7315447014079b8d8be8e55af97a80cedbed0397f863"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1bd790d27b68ae85e400e8b04c365e2daa1be278befd907f893581d7c68e1747"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "630b4fb29cf0669d4a8a922db457930e3cebf07c426452a826e39f9a64f08832"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "85b3c46b89cd81887f21c2ff9c94423867042f8b06ea9210c36c9b3cde7dd622"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/8:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b1b0bee5378188f5250138bcce25855f2617f9c55b20b9628e13d367c47404a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/9:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5e94d27184cc294e4a86639b3c19c64d618431550b1242be57aac13495573a99"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/10:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d4ac218fb54041e3a70a8e14db1ea1af9f570f4842b4702ef9323f1ad8f0ec4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/11:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ac88bc77e8ee643f1282759c995020b49dbec88c8589c6e6faed5aeafd0a168b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/12:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6cc16abd70eefb90dc0ba0d14fb088630873b2c6ad943f7442356735984c35a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-drawn-one/13:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bcbc58729c3b2bfd1bfa598d530962409e1f4d58bc6183d6c149d1a4e9523c29"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-copied-one/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "24247fb9d7c502831abc7315447014079b8d8be8e55af97a80cedbed0397f863"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-copied-one/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c20cabe570f79c55671566a6d6b3ef3d7102ee52ec060c11b3e2b23ca3526ce8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-copied-one/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-copied-one/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "85b3c46b89cd81887f21c2ff9c94423867042f8b06ea9210c36c9b3cde7dd622"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-copied-one/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-copied-one/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b27fbe09cba05ac95be97fa32617db870692406beefd2209a1d7798734704eb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-copied-one/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b1b0bee5378188f5250138bcce25855f2617f9c55b20b9628e13d367c47404a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels-of-a-copied-one/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5e94d27184cc294e4a86639b3c19c64d618431550b1242be57aac13495573a99"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-clear/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:pfx_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "50bb466103b36d22e0191178d9371aa9518d2a72e711961f3b90e627eb302af7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:pfx_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7b499448f3a1d393eb2ce2f1bd9f0aab103bbc027656d541a3a61751f496a2d9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-clear/1:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "13b31b4ae88a5ed2acc5b6619b3185b8702e9553e37d535a1cab3acf6e373fee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-clear/2:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9354ce428828c717834b9c2a7e2a26409fb360248f6aa1aee110203c0393069"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-clear/3:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f89e4572ae3734b8b3b5b311250ef247a5fbe9dee68197fe3aa8d8a3ab71b1f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-clear/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-clear/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "987cbdb067882ba6991713cdc14e207f38cfa41e9375776abf45b69c8395a26a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-copy/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-copy/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9f295aa4e5cf47a036a483e9731da4eb847d94f641ff5740e92f6c7abf62df1e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-copy/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-copy/3:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "13b31b4ae88a5ed2acc5b6619b3185b8702e9553e37d535a1cab3acf6e373fee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-copy/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9354ce428828c717834b9c2a7e2a26409fb360248f6aa1aee110203c0393069"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-copy/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "201b7f7bd73ec3a96d8b28a4f1dfba579907393e35c9590c1211c7d176ddac1f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-copy/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-copy/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "987cbdb067882ba6991713cdc14e207f38cfa41e9375776abf45b69c8395a26a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-draw/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-draw/1:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "18b9215b02d9c83df7ec0b86c02203b4df10cf77e78f44e77f30b675f0e6262f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-draw/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30c3fa9400e01aedcd26171dbac70d9ac4b37ea875955b25bd34e596453ee61e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-draw/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-draw/4:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "13b31b4ae88a5ed2acc5b6619b3185b8702e9553e37d535a1cab3acf6e373fee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-draw/5:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9354ce428828c717834b9c2a7e2a26409fb360248f6aa1aee110203c0393069"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-draw/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "420b9e2ab9f9bde394cf3d091db45c29d72d314d1953410875dd6ce03df7e120"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-draw/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-after-a-draw/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "987cbdb067882ba6991713cdc14e207f38cfa41e9375776abf45b69c8395a26a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-as-half/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb361ddcd90b3df91a53cbf05e31981ce832b171be90693e58c983175733042c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-as-half/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9f295aa4e5cf47a036a483e9731da4eb847d94f641ff5740e92f6c7abf62df1e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-as-half/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efcc119759d77e8782d3ff9e9f7f7c03056c093d096ca081626a37289838fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-as-half/3:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b234cb53e3e63d5c8fb6f2ceff2de4fa9563c8b9cde86466c7ffd21e4d6b757a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-as-half/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9354ce428828c717834b9c2a7e2a26409fb360248f6aa1aee110203c0393069"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-as-half/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "201b7f7bd73ec3a96d8b28a4f1dfba579907393e35c9590c1211c7d176ddac1f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-as-half/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-as-half/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "987cbdb067882ba6991713cdc14e207f38cfa41e9375776abf45b69c8395a26a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "cleared",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0gQkC9oEBAvSBCQL2gQEC9IEJAvaBAQL0="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "cleared-and-drawn",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "wLzgQMC/4EAAtaBCQLygQoA4oMMAsqDDwD3gwYA54MGgQCDAQD4gwGBCwLzgQMC8IEJAvaBAQL0gQkC9oEBAvWDAwD3gwcA9QL2gQCDAoEAAt2BCwLxgQgA34MMAteDDQD0gwoA4IMJgQGDAwD1gwCBCQL2gQEC9IEJAvaBAQL1gwgA34MMAN6DAQD0gwkA9wL1gQGDAYECAuCBCQL0gQgA14EMAt+BDwDxgwgA3YMIgQkC9oEBAvSBCQL2gQEC9oEOAuCBCgLigwgA14EMANeDAwDxgwsA8QL4gQKDAIECAueBBwL3gQQAyoEOAuKBDIEJAvaBAQL0gQkC9oEBAvaBBQL4gQEC+YEOAueBBgLngwgAyoEMAMiDBQDygwkA8wL7AP+DAwD+AuqBBQL6gQSBCQL2gQEC9IEJAvaBAQL1APyDBQDwgwWBBwL7AP8C+IEOAuqBBgLogwwAsYEMALGDBgDvgwoA7QL9APyDBQD8gQkC9oEBAvSBCQL2gQEC9gDogwwAsIMPAPmDBgDtgwSBBQL9AP0C/4EKAu2BBgLtgwwCsIEMArKDBgDogw4A6IEJAvaBAQL0gQkC9oEBAvQCy4EKAu+BCgDlgwwCsYMNAPqDBgDqgweBAwL/APsC/oEJAvCBBQLygwwCy4EIAsiBCQL2gQEC9IEJAvaBAQL0="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "stored",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "wLzgQMC/4EAAtaBCQLygQoA4oMMAsqDDwD3gwYA54MGgQCDAQD4gwGBCwLzgQMC8YEHAvsA/wL4gQ4C6oEGAumDAwD3gwcA9QL2gQCDAoEAAt2BCwLxgQgA34MMAteDDQD0gwoA4IMJgQGDAwD1gwMA+YMGAO2DBIEFAv0A/QL9gwgA34MMAN6DAQD0gwkA9wL1gQGDAYECAuCBCQL0gQgA14EMAt+BDwDxgwgA3YMKAOWDDAKxgw0A+oMGAOqDBoEOAuCBCgLigwgA14EMANeDAwDxgwsA8QL4gQKDAIECAueBBwL3gQQAyoEOAuKBDALWgQkC8oEKAOKDDALKgw6BBQL4gQEC+YEOAueBBgLngwgAyoEMAMiDBQDygwkA8wL7AP+DAwD+AuqBBQL6gQUC9oEAgwKBAALdgQsC8YEJAPyDBQDwgwWBBwL7AP8C+IEOAuqBBgLogwwAsYEMALGDBgDvgwoA7QL9APyDBQD+gwEA9IMJAPcC9YEBgwGBAgDogwwAsIMPAPmDBgDtgwSBBQL9AP0C/4EKAu2BBgLtgwwCsIEMArKDBgDogw4A6oMIANeBDADXgwMA8YMLAPACy4EKAu+BCgDlgwwCsYMNAPqDBgDqgweBAwL/APsC/oEJAvCBBQLygwwCy4EIAsmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "stored-green",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMHgQKDC4EDAvqBC4MCgQoC6oMNAvqDDACzgwYC54MGAOyDAADIgwEA/wLxAPMC8YEHAvsA/wL4gQ4C6oEGAuiDDwD1gQ8A9YMGgQODCoEBAv2BCIMFgQoC74MPAvuDDAKwgwoC6IMKAOmDAACxgwMA+YMGAO2DBIEFAv0A/QL/gQgA3YEEAN2DDQD0gQ0A9oMFgQCDDYEDAvyBCYMEgQkC84ENAv+BDALJgwoC7YMKAOWDDAKxgw0A+oMGAOqDB4ECAuMA+gLigQgA1IEEANaDDwDzgQsA84MEgQGDDIEAgwOBBoMHgQcC8oEPAv6BDALWgQkC8oEKAOKDDALKgw8A9QL6AOUC+oECAuUA+gLlgQgAy4EAAMuDDQDygQkA8IMLAP6DDwD9gwKBB4MGgQUC9oEAgwKBAALdgQsC8YEIANyDBALUgwUA9wL6AOMC+YECAusA9gLogQgAsoEAALOBDgDtgQoA7YMJAP+DDQD+gwEA9IMJAPcC9YEBgwGBAgLggw0C9IMMANWDBALdgwcA8QL8AN0C/IECAu0A9gLvgQQCsYEAArKBDgDogQoA6oMIANeBDADXgwMA8YMLAPEC+4EKgwOBCgLlgw8C9YMMAMqDBgLigwUA8wL8ANcC/wD9AvMA8QLygQQCyIEAAsmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "stored-alpha",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMFAPKDCQDzAvsA/4MDAP4C6oEFAvqBBACxgQ4C5YEOAO+DCADLgwkA/IMFAPCDBYEHAvsA/wL4gQ4C6oEGAuiDDACxgQwAsYMGAO+DCgDtAv0A/IMFAP4C7YEHAvmBBAKwgQ4C6IEOAOiDDACwgw8A+YMGAO2DBIEFAv0A/QL/gQoC7YEGAu2DDAKwgQwCsoMGAOiDDgDrAv8A+YMHAPkC8IEFAvyBBALLgQoC74EKAOWDDAKxgw0A+oMGAOqDB4EDAv8A+wL+gQkC8IEFAvKDDALLgQgCy4MGAOWDDgDkgwEA+oMFAPsC84EDAv+BAALWgQkC8oEKAOKDDALKgw8A94MGAOeDBoEAgwEA+IMBgQsC84EDAvODDALWgQgC1IMKAOKDDgDhgwMA94MHAPUC9oEAgwKBAALdgQsC8YEIAN+DDALXgw0A9IMKAOCDCYEBgwMA9YMAgQkC9oEBAveBDALdgQgC3YMIAN+DDADegwEA9IMJAPcC9YEBgwGBAgLggQkC9IEIANeBDALfgQ8A8YMIAN2DCIECgwEA9oMDgQcC9YEDAvaBDgLggQoC4oMIANeBDADXgwMA8YMLAPEC+IECgwCBAgLngQcC94EEAMqBDgLigQ0A8oMIANaDCwD/gwMA84MCgQUC+IEBAvmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "stored-but-green",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "wLxAPMC/QDwAtcA/QLzAP4A4oEEAsqBBwD1gQ4A5YEOgQODCQD7gwmBCIMHgQCDBYEHAvsA/wL4gQ4C6oEGAumDAACzgwQAsQL2AOyDAgDsAt0A/wLxAPwA3YEEAtWBBQD0gQ4A4IENgQCDDwD0gw8A+YMGAO2DBIEFAv0A/QL9gwoC74MOAu6DAAKwgwgCswL2AOmDAgDqAuMA+QL3APgA1IEEAtyBBwDzgQgA34EKAOWDDAKxgw0A+oMGAOqDBoEPAvyBCwL+gwkC84ENAvODAALJgwgCyQL6AOaDAgDmAuUA+wL1APgAy4ECAuOBAALWgQkC8oEKAOKDDALKgw6BB4MEgQODBYEMgwOBBIMDgwsC8oEPAvCDBALWgwgC1wL6AOODAgDiAusA9QL7APUC9oEAgwKBAALdgQsC8YEJAP+DDQDzgw2BBIMLAPyDCIENgwKBBYMAgw0C9YENAvWDBALfgwgC3QL8ANyDBADegwEA9IMJAPcC9YEBgwGBAgDogQgAsIELAPuBDgDvgQyBBYMJAP2DC4EKgwGBBoMBgw8C9IEPAvaDBgLggw4C4oMIANeBDADXgwMA8YMLAPACyIECAuyBAgDngQQCs4EFAPqBDgDqgQ+BAoMLAPqDCoELgwCBB4MCgw0C+4EJAvmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "straight",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMFAPKDCQDxgvZBAMMCQQACwALgAuwC4YDwgvYA1IL2gQCDAQD4gwEA/IMFAPCDBYEHAvsA/wL4gQ4C6oEGAumDAwD3gwcA9YMGAO+DCgDvgvVBAcMBQQAC0ALkAvAC5wDugvQAzoL1gQGDAwD1gwMA+YMGAO2DBIEFAv0A/QL8gvgAukMAALqDAQD0gwkA9oMGAOiDDgDpgvhBAsMAQQAC2gEKAvIBCwDogvgAuIL6AOWDDAKxgw0A+oMGAOqDBQEIAvcBAAL2gvgCoMEMAqODAwDxgwsA84MGAOWDDgDngvqA/8MCgPwC4QEIAvUBCALWgQkC8oEKAOKDDALKgwyA/MMEgPDDBAEKAvYBAgL0gvwCx8EIAsSDBQDygwkA8IMKAOKDDgDhgvyA/MMEgP0C9oEAgwKBAALdgQsC8YEIAN+DDALXgw6A+cMFAO3DBwEEAvkBAAL6gv4C0sEKAtGDBgDvgwoA7YMIAN+DDADegwEA9IMJAPcC9YEBgwGBAgDogwwAsIMMANeBDALfgQyA+sMFAOrDBgEGAvgBAgL4QwIC2cEKAtqDBgDogw4A6oMIANeBDADXgwMA8YMLAPEC4MEIgvTBCgDlgwwCsYMMAMqBDgLigQ6A98MFAOfDBQEEAv4A/AL9QwEC4MEJAuGBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "straight-green",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMFAPKDCQDzAvpBA4MCQQIC6ALhAvgC4ACwgvYC5IL2AOyDAADIgwEA/IMFAPCDBYEHAvsA/wL4gQ4C6oEGAuiDDwD1gQ8A9YMGAO+DCgDtAv1BAIMFQQIC7ALnAvgC5AKygvYC6oL2AOmDAACxgwMA+YMGAO2DBIEFAv0A/QL/gQgAuYEEALmDDQD0gQ0A9oMGAOiDDgDrAvxBAYMEQQEC8gEJAv4BCALIgvoC7IL6AOWDDAKxgw0A+oMGAOqDB4EAAvcA+AL2gQgCoIEEAqKDDwDzgQsA84MGAOWDDgDkgwKA/oMGgP8C8QELAv0BCALWgQkC8oEKAOKDDALKgw8A9MMGAOTDBoECAvUA+gL1gQgCx4EAAseDDQDygQkA8IMKAOKDDgDhgwCA/4MEgP0C9oEAgwKBAALdgQsC8YEIAN+DDALXgw0A9cMGAOHDBYEAAvsA9AL4gQoC0oECAtOBDgDtgQoA7YMIAN+DDADegwEA9IMJAPcC9YEBgwGBAgLggw0C9IMMANeBDALfgQ8A8sMEAN7DBIECAvkA9gL7gQYC2YECAtqBDgDogQoA6oMIANeBDADXgwMA8YMLAPEC+MEKgwDBCgLlgw8C9YMMAMqBDgLigQ0A88MEANfDBwD8Av8A8AL+gQUC4IEBAuGBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "straight-alpha",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMFAPKDCQDzAvsA/4MDAP4C6oEFAvqBBACxgQ4C5YEOAO+DCADLgwkA/IMFAPCDBYEHAvsA/wL4gQ4C6oEGAuiDDACxgQwAsYMGAO+DCgDtAv0A/IMFAP4C7YEHAvmBBAKwgQ4C6IEOAOiDDACwgw8A+YMGAO2DBIEFAv0A/QL/gQoC7YEGAu2DDAKwgQwCsoMGAOiDDgDrAv8A+YMHAPkC8IEFAvyBBALLgQoC74EKAOWDDAKxgw0A+oMGAOqDB4EDAv8A+wL+gQkC8IEFAvKDDALLgQgCy4MGAOWDDgDkgwEA+oMFAPsC84EDAv+BAALWgQkC8oEKAOKDDALKgw8A94MGAOeDBoEAgwEA+IMBgQsC84EDAvODDALWgQgC1IMKAOKDDgDhgwMA94MHAPUC9oEAgwKBAALdgQsC8YEIAN+DDALXgw0A9IMKAOCDCYEBgwMA9YMAgQkC9oEBAveBDALdgQgC3YMIAN+DDADegwEA9IMJAPcC9YEBgwGBAgLggQkC9IEIANeBDALfgQ8A8YMIAN2DCIECgwEA9oMDgQcC9YEDAvaBDgLggQoC4oMIANeBDADXgwMA8YMLAPEC+IECgwCBAgLngQcC94EEAMqBDgLigQ0A8oMIANaDCwD/gwMA84MCgQUC+IEBAvmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "straight-but-green",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMFAPKDCQDxgvcA/MMDAPwCwoEEAu6BBYDxgQ4A1YEOgQODCQD7gwkA/IMFAPCDBYEHAvsA/wL4gQ4C6oEGAumDAACzgwQAsYMGAO+DCgDvgvUA/cMBAPwC0YEEAvGBBwDsgQwAzIENgQCDDwD0gw8A+YMGAO2DBIEFAv0A/QL8gvoC7kMCAu6DAAKwgwgCsoMGAOiDDgDpgvsA+sMDAPgC2IEGAvCBBwDrgQgAu4EKAOWDDAKxgw0A+oMGAOqDBQELAv8BAwL+gvkC8MENAvODAALJgwgCy4MGAOWDDgDngvkA+8MBAPgC44EAAveBAALWgQkC8oEKAOKDDALKgwyA/4MEgPODBAEIgwIBAIMAgv8C88ELAvCDBALWgwgC1IMKAOKDDgDhgv8A9MMHAPUC9oEAgwKBAALdgQsC8YEIAN+DDALXgw6A+IMJAOyDCwEFgwEBAYMCgv0C9sEJAvWDBALfgwgC3YMIAN+DDADegwEA9IMJAPcC9YEBgwGBAgDogQgAsIEIANeBDALfgQyA+YMJAOmDCgEGgwABAoMAQwMC9cELAvaDBgLggw4C4oMIANeBDADXgwMA8YMLAPEC4IEAgvSBAgDngQQCs4EEAMqBDgLigQ6A9oMJAOaDCQEHgwIA/4MBQwEC+MEJAvmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "premultiplied",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "gMMAQ0DFAENQvsREyMHERAAx0MDAu9DA0D0IwCA4CMCgQCDAQD4gwABFgMMAQ4DDYEHAvsA/wL4gQ4C6oEGAumDAwD3gwcA9AMSAQoDFgEIwv4xEOMKMRACoMMGgvDDBMD1YwMA1WMBgQGDAwD1gwMA+YMGAO2DBIEFAv0A/QL+owIAyiMKAMqDAQD0gwkA9QMQAQsDFAEIIwFREqMJURACzOEVgvThFkDyowIAyqMCAOWDDAKxgw0A+oMGAOqDBCEUgvtBDIL74wAAqlEQAKuDAwDxgwsA8gMSAQQDGgEF4wBxEGMMcRIC2CEUgvghFALWgQkC8oEKAOKDDALKgw8hDiMMoQYjD2ETgvnBD4L5IwQCvbEQAryDBQDygwkA8wMQAQUDGAEHowMhDiMPIQ0C9oEAgwKBAALdgQsC8YEKAQIDGADqAxlhD+MO4QPjDqESgvxBDoL+YwUC0RERAtGDBgDvgwoA7AMWAQIDGgECgwEA9IMJAPcC9YEBgwGBAgDogwwAsIMMAQAA9ADgAPehCNMRIQDTEeEQwwLBCMMDowcC2HETAtqDBgDogw4A6oMIANeBDADXgwMA8YMLAPKC46EMQvuhDgDlgwwCsYMMAPwA8ADQAPHhCbMSwP2zESESQwFBCkMA4wqC46EOguGBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "alpha-kept",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMFAPKDCQDxgvZBAMMCQQACwALgAuwC4YDwgvYA1IL2gQCDAQD4gwEA/IMFAPCDBYEHAvsA/wL4gQ4C6oEGAumDAwD3gwcA9YMGAO+DCgDvgvVBAcMBQQAC0ALkAvAC5wDugvQAzoL1gQGDAwD1gwMA+YMGAO2DBIEFAv0A/QL8gvgAukMAALqDAQD0gwkA9oMGAOiDDgDpgvhBAsMAQQAC2gEKAvIBCwDogvgAuIL6AOWDDAKxgw0A+oMGAOqDBQEIAvcBAAL2gvgCoMEMAqODAwDxgwsA84MGAOWDDgDngvqA/8MCgPwC4QEIAvUBCALWgQkC8oEKAOKDDALKgwyA/MMEgPDDBAEKAvYBAgL0gvwCx8EIAsSDBQDygwkA8IMKAOKDDgDhgvyA/MMEgP0C9oEAgwKBAALdgQsC8YEIAN+DDALXgw6A+cMFAO3DBwEEAvkBAAL6gv4C0sEKAtGDBgDvgwoA7YMIAN+DDADegwEA9IMJAPcC9YEBgwGBAgDogwwAsIMMANeBDALfgQyA+sMFAOrDBgEGAvgBAgL4QwIC2cEKAtqDBgDogw4A6oMIANeBDADXgwMA8YMLAPEC4MEIgvTBCgDlgwwCsYMMAMqBDgLigQ6A98MFAOfDBQEEAv4A/AL9QwEC4MEJAuGBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "added",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMFAPKDCQDwQv4hBaMGIQUC4QDugvkA7kDzwPYCx8D2AQoDFAD+AxUA/IMFAPCDBYEHAvsA/wL4gQ4C6oEGAusDFAD4AOgA+YMGAO+DCgDuwvzhBuME4QcC5wDlgv8A5YDsQPUC2ED0AQsDFAD7AxcA+YMGAO2DBIEFAv0A/QL8wPOC4QLTguADGAD0AOAA9oMGAOiDDgDoowOhACMLoQEC7iEQQwIhEoDkwPOC4MDyAOWDDAKxgw0A+oMGAOqDBWERwwHBCcMCgOqC6hEWgukDGADwANAA84MGAOWDDgDl4wJhAWMKYQGC8WERwwFhEALWgQkC8oEKAOKDDALKgw0hAqMLQPKjCKETQwBBC0MDgODC8TEUwvIDGADoAAAA6IMKAOKDDgDjIwEhAqMJIQEC9oEAgwKBAALdgQsC8YEIAN+DDALXgw/A/+MIwPPjC8EMwwbBBMMFANhC9FEUQvQA9ADgAtAA4YMIAN+DDADegwEA9IMJAPcC9YEBgwGBAADQAuAC9ALgANeBDALfgQ1A/SMMgO0jDkEOQwVBBkMGAMfC93ETwvQA8ADQAuAA0oMIANeBDADXgwMA8YMLAPNC+pEQIwqREAAAAugC+ALoAMqBDgLigQ7A+mMPgOZjDMEPwwfBA8MEAqtC+pETQvmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "by-the-destinations-alpha",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "gMMAQ0DFAENQvsREyMHERAAx0MDAu9DA0D0IwCA4CMCgQCDAQD4gwABFgMMAQ4DDYEHAvsA/wL4gQ4C6oEGAumDAwD3gwcA9AMSAQoDFgEIwv4xEOMKMRACoMMGgvDDBMD1YwMA1WMBgQGDAwD1gwMA+YMGAO2DBIEFAv0A/QL+owIAyiMKAMqDAQD0gwkA9QMQAQsDFAEIIwFREqMJURACzOEVgvThFkDyowIAyqMCAOWDDAKxgw0A+oMGAOqDBCEUgvtBDIL74wAAqlEQAKuDAwDxgwsA8gMSAQQDGgEF4wBxEGMMcRIC2CEUgvghFALWgQkC8oEKAOKDDALKgw8hDiMMoQYjD2ETgvnBD4L5IwQCvbEQAryDBQDygwkA8wMQAQUDGAEHowMhDiMPIQ0C9oEAgwKBAALdgQsC8YEKAQIDGADqAxlhD+MO4QPjDqESgvxBDoL+YwUC0RERAtGDBgDvgwoA7AMWAQIDGgECgwEA9IMJAPcC9YEBgwGBAgDogwwAsIMMAQAA9ADgAPehCNMRIQDTEeEQwwLBCMMDowcC2HETAtqDBgDogw4A6oMIANeBDADXgwMA8YMLAPKC46EMQvuhDgDlgwwCsYMMAPwA8ADQAPHhCbMSwP2zESESQwFBCkMA4wqC46EOguGBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "by-one-minus-the-destinations-alpha",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMFAPKDCQDzAvsA/4MDAP4C6oEFAvqBBACxgQ4C5YEOAO+DCADLgwkA/IMFAPCDBYEHAvsA/wL4gQ4C6oEGAuiDDACxgQwAsYMGAO+DCgDtAv0A/IMFAP4C7YEHAvmBBAKwgQ4C6IEOAOiDDACwgw8A+YMGAO2DBIEFAv0A/QL/gQoC7YEGAu2DDAKwgQwCsoMGAOiDDgDrAv8A+YMHAPkC8IEFAvyBBALLgQoC74EKAOWDDAKxgw0A+oMGAOqDB4EDAv8A+wL+gQkC8IEFAvKDDALLgQgCy4MGAOWDDgDkgwEA+oMFAPsC84EDAv+BAALWgQkC8oEKAOKDDALKgw8A94MGAOeDBoEAgwEA+IMBgQsC84EDAvODDALWgQgC1IMKAOKDDgDhgwMA94MHAPUC9oEAgwKBAALdgQsC8YEIAN+DDALXgw0A9IMKAOCDCYEBgwMA9YMAgQkC9oEBAveBDALdgQgC3YMIAN+DDADegwEA9IMJAPcC9YEBgwGBAgLggQkC9IEIANeBDALfgQ8A8YMIAN2DCIECgwEA9oMDgQcC9YEDAvaBDgLggQoC4oMIANeBDADXgwMA8YMLAPEC+IECgwCBAgLngQcC94EEAMqBDgLigQ0A8oMIANaDCwD/gwMA84MCgQUC+IEBAvmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "taken-away",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMFAPKDCQDxwvnA8WMBwPGC8uETgvbhEELzkRdC85EWAvYC9gL2AvUA/IMFAPCDBYEHAvsA/wL4gQ4C6oEGAuoC9gL2gRoC9YMGAO+DCgDvQvhA8iMAQPKC8qEQgvqhEMLzcRfC83EWAvYC9gL2AvcA+YMGAO2DBIEFAv0A/QL/URRC9pEUQvYC9gL2gRoC9oMGAOiDDgDowv2A7uMBgO+C8wDhgvsA4ULzURRC91EWAOWDDAKxgw0A+oMGAOqDBQDigvgAxoL7MRTC9QLYwvYC9gL2gRoC94MGAOWDDgDmQv6A66MCgOiC9QDigvkA4ALWgQkC8oEKAOKDDALKgw+A5GMGAMRjBgDfgvgAu4L7ERVC9wLZQvYC9gL2gRoC9IMKAOKDDgDjwv+A5GMHgOUC9oEAgwKBAALdgQsC8YEIAN+DDALXgwyA5SMEALUjBgDYgvwAoIL+8RXC9QLdwvaBGgL2gRoC9YMIAN+DDADegwEA9IMJAPcC9YEBgwGBAgL2gRoC9oEYANeBDALfgQ2A4eMEApHjBgDVgvwCoYL+0RZC9wLeQvaBGgL2gRoC9oMIANeBDADXgwMA8YMLAPLC9ILhwviC4gL2gRoC9oEYAMqBDgLigQ0A3qMEAr6jBgDSgvwCuoL+sRbC9ILiwvWBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "smaller",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "IMFAPKDCQDzAvsA/4MDAP4C6oMNAvqDDACzgwYC54MGAO+DCADLgwkA/IMFAPCDBYEHAvsA/wL4gQ4C6oEGAuiDDACzgwQAsYMGAO+DCgDtAv0A/IMFAP4C74MPAvuDDAKwgwoC6IMKAOiDDACwgw8A+YMGAO2DBIEFAv0A/QL9gwoC74MOAu2DDAKwgwgCsoMGAOiDDgDrAv8A+YMHAPkC8IEFAvyBBALJgwoC7YMKAOWDDAKxgw0A+oMGAOqDB4EDAv8A+wL+gwkC8IEFAvKDDALJgwgCy4MGAOWDDgDkgwEA+oMFAPsC84EDAv+BAALWgQkC8oEKAOKDDALKgw8A94MGAOeDBoEAgwEA+IMDgwsC84EDAvODDALWgwgC1IMKAOKDDgDhgwMA94MHAPUC9oEAgwKBAALdgQsC8YEIAN+DDALXgw0A9IMKAOCDCYEBgwMA9YMAgw0C9oEBAvWDBALfgwgC3YMIAN+DDADegwEA9IMJAPcC9YEBgwGBAgLggw0C9IMMANWDBALdgwcA8YMIAN2DCIECgwEA9oMBgw8C9YEDAvaDBgLggw4C4oMIANeBDADXgwMA8YMLAPEC+IECgwCBAgLlgw8C9YMMAMqDBgLigwUA8oMIANaDCwD/gwMA84MCgw0C+IEBAvmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "larger",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "wLzgQMC/4EAAtaBCQLygQoA4oEEAsqBBwD1gQ4A5YEOgQCDAQD4gwGBCwLzgQMC8YEHAvsA/wL4gQ4C6oEGAumDAwD1gQ8A9QL2gQCDAoEAAt2BCwLxgQgA3YEEAtWBBQD0gQ4A4IENgQGDAwD1gwMA+YMGAO2DBIEFAv0A/QL/gQgA3YEEAN6DAQD0gQ0A9wL1gQGDAYECAuCBCQL0gQgA14EMAt+BDwDzgQgA34EKAOWDDAKxgw0A+oMGAOqDBoEOAuCBCgLigQgA14EMANeDAwDzgQsA8QL4gQKDAIECAueBBwL3gQQAyoEOAuKBDALWgQkC8oEKAOKDDALKgw6BBQL4gQEC+YEOAueBBgLlgQgAyoEMAMiDBQDygQkA8wL7AP+DAwD+AuqBBQL6gQUC9oEAgwKBAALdgQsC8YEJAPyDBQDwgwWBBwL7AP8C+IEOAuqBBgLogQgAsYEMALOBDgDtgQoA7QL9APyDBQD+gwEA9IMJAPcC9YEBgwGBAgDogQgAsIELAPuBDgDvgQyBBQL9AP0C/4EKAu2BBgLvgQQCsIEMArKBDgDogQoA6oMIANeBDADXgwMA8YMLAPACy4EKAu+BCgDngQQCs4EFAPqBDgDqgQ+BAwL/APsC/oEJAvCBBQLygQQCy4EIAsmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "stored-beside-another-x",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "wLzgQMC/4EAAtaBCQLygQoA4oMMAsqDDwD3gwYA54MGgQCDAQD4gwGBCwLzgQMC8YEHAvsA/wL4gQ4C6oEGAumDAwD3gwcA9QL2gQCDAoEAAt2BCwLxgQgA34MMAteDDQD0gwoA4IMJgQGDAwD1gwMA+YMGAO2DBIEFAv0A/QL9gwgA34MMAN6DAQD0gwkA9wL1gQGDAYECAuCBCQL0gQgA14EMAt+BDwDxgwgA3YMKAOWDDAKxgw0A+oMGAOqDBoEOAuCBCgLigwgA14EMANeDAwDxgwsA8QL4gQKDAIECAueBBwL3gQQAyoEOAuKBDALWgQkC8oEKAOKDDALKgw6BBQL4gQEC+YEOAueBBgLngwgAyoEMAMiDBQDygwkA8wL7AP+DAwD+AuqBBQL6gQUC9oEAgwKBAALdgQsC8YEJAPyDBQDwgwWBBwL7AP8C+IEOAuqBBgLogwwAsYEMALGDBgDvgwoA7QL9APyDBQD+gwEA9IMJAPcC9YEBgwGBAgDogwwAsIMPAPmDBgDtgwSBBQL9AP0C/4EKAu2BBgLtgwwCsIEMArKDBgDogw4A6oMIANeBDADXgwMA8YMLAPACy4EKAu+BCgDlgwwCsYMNAPqDBgDqgweBAwL/APsC/oEJAvCBBQLygwwCy4EIAsmBDgLngQYC54MIAMqBDADI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "resolved",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "AD4AuwA6ALsAvAA5ADQAOQA4ADAAtAAwAAAAtgA9ALYAuIA8AL2APAA8gL2AQIC9IEJAvaBAQL0gQkC9oEBAvQDBgDwAvYA8ADyAvQA0gL0AvgAwALQAMAAAALYAugC2AD4AuwA6ALsAvEBBAL9AQSBCQL2gQEC9IEJAvaBAQL0APgC7ADoAuwC8ADkANAA5ADgAMAC0ADAAAAC2AD0AtgC4gDwAvYA8ADyAvYBAgL0gQkC9oEBAvSBCQL2gQEC9AMGAPAC9gDwAPIC9ADSAvQC+ADAAtAAwAAAAtgC6ALYAPgC7ADoAuwC8QEEAv0BBIEJAvaBAQL0gQkC9oEBAvQA+ALsAOgC7ALwAOQA0ADkAOAAwALQAMAAAALYAPQC2ALiAPAC9gDwAPIC9gECAvSBCQL2gQEC9IEJAvaBAQL0AwYA8AL2APAA8gL0ANIC9AL4AMAC0ADAAAAC2ALoAtgA+ALsAOgC7ALxAQQC/QEEgQkC9oEBAvSBCQL2gQEC9AD4AuwA6ALsAvAA5ADQAOQA4ADAAtAAwAAAAtgA9ALYAuIA8AL2APAA8gL2AQIC9IEJAvaBAQL0gQkC9oEBAvQDBgDwAvYA8ADyAvQA0gL0AvgAwALQAMAAAALYAugC2AD4AuwA6ALsAvEBBAL9AQSBCQL2gQEC9IEJAvaBAQL0="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "blended-and-resolved",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "gEGAvgBAgL6MQNC4GD7QuDg/kLg4PJC4hEF4vARAeLwIPEAwIDRAMMhB8L1IQPC9IEJAvaBAQL0gQkC9oEBAvYCwwDdAtsA3IEFAv0A/QL8AOwC4ADkAuFg+ULqwOlC6PEAIvXg9CL0QOiA2ACAgNiBCQL2gQEC9IEJAvaBAQL0YQFC9MD1QvQAqgDHANIAx8D6QvOA7kLzAPIC5wD2AuQBAALsAPQC7mD/ovUxA6L0gQkC9oEBAvSBCQL2gQEC9ACDgtRA64LUQP3C+EDxwvoAzILngOyC5sD3QvWA50L1wPiC64DogukA/ADdAPAA3IEJAvaBAQL0gQkC9oEBAvXxAQLD4PUCwCD3wuARB8LgIPhA5EDoQOdA9YLtoQWC7YDswPIAxMDwwPVC8GEFQvCBCQL2gQEC9IEJAvaBAQL0APQCwADgAsAxAoLUYPaC1HECQujg9kLoIPSA2EDggNgRBeL0IP3i9IDkgOgCvIDogQkC9oEBAvSBCQL2gQEC9uEAQvnA+EL5APAC1gDoAtcBAAL6APgC+WD8ovFg+KLx4PRC48DgQuIRAeL4EQHi+IEJAvaBAQL0gQkC9oEBAvYCyAK0AKgCtGEBQvzA9UL9AtICwAKSAsGBAwL7APcC+AEAAuwA9ALuYPGA0YDZgNCBCQL2gQEC9IEJAvaBAQL0="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "levels-of-a-drawn-one",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "level-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPABAADwAPABAAEIAQABAAEIAAABCAEIAAAA8AAAAAAA8AEAAPABAAEIAAABCAEIAAAA8AAAAAAA8AEAAPABCAAAAPAAAAAAAPABAADwAQABCAAAAQgBCAAAAPAAAAAAAPABAADwAPABAAEIAQABAAEIAAABCAAAAPABAADwAQgAAADwAAAAAADwAQAA8ADwAQABCAEAAQABCAAAAQgAAADwAQAA8ADwAQABCAEAAQABCAAAAQgBCAAAAPAAAAEAAQgAAAEIAAAA8AEAAPAA8AEAAQgBAAEAAQgAAAEIAQgAAADwAAAAAADwAQAA8AEAAQgAAAEIAQgAAADwAAABAAEIAAABCAEIAAAA8AAAAAAA8AEAAPABAAEIAAABCAEIAAAA8AAAAAAA8AEAAPAA8AEAAQgBAAEAAQgAAAEIAQABCAAAAQgBCAAAAPAAAAAAAPABAADwAPABAAEIAQABAAEIAAABCAAAAPABAADwAPABAAEIAQABAAEIAAABCADwAQABCAEAAQABCAAAAQgAAADwAQAA8ADwAQABCAEAAQABCAAAAQgBCAAAAPAAAAAAAPABAADwAQABCAAAAQgA8AEAAQgBAAEAAQgAAAEIAQgAAADwAAAAAADwAQAA8AEAAQgAAAEIAQgAAADwAAAAAADwAQAA8ADwAQABCAEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "level-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADwAPABAADwAQQA+ADgAPgA6AD8APwA/AD0APQA9AD0APQA9AD0APQA+AEEAPgBBADwAPABAADwAQQA+ADgAPgBBAD4AOAA+ADoAPwA/AD8APQA9AD0APQA+AEEAPgBBAD4AQQA+AEEAPAA8AEAAPABBAD4AOAA+ADoAPwA/AD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "level-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "QD5APkA9QD6APYA9gD2APcA9wD7APcA+AD4APwA9AD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 16,
+                            "rows": 2,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "level-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "4D1gPmA9YD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "levels-of-a-copied-one",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "level-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPABAAAAAPABAAEIAvABAAEIAAADAAEIAAAA8ADwAAAA8AEAAAABAAEIAAADAAEIAAAA8ADwAAAA8AEAAAABCAAAAPAA8AAAAPABAAAAAQABCAAAAwABCAAAAPAA8AAAAPABAAAAAPABAAEIAvABAAEIAAADAAAAAPABAAAAAQgAAADwAPAAAADwAQAAAADwAQABCALwAQABCAAAAwAAAADwAQAAAADwAQABCALwAQABCAAAAwABCAAAAPAA8AEAAQgAAAMAAAAA8AEAAAAA8AEAAQgC8AEAAQgAAAMAAQgAAADwAPAAAADwAQAAAAEAAQgAAAMAAQgAAADwAPABAAEIAAADAAEIAAAA8ADwAAAA8AEAAAABAAEIAAADAAEIAAAA8ADwAAAA8AEAAAAA8AEAAQgC8AEAAQgAAAMAAQABCAAAAwABCAAAAPAA8AAAAPABAAAAAPABAAEIAvABAAEIAAADAAAAAPABAAAAAPABAAEIAvABAAEIAAADAADwAQABCALwAQABCAAAAwAAAADwAQAAAADwAQABCALwAQABCAAAAwABCAAAAPAA8AAAAPABAAAAAQABCAAAAwAA8AEAAQgC8AEAAQgAAAMAAQgAAADwAPAAAADwAQAAAAEAAQgAAAMAAQgAAADwAPAAAADwAQAAAADwAQABCALw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "level-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADwAPABAADwAQQA+ADgAPgA6AD8APwA/AD0APQA9AD0APQA9AD0APQA+AEEAPgBBADwAPABAADwAQQA+ADgAPgBBAD4AOAA+ADoAPwA/AD8APQA9AD0APQA+AEEAPgBBAD4AQQA+AEEAPAA8AEAAPABBAD4AOAA+ADoAPwA/AD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-after-a-clear",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPwAAREAAAKi/AAAUQAAAgD8AAERAAACovwAAFEAAAIA/AABEQAAAqL8AABRAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-after-a-copy",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAkwAAAiD8AAFTAAACAPwAA2L8AAPg/AAAcwAAAgD8AAFC/AAA0QAAAyL8AAIA/AACAPQAAbEAAADC/AACAPwAAcD8AAFzAAABAPgAAgD8AAOg/AAAkwAAAiD8AAIA/AAAsQAAA2L8AAPg/AACAPwAAZEAAAFC/AAA0QAAAgD8AAGTAAACAPQAAbEAAAIA/AAAswAAAcD8AAFzAAACAPwAA6L8AAOg/AAAkwAAAgD8AAHC/AAAsQAAA2L8AAIA/AACAvQAAZEAAAFC/AACAPwAAUD8AAGTAAACAPQAAgD8AANg/AAAswAAAcD8AAIA/AAAkQAAA6L8AAOg/AACAPwAAXEAAAHC/AAAsQAAAgD8AAGzAAACAvQAAZEAAAIA/AAA0wAAAUD8AAGTAAACAPwAA+L8AANg/AAAswAAAgD8AAIi/AAAkQAAA6L8AAIA/AABAvgAAXEAAAHC/AACAPwAAMD8AAGzAAACAvQAAgD8AAMg/AAA0wAAAUD8AAIA/AAAcQAAA+L8AANg/AACAPwAAVEAAAIi/AAAkQAAAgD8AAHTAAABAvgAAXEAAAIA/AAA8wAAAMD8AAGzAAACAPwAABMAAAMg/AAA0wAAAgD8AAJi/AAAcQAAA+L8AAIA/AACgvgAAVEAAAIi/AACAPwAAED8AAHTAAABAvgAAgD8AALg/AAA8wAAAMD8AAIA/AAAUQAAABMAAAMg/AACAPwAATEAAAJi/AAAcQAAAgD8AAHzAAACgvgAAVEAAAIA/AABEwAAAED8AAHTAAACAPwAADMAAALg/AAA8wAAAgD8AAKi/AAAUQAAABMAAAIA/AADgvgAATEAAAJi/AACAPwAA4D4AAHzAAACgvgAAgD8AAKg/AABEwAAAED8AAIA/AAAMQAAADMAAALg/AACAPwAAREAAAKi/AAAUQAAAgD8AAHxAAADgvgAATEAAAIA/AABMwAAA4D4AAHzAAACAPwAAFMAAAKg/AABEwAAAgD8AALi/AAAMQAAADMAAAIA/AAAQvwAAREAAAKi/AACAPwAAoD4AAHxAAADgvgAAgD8AAJg/AABMwAAA4D4AAIA/AAAEQAAAFMAAAKg/AACAPwAAPEAAALi/AAAMQAAAgD8AAHRAAAAQvwAAREAAAIA/AABUwAAAoD4AAHxAAACAPwAAHMAAAJg/AABMwAAAgD8AAMi/AAAEQAAAFMAAAIA/AAAwvwAAPEAAALi/AACAPwAAQD4AAHRAAAAQvwAAgD8AAIg/AABUwAAAoD4AAIA/AAD4PwAAHMAAAJg/AACAPwAANEAAAMi/AAAEQAAAgD8AAGxAAAAwvwAAPEAAAIA/AABcwAAAQD4AAHRAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-after-a-draw",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACYvwAAHEAAAPi/AACAPwAAoL4AAFRAAACIvwAAgD8AABA/AAB0wAAAQL4AAIA/AAC4PwAAPMAAADA/AACAPwAAFEAAAATAAADIPwAAgD8AAExAAACYvwAAHEAAAIA/AAB8wAAAoL4AAFRAAACAPwAARMAAABA/AAB0wAAAgD8AAAzAAAC4PwAAPMAAAIA/AACovwAAFEAAAATAAACAPwAA4L4AAExAAACYvwAAgD8AAOA+AAB8wAAAoL4AAIA/AACoPwAARMAAABA/AACAPwAADEAAAAzAAAC4PwAAgD8AAERAAACovwAAFEAAAIA/AAB8QAAA4L4AAExAAACAPwAATMAAAOA+AAB8wAAAgD8AABTAAACoPwAARMAAAIA/AAC4vwAADEAAAAzAAACAPwAAEL8AAERAAACovwAAgD8AAKA+AAB8QAAA4L4AAIA/AACYPwAATMAAAOA+AACAPwAABEAAABTAAACoPwAAgD8AADxAAAC4vwAADEAAAIA/AAB0QAAAEL8AAERAAACAPwAAVMAAAKA+AAB8QAAAgD8AABzAAACYPwAATMAAAIA/AADIvwAABEAAABTAAACAPwAAML8AADxAAAC4vwAAgD8AAEA+AAB0QAAAEL8AAIA/AACIPwAAVMAAAKA+AACAPwAA+D8AABzAAACYPwAAgD8AADRAAADIvwAABEAAAIA/AABsQAAAML8AADxAAACAPwAAXMAAAEA+AAB0QAAAgD8AACTAAACIPwAAVMAAAIA/AADYvwAA+D8AABzAAACAPwAAUL8AADRAAADIvwAAgD8AAIA9AABsQAAAML8AAIA/AABwPwAAXMAAAEA+AACAPwAA6D8AACTAAACIPwAAgD8AACxAAADYvwAA+D8AAIA/AABkQAAAUL8AADRAAACAPwAAZMAAAIA9AABsQAAAgD8AACzAAABwPwAAXMAAAIA/AADovwAA6D8AACTAAACAPwAAcL8AACxAAADYvwAAgD8AAIC9AABkQAAAUL8AAIA/AABQPwAAZMAAAIA9AACAPwAA2D8AACzAAABwPwAAgD8AACRAAADovwAA6D8AAIA/AABcQAAAcL8AACxAAACAPwAAbMAAAIC9AABkQAAAgD8AADTAAABQPwAAZMAAAIA/AAD4vwAA2D8AACzAAACAPwAAiL8AACRAAADovwAAgD8AAEC+AABcQAAAcL8AAIA/AAAwPwAAbMAAAIC9AACAPwAAyD8AADTAAABQPwAAgD8AABxAAAD4vwAA2D8AAIA/AABUQAAAiL8AACRAAACAPwAAdMAAAEC+AABcQAAAgD8AADzAAAAwPwAAbMAAAIA/AAAEwAAAyD8AADTAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-as-half",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAkwAAAiD8AAFTAAACAPwAA2L8AAPg/AAAcwAAAgD8AAFC/AAA0QAAAyL8AAIA/AACAPQAAbEAAADC/AACAPwAAcD8AAFzAAABAPgAAgD8AAOg/AAAkwAAAiD8AAIA/AAAsQAAA2L8AAPg/AACAPwAAZEAAAFC/AAA0QAAAgD8AAGTAAACAPQAAbEAAAIA/AAAswAAAcD8AAFzAAACAPwAA6L8AAOg/AAAkwAAAgD8AAHC/AAAsQAAA2L8AAIA/AACAvQAAZEAAAFC/AACAPwAAUD8AAGTAAACAPQAAgD8AANg/AAAswAAAcD8AAIA/AAAkQAAA6L8AAOg/AACAPwAAXEAAAHC/AAAsQAAAgD8AAGzAAACAvQAAZEAAAIA/AAA0wAAAUD8AAGTAAACAPwAA+L8AANg/AAAswAAAgD8AAIi/AAAkQAAA6L8AAIA/AABAvgAAXEAAAHC/AACAPwAAMD8AAGzAAACAvQAAgD8AAMg/AAA0wAAAUD8AAIA/AAAcQAAA+L8AANg/AACAPwAAVEAAAIi/AAAkQAAAgD8AAHTAAABAvgAAXEAAAIA/AAA8wAAAMD8AAGzAAACAPwAABMAAAMg/AAA0wAAAgD8AAJi/AAAcQAAA+L8AAIA/AACgvgAAVEAAAIi/AACAPwAAED8AAHTAAABAvgAAgD8AALg/AAA8wAAAMD8AAIA/AAAUQAAABMAAAMg/AACAPwAATEAAAJi/AAAcQAAAgD8AAHzAAACgvgAAVEAAAIA/AABEwAAAED8AAHTAAACAPwAADMAAALg/AAA8wAAAgD8AAKi/AAAUQAAABMAAAIA/AADgvgAATEAAAJi/AACAPwAA4D4AAHzAAACgvgAAgD8AAKg/AABEwAAAED8AAIA/AAAMQAAADMAAALg/AACAPwAAREAAAKi/AAAUQAAAgD8AAHxAAADgvgAATEAAAIA/AABMwAAA4D4AAHzAAACAPwAAFMAAAKg/AABEwAAAgD8AALi/AAAMQAAADMAAAIA/AAAQvwAAREAAAKi/AACAPwAAoD4AAHxAAADgvgAAgD8AAJg/AABMwAAA4D4AAIA/AAAEQAAAFMAAAKg/AACAPwAAPEAAALi/AAAMQAAAgD8AAHRAAAAQvwAAREAAAIA/AABUwAAAoD4AAHxAAACAPwAAHMAAAJg/AABMwAAAgD8AAMi/AAAEQAAAFMAAAIA/AAAwvwAAPEAAALi/AACAPwAAQD4AAHRAAAAQvwAAgD8AAIg/AABUwAAAoD4AAIA/AAD4PwAAHMAAAJg/AACAPwAANEAAAMi/AAAEQAAAgD8AAGxAAAAwvwAAPEAAAIA/AABcwAAAQD4AAHRAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

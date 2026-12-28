@@ -112,7 +112,7 @@ pub(crate) fn plan(
             .fragment
             .in_place_colors
             .entry(color)
-            .or_insert(false);
+            .or_insert(crate::lower::fragment::HeldAlpha::Own);
         crate::lower::fragment::fetch::plan_sample(cx)?;
         // The attachment's texel is any `float`: without the mode a device may take no operand of
         // the blend as an infinity or a NaN, and drop a product with zero.

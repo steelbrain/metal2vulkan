@@ -352,6 +352,7 @@ pub mod resolve_then_load;
 pub mod resource_facts;
 pub mod resource_probes;
 pub mod rgb10a2_srgb;
+pub mod rgbx_targets;
 pub mod rotated_planes;
 pub mod rotated_targets;
 pub mod sample_fills;
@@ -883,6 +884,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         texel_swizzles::all(),
         texel_views::all(),
         boxed(swizzled_storage::all()),
+        boxed(rgbx_targets::all()),
         rotated_targets::all(),
         rotated_planes::all(),
         boxed(sampler_filtering::all()),

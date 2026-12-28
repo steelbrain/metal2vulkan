@@ -4480,6 +4480,12 @@ same colour with the larger mantissas.
   than its plain pipeline on the RTX 2080 (183.7 us, 183.5 to 184.1), and 6.6% more on the Radeon
   780M (256.3 us, 256.0 to 259.7), 35% more in runs while other programs kept all of its processor's
   threads busy (465.0 us, 454.9 to 469.0, against 343.8 us, 338.8 to 348.4).
+- X of `RGBX8Unorm`, `RGBX16Float` and `RGBX32Float`, whose every read gives alpha one. A draw, a
+  clear and a resolve store the bits of green there, as Metal's do. A copy or the CPU may put others
+  there, and two calls then leave them where Metal makes them green's: a pass that loads such a
+  texel and draws nothing to it, and `generateMipmaps`, whose levels hold the average of the X above.
+  Only the bytes show it, or a view as another format. The conformance cases `rgbx8-targets`,
+  `rgbx16-float-targets` and `rgbx32-float-targets` hold Metal's answers.
 - `replace_region` and `get_bytes` of a texture not over a buffer go through the staging regions:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A texture made for shader writes whose format the device does not store through a storage
@@ -8919,7 +8925,9 @@ cache is answered compile-required on both.
   `DualSourceBlending` and `dualSrcBlend`: a fragment function with a second output for colour
   attachment 0 (`[[color(0), index(1)]]`), whatever its blend; a blend of a `Source1` factor; a
   blend into `ARGB8Unorm` whose factors its rotated image gives only from a second output, straight
-  and premultiplied source-over among them. A blend into `BGR10_XR` or `BGRA10_XR` that
+  and premultiplied source-over among them; and a blend into `RGBX8Unorm`, `RGBX16Float` or
+  `RGBX32Float` that reads the source's alpha, both source-overs again among them, for the first
+  output's fourth channel holds green there. A blend into `BGR10_XR` or `BGRA10_XR` that
   would read a factor from an output the translator adds runs in the fragment function there
   instead (Known gaps of textures). Metal has no query for dual-source
   blending. Every device the project runs on or holds a profile of reports the feature
@@ -10425,6 +10433,12 @@ cache is answered compile-required on both.
     (`ARGB8Unorm` reading destination alpha, or the blend color's channels beside an attachment that reads them in
     their own order), refused naming `FormatCause::RotatedBlend`, not
     implemented;
+  - on `RGBX8Unorm`, `RGBX16Float` or `RGBX32Float`, whose image holds the bits of green where
+    Metal's alpha would lie: a blend by the blend color's channels, by a second output of the
+    function's own or, on the two float ones, by the saturated source alpha, refused naming
+    `FormatCause::XChannelBlend`; alpha to coverage at attachment 0, refused naming
+    `FormatCause::XChannelCoverage`; and a logic operation, refused naming
+    `PrivateRenderState(LogicOperation)`; none implemented;
   - a word attachment written under a mask of some of its channels, which takes its format's own
     attachment and is refused where the device lacks that format;
   - a logic operation on a device without `logicOp`, refused naming
@@ -11997,8 +12011,8 @@ point whose module writes no size 1 pixel. Elsewhere `set_triangle_fill_mode` re
 A render pipeline's `alphaToOneEnabled` is the pipeline's own `alphaToOneEnable`, which replaces
 the image's alpha channel after the fragment function has run. Colour 0's format decides alone
 where that is not Metal's alpha: the extended-range formats and the formats held as an integer
-word, whose texel the function computes, `ARGB8Unorm`, whose alpha the image holds in red, and
-`A8Unorm` held in `R8_UNORM`. There the fragment function takes its alpha as 1 before it converts,
+word, whose texel the function computes, `ARGB8Unorm`, whose alpha the image holds in red,
+`A8Unorm` held in `R8_UNORM`, and the RGBX formats, whose image holds green there. There the fragment function takes its alpha as 1 before it converts,
 rotates or blends, the blend factors are those of a source alpha of 1, and the pipeline needs no
 feature. At every other format, where
 the device reports the feature below, device creation enables it, and the translator builds the
@@ -12206,7 +12220,7 @@ The others, but unified image layouts, are one feature each:
 | `shaderMaximalReconvergence` | `VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR` | SIMD groups that reconverge as Metal's do |
 | `shaderSubgroupUniformControlFlow` | `VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR` | SIMD groups' reconvergence where maximal reconvergence is not offered |
 | `maintenance8` | `VkPhysicalDeviceMaintenance8FeaturesKHR` | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand; where it is false, the sample branches over the offset's values, each branch with its value as `ConstOffset`, which costs compile time (Known gaps of pipeline states) |
-| `dualSrcBlend` | `VkPhysicalDeviceFeatures` | a fragment's second output for colour attachment 0, either Metal's `[[color(0), index(1)]]` for `Source1` factors or an output the translator adds for `ARGB8Unorm`, `BGR10_XR` or `BGRA10_XR`. Without it, a blend requiring that added output on either linear XR format runs in the fragment function (Known gaps of textures). Other states that require a second output are refused (Known gaps of render pipeline states) |
+| `dualSrcBlend` | `VkPhysicalDeviceFeatures` | a fragment's second output for colour attachment 0, either Metal's `[[color(0), index(1)]]` for `Source1` factors or an output the translator adds for `ARGB8Unorm`, an RGBX format, `BGR10_XR` or `BGRA10_XR`. Without it, a blend requiring that added output on either linear XR format runs in the fragment function (Known gaps of textures). Other states that require a second output are refused (Known gaps of render pipeline states) |
 | `wideLines` | `VkPhysicalDeviceFeatures` | lines at the encoder's line width (`set_line_width`), at most the widest of `lineWidthRange`, as dynamic state of the pipelines that draw lines; without it every line draws 1 pixel wide (Render encoders) |
 
 On a device without `shaderFloat16` the translator rounds a `half` by the device's

@@ -160,6 +160,19 @@ impl FamilyStrategy for FragmentStrategy {
     }
 }
 
+/// Where the image of a color attachment read in place holds the alpha a read of the attachment
+/// gives (`FragmentPlan::in_place_colors`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HeldAlpha {
+    /// In its alpha lane.
+    Own,
+    /// In red alone, the other lanes of the read zero (`ColorForm::Rotated::alpha_in_red`).
+    Red,
+    /// Nowhere: its alpha lane holds an RGBX format's X, and the read gives one
+    /// (`ColorForm::XChannel`).
+    One,
+}
+
 /// The fragment family's part of the per-function plan (`select::FamilyPlans`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FragmentPlan {
@@ -196,10 +209,9 @@ pub struct FragmentPlan {
     pub plane_fetches: BTreeSet<u32>,
     /// The colors of `texture_fetches` the function reads in place through their input
     /// attachments where bit 31 of the pushed word is set (`LoweringInputs::input_attachments`,
-    /// `color`), each with whether its image holds an `A8Unorm` attachment's alpha in red
-    /// (`ColorForm::Rotated::alpha_in_red`), which the read moves to alpha itself, as the
-    /// element's view's components do.
-    pub in_place_colors: BTreeMap<u32, bool>,
+    /// `color`), each with where its image holds Metal's alpha, which the read puts in the alpha
+    /// lane itself, as the element's view's components do.
+    pub in_place_colors: BTreeMap<u32, HeldAlpha>,
     /// Every input attachment the function declares, by color, with its image's numeric class:
     /// those of `in_place_colors` and those its in-place texture slots may read
     /// (`TexturePlan::in_place`), whose variables the texture family declares (`input`).

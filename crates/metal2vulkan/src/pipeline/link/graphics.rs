@@ -255,12 +255,6 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
             let refused = Unsupported::format_use(cause);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
         }
-        // An RGBX attachment Metal renders into reads alpha 1 through a color input where this
-        // image's alpha lane holds the stored X: the textured fetch is not modelled yet.
-        if metal::format::x_channel_renders(pf) {
-            let refused = Unsupported::format_use(FormatCause::XChannelRead);
-            return Err(refused.at_attachment(Attachment::Color(color)).into());
-        }
         let own = match raw {
             Some(_) => SampledType::Uint,
             None => sampled_type(pf).unwrap_or(SampledType::Float),

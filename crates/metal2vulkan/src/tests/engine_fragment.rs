@@ -617,6 +617,50 @@ fn a_fetched_padded_attachment_is_decoded() {
     }
 }
 
+/// A fragment function reads an `RGBX8Unorm`, `RGBX16Float` or `RGBX32Float` attachment through its
+/// element, its input attachment or its tile image, as `float4` and as `half4`: each module is
+/// valid, and only a read in place puts alpha one over the image's X.
+#[test]
+fn a_fetched_rgbx_attachment_reads_alpha_one() {
+    let bc = engine_fixture("pfx_fetch");
+    let tiled = tile_image_device();
+    let mut profiles: Vec<(String, DeviceProfile, bool)> = (committed_profiles())
+        .expect("profiles")
+        .into_iter()
+        .map(|(stem, p)| (stem.to_string(), p, false))
+        .collect();
+    assert!(!profiles.is_empty(), "no committed profile");
+    profiles.push(("tile images".to_owned(), tiled.profile().clone(), true));
+    let formats = [
+        PixelFormat::RGBX8Unorm,
+        PixelFormat::RGBX16Float,
+        PixelFormat::RGBX32Float,
+    ];
+    for ((stem, p, tile), pf) in profiles.iter().flat_map(|p| formats.map(|pf| (p, pf))) {
+        for entry in ["pfx_fetch_read", "pfx_fetch_read_half"] {
+            let colors = read_colors(pf, false);
+            for input in [false, true] {
+                let what = format!("{stem}: {pf:?} {entry}, input {input}");
+                let mut inputs = fetch_inputs(&colors, p);
+                if input {
+                    inputs.input_attachments =
+                        crate::pipeline::color_writes::input_attachments(&colors, false, p);
+                }
+                inputs.tile_image_attachments = *tile && input;
+                let a =
+                    compile_with(&bc, entry, p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert_eq!(a.interface.in_place_colors.contains(&0), input, "{what}");
+                let (_, words) =
+                    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                let inserts = (instructions(&words).iter())
+                    .filter(|w| w[0] & 0xffff == crate::spv::Op::CompositeInsert as u32)
+                    .count();
+                assert_eq!(inserts, usize::from(input), "{what}");
+            }
+        }
+    }
+}
+
 /// An explicit color input and the destination of a blend on that color share
 /// the same word and sample. Validate both branches of the in-place read and the
 /// element alone, including the coherent tile-image form.

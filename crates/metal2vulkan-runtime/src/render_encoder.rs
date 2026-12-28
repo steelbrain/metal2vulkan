@@ -8909,7 +8909,8 @@ impl RenderCommandEncoder {
     /// function fetches, in place. Without the loop, a colour the pass renders as its own input
     /// attachment, which the function reads through that input where its word says so, is read
     /// so: where its image holds the format itself, so the input, an attachment view, reads what
-    /// the element reads. The shader moves an alpha held in red, or exchanges red and blue when
+    /// the element reads. The shader moves an alpha held in red, reads an
+    /// RGBX format's alpha as one, or exchanges red and blue when
     /// decoding single-plane XR codes, keeping alpha on `BGRA10_XR` and supplying one on either
     /// `BGR10_XR` format. A two-plane XR10 fetch decodes the colour codes and may take alpha from
     /// its own input. A tile image is read so too, which needs no usage and no layout of its
