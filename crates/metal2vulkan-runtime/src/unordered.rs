@@ -21,7 +21,7 @@
 //! (`radv_image_get_first_mip_pipe_misaligned`), and looks at the last level a barrier names, so
 //! one more is right. Behind an image's last level, which a small image's tail may begin at, there
 //! is none, and that write is ordered as one of memory. A colour keeps to what was written: levels
-//! of twelve colour formats read right behind such a barrier on that GPU (job 192203).
+//! of twelve colour formats read right behind such a barrier on that GPU.
 //!
 //! The barrier before a rendering has a lighter form where memory was not written: its later side is
 //! the fragment stages alone, so the rendering's vertex work runs beside the fragments of the
