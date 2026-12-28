@@ -104,7 +104,8 @@ conformance replay --cpu --alone CASE         # our side of a case, with no reco
 A new case runs on lavapipe this way before a Mac records it. A shader that does not end holds a
 Mac's GPU, which draws the desktop too, and shows on lavapipe first. Each case's answers are
 printed, and whether it ended, ended with a refused call, or stopped at one; what a stopped case
-would have done after that call has not run.
+would have done after that call has not run. `undeclared CASE: CODE` names a note the run announced
+and the case does not declare: beside a recording it is a difference.
 
 ```sh
 conformance vary --cpu render 37              # one row of option-pairs-render.tsv

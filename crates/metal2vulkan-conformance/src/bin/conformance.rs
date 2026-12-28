@@ -39,7 +39,8 @@
 //! replay it at once, as `scripts/lavapipe-image/lavapipe-image replay` does.
 //!
 //! `replay --alone` runs the runtime's side of each case once and prints its answers beside no
-//! recording ([`run::alone`]): the way a case runs on lavapipe before a Mac records it.
+//! recording ([`run::alone`]): the way a case runs on lavapipe before a Mac records it. A note
+//! nothing declares is printed as `undeclared CASE: CODE`.
 //!
 //! `replay --built DIR` gives the runtime's side the builds `DIR` holds of the fixtures
 //! ([`fixture::take_builds_from`]), such as those for an older macOS, against the same recordings;

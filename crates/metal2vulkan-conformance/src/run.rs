@@ -2,7 +2,7 @@
 //!
 //! One function per leg, so the command, a test and a device lane all drive the same code.
 
-use crate::case::{Case, Venue};
+use crate::case::{Case, Side, Venue};
 use crate::device::Venues;
 use crate::known_gaps::{ending, KnownGap};
 use crate::lost_writes;
@@ -220,7 +220,8 @@ pub fn replay_rt_on_under(
 /// Run each of `cases` once on the runtime alone, on the device `venues` names, print what it
 /// answered, and say whether each ran to its end. No recording is read, so a case can run on
 /// lavapipe before Metal has answered it: a shader without an end shows there and not on a Mac's
-/// GPU, which the desktop draws with.
+/// GPU, which the desktop draws with. A note the run announces and nothing declares, which a replay
+/// beside the recording calls a difference, is printed on a line of its own.
 pub fn alone(venues: Venues, cases: &[Box<dyn Case>]) -> Result<bool, String> {
     let device = crate::rt_side::RtDevice::open(venues)?;
     println!("alone on {}", device.venue().label());
@@ -228,8 +229,14 @@ pub fn alone(venues: Venues, cases: &[Box<dyn Case>]) -> Result<bool, String> {
     for case in cases {
         eprintln!("replaying {}", case.name());
         let mut sites = crate::transcript::Sites::new();
-        let stopped = case.run(&mut crate::rt_side::RtSide::new(&device), &mut sites);
-        let root = sites.finish().root;
+        let mut side = crate::rt_side::RtSide::new(&device);
+        let stopped = case.run(&mut side, &mut sites);
+        sites.notices(crate::replay::NOTICES_SITE, &side.announced());
+        let ours = sites.finish();
+        for code in crate::compare::undeclared_notices(&ours, &case.allowances()) {
+            println!("undeclared {}: {code}", case.name());
+        }
+        let root = ours.root;
         let answers = serde_json::to_string(&root).map_err(|error| error.to_string())?;
         println!("answers {}: {answers}", case.name());
         match (&stopped, root.first_error()) {

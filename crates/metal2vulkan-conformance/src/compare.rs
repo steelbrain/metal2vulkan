@@ -312,11 +312,7 @@ pub fn compare_run(
     // they come after the case's, so a site the case loosens names the case's justification first.
     // They are not the case's: the count of what it named, and of what never fired, reads the
     // case's own alone.
-    let every: Vec<Allowance> = allowances
-        .iter()
-        .cloned()
-        .chain(crate::replay::native_note_declarations())
-        .collect();
+    let every = with_native_notes(allowances);
     let mut used: Vec<Used> = every.iter().map(Used::none_of).collect();
     // The complement of the walk at the notices site, and the suite's central claim rests on it:
     // every notice our side announced must be one the case names or the suite declares, and a
@@ -432,6 +428,28 @@ fn notice_declarations(
         ));
     }
     found
+}
+
+/// A case's allowances, then the suite's standing declarations
+/// ([`crate::replay::native_note_declarations`]).
+fn with_native_notes(allowances: &[Allowance]) -> Vec<Allowance> {
+    let native = crate::replay::native_note_declarations();
+    allowances.iter().cloned().chain(native).collect()
+}
+
+/// The codes `ours` announces that neither the case's `allowances` nor the suite declares, each
+/// once: what a comparison with Metal's recording reports at the notices site, for a run that has
+/// no recording.
+pub fn undeclared_notices(ours: &Transcript, allowances: &[Allowance]) -> Vec<String> {
+    let every = with_native_notes(allowances);
+    let mut used: Vec<Used> = every.iter().map(Used::none_of).collect();
+    notice_declarations(ours, &every, &mut used)
+        .into_iter()
+        .filter_map(|found| match found.kind {
+            DivergenceKind::UndeclaredNotice { code } => Some(code),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Whether the sides' answers at one site are Metal answering a call and us refusing it.

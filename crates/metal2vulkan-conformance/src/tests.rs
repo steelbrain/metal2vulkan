@@ -1332,6 +1332,9 @@ fn a_declared_notice_does_not_excuse_an_undeclared_one() {
         vec![undeclared[0].code(), undeclared[1].code()],
         "{found:?}"
     );
+    // A run beside no recording says the same of its notices.
+    let alone = crate::compare::undeclared_notices(&replayed.ours, &case.allowances());
+    assert_eq!(alone, named);
     // The row says where it was announced and which notice it was, so a reader needs nothing else.
     let printed = replayed.verdict.to_string();
     assert!(printed.contains("case/notices"), "{printed}");
