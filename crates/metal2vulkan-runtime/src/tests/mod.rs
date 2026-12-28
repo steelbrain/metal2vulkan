@@ -73,6 +73,8 @@ mod depth_stencil_route;
 mod depth_zeros;
 mod device;
 mod device_dma_buf;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod differences_held_at_zero;
 mod disjoint_overs;
 mod dispatch_tiles;
 mod dma_buf_modifier;

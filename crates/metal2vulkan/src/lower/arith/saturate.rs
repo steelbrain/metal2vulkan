@@ -1,6 +1,6 @@
-//! The sums, differences and steps of 64-bit numbers that a program holds at the end of their type
-//! itself.
+//! The sums, differences and steps that a program holds at the end of their type itself.
 //!
+//! **Of 64-bit numbers.**
 //! NVIDIA's driver 620.85.02 on an RTX 2080 makes a saturating instruction of a 64-bit unsigned sum
 //! or difference that a comparison and a choice, or a minimum or a maximum, hold inside the type,
 //! and answers it for the low halves alone; and of a signed number and a constant held at the largest or
@@ -24,25 +24,30 @@
 //! value is no such shape, and that driver answers these right. It also takes a branch around the sum, difference or step alone, whose phi is the end, for the same
 //! instruction; Metal's compiler makes a choice of such a branch, so none is looked for: one whose
 //! block does anything else that driver answers right.
+//!
+//! **Of narrower numbers**, the differences [`super::difference`] marks alone, for Mesa's compiler for
+//! Intel's GPUs. A sum or a step takes no such form there.
 
 use super::legal::{Form, Held};
 use super::math::{self, IntFn, Sign};
 use super::ops;
-use crate::air::ir::{BinOp as AirBin, Const, InstKind, IntPredicate, Value};
+use crate::air::ir::{BinOp as AirBin, Const, InstId, InstKind, IntPredicate, Value};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as Spirv;
-use crate::spirv::ir::{BinOp, GlslOp};
+use crate::spirv::ir::{BinOp, GlslOp, UnOp};
 
-/// What a shape computes, on 64-bit lanes of its strategy's form.
+/// What a shape computes, on lanes of its strategy's form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Saturation {
     /// `x + y`, or the largest unsigned number where that is larger.
     Sum(Value, Value),
     /// `x - y`, or 0 where `y` is larger.
     Difference(Value, Value),
+    /// `x - y` of any two numbers, as `-(y - x)` ([`super::difference`]).
+    Turned(Value, Value),
     /// `x - -c` of a constant `c`, or 0 where `-c` is larger.
     Less(Value, Value),
     /// `x + c` of a positive constant `c`, or the largest signed number where that is larger.
@@ -61,6 +66,7 @@ impl Saturation {
         match self {
             Saturation::Sum(x, y)
             | Saturation::Difference(x, y)
+            | Saturation::Turned(x, y)
             | Saturation::Less(x, y)
             | Saturation::SignedSum(x, y)
             | Saturation::SignedLess(x, y) => {
@@ -89,6 +95,7 @@ pub fn emit(
     let (x, y) = match s {
         Saturation::Sum(x, y)
         | Saturation::Difference(x, y)
+        | Saturation::Turned(x, y)
         | Saturation::Less(x, y)
         | Saturation::SignedSum(x, y)
         | Saturation::SignedLess(x, y) => (x, Some(y)),
@@ -115,6 +122,10 @@ pub fn emit(
     match s {
         Saturation::Sum(..) => math::int_fn(fb, SUM, f, &[x, y]),
         Saturation::Difference(..) => math::int_fn(fb, DIFFERENCE, f, &[x, y]),
+        Saturation::Turned(..) => {
+            let turned = fb.binary(BinOp::ISub, y, x)?;
+            fb.unary(UnOp::SNegate, turned)
+        }
         Saturation::Less(..) => {
             let none = ops::splat(fb, f, 0)?;
             let y = fb.binary(BinOp::ISub, none, y)?;
@@ -127,12 +138,21 @@ pub fn emit(
     }
 }
 
-/// What instruction `kind`, whose operands have form `f`, computes where it is one of the shapes.
-pub fn takes(cx: &SelectCx<'_>, kind: &InstKind, f: Form) -> Option<Saturation> {
+/// What instruction `at`, `kind`, whose operands have form `f`, computes where it is one of the
+/// shapes.
+pub fn takes(cx: &SelectCx<'_>, at: InstId, kind: &InstKind, f: Form) -> Option<Saturation> {
     const MAX: IntFn = IntFn::Max(Sign::Unsigned);
     const MIN: IntFn = IntFn::Min(Sign::Unsigned);
-    if !matches!(f.held, Held::Int { bits: 64, .. }) {
-        return None;
+    match f.held {
+        Held::Int { bits: 64, .. } => {}
+        // A mask stands between a legalized difference and its reader, and keeps them apart.
+        Held::Int { .. } if !f.legalized() && cx.families.arith.turned.contains(&at) => {
+            let &InstKind::BinOp { a, b, .. } = kind else {
+                return None;
+            };
+            return Some(Saturation::Turned(a, b));
+        }
+        _ => return None,
     }
     let is_most = |v| each(cx, [v], |[k]| k == u64::MAX);
     match *kind {

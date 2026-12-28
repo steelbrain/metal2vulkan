@@ -588,11 +588,14 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
             }
         }
         IntFn::SubSat(Sign::Unsigned) => {
+            // `b > a ? 0 : a - b`, and that with the comparison any other way round, is a saturating
+            // difference to Mesa's compilers. The one for Intel's GPUs (`brw_lower_sub_sat`, up to
+            // Mesa 26.3.3 at least) writes a comparison of its own for it at 16 and 32 lanes, which
+            // takes the flag of a condition worked out before it and read behind it: the choice or
+            // the branch then goes by `a > b`. No rule of theirs makes one of a maximum.
             let b = arg(args, 1)?;
-            let under = bin(fb, BinOp::UGreaterThan, b, a)?;
-            let d = bin(fb, BinOp::ISub, a, b)?;
-            let z = splat(fb, f, 0)?;
-            fb.select(under, z, d)
+            let larger = glsl(fb, GlslOp::UMax, &[a, b])?;
+            bin(fb, BinOp::ISub, larger, b)
         }
         IntFn::AddSat(Sign::Signed) | IntFn::SubSat(Sign::Signed) if f.legalized() => {
             // Each operand keyed: its zero-extended bits with bit N - 1 flipped, its value plus

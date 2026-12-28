@@ -1399,6 +1399,8 @@ fn select_body(
     select_params(cx)?;
     // The `half` chains' operations held at `float` precision, before any of them is selected.
     cx.families.arith.held_at_float = arith::half_chain::plan(cx, m)?;
+    // The differences computed the other way round, before any of them is selected.
+    cx.families.arith.turned = arith::difference::plan(cx, m)?;
 
     for (b, block) in body.blocks.iter() {
         for id in block.inst_ids() {

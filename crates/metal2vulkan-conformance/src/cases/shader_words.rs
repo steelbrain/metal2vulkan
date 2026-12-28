@@ -3,7 +3,8 @@
 //! picks, through functions called from many places, into packed pixels, and in the forms of the
 //! older and the newest front ends; structures passed by value in a library built without
 //! optimization; the integer functions and operators where one operand is a literal; and the
-//! expressions a compiler's pattern tables look for; and 64-bit shifts of narrower words.
+//! expressions a compiler's pattern tables look for; 64-bit shifts of narrower words; and unsigned
+//! differences held at 0 beside other conditions.
 
 use crate::allowance::Allowance;
 use crate::case::{StageInAttribute, StageInLayout, StageInput};
@@ -17,12 +18,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 17] {
+pub fn all() -> [ShaderPrograms; 18] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 17] = [
+const CASES: [ShaderPrograms; 18] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -71,6 +72,12 @@ const CASES: [ShaderPrograms; 17] = [
     ShaderPrograms {
         name: "lanes-of-packed-vectors-without-optimization",
         rows: || packed_lanes("shader_programs/packed_lanes_o0"),
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        // Row: none, core Metal
+        name: "differences-held-at-zero",
+        rows: held_differences,
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -230,6 +237,46 @@ fn widened_shifts() -> Vec<Row> {
         THREADS as u32,
     )
     .buffers([given(0, pairs), answer(1, THREADS * 7 * 2, U32)])]
+}
+
+/// `subsat` of unsigned numbers of 32 and 16 bits, of a vector and of a constant, and the same as a
+/// comparison and a choice or a branch, alone, beside other work and in a function: each between a
+/// condition worked out before it and the choice or the branch that reads it behind, in a library
+/// built with optimization and in one without.
+fn held_differences() -> Vec<Row> {
+    const THREADS: usize = 64;
+    let pairs: [[u32; 2]; 16] = [
+        [0, 0],
+        [7, 3],
+        [3, 7],
+        [99, 100],
+        [100, 99],
+        [0x1_0005, 6],
+        [5, 0x1_0006],
+        [0x8000_0000, 0x7FFF_FFFF],
+        [0x7FFF_FFFF, 0x8000_0000],
+        [u32::MAX, 0],
+        [0, u32::MAX],
+        [u32::MAX, 1],
+        [1, u32::MAX],
+        [0xFFFF, 0xFFFE],
+        [0x1_FFFE, 0xFFFF],
+        [0x9E37_79B9, 0x3C6E_F372],
+    ];
+    let numbers = [[3, 0], [9, 5], [6, 7], [4, 2]];
+    let four = (0..THREADS).flat_map(|i| {
+        let ([a, b], [x, y]) = (pairs[i % 16], numbers[(i + i / 16) % 4]);
+        [a, b, x, y]
+    });
+    let four: Vec<u32> = four.collect();
+    let row = |name, fixture| {
+        Row::new(name, fixture, &["differences"], THREADS as u32)
+            .buffers([given(0, four.iter().copied()), answer(1, THREADS * 10, U32)])
+    };
+    vec![
+        row("optimized", "shader_programs/differences_held_at_zero"),
+        row("unoptimized", "shader_programs/differences_held_at_zero_o0"),
+    ]
 }
 
 /// The expressions compilers' pattern tables look for, some thousand of them, each over sixteen

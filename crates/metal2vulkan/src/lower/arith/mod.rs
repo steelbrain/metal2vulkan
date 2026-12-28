@@ -63,6 +63,7 @@ pub mod chunk;
 pub mod color_write;
 pub mod demand;
 pub mod denormal;
+pub mod difference;
 pub mod divide;
 pub mod exact_division;
 pub mod extended_range;
@@ -195,7 +196,8 @@ pub enum ArithStrategy {
         form: Form,
     },
     /// A sum, a difference or a step of 64-bit lanes held at the end of their type, computed from
-    /// other values than the instruction's operands ([`saturate`]).
+    /// other values than the instruction's operands, or a difference computed the other way round
+    /// ([`saturate`], [`difference`]).
     Saturate {
         s: saturate::Saturation,
         form: Form,
@@ -705,9 +707,12 @@ pub struct ArithPlan {
     pub modes: BTreeSet<u8>,
     /// The value each forwarding `extractvalue` reads ([`aggregate::forwarded`]).
     pub forwards: BTreeMap<InstId, Value>,
-    /// What each instruction that holds 64-bit lanes at the end of their type computes
-    /// ([`ArithStrategy::Saturate`]), whose values it reads instead of its operands.
+    /// What each instruction that holds 64-bit lanes at the end of their type, or is one of
+    /// [`ArithPlan::turned`], computes ([`ArithStrategy::Saturate`]), whose values it reads instead
+    /// of its operands.
     pub saturations: BTreeMap<InstId, saturate::Saturation>,
+    /// The differences computed the other way round and negated ([`difference`]).
+    pub turned: BTreeSet<InstId>,
     /// The `half` additions, subtractions and products held at `float` precision, unrounded,
     /// between a chain's roundings on a device without `shaderFloat16` ([`half_chain`]).
     pub held_at_float: BTreeSet<InstId>,
@@ -1584,8 +1589,9 @@ fn sign(s: AirSign) -> Sign {
 }
 
 /// The strategy of instruction `at` (`inst`), with operands of form `f`, where it is a sum, a
-/// difference or a step held at the end of its type ([`saturate`]); the plan records what it reads.
-/// None is looked for in a chunked vector: 64-bit lanes come at most four at once in Metal.
+/// difference or a step held at the end of its type, or a difference computed the other way round
+/// ([`saturate`]); the plan records what it reads.
+/// None is looked for in a chunked vector: Metal's integer vectors have at most four lanes.
 fn saturation(
     cx: &mut SelectCx<'_>,
     at: InstId,
@@ -1594,7 +1600,7 @@ fn saturation(
     f: Form,
 ) -> Option<ArithStrategy> {
     let s = match chunk {
-        None => saturate::takes(cx, &inst.kind, f)?,
+        None => saturate::takes(cx, at, &inst.kind, f)?,
         Some(_) => return None,
     };
     cx.families.arith.saturations.insert(at, s);
