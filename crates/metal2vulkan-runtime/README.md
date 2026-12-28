@@ -8470,6 +8470,10 @@ cache is answered compile-required on both.
   write memory through something other than its bound slots, as a compute state's
   `writes_unbound` answers of its kernel. An attachment's write is its pass's, not the function's.
   These answers hold for every draw, whichever content of the state it takes.
+- `RenderPipelineState::used_buffer_masks` and `writable_buffer_masks` answer two masks of slots:
+  those of the functions that run before the fragments, and the fragment function's. A mesh state's
+  first mask holds its object and mesh functions' slots together: a set bit says that one of the
+  two uses its own slot of that index, and `buffer_accesses(stage)` says which.
 - `RenderPipelineState::kept_addresses(stage)` answers the buffer slots whose address the stage's
   function may keep past a draw, as a compute state's `kept_addresses` answers a kernel's, each
   stage analyzed at its first call. A buffer only the vertex descriptor's layouts fetch from is

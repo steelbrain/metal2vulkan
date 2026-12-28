@@ -555,6 +555,25 @@ mod on_device {
                 assert_eq!(accesses, slots.map(<[_]>::to_vec), "{case}");
                 assert_eq!(state.buffer_accesses(Stage::Vertex), [], "{case}");
                 assert_eq!(state.writes_unbound(), *past, "{case}");
+                // The first mask is the object's and the mesh's slots together; a write past the
+                // slots answers every one.
+                let masks = |written: bool| {
+                    let [object, mesh, fragment] = slots.map(|of| {
+                        (of.iter())
+                            .filter(|(_, access)| !written || *access != READ)
+                            .fold(0, |mask, (slot, _)| mask | 1 << slot)
+                    });
+                    match past {
+                        true => (u32::MAX, u32::MAX),
+                        false => (object | mesh, fragment),
+                    }
+                };
+                assert_eq!(state.used_buffer_masks(), masks(false), "{case}: used");
+                assert_eq!(
+                    state.writable_buffer_masks(),
+                    masks(true),
+                    "{case}: writable"
+                );
             }
         });
     }

@@ -2849,6 +2849,12 @@ fn table_of(stage: Stage) -> Option<usize> {
     }
 }
 
+/// The slots of `masks`, a mask a table, of the functions that run before the fragment function (a
+/// vertex function, or a mesh state's object and mesh functions) and of the fragment function.
+fn before_the_fragments(masks: [u32; TABLES]) -> (u32, u32) {
+    (masks[VERTEX] | masks[OBJECT] | masks[MESH], masks[FRAGMENT])
+}
+
 /// Whether `later`, the draws of another content of the state of `whole`, write no more than
 /// `whole` ([`writes_no_more`]), in the slots of either kind.
 fn draws_write_no_more(whole: &Draws, later: &Draws) -> bool {
@@ -5505,6 +5511,9 @@ impl RenderPipelineState {
 
     /// No Metal counterpart: bitmasks `(vertex, fragment)` of buffer slots (`0..31`) that draws
     /// with this pipeline may read or write (including fixed-function and pulled vertex inputs).
+    /// A mesh state's first mask holds its object and mesh functions' slots together: a set bit
+    /// says that one of the two uses its own slot of that index, not which.
+    /// [`buffer_accesses`](Self::buffer_accesses) answers each of them alone.
     /// Returns `(u32::MAX, u32::MAX)` if any shader reads or writes through an unbound address
     /// (`reads_unbound || writes_unbound`).
     pub fn used_buffer_masks(&self) -> (u32, u32) {
@@ -5533,12 +5542,13 @@ impl RenderPipelineState {
                 _ => {}
             }
         }
-        (masks[VERTEX], masks[FRAGMENT])
+        before_the_fragments(masks)
     }
 
     /// No Metal counterpart: bitmasks `(vertex, fragment)` of buffer slots (`0..31`) that draws
-    /// with this pipeline may write. Returns `(u32::MAX, u32::MAX)` if any shader writes through
-    /// an unbound address (`writes_unbound`).
+    /// with this pipeline may write. A mesh state's first mask holds its object and mesh functions'
+    /// slots together, as [`used_buffer_masks`](Self::used_buffer_masks) does. Returns
+    /// `(u32::MAX, u32::MAX)` if any shader writes through an unbound address (`writes_unbound`).
     pub fn writable_buffer_masks(&self) -> (u32, u32) {
         let draws = &self.inner.compiled.draws;
         if draws.writes_unbound {
@@ -5556,7 +5566,7 @@ impl RenderPipelineState {
             },
             |layout| layout.writable,
         );
-        (masks[VERTEX], masks[FRAGMENT])
+        before_the_fragments(masks)
     }
 
     /// `maxTotalThreadsPerObjectThreadgroup`: a mesh state's object stage's maximum by Metal's
