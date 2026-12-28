@@ -5,7 +5,7 @@
 //! conformance record [case ...]
 //! conformance replay [--cpu] [--part K/N] [--runs N | --alone] [--built DIR] [case ...]
 //! conformance repeat [--cpu] [case ...]
-//! conformance check [--device NAME] [case ...]
+//! conformance check [--device NAME] [--go-on [--limit SECONDS]] [--from CASE | case ...]
 //! conformance vary [--cpu] TABLE NUMBER
 //! conformance cases
 //! ```
@@ -52,7 +52,9 @@
 //! `check` runs each case on this Mac's own Metal and compares it with its recording ([`run::check`]):
 //! how another chip, another macOS or another Metal driver answers. `--device NAME` takes the one
 //! device whose name or class holds `NAME` in place of the system's default. It writes no recording,
-//! and reads no ledger.
+//! and reads no ledger. `--go-on` runs the cases in children of this command and goes on behind one
+//! that ends its process ([`metal2vulkan_conformance::go_on`]); one that gives no answer within
+//! `--limit SECONDS` stops the run, and `--from CASE` starts at a case of the whole set.
 //!
 //! `vary` runs one row of a table of options (`option-pairs-TABLE.tsv`), then the row with each of its
 //! values set back to the first of its dimension ([`run::vary`]): what differs between two devices,
@@ -69,7 +71,7 @@ const USAGE: &str = "\
 conformance record [case ...]
 conformance replay [--cpu] [--part K/N] [--runs N | --alone] [--built DIR] [case ...]
 conformance repeat [--cpu] [case ...]
-conformance check [--device NAME] [case ...]
+conformance check [--device NAME] [--go-on [--limit SECONDS]] [--from CASE | case ...]
 conformance vary [--cpu] TABLE NUMBER
 conformance cases
 
@@ -108,6 +110,9 @@ fn command() -> Result<bool, String> {
     let mut built = false;
     let mut part = None;
     let mut device = None;
+    let mut from = None;
+    let mut going_on = false;
+    let mut limit = None;
     let mut words = words.peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -118,6 +123,14 @@ fn command() -> Result<bool, String> {
                 let dir = words.next().ok_or("--built wants a directory")?;
                 fixture::take_builds_from(std::path::Path::new(&dir))?;
                 built = true;
+            }
+            "--from" => from = Some(words.next().ok_or("--from wants a case")?),
+            "--go-on" => going_on = true,
+            "--limit" => {
+                let value = words.next().ok_or("--limit wants a number of seconds")?;
+                let seconds = (value.parse())
+                    .map_err(|_| format!("--limit {value}: not a number of seconds"))?;
+                limit = Some(std::time::Duration::from_secs(seconds));
             }
             "--device" => device = Some(words.next().ok_or("--device wants a name")?),
             "--part" => {
@@ -136,8 +149,13 @@ fn command() -> Result<bool, String> {
             name => names.push(name.to_owned()),
         }
     }
-    if device.is_some() && verb != "check" {
-        return Err(format!("{verb} takes no --device"));
+    if (device.is_some() || from.is_some() || going_on || limit.is_some()) && verb != "check" {
+        return Err(format!(
+            "{verb} takes no --device, --from, --go-on or --limit"
+        ));
+    }
+    if limit.is_some() && !going_on {
+        return Err("--limit bounds the cases of --go-on".to_owned());
     }
     if verb == "vary" {
         let [table, number] = &names[..] else {
@@ -155,6 +173,13 @@ fn command() -> Result<bool, String> {
             (case.shaders().iter().flatten()).any(|shader| fixture::is_built(&shader.fixture))
         });
         println!("{} case(s) have a build there", cases.len());
+    }
+    if let Some(from) = from {
+        let at = (names.is_empty())
+            .then(|| cases.iter().position(|case| case.name() == from))
+            .flatten()
+            .ok_or_else(|| format!("--from {from}: no case of the whole set"))?;
+        cases.drain(..at);
     }
     if let Some(part) = part {
         cases = run::part_of(cases, part);
@@ -290,6 +315,10 @@ fn command() -> Result<bool, String> {
             }
             print!("{lost}{late}");
             Ok(false)
+        }
+        "check" if going_on => {
+            let limit = limit.unwrap_or(metal2vulkan_conformance::go_on::LIMIT);
+            run::check_going_on(device.as_deref(), &cases, limit)
         }
         "check" => run::check(device.as_deref(), &cases),
         "repeat" => {

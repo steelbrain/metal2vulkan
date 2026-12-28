@@ -150,6 +150,16 @@ A case that record mode must not run on Metal is `skipped`.
 A driver whose private methods have other argument types than Apple's can end a debug build in
 objc2's own check of a message's types; `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false` leaves it out.
 
+```sh
+conformance check --go-on --limit 120         # behind a case that ends the process, too
+```
+
+A driver under test can fault its GPU, abort or never answer, and each ends the process that runs
+the case. `--go-on` runs the cases in children of the command: a case that ends its child reads
+`GPU fault` or `ended` with the child's status, and the next child starts behind it. The last lines
+count each verdict. A case that gives no answer within the limit (180 seconds where none is named)
+stops the run, because its work may still hold the GPU; `--from CASE` goes on once the GPU answers.
+
 ### Without Xcode
 
 The Metal side runs `metal-as`, `metallib` and `metal` through `xcrun`. `METAL2VULKAN_METAL_AS`,

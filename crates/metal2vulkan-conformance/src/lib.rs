@@ -72,6 +72,7 @@ pub mod fixture;
 pub mod float_columns;
 pub mod function_bindings;
 pub mod function_facts;
+pub mod go_on;
 pub mod gpu_fault;
 pub mod handler_probes;
 pub mod handler_waits;
