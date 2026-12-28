@@ -40,6 +40,7 @@ pub mod alpha_to_one_formats;
 pub mod api_probes;
 pub mod argument_encoder_crossings;
 pub mod argument_encoders;
+pub mod argument_graphs;
 pub mod argument_slices;
 pub mod argument_turns;
 pub mod asked_again;
@@ -866,6 +867,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(textures_by_lot::all()),
         boxed(functions_specialized_by_lot::all()),
         boxed(functions_linked_by_lot::all()),
+        boxed(argument_graphs::all()),
         boxed(textures_written_by_lot::all()),
         boxed(threads_by_lot::all()),
         boxed(functions_by_lot::all()),
