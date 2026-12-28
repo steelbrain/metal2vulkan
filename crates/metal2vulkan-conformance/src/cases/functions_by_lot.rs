@@ -29,15 +29,18 @@ pub fn all() -> Vec<ShaderPrograms> {
         // Row: Argument buffers tier 2, from Apple6
         name: "functions-drawn-by-lot",
         rows,
-        allowances: argument_samplers,
+        allowances: notices,
     }]
 }
 
-/// The notice of a sample through an argument buffer's sampler.
-fn argument_samplers() -> Vec<Allowance> {
-    vec![notice_allowance(
-        Degradation::ArgumentPixelSamplerScaling.code(),
-    )]
+/// The notices of a sample through an argument buffer's sampler, and of a pointer into thread memory
+/// held as its integer: `handed_2` reads one at an address in either of two structures, which hold
+/// pointers into different memories at one offset, and the translator does not tell them apart.
+fn notices() -> Vec<Allowance> {
+    vec![
+        notice_allowance(Degradation::ArgumentPixelSamplerScaling.code()),
+        notice_allowance(Degradation::ThreadPointerBits.code()),
+    ]
 }
 
 const HANDED: [&[&str; 1]; 8] = [
