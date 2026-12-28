@@ -171,6 +171,34 @@ fn holds(name: &str, form: &str, llvm: &Path, apple: &[String]) -> Result<(), St
     Ok(())
 }
 
+/// The functions of the library the stand-ins, on `llvm`, make of a module compiled with debug
+/// information, whose lists name nodes that are no lists: each decodes.
+fn debug_information(form: &str, llvm: &Path) {
+    let scratch = Owned::made("metal-stand-ins-debug").expect("a scratch directory");
+    let text =
+        metal2vulkan_devtools::fixtures_dir().join(format!("debug_info/debug_locals_g.{form}"));
+    let (air, output) = (
+        scratch.path().join("in.air"),
+        scratch.path().join("out.metallib"),
+    );
+    stand_in("metal-as", llvm, &text, &air).expect("the module");
+    stand_in("metallib", llvm, &air, &output).expect("the library");
+    let bytes = std::fs::read(&output).expect("the library");
+    let Ok(Library::Metallib(read)) = container::parse(&bytes) else {
+        panic!("no metallib our reader takes");
+    };
+    assert_eq!(
+        read.functions.len(),
+        3,
+        "a kernel, a vertex and a fragment function"
+    );
+    for function in &read.functions {
+        let mut meter = Meter::new(&Budget::standard());
+        metal2vulkan_air::decode(function.bitcode, &mut meter)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", function.name));
+    }
+}
+
 /// Hold every fixture Apple's tags are listed for that has a text of the module.
 fn hold_all(form: &str, llvm: &Path) {
     let (mut functions, mut wrong) = (0, Vec::new());
@@ -207,7 +235,10 @@ fn host_llvm() -> Result<PathBuf, &'static str> {
 #[test]
 fn the_library_a_stand_in_writes_is_the_one_apple_s_linker_describes() {
     match host_llvm() {
-        Ok(llvm) => hold_all("ll", &llvm),
+        Ok(llvm) => {
+            hold_all("ll", &llvm);
+            debug_information("ll", &llvm);
+        }
         Err(lacks) => eprintln!("SKIPPED the stand-ins on the host's LLVM: {lacks}"),
     }
 }
@@ -221,4 +252,5 @@ fn llvm_14_writes_the_same_library_of_the_text_a_mac_gives_it() {
         return;
     };
     hold_all("air.ll", Path::new(&llvm));
+    debug_information("air.ll", Path::new(&llvm));
 }

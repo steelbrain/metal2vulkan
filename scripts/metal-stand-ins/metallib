@@ -120,8 +120,10 @@ def alone(text, module, stage, name):
         # lists (its constants, samplers and visible function references) named it.
         kept = Module(text)
         for listed, refs in kept.named.items():
+            if not listed.startswith("air.") or listed[4:] in TYPE:
+                continue  # another list, as `!llvm.dbg.cu`, names nodes that are no lists
             used = [ref for ref in refs if "null" not in kept.node(ref)]
-            if listed.startswith("air.") and listed[4:] not in TYPE and used != refs:
+            if used != refs:
                 line = f"!{listed} = !{{{', '.join(used)}}}" if used else ""
                 text = re.sub(f"^!{re.escape(listed)} = .*$", lambda _: line, text, flags=re.M)
         with open(small, "w") as file:
