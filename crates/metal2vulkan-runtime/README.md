@@ -3997,6 +3997,17 @@ same colour with the larger mantissas.
   one level, `Stencil8`, a stencil that a copy into the level wrote, and level 0 beside passes on
   other levels with no stencil attachment are right. No usage or creation flag of the image changes
   it. Nothing is refused and nothing stands in.
+- Mesa's RADV reads the depths of some small levels from the wrong place on a Radeon RX 550 (26.3.2,
+  GFX8): those of a `Depth32Float_Stencil8` texture that is a render target and has several levels,
+  where a function reads them through a texture or a texture view of several levels. If that one's
+  first level is 16 texels wide or wider, the levels 4, 2 and 1 texels wide are wrong; if it is 8
+  wide, those of 2 and 1; if it is 4 wide, that of 1. A function gets there the bytes that memory
+  held before. The levels of 8 texels and wider are right, and so are a texture view of the one
+  level, a blit's copy, the stencil, a depth without a stencil, and a texture that is no render
+  target. The driver's source names the limit, for every generation up to GFX8 and every format of
+  depth and stencil; no other card of those generations and no `Depth24Unorm_Stencil8` was run. No
+  Vulkan query tells such a card, so nothing is refused and nothing stands in: a function that needs
+  these levels there can read each through a texture view of its own.
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
   attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to

@@ -4136,9 +4136,10 @@ const RDNA3: [&str; 2] = ["780M", "RX 7900 XTX"];
 /// The cases that an RX 550 answers otherwise than Metal and both cards of [`RDNA3`] answer as
 /// Metal: jobs 137842 (RX 7900 XTX) and 137867 (Radeon 780M), for the authored programs
 /// (`program-*`) 144445 and 144395, and for the cases of `RGB9E5Float` targets, which an RX 550 does
-/// not offer, 146728 and 146727, and for the buffer of mesh draw commands, for which it has no mesh
-/// shaders, 160142 and 159858.
-const RX_550_ALONE: [&str; 29] = [
+/// not offer, 146728 and 146727, for the buffer of mesh draw commands, for which it has no mesh
+/// shaders, 160142 and 159858, and for the pyramid of depths beside a stencil, whose small levels
+/// the RX 550's driver reads from the wrong place, 192164 and 192538.
+const RX_550_ALONE: [&str; 30] = [
     "border-swizzles-a8unorm",
     "border-swizzles-bgra8unorm",
     "border-swizzles-r16float",
@@ -4147,6 +4148,7 @@ const RX_550_ALONE: [&str; 29] = [
     "border-swizzles-rg8unorm",
     "border-swizzles-rgba16float",
     "border-swizzles-rgba8unorm",
+    "depth-pyramid-levels-beside-a-stencil",
     "edge-functions-half",
     "failed-stencil-tests-beside-a-fetch-of-rgb9e5",
     "half-texel-nans-rgb9e5f",
