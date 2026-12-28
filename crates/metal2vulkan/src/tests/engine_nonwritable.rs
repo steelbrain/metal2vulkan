@@ -29,12 +29,15 @@
 //! store, copy or atomic may write reports `write`, and one a load, copy or atomic may read reports
 //! `read` (every atomic read-modify-write reads its word, a sub-word store's two included). It
 //! checks the slots whose memory is a variable of their own: a kernel's buffers on a device that
-//! binds them. A texture is an element of its class's set-1 array, and every other buffer is
-//! reached at its device address. The other direction is not checked: a reported access wider than
-//! the module's is legal.
+//! binds them. A texture is an element of its class's set-1 array. Every other buffer is reached at
+//! its device address, which a second walk follows from the push window ([`addresses`]), in every
+//! stage: a slot whose address a store, copy or atomic goes through reports `write`. The other
+//! direction is not checked: a reported access wider than the module's is legal.
 //!
 //! One sweep ([`check_part`]) compiles every entry point of every committed opaque-pointer fixture
 //! once on each of its four profiles, and holds each module to the rules its profile is there for.
+
+mod addresses;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -44,6 +47,7 @@ use crate::device::{Device, DeviceDescription};
 use crate::library::{CompiledFunction, FunctionStage, Library};
 use crate::metal::format::storage_image_choice;
 use crate::metal::PixelFormat;
+use crate::pipeline::interface::StageInterface;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot};
 use crate::pipeline::testing::{
     engine_dir, fixtures_dir, link_standalone, llvm_assemble_text, try_llvm_assemble, AssembleError,
@@ -659,6 +663,14 @@ struct AccessCounts {
     narrower: Vec<String>,
 }
 
+/// What [`check_addresses`] counted, and the slots that report less than their module does.
+#[derive(Debug, Default)]
+struct AddressCounts {
+    pushed: usize,
+    written: usize,
+    wrong: Vec<String>,
+}
+
 /// Every buffer slot `bindings` binds in a module, against what the module does through that
 /// binding (see the file docs). A texture is an element of its class's set-1 array, which the
 /// stage's other textures of that class share, so no texture slot has memory of its own here.
@@ -697,6 +709,33 @@ fn check_access(
         }
         counts.written += usize::from(written);
         counts.read += usize::from(read);
+    }
+    counts
+}
+
+/// Every buffer slot the module `words` of `interface` reaches at its pushed address, against what
+/// the module does through that address ([`addresses`]).
+fn check_addresses(label: &str, words: &[u32], interface: &StageInterface) -> AddressCounts {
+    let reached = addresses::reached(words, &interface.push);
+    let mut counts = AddressCounts {
+        pushed: reached.pushed.len(),
+        written: reached.written.len(),
+        wrong: Vec::new(),
+    };
+    for index in reached.written {
+        let slot = SlotRef {
+            stage: interface.stage,
+            class: SlotClass::Buffer,
+            index,
+        };
+        let Some(SlotInterface::Buffer(b)) = interface.slots.get(&slot) else {
+            panic!("{label}: {slot:?} has an address and is not a buffer slot");
+        };
+        if !b.access.write {
+            (counts.wrong).push(format!(
+                "{label}: {slot:?} reports {b:?}, and its module may write through its address"
+            ));
+        }
     }
     counts
 }
@@ -983,6 +1022,7 @@ fn swept() -> Vec<Swept> {
 fn check_part(part: usize, of: usize) {
     let profiles = swept();
     let (mut total, mut reported) = (Counts::default(), AccessCounts::default());
+    let mut addressed = AddressCounts::default();
     let (mut decorated_modules, mut reported_modules) = (0usize, 0usize);
     for path in fixtures().into_iter().skip(part).step_by(of) {
         let label = path
@@ -1013,6 +1053,12 @@ fn check_part(part: usize, of: usize) {
                     reported.read += counts.read;
                     reported.narrower.extend(counts.narrower);
                 }
+                if let Some((_, words)) = &alone {
+                    let counts = check_addresses(&label, words, &compiled.artifact().interface);
+                    addressed.pushed += counts.pushed;
+                    addressed.written += counts.written;
+                    addressed.wrong.extend(counts.wrong);
+                }
                 let Some(stores) = on.decoration else {
                     continue;
                 };
@@ -1036,7 +1082,8 @@ fn check_part(part: usize, of: usize) {
         "part {} of {of}: {decorated_modules} modules checked for the decoration: {} graphics, {} \
          NonWritable variables, {} written storage resources; {} graphics modules with a storage \
          resource on a profile without the stores. {reported_modules} modules checked for the \
-         reported access: {} buffer slots; {} written, {} read",
+         reported access: {} buffer slots; {} written, {} read. {} slots reached at their \
+         addresses: {} written through them",
         part + 1,
         total.graphics,
         total.decorated,
@@ -1044,7 +1091,15 @@ fn check_part(part: usize, of: usize) {
         total.without_stores,
         reported.buffers,
         reported.written,
-        reported.read
+        reported.read,
+        addressed.pushed,
+        addressed.written
+    );
+    assert!(
+        addressed.wrong.is_empty(),
+        "{} slots report no write, though their module may write through their address:\n{}",
+        addressed.wrong.len(),
+        addressed.wrong.join("\n")
     );
     assert!(
         reported.narrower.is_empty(),
@@ -1058,12 +1113,17 @@ fn check_part(part: usize, of: usize) {
             && total.graphics >= 200 / of
             && total.decorated >= 30 / of
             && reported_modules >= 1000 / of
-            && reported.buffers >= 1000 / of,
+            && reported.buffers >= 1000 / of
+            && addressed.pushed >= 1000 / of
+            && addressed.written >= 200 / of,
         "the sweep checked far fewer modules than expected: {decorated_modules} modules, {} \
-         graphics, {} decorated variables; {reported_modules} modules, {} buffer slots",
+         graphics, {} decorated variables; {reported_modules} modules, {} buffer slots; {} slots \
+         reached at their addresses, {} written",
         total.graphics,
         total.decorated,
-        reported.buffers
+        reported.buffers,
+        addressed.pushed,
+        addressed.written
     );
 }
 
