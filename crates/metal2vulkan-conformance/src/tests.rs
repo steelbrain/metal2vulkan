@@ -4175,14 +4175,15 @@ const RX_550_ALONE: [&str; 29] = [
 /// slot, where the RTX 3090 (NVIDIA 620.85.02) does not, in the same modules: jobs 121654 and
 /// 121619. So it does the `half` unpacked from an 8-bit code, jobs 123648 and 123903, and from a
 /// ten-bit one, which the RTX 2080 (NVIDIA 620.85.02) does not: job 136608. It alone loses stencil
-/// beside a depth level that was written: jobs 130078, 130220 and 130439. Two cases of the option
-/// pairs show that fault again (148100), and the RTX 2080 answers them as Metal (148099); the RTX
-/// 3090 stands beside it by the first three jobs and has not run the two. In six more cases it
+/// beside a depth level that was written: jobs 130078, 130220 and 130439. A case of a stencil of its
+/// own in each level shows that fault again (191684) and the RTX 2080 answers it as Metal (191405),
+/// and so do two cases of the option pairs (148100 and 148099); the RTX 3090 stands beside it by the
+/// first three jobs and has not run these three. In six more cases it
 /// keeps the rounding of a conversion to `half` and back, sums a dot product as Metal does, and
 /// packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757. The Radeon 780M
 /// has unified memory as Metal's GPU has, and the RX 7900 XTX has not; and it takes a heap's depth
 /// texture at an offset of 64 KiB, where the RX 7900 XTX asks for 128: jobs 146727 and 146728.
-const AS_METAL: [(&str, &str); 19] = [
+const AS_METAL: [(&str, &str); 21] = [
     ("texture-routes-slots", "RTX 5080"),
     ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
     ("program-hlf-half-buffer", "RTX 5080"),
@@ -4194,6 +4195,8 @@ const AS_METAL: [(&str, &str); 19] = [
     ("ten-bit-codes-unpacked", "RTX 5080"),
     (STENCIL_BESIDE_DEPTH, "RTX 3090"),
     (STENCIL_BESIDE_DEPTH, "RTX 2080"),
+    (STENCIL_OF_EACH, "RTX 3090"),
+    (STENCIL_OF_EACH, "RTX 2080"),
     ("option-pairs-transfer-into", "RTX 3090"),
     ("option-pairs-transfer-into", "RTX 2080"),
     ("option-pairs-transfer-out", "RTX 3090"),
@@ -4204,6 +4207,7 @@ const AS_METAL: [(&str, &str); 19] = [
     ("option-pairs-transfer-across", "780M"),
 ];
 const STENCIL_BESIDE_DEPTH: &str = "depth-written-in-one-level-or-slice-then-tested";
+const STENCIL_OF_EACH: &str = "stencil-written-in-each-level-or-slice-then-tested";
 
 /// Each case of `rows` that names some cards of a family of [`ALIKE`] and not the others, with the
 /// cards it leaves out but for [`AS_METAL`]'s.

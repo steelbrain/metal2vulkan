@@ -3985,13 +3985,18 @@ same colour with the larger mantissas.
   formats, at 2 bytes a texel and at 4, leaves wrong bytes: the driver takes it through a buffer it
   lays out for one sample (`copy_through_buffer`). It is not refused there. A copy between two
   textures of one format is right.
-- NVIDIA's Linux driver 615.71.09 keeps the stencil that a render pass writes to a level past the
-  first of a `Depth32Float_Stencil8` or `Depth24Unorm_Stencil8` texture from everything but later
-  stencil tests: one driver of one card so far (an RTX 5080 Laptop GPU; an RTX 2080 and an RTX 3090
-  at 620.85.02 are right). There a blit's copy of such a level's stencil, and a function that reads or samples it,
-  answer what the level held before the pass: 0 in a new texture. The level's depth, level 0, every
-  slice of a texture of one level, `Stencil8`, and a stencil that a copy into the level wrote are
-  right. Nothing is refused and nothing stands in.
+- NVIDIA's Linux driver 615.71.09 writes the stencil of every level of a `Depth32Float_Stencil8` or
+  `Depth24Unorm_Stencil8` texture at level 0's place when a render pass writes it: one driver of one
+  card so far (an RTX 5080 Laptop GPU; an RTX 2080 and an RTX 3090 at 620.85.02 are right). After a
+  pass on a level past the first, by its clear or by a draw, level 0's texels from its corner to that
+  level's width and height hold the pass's stencil in place of their own (a quarter of level 0 after
+  one on level 1), until a pass writes them again; the level itself keeps what it held before the
+  pass, 0 in a new texture. A blit's copy and a function that reads or samples the stencil answer
+  that. A later pass's stencil test reads level 0's place too, whichever level it is on, so it finds
+  a level's own stencil only until a pass writes another's. The depths, every slice of a texture of
+  one level, `Stencil8`, a stencil that a copy into the level wrote, and level 0 beside passes on
+  other levels with no stencil attachment are right. No usage or creation flag of the image changes
+  it. Nothing is refused and nothing stands in.
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
   attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
