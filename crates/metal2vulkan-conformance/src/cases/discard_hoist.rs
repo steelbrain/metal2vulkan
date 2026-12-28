@@ -31,8 +31,12 @@
 //! that kept a quad it should have discarded. The clear value is part of the answer and compares
 //! like any other word.
 //!
-//! The one sampled texture and the sampler state are bound because three of the shapes read them
-//! (`hoisted_sample`, `hoisted_texture_read`); the texture holds one texel of zeros.
+//! Each row binds what its shape names: two of them read the one sampled texture (`hoisted_sample`,
+//! `hoisted_texture_read`), which holds one texel of zeros.
+//!
+//! `unoptimized-discard-quad-sum-placement` draws the same functions out of the library the compiler
+//! makes of them without optimization. A choice such as `a || b` is then two branches, whose placement
+//! by Metal's compiler the module does not know in general.
 //!
 //! Nothing here can fault a GPU: one render pass a row, one triangle, one 8 by 4 target, and the
 //! fixture's one loop is bounded by a buffer word the case sets to 0.
@@ -51,9 +55,6 @@ use crate::render::{
 };
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
-
-/// The fixture every function of the case lives in.
-const FIXTURE: &str = "fragment_discard_hoist";
 
 /// The vertex function: Metal's fullscreen triangle.
 const VERTEX: &str = "discard_hoist_full";
@@ -109,7 +110,20 @@ const SHAPES: [&str; 13] = [
     "counted_atomic",
 ];
 
-/// The fragment buffers every shape binds, at indices 0 up: the kept-quad mask, the zero the
+/// The scratch buffers, texture and sampler a shape's function names beside the mask and the zero:
+/// Metal's validation refuses a draw that binds another.
+fn named(shape: &str) -> (&'static [usize], bool, bool) {
+    match shape {
+        "hoisted_device_read" => (&[2], false, false),
+        "hoisted_written_read" | "counted_call_use" | "counted_store" => (&[3], false, false),
+        "counted_atomic" => (&[4], false, false),
+        "hoisted_sample" => (&[], true, true),
+        "hoisted_texture_read" => (&[], true, false),
+        _ => (&[], false, false),
+    }
+}
+
+/// The fragment buffers the shapes bind, at indices 0 up: the kept-quad mask, the zero the
 /// fixture's conditions read, and three scratch buffers the storing and atomic shapes write.
 fn fragment_buffers() -> Vec<Vec<u8>> {
     vec![
@@ -163,26 +177,52 @@ fn layout() -> ByteLayout {
 }
 
 /// The case.
-pub struct DiscardHoist;
+pub struct DiscardHoist {
+    name: &'static str,
+    /// The fixture every function of the case lives in.
+    fixture: &'static str,
+    /// The shapes whose placement by Metal's compiler the module does not know: it keeps the sum
+    /// ahead of the discard and announces `quads-counted-before-discard`.
+    noted: &'static [&'static str],
+}
 
-/// The case the suite holds.
+/// The cases the suite holds.
 pub fn all() -> Vec<DiscardHoist> {
-    vec![DiscardHoist]
+    vec![
+        DiscardHoist {
+            name: "discard-quad-sum-placement",
+            fixture: "fragment_discard_hoist",
+            noted: &["counted_call_use", "hoisted_nested"],
+        },
+        DiscardHoist {
+            name: "unoptimized-discard-quad-sum-placement",
+            fixture: "shader_programs/fragment_discard_hoist_o0",
+            noted: &[
+                "hoisted_const",
+                "hoisted_device_read",
+                "hoisted_written_read",
+                "hoisted_sample",
+                "hoisted_texture_read",
+                "hoisted_nested",
+                "counted_call_use",
+            ],
+        },
+    ]
 }
 
 impl DiscardHoist {
-    /// The fixture under the entry point `entry`.
-    fn fixture(entry: &'static str) -> Fixture {
+    /// The case's fixture.
+    fn fixture(&self) -> Fixture {
         Fixture {
-            name: FIXTURE,
-            entry,
+            name: self.fixture,
+            entry: VERTEX,
         }
     }
 }
 
 impl Case for DiscardHoist {
     fn name(&self) -> &'static str {
-        "discard-quad-sum-placement"
+        self.name
     }
 
     fn metal_source(&self) -> MetalSource {
@@ -190,14 +230,14 @@ impl Case for DiscardHoist {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // The two shapes whose placement by Metal's compiler is not known are the ones where the
+        // The shapes whose placement by Metal's compiler is not known are the ones where the
         // module keeps the sum ahead of the discard and says so. The allowance lets the first word
-        // of those two rows' kept texels, whether the sum counted a dropped quad, be either answer
+        // of those rows' kept texels, whether the sum counted a dropped quad, be either answer
         // and nothing else, and it fails if the notice did not fire, so a row that stops needing it
         // drops its line.
         SHAPES
             .iter()
-            .filter(|shape| NOTED.contains(shape))
+            .filter(|shape| self.noted.contains(shape))
             .flat_map(|shape| {
                 kept_texels().map(move |(x, y)| {
                     Allowance::new(
@@ -235,13 +275,13 @@ impl Case for DiscardHoist {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for entry in std::iter::once(VERTEX).chain(SHAPES) {
-            shaders.extend(Self::fixture(VERTEX).shaders(&[entry])?);
+            shaders.extend(self.fixture().shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
-        let fixture = Self::fixture(VERTEX);
+        let fixture = self.fixture();
         let mut inputs = fixture.inputs()?;
         inputs.extend([
             Input::bytes("target", &target_spec().words()),
@@ -267,7 +307,7 @@ impl Case for DiscardHoist {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let library = Self::fixture(VERTEX).library(side, sites, "library")?;
+        let library = self.fixture().library(side, sites, "library")?;
         // One target for every row: each pass clears it, and the pieces of one command buffer run
         // in the order the case lists them, so a row sees only its own draw.
         let target = made(sites, "target", side.target(&target_spec()))?;
@@ -299,20 +339,28 @@ impl Case for DiscardHoist {
             )?);
         }
         let mut work = Vec::with_capacity(SHAPES.len() * 2);
-        for (at, pipeline) in pipelines.iter().enumerate() {
+        for (at, (pipeline, shape)) in pipelines.iter().zip(SHAPES).enumerate() {
+            let (scratch, texture, sampled_by) = named(shape);
             let mut steps = vec![RenderStep::Pipeline(*pipeline)];
             for (index, buffer) in buffers.iter().enumerate() {
+                if index > 1 && !scratch.contains(&index) {
+                    continue;
+                }
                 steps.push(RenderStep::FragmentBuffer {
                     buffer: *buffer,
                     offset: 0,
                     index: index as u32,
                 });
             }
-            steps.push(RenderStep::FragmentTexture {
-                texture: sampled,
-                index: 0,
-            });
-            steps.push(RenderStep::FragmentSampler { sampler, index: 0 });
+            if texture {
+                steps.push(RenderStep::FragmentTexture {
+                    texture: sampled,
+                    index: 0,
+                });
+            }
+            if sampled_by {
+                steps.push(RenderStep::FragmentSampler { sampler, index: 0 });
+            }
             steps.push(RenderStep::triangle());
             work.push(RenderWork::Pass(
                 RenderPass::clearing(vec![PassColor::cleared(target, [f64::from(CLEAR); 4])])
@@ -353,10 +401,6 @@ impl Case for DiscardHoist {
         Ok(())
     }
 }
-
-/// The shapes whose placement by Metal's compiler the module does not know: it keeps the sum ahead
-/// of the discard and announces `quads-counted-before-discard`.
-const NOTED: [&str; 2] = ["counted_call_use", "hoisted_nested"];
 
 #[cfg(test)]
 mod tests {
@@ -431,8 +475,8 @@ mod tests {
         assert_eq!(kept_texels, 4);
         // Every shape the allowance names is a shape the case runs: an allowance over a site no
         // row emits would be an excuse nothing holds to account.
-        for shape in NOTED {
-            assert!(SHAPES.contains(&shape), "{shape}");
+        for shape in all().iter().flat_map(|case| case.noted) {
+            assert!(SHAPES.contains(shape), "{shape}");
         }
     }
 
@@ -444,7 +488,7 @@ mod tests {
     /// so it runs where there is no GPU.
     #[test]
     fn metal_s_recorded_targets_answer_as_the_table() {
-        let case = DiscardHoist;
+        let case = &all()[0];
         let recording = crate::recording::read(case.name()).unwrap_or_else(|e| panic!("{e}"));
         let mut checked = 0usize;
         let mut differ = Vec::new();
