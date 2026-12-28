@@ -21,6 +21,7 @@
 //! | `tile_forms` | imageblocks and a tile's memory, gated and unused |
 //! | `stitched_types`, `linked_types` | a function of each type a stitched function takes |
 //! | `intersection_forms` | the values an intersection function takes, unused |
+//! | `open_gl_language` | the uniforms, attributes, texture and threadgroup memory of a program in the form Apple's OpenGL front end gives one, in a module that states GLSL as its language |
 //!
 //! A pipeline here states one color attachment, so a function that reads or writes a second one
 //! is asked of alone. Every site compares whole; nothing is dispatched or drawn.
@@ -318,6 +319,23 @@ fn output_forms() -> Vec<Pipeline> {
     ]
 }
 
+/// What `gl_vertex` fetches.
+const OPEN_GL_FETCH: VertexLayout<'static> = VertexLayout::new(
+    &[
+        VertexAttribute::new(0, VertexFormat::Float4, 0, 20),
+        VertexAttribute::new(1, VertexFormat::Float4, 16, 20),
+    ],
+    &[VertexBufferLayout::per_vertex(20, 32)],
+);
+
+fn open_gl() -> Vec<Pipeline> {
+    let of = |fragment| ReflectedProgram::drawing(["gl_vertex", fragment], Some(OPEN_GL_FETCH));
+    let mut held = kernels(&["gl_transform"]);
+    held.push(("cutout", of("gl_cutout")));
+    held.push(("edge", of("gl_cutout_edge")));
+    held
+}
+
 fn tile_forms_made() -> Vec<Specialized> {
     made_both_ways!(gates, "gated_tile", "gated_block", "tile_memory")
 }
@@ -389,6 +407,7 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
         "unnamed_vertex",
         "unnamed_fragment",
     ];
+    const OPEN_GL: &[&str] = &["gl_vertex", "gl_cutout", "gl_cutout_edge", "gl_transform"];
     let mut cases = Vec::new();
     for [name, fixture] in [
         at!(
@@ -528,6 +547,14 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                     "four_written",
                     "four_read",
                 ],
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: open_gl,
+            ..of_functions(
+                "metadata-open-gl-language",
+                "metadata/open_gl_language",
+                OPEN_GL,
             )
         },
         of_functions(
