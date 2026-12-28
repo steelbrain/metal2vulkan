@@ -840,6 +840,21 @@ impl Bench<'_> {
         })
     }
 
+    /// `resetWithRange:` of `count` commands of an indirect command buffer from `first`, which the host
+    /// makes at once.
+    pub fn reset_commands(
+        &mut self,
+        commands: Handle,
+        first: u32,
+        count: u32,
+    ) -> Result<(), Abort> {
+        let range = [first, count];
+        let words: Vec<u8> = range.iter().flat_map(|word| word.to_le_bytes()).collect();
+        self.make("reset-commands", &words, (), |side| {
+            side.reset_indirect_commands(commands, first.into(), count.into())
+        })
+    }
+
     /// Emit at `name` the `size` of an indirect command buffer: the commands it holds.
     pub fn shows_command_count(&mut self, name: &str, commands: Handle) -> Result<(), Abort> {
         let size = match &mut self.on {

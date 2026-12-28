@@ -84,6 +84,7 @@ pub mod color_hand_overs;
 pub mod color_write_masks;
 pub mod command_buffer_errors;
 pub mod command_buffer_facts;
+pub mod command_edits_by_lot;
 pub mod command_frames;
 pub mod command_pipelines;
 pub mod command_queues;
@@ -563,6 +564,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(pipeline_option_reflection::all()),
         boxed(binary_archives::all()),
         boxed(bindings_by_lot::all()),
+        boxed(command_edits_by_lot::all()),
         boxed(dynamic_libraries::all()),
         boxed(compute_pipeline_descriptors::all()),
         boxed(tile_pipeline_descriptors::all()),
