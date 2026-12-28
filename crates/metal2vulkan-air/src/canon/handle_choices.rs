@@ -116,6 +116,41 @@ enum Stored {
     Number(u32),
 }
 
+/// Where handles past an address lie, as far as the address alone tells.
+enum Place {
+    /// In this object, where they begin at most so many bytes past the address.
+    In(Object, u64),
+    /// So far past this choice.
+    Past(InstId, u64),
+}
+
+/// What a pointer past an address is, as far as the address alone tells.
+enum Points {
+    To(TypeId),
+    /// What lies so far past each side of this choice.
+    Past(InstId, u64),
+}
+
+/// The addresses choice `kind` chooses between.
+fn sides_of(kind: &InstKind) -> Option<impl Iterator<Item = Value> + '_> {
+    let (pair, ways): ([Option<Value>; 2], &[(Value, BlockId)]) = match kind {
+        InstKind::Select { t, f, .. } => ([Some(*t), Some(*f)], &[]),
+        InstKind::Phi { incoming, .. } => ([None; 2], incoming),
+        _ => return None,
+    };
+    Some(pair.into_iter().flatten().chain(ways.iter().map(|x| x.0)))
+}
+
+/// What was worked out of the choices of one body.
+#[derive(Default)]
+struct Met {
+    /// Per choice, number of handles and how deep its own choices were followed, how far past it
+    /// the handles may begin ([`Cx::room`]).
+    rooms: BTreeMap<(InstId, u64, usize), Option<u64>>,
+    /// Per choice and distance past it, the type of the pointer there.
+    pointers: BTreeMap<(InstId, u64), Option<TypeId>>,
+}
+
 struct Cx<'a> {
     body: &'a Body,
     parts: &'a ModuleParts,
@@ -159,13 +194,83 @@ impl Cx<'_> {
 
     /// What the handles `run` past `v` lie in, `None` where they may not be read whatever is chosen.
     /// Choices are followed `deep` deep.
-    fn object(&self, v: Value, run: Run, deep: usize) -> Option<Object> {
+    fn object(
+        &self,
+        met: &mut Met,
+        (v, run): (Value, Run),
+        deep: usize,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<Object>, Error> {
+        let room = self.room(met, (v, run.n), deep, m, held)?;
+        Ok(room.and_then(|(object, most)| (run.at <= most).then_some(object)))
+    }
+
+    /// What `n` handles past `v` lie in, and the most bytes past it they may begin, `None` where
+    /// they may not be read there whatever is chosen. Choices are followed `deep` deep, each worked
+    /// out once.
+    fn room(
+        &self,
+        met: &mut Met,
+        (v, n): (Value, u64),
+        deep: usize,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<(Object, u64)>, Error> {
+        m.tick(1)?;
+        let (i, past) = match self.place(v, n) {
+            None => return Ok(None),
+            Some(Place::In(object, most)) => return Ok(Some((object, most))),
+            Some(Place::Past(i, past)) => (i, past),
+        };
+        let most = match met.rooms.get(&(i, n, deep)) {
+            Some(&most) => most,
+            None => {
+                let most = self.sides_room(met, (i, n), deep, m, held)?;
+                m.hold::<((InstId, u64, usize), Option<u64>)>(held, 2)?;
+                met.rooms.insert((i, n, deep), most);
+                most
+            }
+        };
+        let most = most.and_then(|most| most.checked_sub(past));
+        Ok(most.map(|most| (Object::Choice(i), most)))
+    }
+
+    /// The least of the rooms ([`Cx::room`]) of the sides of `i`, where it is a choice and each has
+    /// one.
+    fn sides_room(
+        &self,
+        met: &mut Met,
+        (i, n): (InstId, u64),
+        deep: usize,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<u64>, Error> {
+        let Some(deep) = deep.checked_sub(1) else {
+            return Ok(None);
+        };
+        let kind = self.body.insts.get(i).map(|i| &i.kind);
+        let Some(sides) = kind.and_then(sides_of) else {
+            return Ok(None);
+        };
+        let mut least = u64::MAX;
+        for side in sides {
+            let Some((_, most)) = self.room(met, (side, n), deep, m, held)? else {
+                return Ok(None);
+            };
+            least = least.min(most);
+        }
+        Ok(Some(least))
+    }
+
+    /// Where `n` handles past `v` lie, as far as `v` alone tells.
+    fn place(&self, v: Value, n: u64) -> Option<Place> {
         let (body, parts, layouts) = (self.body, self.parts, self.layouts);
         let v = self.one(v);
         let Some((base, past)) = self.base(v) else {
             // An element only the run names, which lowering keeps inside its table or the function's
             // thread memory.
-            return match whole_handles_from(body, parts, layouts, v).filter(|_| run.n == 1)? {
+            let object = match whole_handles_from(body, parts, layouts, v).filter(|_| n == 1)? {
                 Value::Arg(a) => self
                     .arguments
                     .space(a, true)
@@ -173,38 +278,28 @@ impl Cx<'_> {
                 Value::Inst(i) => self.held(i).map(|_| Object::Stack(i)),
                 Value::Const(_) => None,
             };
+            return object.map(|object| Place::In(object, u64::MAX));
         };
-        let at = run.at.checked_add(past)?;
+        let anywhere = |object| Place::In(object, u64::MAX - past);
         let i = match base {
             Value::Arg(a) => {
                 self.arguments.space(a, true)?;
-                return Some(Object::Table(a.raw()));
+                return Some(anywhere(Object::Table(a.raw())));
             }
             Value::Const(c) => {
                 let g = addressed(&self.parts.consts, c)?;
-                return self.tables.contains(&g).then_some(Object::Constant(g));
+                let table = self.tables.contains(&g);
+                return table.then_some(anywhere(Object::Constant(g)));
             }
             Value::Inst(i) => i,
         };
         match &self.body.insts.get(i)?.kind {
             InstKind::Alloca { .. } => {
-                let end = at.checked_add(run.n.checked_mul(HANDLE_BYTES)?)?;
-                (end <= self.held(i)?).then_some(Object::Stack(i))
+                let handles = past.checked_add(n.checked_mul(HANDLE_BYTES)?)?;
+                let most = self.held(i)?.checked_sub(handles)?;
+                Some(Place::In(Object::Stack(i), most))
             }
-            InstKind::Select { t, f, .. } if deep > 0 => {
-                let run = Run { at, ..run };
-                self.object(*t, run, deep - 1)?;
-                self.object(*f, run, deep - 1)?;
-                Some(Object::Choice(i))
-            }
-            InstKind::Phi { incoming, .. } if deep > 0 => {
-                let run = Run { at, ..run };
-                for (v, _) in incoming {
-                    self.object(*v, run, deep - 1)?;
-                }
-                Some(Object::Choice(i))
-            }
-            _ => None,
+            kind => sides_of(kind).map(|_| Place::Past(i, past)),
         }
     }
 
@@ -221,12 +316,24 @@ impl Cx<'_> {
 
     /// The objects the handles `run` past each of `sides` lie in, two at least. Not two tables that
     /// are `loaded` from, of which lowering reads the one slot chosen.
-    fn two(&self, sides: &[Value], run: Run, loaded: bool) -> Option<BTreeSet<Object>> {
-        let objects = sides.iter().map(|&v| self.object(v, run, DEEP));
-        let objects = objects.collect::<Option<BTreeSet<Object>>>()?;
+    fn two(
+        &self,
+        met: &mut Met,
+        sides: &[Value],
+        (run, loaded): (Run, bool),
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<BTreeSet<Object>>, Error> {
+        let mut objects = BTreeSet::new();
+        for &v in sides {
+            let Some(object) = self.object(met, (v, run), DEEP, m, held)? else {
+                return Ok(None);
+            };
+            objects.insert(object);
+        }
         let table = |o: &Object| matches!(o, Object::Table(_));
         let slots = loaded && objects.iter().all(table);
-        (objects.len() > 1 && !slots).then_some(objects)
+        Ok((objects.len() > 1 && !slots).then_some(objects))
     }
 
     /// What `v` lies in and how far past its start, where that is known everywhere in the function.
@@ -259,11 +366,63 @@ impl Cx<'_> {
         Some((at, steps))
     }
 
-    /// The type of the pointer `at` bytes past `v`, an address [`Cx::object`] names.
-    fn pointer(&self, v: Value, at: u64) -> Option<TypeId> {
+    /// The type of the pointer `at` bytes past `v`, an address [`Cx::object`] names. Each place
+    /// past a choice is worked out once; one met again while it is has none.
+    fn pointer(
+        &self,
+        met: &mut Met,
+        (v, at): (Value, u64),
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<TypeId>, Error> {
+        m.tick(1)?;
+        let (i, at) = match self.points(v, at) {
+            None => return Ok(None),
+            Some(Points::To(ty)) => return Ok(Some(ty)),
+            Some(Points::Past(i, at)) => (i, at),
+        };
+        if let Some(&ty) = met.pointers.get(&(i, at)) {
+            return Ok(ty);
+        }
+        m.hold::<((InstId, u64), Option<TypeId>)>(held, 2)?;
+        met.pointers.insert((i, at), None);
+        let kind = self.body.insts.get(i).map(|i| &i.kind);
+        let ty = match kind.and_then(sides_of) {
+            Some(sides) => self.one_type(met, (sides, at), m, held)?,
+            None => None,
+        };
+        met.pointers.insert((i, at), ty);
+        Ok(ty)
+    }
+
+    /// The type of the pointers `at` bytes past each of `sides`, where they are all of one.
+    fn one_type(
+        &self,
+        met: &mut Met,
+        (sides, at): (impl Iterator<Item = Value>, u64),
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<TypeId>, Error> {
+        let mut one = None;
+        for v in sides {
+            let Some(ty) = self.pointer(met, (v, at), m, held)? else {
+                return Ok(None);
+            };
+            if one.replace(ty).is_some_and(|one| one != ty) {
+                return Ok(None);
+            }
+        }
+        Ok(one)
+    }
+
+    /// The type of the pointer `at` bytes past `v`, as far as `v` alone tells.
+    fn points(&self, v: Value, at: u64) -> Option<Points> {
         let (body, parts, layouts) = (self.body, self.parts, self.layouts);
         let v = self.one(v);
-        let handle = |space| parts.types.lookup(&Type::Ptr { space });
+        let handle = |space| {
+            let ty = parts.types.lookup(&Type::Ptr { space });
+            ty.map(Points::To)
+        };
         let known = self.base(v);
         let table = || Some((whole_handles_from(body, parts, layouts, v)?, 0));
         let (base, past) = known.or_else(table)?;
@@ -282,34 +441,28 @@ impl Cx<'_> {
                     let (_, next, from) = member(&parts.types, layouts, ty, at)?;
                     (ty, at) = (next, at - from);
                 }
-                (at == 0).then_some(ty)
+                (at == 0).then_some(Points::To(ty))
             }
-            InstKind::Select { t, f, .. } => {
-                let one = self.pointer(*t, at)?;
-                (self.pointer(*f, at) == Some(one)).then_some(one)
-            }
-            // An unoptimized program's choice between a choice and another address. One a loop comes
-            // back to is no such choice (`Cx::object`).
-            InstKind::Phi { incoming, .. } if !incoming.iter().any(|(v, _)| *v == base) => {
-                let mut found = incoming.iter().map(|(v, _)| self.pointer(*v, at));
-                let one = found.next()??;
-                found.all(|ty| ty == Some(one)).then_some(one)
-            }
-            _ => None,
+            kind => sides_of(kind).map(|_| Points::Past(i, at)),
         }
     }
 
     /// The types a copy of the handles `run` past each of `sides` moves them as: a pointer's where
     /// every side holds one of that type there, else an integer's (`word`).
-    fn types(&self, sides: &[Value], run: Run, word: TypeId) -> Vec<TypeId> {
-        let of = |at: u64| {
-            let mut found = sides.iter().map(|&v| self.pointer(v, at));
-            let one = found.next()??;
-            found.all(|ty| ty == Some(one)).then_some(one)
-        };
-        (run.steps())
-            .map(|(_, past)| of(run.at + past).unwrap_or(word))
-            .collect()
+    fn types(
+        &self,
+        met: &mut Met,
+        (sides, run, word): (&[Value], Run, TypeId),
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Vec<TypeId>, Error> {
+        let mut types = Vec::new();
+        for (_, past) in run.steps() {
+            let sides = sides.iter().copied();
+            let one = self.one_type(met, (sides, run.at + past), m, held)?;
+            push(&mut types, one.unwrap_or(word), m, held)?;
+        }
+        Ok(types)
     }
 
     /// The stack allocation `v` is an address in, at whatever offset.
@@ -571,6 +724,7 @@ pub(super) fn apart(
         let mut numbers: BTreeMap<InstId, u32> = BTreeMap::new();
         // The slots, by the type each holds.
         let mut slots: Vec<TypeId> = Vec::new();
+        let mut met = Met::default();
         for (id, inst) in body.insts.iter() {
             m.tick(1)?;
             let Some((ptr, n, ty, to)) = read_of(parts, inst, word) else {
@@ -589,24 +743,29 @@ pub(super) fn apart(
             };
             m.hold::<InstId>(held, steps.len())?;
             let run = Run { at: past, n };
-            let types = |sides: &[Value]| match ty {
-                Some(ty) => vec![ty],
-                None => cx.types(sides, run, word),
+            let types = |met: &mut Met, sides: &[Value], m: &mut Meter, held: &mut usize| match ty {
+                Some(ty) => Ok(vec![ty]),
+                None => cx.types(met, (sides, run, word), m, held),
             };
             let (from, types) = match body.insts.get(at).filter(|i| i.ty == thread) {
                 Some(Inst {
                     kind: InstKind::Select { c, t, f, .. },
                     ..
-                }) if cx.two(&[*t, *f], run, to.is_none()).is_some() => {
+                }) => {
                     let sides = [cx.one(*t), cx.one(*f)];
-                    (Choice::Select { c: *c, sides }, types(&sides))
+                    let two = cx.two(&mut met, &sides, (run, to.is_none()), m, held)?;
+                    if two.is_none() {
+                        continue;
+                    }
+                    let types = types(&mut met, &sides, m, held)?;
+                    (Choice::Select { c: *c, sides }, types)
                 }
                 Some(Inst {
                     kind: InstKind::Phi { incoming, .. },
                     ..
                 }) => {
                     let sides: Vec<Value> = incoming.iter().map(|x| cx.one(x.0)).collect();
-                    let objects = cx.two(&sides, run, to.is_none());
+                    let objects = cx.two(&mut met, &sides, (run, to.is_none()), m, held)?;
                     let (Some(objects), Some(home), Some(read)) =
                         (objects, body.block_of(at), body.block_of(id))
                     else {
@@ -628,7 +787,7 @@ pub(super) fn apart(
                         body.block_of(id).is_some_and(|b| after.holds(b, id))
                     };
                     let first = u32::try_from(slots.len()).map_err(|_| invariant("slots"))?;
-                    let types = types(&sides);
+                    let types = types(&mut met, &sides, m, held)?;
                     let mut keep = |end: InstId, what: Kept, m: &mut Meter| {
                         m.hold::<(InstId, Vec<Kept>, Kept)>(held, 2)?;
                         ways.entry(end).or_default().push(what);

@@ -243,6 +243,9 @@ struct Search<'a> {
     layouts: &'a TypeLayouts,
     arguments: &'a Arguments,
     fields: &'a Fields<'a>,
+    /// Per load and store, whether it is one of a handle in an argument buffer
+    /// ([`Fields::handles`]).
+    in_fields: Vec<bool>,
     samplers: &'a BTreeSet<GlobalId>,
     /// The type of a 64-bit integer.
     word: TypeId,
@@ -287,13 +290,15 @@ impl Search<'_> {
             }
             Value::Inst(i) => match self.body.insts.get(i).map(|i| &i.kind) {
                 Some(InstKind::Load { ptr, .. }) => {
-                    let (body, parts) = (self.body, self.parts);
-                    self.element(*ptr).is_some()
-                        || self.fields.handle(body, parts, self.layouts, *ptr)
+                    self.element(*ptr).is_some() || self.is_in_fields(i)
                 }
                 _ => false,
             },
         }
+    }
+
+    fn is_in_fields(&self, i: InstId) -> bool {
+        self.in_fields.get(i.index()) == Some(&true)
     }
 
     fn element(&self, v: Value) -> Option<TypeId> {
@@ -303,16 +308,13 @@ impl Search<'_> {
         self.parts.types.lookup(&Type::Ptr { space })
     }
 
-    /// Whether an access at address `v` that states `align` is aligned as a pointer's own: by what it
-    /// states, or as some whole number of handles into a table, an argument buffer or a stack
-    /// allocation that holds pointers. The compiler states 4 bytes where it turns a copy of a struct
-    /// so aligned into the accesses of its members.
-    fn aligned(&self, v: Value, align: Option<Align>) -> bool {
+    /// Whether access `i`, at address `v`, that states `align` is aligned as a pointer's own: by
+    /// what it states, or as some whole number of handles into a table, an argument buffer or a
+    /// stack allocation that holds pointers. The compiler states 4 bytes where it turns a copy of a
+    /// struct so aligned into the accesses of its members.
+    fn aligned(&self, i: InstId, v: Value, align: Option<Align>) -> bool {
         let (body, parts, layouts) = (self.body, self.parts, self.layouts);
-        if aligned(align)
-            || self.element(v).is_some()
-            || self.fields.handle(body, parts, layouts, v)
-        {
+        if aligned(align) || self.element(v).is_some() || self.is_in_fields(i) {
             return true;
         }
         match whole_handles_from(body, parts, layouts, v) {
@@ -479,7 +481,7 @@ impl Search<'_> {
                     atomic,
                     ..
                 } if inst.ty == self.word => {
-                    let plain = !*volatile && atomic.is_none() && self.aligned(*ptr, *align);
+                    let plain = !*volatile && atomic.is_none() && self.aligned(id, *ptr, *align);
                     let element = plain.then(|| self.element(*ptr)).flatten();
                     let web = Web {
                         pointer: element,
@@ -515,7 +517,7 @@ impl Search<'_> {
                     align,
                     volatile: false,
                     atomic: None,
-                } if self.aligned(*ptr, *align) => {
+                } if self.aligned(id, *ptr, *align) => {
                     read = [(Some(*val), Web::default()), (Some(*ptr), Web::OBSERVED)]
                 }
                 kind => {
@@ -642,6 +644,7 @@ pub(super) fn expand(
             layouts: &layouts,
             arguments,
             fields,
+            in_fields: fields.handles(body, parts, &layouts, m, held)?,
             samplers,
             word,
             joined: Sets::of(body, m, held)?,
