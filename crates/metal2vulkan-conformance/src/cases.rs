@@ -103,6 +103,7 @@ pub mod compute_render_chains;
 pub mod compute_threadgroups;
 pub mod consumers_calls;
 pub mod copies_between_draws;
+pub mod copies_by_lot;
 pub mod copy_offsets;
 pub mod copy_out_strides;
 pub mod counted_limits;
@@ -200,6 +201,7 @@ pub mod host_rings;
 pub mod host_texels;
 pub mod host_writes;
 pub mod imageblock_cells;
+pub mod imageblock_lanes;
 pub mod imageblock_sizes;
 pub mod imageblock_slice_past_grid;
 pub mod imageblock_slices;
@@ -219,6 +221,7 @@ pub mod large_overs;
 pub mod late_aspect_stores;
 pub mod layered_attachment_reads;
 pub mod layered_targets;
+pub mod layouts_by_lot;
 pub mod left_out_samples;
 pub mod less_used_forms;
 pub mod level_sizes;
@@ -473,6 +476,7 @@ pub mod view_pairs;
 pub mod viewport_cuts;
 pub mod viewport_ends;
 pub mod viewport_maps;
+pub mod views_by_lot;
 pub mod visibility;
 pub mod visibility_counts;
 pub mod visibility_fetches;
@@ -944,6 +948,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(sample_turns::all()),
         boxed(asked_once::all()),
         boxed(draw_offsets::all()),
+        boxed(layouts_by_lot::all()),
         boxed(split_passes::all()),
         boxed(asked_again::all()),
         boxed(made_patches::all()),
@@ -962,6 +967,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         quiet_words::all(),
         drawn_by_lot::all(),
         boxed(encoders_by_lot::all()),
+        copies_by_lot::all(),
+        views_by_lot::all(),
         boxed(passes_by_lot::all()),
         boxed(viewport_ends::all()),
         boxed(left_out_samples::all()),
@@ -971,6 +978,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(extended_range_depths::all()),
         boxed(words_and_slots::all()),
         boxed(worked_words::all()),
+        boxed(imageblock_lanes::all()),
         boxed(imageblock_slices::all()),
         boxed(view_pairs::all()),
         boxed(counted_limits::all()),
