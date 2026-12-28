@@ -1,0 +1,2523 @@
+{
+  "format": 1,
+  "case": "patch-points-drawn-by-lot",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_0",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_0",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_0",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_0",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_1",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_1",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_1",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_1",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_2",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_2",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_2",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_2",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_3",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_3",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_3",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_3",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_4",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_4",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_4",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_4",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_5",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_5",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_5",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_5",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_6",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_6",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_6",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_6",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_7",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_7",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_7",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_7",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_8",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_8",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_8",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_8",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_9",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_9",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_9",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_9",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_10",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_10",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_10",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_10",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_11",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_11",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_11",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_11",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_12",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_12",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_12",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_12",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_13",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_13",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_13",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_13",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_14",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_14",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_14",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_14",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_15",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_15",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_15",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_15",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_16",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_16",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_16",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_16",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_17",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_17",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_17",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_17",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_18",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_18",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_18",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_18",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_19",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_19",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_19",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_19",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_20",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_20",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_20",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_20",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_21",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_21",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_21",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_21",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_22",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_22",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_22",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_22",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "sends_23",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "sends_23",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    },
+    {
+      "fixture": "shader_programs/patch_points.ll",
+      "entry": "tells_23",
+      "source_sha256": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+    },
+    {
+      "fixture": "shader_programs/patch_points.air.ll",
+      "entry": "tells_23",
+      "source_sha256": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:shader_programs/patch_points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ec95686e3e38328ff548b82e5547427809b07d9a398bc1fa1982499076188df"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/patch_points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b1a176375da471bd4cfa68f124e992dc6e320e01f61adc3c49f16b757a36fa3e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dffaf8e019de30bf6b59e295e443e79341252236c34f5b0bb3ef4759afc64f65"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bf0eadc52303ca56abd231c2492395bf7527cb5d6cc34baf7dafa54bc64de8a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f445e3c16e3a4dc0f96809b1ac10029005ed8a4f63c150585962de0a27410e91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bd11ac879a2ad3eb83062a7b5ede7d9c3fb81c8db5182c1995410e8094120d88"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "26c2cc867b81cbf8148c6c714c65d18f7baf74c5975960a8660bad8c38ac2de7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 5",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "949da353db6ed7d3bd7771d379c5e36b2424f04c22f9db4f126a40eb69a22824"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 6",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2ca1c781d3b09c03b72645013e667a6df0388dc56e5a57b472f852558219abbd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 7",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "50ebe9eb99d503eb11f4d03a7b1da69ff975a29e5cc9e35b3f522bd0aed24e80"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 8",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2184b8f356ef8a5b7bdf13a5b70ef739051e38bf11c1d18dab92578a09f190ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 9",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "45d1ac928ee61101cdccd9d31f9a4f2d8bd0ea4c9eb3e55728146c28ca1c8416"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 10",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c21cdc1331647400d54f6fd909c6ec83ad7cb09a1f776df0640a4aec5aec24c4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 11",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "35536a989c12e6ec4d4ab12cc4a0e72565b5179c447e3fbad281f77d7028015d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 12",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e2b00a90250b7ad82880f979b0afa723070194be3390705e736262ed7e444bcb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 13",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e57c8da4466651721de26811d7f236ca4dfea57b6b8d24f3d92e6404081c3706"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 14",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7bc8e585ccd39337007500b0581069f784c9939d382517f4dca129c7c299fa85"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 15",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9339bf44fae46601af214335de9c90ae3651687fae57a34327ae715fe3fcbd6d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 16",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3db9788348b3afaf5625e1a6cf71a6afe6dac701c8442968456d01fb3ba609bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 17",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2fb63408c05d131eb89651e7e2161a160ad06ae3ca5133dbd737e6c1c052125f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 18",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "827987b8f8294ac18233a39e7f5e0087d689e477255f00ad0e00ea675cc1fc68"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 19",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8fad0ac3b89f0938b521cc10f36b297621284021a1e53154c94605ca33fd5263"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 20",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90912e8e82cfd0ba95134c29646927f78838ff7170454f145281fdd8eb69a1a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 21",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "360c30f4d25a066f364ec4355abbf79253bf57fc754fe1ba3a35ce85185a7cf8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 22",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7bededd8b0e7e72a7fda4520b318d5e11ce8e10b12fb255e789f73c99f274e8a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch 23",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41e20e2bdfed2e8bf332b389ce51b83f4a21ab64d902f1e90883d12c5edbc322"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library shader_programs/patch_points",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "patch 0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EgAAACwAAAAQAAAAAAAAABIAAAAsAAAAEAAAAAAAAAASAAAALAAAABAAAAAAAAAAEgAAACwAAAAQAAAAAAAAABIAAAAsAAAAEAAAAAAAAAASAAAALAAAABAAAAAAAAAAEgAAACwAAAAQAAAAAAAAABIAAAAsAAAAEAAAAAAAAAASAAAALAAAABAAAAAAAAAAEgAAACwAAAAQAAAAAAAAABIAAAAsAAAAEAAAAAAAAAASAAAALAAAABAAAAAAAAAAEgAAACwAAAAQAAAAAAAAABIAAAAsAAAAEAAAAAAAAAASAAAALAAAABAAAAAAAAAAEgAAACwAAAAQAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAgEEAADBCAACQQQAAAAAAAIBBAAAwQgAAkEEAAAAAAACAQQAAMEIAAJBBAAAAAAAAgEEAADBCAACQQQAAAAAAAIBBAAAwQgAAkEEAAAAAAACAQQAAMEIAAJBBAAAAAAAAgEEAADBCAACQQQAAAAAAAIBBAAAwQgAAkEEAAAAAAACAQQAAMEIAAJBBAAAAAAAAgEEAADBCAACQQQAAAAAAAIBBAAAwQgAAkEEAAAAAAACAQQAAMEIAAJBBAAAAAAAAgEEAADBCAACQQQAAAAAAAIBBAAAwQgAAkEEAAAAAAACAQQAAMEIAAJBBAAAAAAAAgEEAADBCAACQQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "GQAAACAAAAAAAAAACwAAABkAAAAgAAAAAAAAAAsAAAAZAAAAIAAAAAAAAAALAAAAGQAAACAAAAAAAAAACwAAABkAAAAgAAAAAAAAAAsAAAAZAAAAIAAAAAAAAAALAAAAGQAAACAAAAAAAAAACwAAABkAAAAgAAAAAAAAAAsAAAAZAAAAIAAAAAAAAAALAAAAGQAAACAAAAAAAAAACwAAABkAAAAgAAAAAAAAAAsAAAAZAAAAIAAAAAAAAAALAAAAGQAAACAAAAAAAAAACwAAABkAAAAgAAAAAAAAAAsAAAAZAAAAIAAAAAAAAAALAAAAGQAAACAAAAAAAAAACwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAwQQAAAAAAAABCAADIQQAAMEEAAAAAAAAAQgAAyEEAADBBAAAAAAAAAEIAAMhBAAAwQQAAAAAAAABCAADIQQAAMEEAAAAAAAAAQgAAyEEAADBBAAAAAAAAAEIAAMhBAAAwQQAAAAAAAABCAADIQQAAMEEAAAAAAAAAQgAAyEEAADBBAAAAAAAAAEIAAMhBAAAwQQAAAAAAAABCAADIQQAAMEEAAAAAAAAAQgAAyEEAADBBAAAAAAAAAEIAAMhBAAAwQQAAAAAAAABCAADIQQAAMEEAAAAAAAAAQgAAyEEAADBBAAAAAAAAAEIAAMhBAAAwQQAAAAAAAABCAADIQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAAMAAAAAAAAACQAAAAMAAAADAAAAAAAAAAkAAAADAAAAAwAAAAAAAAAJAAAAAwAAAAMAAAAAAAAACQAAAAMAAAADAAAAAAAAAAkAAAADAAAAAwAAAAAAAAAJAAAAAwAAAAMAAAAAAAAACQAAAAMAAAADAAAAAAAAAAkAAAADAAAAAwAAAAAAAAAJAAAAAwAAAAMAAAAAAAAACQAAAAMAAAADAAAAAAAAAAkAAAADAAAAAwAAAAAAAAAJAAAAAwAAAAMAAAAAAAAACQAAAAMAAAADAAAAAAAAAAkAAAADAAAAAwAAAAAAAAAJAAAAAwAAAAMAAAAAAAAACQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQQQAAAAAAAEBAAABAQAAAEEEAAAAAAABAQAAAQEAAABBBAAAAAAAAQEAAAEBAAAAQQQAAAAAAAEBAAABAQAAAEEEAAAAAAABAQAAAQEAAABBBAAAAAAAAQEAAAEBAAAAQQQAAAAAAAEBAAABAQAAAEEEAAAAAAABAQAAAQEAAABBBAAAAAAAAQEAAAEBAAAAQQQAAAAAAAEBAAABAQAAAEEEAAAAAAABAQAAAQEAAABBBAAAAAAAAQEAAAEBAAAAQQQAAAAAAAEBAAABAQAAAEEEAAAAAAABAQAAAQEAAABBBAAAAAAAAQEAAAEBAAAAQQQAAAAAAAEBAAABAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "KAAAAAAAAAAWAAAAAAAAACgAAAAAAAAAFgAAAAAAAAAoAAAAAAAAABYAAAAAAAAAKAAAAAAAAAAWAAAAAAAAACgAAAAAAAAAFgAAAAAAAAAoAAAAAAAAABYAAAAAAAAAKAAAAAAAAAAWAAAAAAAAACgAAAAAAAAAFgAAAAAAAAAoAAAAAAAAABYAAAAAAAAAKAAAAAAAAAAWAAAAAAAAACgAAAAAAAAAFgAAAAAAAAAoAAAAAAAAABYAAAAAAAAAKAAAAAAAAAAWAAAAAAAAACgAAAAAAAAAFgAAAAAAAAAoAAAAAAAAABYAAAAAAAAAKAAAAAAAAAAWAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAsEEAAAAAAAAgQgAAAAAAALBBAAAAAAAAIEIAAAAAAACwQQAAAAAAACBCAAAAAAAAsEEAAAAAAAAgQgAAAAAAALBBAAAAAAAAIEIAAAAAAACwQQAAAAAAACBCAAAAAAAAsEEAAAAAAAAgQgAAAAAAALBBAAAAAAAAIEIAAAAAAACwQQAAAAAAACBCAAAAAAAAsEEAAAAAAAAgQgAAAAAAALBBAAAAAAAAIEIAAAAAAACwQQAAAAAAACBCAAAAAAAAsEEAAAAAAAAgQgAAAAAAALBBAAAAAAAAIEIAAAAAAACwQQAAAAAAACBCAAAAAAAAsEEAAAAAAAAgQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "GAAAAFQAAAAUAAAAXgAAABgAAABUAAAAFAAAAF4AAAAYAAAAVAAAABQAAABeAAAAGAAAAFQAAAAUAAAAXgAAABgAAABUAAAAFAAAAF4AAAAYAAAAVAAAABQAAABeAAAAGAAAAFQAAAAUAAAAXgAAABgAAABUAAAAFAAAAF4AAAAYAAAAVAAAABQAAABeAAAAGAAAAFQAAAAUAAAAXgAAABgAAABUAAAAFAAAAF4AAAAYAAAAVAAAABQAAABeAAAAGAAAAFQAAAAUAAAAXgAAABgAAABUAAAAFAAAAF4AAAAYAAAAVAAAABQAAABeAAAAGAAAAFQAAAAUAAAAXgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAC8QgAAoEEAAKhCAADAQQAAvEIAAKBBAACoQgAAwEEAALxCAACgQQAAqEIAAMBBAAC8QgAAoEEAAKhCAADAQQAAvEIAAKBBAACoQgAAwEEAALxCAACgQQAAqEIAAMBBAAC8QgAAoEEAAKhCAADAQQAAvEIAAKBBAACoQgAAwEEAALxCAACgQQAAqEIAAMBBAAC8QgAAoEEAAKhCAADAQQAAvEIAAKBBAACoQgAAwEEAALxCAACgQQAAqEIAAMBBAAC8QgAAoEEAAKhCAADAQQAAvEIAAKBBAACoQgAAwEEAALxCAACgQQAAqEIAAMBBAAC8QgAAoEEAAKhCAADAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 5",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAC0AAAAWAAAAEQAAAAAAAAAtAAAAFgAAABEAAAAAAAAALQAAABYAAAARAAAAAAAAAC0AAAAWAAAAEQAAAAAAAAAtAAAAFgAAABEAAAAAAAAALQAAABYAAAARAAAAAAAAAC0AAAAWAAAAEQAAAAAAAAAtAAAAFgAAABEAAAAAAAAALQAAABYAAAARAAAAAAAAAC0AAAAWAAAAEQAAAAAAAAAtAAAAFgAAABEAAAAAAAAALQAAABYAAAARAAAAAAAAAC0AAAAWAAAAEQAAAAAAAAAtAAAAFgAAABEAAAAAAAAALQAAABYAAAARAAAAAAAAAC0AAAAWAAAAEQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACIQQAAsEEAADRCAAAAAAAAiEEAALBBAAA0QgAAAAAAAIhBAACwQQAANEIAAAAAAACIQQAAsEEAADRCAAAAAAAAiEEAALBBAAA0QgAAAAAAAIhBAACwQQAANEIAAAAAAACIQQAAsEEAADRCAAAAAAAAiEEAALBBAAA0QgAAAAAAAIhBAACwQQAANEIAAAAAAACIQQAAsEEAADRCAAAAAAAAiEEAALBBAAA0QgAAAAAAAIhBAACwQQAANEIAAAAAAACIQQAAsEEAADRCAAAAAAAAiEEAALBBAAA0QgAAAAAAAIhBAACwQQAANEIAAAAAAACIQQAAsEEAADRCAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 6",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "MQAAACQAAAAFAAAASgAAADEAAAAkAAAABQAAAEoAAAAxAAAAJAAAAAUAAABKAAAAMQAAACQAAAAFAAAASgAAADEAAAAkAAAABQAAAEoAAAAxAAAAJAAAAAUAAABKAAAAMQAAACQAAAAFAAAASgAAADEAAAAkAAAABQAAAEoAAAAxAAAAJAAAAAUAAABKAAAAMQAAACQAAAAFAAAASgAAADEAAAAkAAAABQAAAEoAAAAxAAAAJAAAAAUAAABKAAAAMQAAACQAAAAFAAAASgAAADEAAAAkAAAABQAAAEoAAAAxAAAAJAAAAAUAAABKAAAAMQAAACQAAAAFAAAASgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACUQgAAoEAAABBCAABEQgAAlEIAAKBAAAAQQgAAREIAAJRCAACgQAAAEEIAAERCAACUQgAAoEAAABBCAABEQgAAlEIAAKBAAAAQQgAAREIAAJRCAACgQAAAEEIAAERCAACUQgAAoEAAABBCAABEQgAAlEIAAKBAAAAQQgAAREIAAJRCAACgQAAAEEIAAERCAACUQgAAoEAAABBCAABEQgAAlEIAAKBAAAAQQgAAREIAAJRCAACgQAAAEEIAAERCAACUQgAAoEAAABBCAABEQgAAlEIAAKBAAAAQQgAAREIAAJRCAACgQAAAEEIAAERCAACUQgAAoEAAABBCAABEQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 7",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwAAAAQAAAAVAAAAEgAAAAcAAAAEAAAAFQAAABIAAAAHAAAABAAAABUAAAASAAAABwAAAAQAAAAVAAAAEgAAAAcAAAAEAAAAFQAAABIAAAAHAAAABAAAABUAAAASAAAABwAAAAQAAAAVAAAAEgAAAAcAAAAEAAAAFQAAABIAAAAHAAAABAAAABUAAAASAAAABwAAAAQAAAAVAAAAEgAAAAcAAAAEAAAAFQAAABIAAAAHAAAABAAAABUAAAASAAAABwAAAAQAAAAVAAAAEgAAAAcAAAAEAAAAFQAAABIAAAAHAAAABAAAABUAAAASAAAABwAAAAQAAAAVAAAAEgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACQQQAAqEEAAIBAAADgQAAAkEEAAKhBAACAQAAA4EAAAJBBAACoQQAAgEAAAOBAAACQQQAAqEEAAIBAAADgQAAAkEEAAKhBAACAQAAA4EAAAJBBAACoQQAAgEAAAOBAAACQQQAAqEEAAIBAAADgQAAAkEEAAKhBAACAQAAA4EAAAJBBAACoQQAAgEAAAOBAAACQQQAAqEEAAIBAAADgQAAAkEEAAKhBAACAQAAA4EAAAJBBAACoQQAAgEAAAOBAAACQQQAAqEEAAIBAAADgQAAAkEEAAKhBAACAQAAA4EAAAJBBAACoQQAAgEAAAOBAAACQQQAAqEEAAIBAAADgQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 8",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "IgAAAA8AAAAQAAAAIwAAACIAAAAPAAAAEAAAACMAAAAiAAAADwAAABAAAAAjAAAAIgAAAA8AAAAQAAAAIwAAACIAAAAPAAAAEAAAACMAAAAiAAAADwAAABAAAAAjAAAAIgAAAA8AAAAQAAAAIwAAACIAAAAPAAAAEAAAACMAAAAiAAAADwAAABAAAAAjAAAAIgAAAA8AAAAQAAAAIwAAACIAAAAPAAAAEAAAACMAAAAiAAAADwAAABAAAAAjAAAAIgAAAA8AAAAQAAAAIwAAACIAAAAPAAAAEAAAACMAAAAiAAAADwAAABAAAAAjAAAAIgAAAA8AAAAQAAAAIwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAMQgAAgEEAAHBBAAAIQgAADEIAAIBBAABwQQAACEIAAAxCAACAQQAAcEEAAAhCAAAMQgAAgEEAAHBBAAAIQgAADEIAAIBBAABwQQAACEIAAAxCAACAQQAAcEEAAAhCAAAMQgAAgEEAAHBBAAAIQgAADEIAAIBBAABwQQAACEIAAAxCAACAQQAAcEEAAAhCAAAMQgAAgEEAAHBBAAAIQgAADEIAAIBBAABwQQAACEIAAAxCAACAQQAAcEEAAAhCAAAMQgAAgEEAAHBBAAAIQgAADEIAAIBBAABwQQAACEIAAAxCAACAQQAAcEEAAAhCAAAMQgAAgEEAAHBBAAAIQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 9",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "CQAAAAYAAAAEAAAAjQAAAAkAAAAGAAAABAAAAI0AAAAJAAAABgAAAAQAAACNAAAACQAAAAYAAAAEAAAAjQAAAAkAAAAGAAAABAAAAI0AAAAJAAAABgAAAAQAAACNAAAACQAAAAYAAAAEAAAAjQAAAAkAAAAGAAAABAAAAI0AAAAJAAAABgAAAAQAAACNAAAACQAAAAYAAAAEAAAAjQAAAAkAAAAGAAAABAAAAI0AAAAJAAAABgAAAAQAAACNAAAACQAAAAYAAAAEAAAAjQAAAAkAAAAGAAAABAAAAI0AAAAJAAAABgAAAAQAAACNAAAACQAAAAYAAAAEAAAAjQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAANQwAAgEAAAMBAAAAQQQAADUMAAIBAAADAQAAAEEEAAA1DAACAQAAAwEAAABBBAAANQwAAgEAAAMBAAAAQQQAADUMAAIBAAADAQAAAEEEAAA1DAACAQAAAwEAAABBBAAANQwAAgEAAAMBAAAAQQQAADUMAAIBAAADAQAAAEEEAAA1DAACAQAAAwEAAABBBAAANQwAAgEAAAMBAAAAQQQAADUMAAIBAAADAQAAAEEEAAA1DAACAQAAAwEAAABBBAAANQwAAgEAAAMBAAAAQQQAADUMAAIBAAADAQAAAEEEAAA1DAACAQAAAwEAAABBBAAANQwAAgEAAAMBAAAAQQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 10",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "DAAAAFAAAAAAAAAAawAAAAwAAABQAAAAAAAAAGsAAAAMAAAAUAAAAAAAAABrAAAADAAAAFAAAAAAAAAAawAAAAwAAABQAAAAAAAAAGsAAAAMAAAAUAAAAAAAAABrAAAADAAAAFAAAAAAAAAAawAAAAwAAABQAAAAAAAAAGsAAAAMAAAAUAAAAAAAAABrAAAADAAAAFAAAAAAAAAAawAAAAwAAABQAAAAAAAAAGsAAAAMAAAAUAAAAAAAAABrAAAADAAAAFAAAAAAAAAAawAAAAwAAABQAAAAAAAAAGsAAAAMAAAAUAAAAAAAAABrAAAADAAAAFAAAAAAAAAAawAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADWQgAAAAAAAKBCAABAQQAA1kIAAAAAAACgQgAAQEEAANZCAAAAAAAAoEIAAEBBAADWQgAAAAAAAKBCAABAQQAA1kIAAAAAAACgQgAAQEEAANZCAAAAAAAAoEIAAEBBAADWQgAAAAAAAKBCAABAQQAA1kIAAAAAAACgQgAAQEEAANZCAAAAAAAAoEIAAEBBAADWQgAAAAAAAKBCAABAQQAA1kIAAAAAAACgQgAAQEEAANZCAAAAAAAAoEIAAEBBAADWQgAAAAAAAKBCAABAQQAA1kIAAAAAAACgQgAAQEEAANZCAAAAAAAAoEIAAEBBAADWQgAAAAAAAKBCAABAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 11",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "rwAAAJEAAAAQAAAADwAAAK8AAACRAAAAEAAAAA8AAACvAAAAkQAAABAAAAAPAAAArwAAAJEAAAAQAAAADwAAAK8AAACRAAAAEAAAAA8AAACvAAAAkQAAABAAAAAPAAAArwAAAJEAAAAQAAAADwAAAK8AAACRAAAAEAAAAA8AAACvAAAAkQAAABAAAAAPAAAArwAAAJEAAAAQAAAADwAAAK8AAACRAAAAEAAAAA8AAACvAAAAkQAAABAAAAAPAAAArwAAAJEAAAAQAAAADwAAAK8AAACRAAAAEAAAAA8AAACvAAAAkQAAABAAAAAPAAAArwAAAJEAAAAQAAAADwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABwQQAAgEEAABFDAAAvQwAAcEEAAIBBAAARQwAAL0MAAHBBAACAQQAAEUMAAC9DAABwQQAAgEEAABFDAAAvQwAAcEEAAIBBAAARQwAAL0MAAHBBAACAQQAAEUMAAC9DAABwQQAAgEEAABFDAAAvQwAAcEEAAIBBAAARQwAAL0MAAHBBAACAQQAAEUMAAC9DAABwQQAAgEEAABFDAAAvQwAAcEEAAIBBAAARQwAAL0MAAHBBAACAQQAAEUMAAC9DAABwQQAAgEEAABFDAAAvQwAAcEEAAIBBAAARQwAAL0MAAHBBAACAQQAAEUMAAC9DAABwQQAAgEEAABFDAAAvQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 12",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAMAAAADAAAAEgAAAAEAAAADAAAAAwAAABIAAAABAAAAAwAAAAMAAAASAAAAAQAAAAMAAAADAAAAEgAAAAEAAAADAAAAAwAAABIAAAABAAAAAwAAAAMAAAASAAAAAQAAAAMAAAADAAAAEgAAAAEAAAADAAAAAwAAABIAAAABAAAAAwAAAAMAAAASAAAAAQAAAAMAAAADAAAAEgAAAAEAAAADAAAAAwAAABIAAAABAAAAAwAAAAMAAAASAAAAAQAAAAMAAAADAAAAEgAAAAEAAAADAAAAAwAAABIAAAABAAAAAwAAAAMAAAASAAAAAQAAAAMAAAADAAAAEgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACQQQAAQEAAAEBAAACAPwAAkEEAAEBAAABAQAAAgD8AAJBBAABAQAAAQEAAAIA/AACQQQAAQEAAAEBAAACAPwAAkEEAAEBAAABAQAAAgD8AAJBBAABAQAAAQEAAAIA/AACQQQAAQEAAAEBAAACAPwAAkEEAAEBAAABAQAAAgD8AAJBBAABAQAAAQEAAAIA/AACQQQAAQEAAAEBAAACAPwAAkEEAAEBAAABAQAAAgD8AAJBBAABAQAAAQEAAAIA/AACQQQAAQEAAAEBAAACAPwAAkEEAAEBAAABAQAAAgD8AAJBBAABAQAAAQEAAAIA/AACQQQAAQEAAAEBAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 13",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "GwAAACwAAAAEAAAAFQAAABsAAAAsAAAABAAAABUAAAAbAAAALAAAAAQAAAAVAAAAGwAAACwAAAAEAAAAFQAAABsAAAAsAAAABAAAABUAAAAbAAAALAAAAAQAAAAVAAAAGwAAACwAAAAEAAAAFQAAABsAAAAsAAAABAAAABUAAAAbAAAALAAAAAQAAAAVAAAAGwAAACwAAAAEAAAAFQAAABsAAAAsAAAABAAAABUAAAAbAAAALAAAAAQAAAAVAAAAGwAAACwAAAAEAAAAFQAAABsAAAAsAAAABAAAABUAAAAbAAAALAAAAAQAAAAVAAAAGwAAACwAAAAEAAAAFQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACoQQAAgEAAADBCAADYQQAAqEEAAIBAAAAwQgAA2EEAAKhBAACAQAAAMEIAANhBAACoQQAAgEAAADBCAADYQQAAqEEAAIBAAAAwQgAA2EEAAKhBAACAQAAAMEIAANhBAACoQQAAgEAAADBCAADYQQAAqEEAAIBAAAAwQgAA2EEAAKhBAACAQAAAMEIAANhBAACoQQAAgEAAADBCAADYQQAAqEEAAIBAAAAwQgAA2EEAAKhBAACAQAAAMEIAANhBAACoQQAAgEAAADBCAADYQQAAqEEAAIBAAAAwQgAA2EEAAKhBAACAQAAAMEIAANhBAACoQQAAgEAAADBCAADYQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 14",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "qwAAAB4AAAANAAAAegAAAKsAAAAeAAAADQAAAHoAAACrAAAAHgAAAA0AAAB6AAAAqwAAAB4AAAANAAAAegAAAKsAAAAeAAAADQAAAHoAAACrAAAAHgAAAA0AAAB6AAAAqwAAAB4AAAANAAAAegAAAKsAAAAeAAAADQAAAHoAAACrAAAAHgAAAA0AAAB6AAAAqwAAAB4AAAANAAAAegAAAKsAAAAeAAAADQAAAHoAAACrAAAAHgAAAA0AAAB6AAAAqwAAAB4AAAANAAAAegAAAKsAAAAeAAAADQAAAHoAAACrAAAAHgAAAA0AAAB6AAAAqwAAAB4AAAANAAAAegAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAD0QgAAUEEAAPBBAAArQwAA9EIAAFBBAADwQQAAK0MAAPRCAABQQQAA8EEAACtDAAD0QgAAUEEAAPBBAAArQwAA9EIAAFBBAADwQQAAK0MAAPRCAABQQQAA8EEAACtDAAD0QgAAUEEAAPBBAAArQwAA9EIAAFBBAADwQQAAK0MAAPRCAABQQQAA8EEAACtDAAD0QgAAUEEAAPBBAAArQwAA9EIAAFBBAADwQQAAK0MAAPRCAABQQQAA8EEAACtDAAD0QgAAUEEAAPBBAAArQwAA9EIAAFBBAADwQQAAK0MAAPRCAABQQQAA8EEAACtDAAD0QgAAUEEAAPBBAAArQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 15",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAABYAAAAUAAAABgAAAAMAAAAWAAAAFAAAAAYAAAADAAAAFgAAABQAAAAGAAAAAwAAABYAAAAUAAAABgAAAAMAAAAWAAAAFAAAAAYAAAADAAAAFgAAABQAAAAGAAAAAwAAABYAAAAUAAAABgAAAAMAAAAWAAAAFAAAAAYAAAADAAAAFgAAABQAAAAGAAAAAwAAABYAAAAUAAAABgAAAAMAAAAWAAAAFAAAAAYAAAADAAAAFgAAABQAAAAGAAAAAwAAABYAAAAUAAAABgAAAAMAAAAWAAAAFAAAAAYAAAADAAAAFgAAABQAAAAGAAAAAwAAABYAAAAUAAAABgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAoEEAALBBAABAQAAAwEAAAKBBAACwQQAAQEAAAMBAAACgQQAAsEEAAEBAAADAQAAAoEEAALBBAABAQAAAwEAAAKBBAACwQQAAQEAAAMBAAACgQQAAsEEAAEBAAADAQAAAoEEAALBBAABAQAAAwEAAAKBBAACwQQAAQEAAAMBAAACgQQAAsEEAAEBAAADAQAAAoEEAALBBAABAQAAAwEAAAKBBAACwQQAAQEAAAMBAAACgQQAAsEEAAEBAAADAQAAAoEEAALBBAABAQAAAwEAAAKBBAACwQQAAQEAAAMBAAACgQQAAsEEAAEBAAADAQAAAoEEAALBBAABAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 16",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "GwAAAAAAAAAAAAAAAAAAABsAAAAAAAAAAAAAAAAAAAAbAAAAAAAAAAAAAAAAAAAAGwAAAAAAAAAAAAAAAAAAABsAAAAAAAAAAAAAAAAAAAAbAAAAAAAAAAAAAAAAAAAAGwAAAAAAAAAAAAAAAAAAABsAAAAAAAAAAAAAAAAAAAAbAAAAAAAAAAAAAAAAAAAAGwAAAAAAAAAAAAAAAAAAABsAAAAAAAAAAAAAAAAAAAAbAAAAAAAAAAAAAAAAAAAAGwAAAAAAAAAAAAAAAAAAABsAAAAAAAAAAAAAAAAAAAAbAAAAAAAAAAAAAAAAAAAAGwAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAADYQQAAAAAAAAAAAAAAAAAA2EEAAAAAAAAAAAAAAAAAANhBAAAAAAAAAAAAAAAAAADYQQAAAAAAAAAAAAAAAAAA2EEAAAAAAAAAAAAAAAAAANhBAAAAAAAAAAAAAAAAAADYQQAAAAAAAAAAAAAAAAAA2EEAAAAAAAAAAAAAAAAAANhBAAAAAAAAAAAAAAAAAADYQQAAAAAAAAAAAAAAAAAA2EEAAAAAAAAAAAAAAAAAANhBAAAAAAAAAAAAAAAAAADYQQAAAAAAAAAAAAAAAAAA2EEAAAAAAAAAAAAAAAAAANhBAAAAAAAAAAAAAAAAAADYQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 17",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "KAAAAEEAAAAGAAAABAAAACgAAABBAAAABgAAAAQAAAAoAAAAQQAAAAYAAAAEAAAAKAAAAEEAAAAGAAAABAAAACgAAABBAAAABgAAAAQAAAAoAAAAQQAAAAYAAAAEAAAAKAAAAEEAAAAGAAAABAAAACgAAABBAAAABgAAAAQAAAAoAAAAQQAAAAYAAAAEAAAAKAAAAEEAAAAGAAAABAAAACgAAABBAAAABgAAAAQAAAAoAAAAQQAAAAYAAAAEAAAAKAAAAEEAAAAGAAAABAAAACgAAABBAAAABgAAAAQAAAAoAAAAQQAAAAYAAAAEAAAAKAAAAEEAAAAGAAAABAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQAAAwEAAAIJCAAAgQgAAgEAAAMBAAACCQgAAIEIAAIBAAADAQAAAgkIAACBCAACAQAAAwEAAAIJCAAAgQgAAgEAAAMBAAACCQgAAIEIAAIBAAADAQAAAgkIAACBCAACAQAAAwEAAAIJCAAAgQgAAgEAAAMBAAACCQgAAIEIAAIBAAADAQAAAgkIAACBCAACAQAAAwEAAAIJCAAAgQgAAgEAAAMBAAACCQgAAIEIAAIBAAADAQAAAgkIAACBCAACAQAAAwEAAAIJCAAAgQgAAgEAAAMBAAACCQgAAIEIAAIBAAADAQAAAgkIAACBCAACAQAAAwEAAAIJCAAAgQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 18",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "GgAAADAAAAAMAAAApgAAABoAAAAwAAAADAAAAKYAAAAaAAAAMAAAAAwAAACmAAAAGgAAADAAAAAMAAAApgAAABoAAAAwAAAADAAAAKYAAAAaAAAAMAAAAAwAAACmAAAAGgAAADAAAAAMAAAApgAAABoAAAAwAAAADAAAAKYAAAAaAAAAMAAAAAwAAACmAAAAGgAAADAAAAAMAAAApgAAABoAAAAwAAAADAAAAKYAAAAaAAAAMAAAAAwAAACmAAAAGgAAADAAAAAMAAAApgAAABoAAAAwAAAADAAAAKYAAAAaAAAAMAAAAAwAAACmAAAAGgAAADAAAAAMAAAApgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAmQwAAQEEAAEBCAADQQQAAJkMAAEBBAABAQgAA0EEAACZDAABAQQAAQEIAANBBAAAmQwAAQEEAAEBCAADQQQAAJkMAAEBBAABAQgAA0EEAACZDAABAQQAAQEIAANBBAAAmQwAAQEEAAEBCAADQQQAAJkMAAEBBAABAQgAA0EEAACZDAABAQQAAQEIAANBBAAAmQwAAQEEAAEBCAADQQQAAJkMAAEBBAABAQgAA0EEAACZDAABAQQAAQEIAANBBAAAmQwAAQEEAAEBCAADQQQAAJkMAAEBBAABAQgAA0EEAACZDAABAQQAAQEIAANBBAAAmQwAAQEEAAEBCAADQQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 19",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "SgAAAFYAAAAPAAAAOAAAAEoAAABWAAAADwAAADgAAABKAAAAVgAAAA8AAAA4AAAASgAAAFYAAAAPAAAAOAAAAEoAAABWAAAADwAAADgAAABKAAAAVgAAAA8AAAA4AAAASgAAAFYAAAAPAAAAOAAAAEoAAABWAAAADwAAADgAAABKAAAAVgAAAA8AAAA4AAAASgAAAFYAAAAPAAAAOAAAAEoAAABWAAAADwAAADgAAABKAAAAVgAAAA8AAAA4AAAASgAAAFYAAAAPAAAAOAAAAEoAAABWAAAADwAAADgAAABKAAAAVgAAAA8AAAA4AAAASgAAAFYAAAAPAAAAOAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABgQgAAcEEAAKxCAACUQgAAYEIAAHBBAACsQgAAlEIAAGBCAABwQQAArEIAAJRCAABgQgAAcEEAAKxCAACUQgAAYEIAAHBBAACsQgAAlEIAAGBCAABwQQAArEIAAJRCAABgQgAAcEEAAKxCAACUQgAAYEIAAHBBAACsQgAAlEIAAGBCAABwQQAArEIAAJRCAABgQgAAcEEAAKxCAACUQgAAYEIAAHBBAACsQgAAlEIAAGBCAABwQQAArEIAAJRCAABgQgAAcEEAAKxCAACUQgAAYEIAAHBBAACsQgAAlEIAAGBCAABwQQAArEIAAJRCAABgQgAAcEEAAKxCAACUQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 20",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "CQAAAB8AAAA/AAAAEQAAAAkAAAAfAAAAPwAAABEAAAAJAAAAHwAAAD8AAAARAAAACQAAAB8AAAA/AAAAEQAAAAkAAAAfAAAAPwAAABEAAAAJAAAAHwAAAD8AAAARAAAACQAAAB8AAAA/AAAAEQAAAAkAAAAfAAAAPwAAABEAAAAJAAAAHwAAAD8AAAARAAAACQAAAB8AAAA/AAAAEQAAAAkAAAAfAAAAPwAAABEAAAAJAAAAHwAAAD8AAAARAAAACQAAAB8AAAA/AAAAEQAAAAkAAAAfAAAAPwAAABEAAAAJAAAAHwAAAD8AAAARAAAACQAAAB8AAAA/AAAAEQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACIQQAAfEIAAPhBAAAQQQAAiEEAAHxCAAD4QQAAEEEAAIhBAAB8QgAA+EEAABBBAACIQQAAfEIAAPhBAAAQQQAAiEEAAHxCAAD4QQAAEEEAAIhBAAB8QgAA+EEAABBBAACIQQAAfEIAAPhBAAAQQQAAiEEAAHxCAAD4QQAAEEEAAIhBAAB8QgAA+EEAABBBAACIQQAAfEIAAPhBAAAQQQAAiEEAAHxCAAD4QQAAEEEAAIhBAAB8QgAA+EEAABBBAACIQQAAfEIAAPhBAAAQQQAAiEEAAHxCAAD4QQAAEEEAAIhBAAB8QgAA+EEAABBBAACIQQAAfEIAAPhBAAAQQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 21",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAABgAAAAIAAAAGAAAAAAAAAAYAAAACAAAABgAAAAAAAAAGAAAAAgAAAAYAAAAAAAAABgAAAAIAAAAGAAAAAAAAAAYAAAACAAAABgAAAAAAAAAGAAAAAgAAAAYAAAAAAAAABgAAAAIAAAAGAAAAAAAAAAYAAAACAAAABgAAAAAAAAAGAAAAAgAAAAYAAAAAAAAABgAAAAIAAAAGAAAAAAAAAAYAAAACAAAABgAAAAAAAAAGAAAAAgAAAAYAAAAAAAAABgAAAAIAAAAGAAAAAAAAAAYAAAACAAAABgAAAAAAAAAGAAAAAgAAAAYAAAAAAAAABgAAAAIAAAAGAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQQAAAEEAAMBBAAAAAAAAwEEAAABBAADAQQAAAAAAAMBBAAAAQQAAwEEAAAAAAADAQQAAAEEAAMBBAAAAAAAAwEEAAABBAADAQQAAAAAAAMBBAAAAQQAAwEEAAAAAAADAQQAAAEEAAMBBAAAAAAAAwEEAAABBAADAQQAAAAAAAMBBAAAAQQAAwEEAAAAAAADAQQAAAEEAAMBBAAAAAAAAwEEAAABBAADAQQAAAAAAAMBBAAAAQQAAwEEAAAAAAADAQQAAAEEAAMBBAAAAAAAAwEEAAABBAADAQQAAAAAAAMBBAAAAQQAAwEEAAAAAAADAQQAAAEEAAMBBAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 22",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAMAAAAkAAAAKQAAAAAAAAADAAAAJAAAACkAAAAAAAAAAwAAACQAAAApAAAAAAAAAAMAAAAkAAAAKQAAAAAAAAADAAAAJAAAACkAAAAAAAAAAwAAACQAAAApAAAAAAAAAAMAAAAkAAAAKQAAAAAAAAADAAAAJAAAACkAAAAAAAAAAwAAACQAAAApAAAAAAAAAAMAAAAkAAAAKQAAAAAAAAADAAAAJAAAACkAAAAAAAAAAwAAACQAAAApAAAAAAAAAAMAAAAkAAAAKQAAAAAAAAADAAAAJAAAACkAAAAAAAAAAwAAACQAAAApAAAAAAAAAAMAAAAkAAAAKQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAkQgAAEEIAAEBAAAAAAAAAJEIAABBCAABAQAAAAAAAACRCAAAQQgAAQEAAAAAAAAAkQgAAEEIAAEBAAAAAAAAAJEIAABBCAABAQAAAAAAAACRCAAAQQgAAQEAAAAAAAAAkQgAAEEIAAEBAAAAAAAAAJEIAABBCAABAQAAAAAAAACRCAAAQQgAAQEAAAAAAAAAkQgAAEEIAAEBAAAAAAAAAJEIAABBCAABAQAAAAAAAACRCAAAQQgAAQEAAAAAAAAAkQgAAEEIAAEBAAAAAAAAAJEIAABBCAABAQAAAAAAAACRCAAAQQgAAQEAAAAAAAAAkQgAAEEIAAEBAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patch 23",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "BQAAAMYAAACEAAAAywAAAAUAAADGAAAAhAAAAMsAAAAFAAAAxgAAAIQAAADLAAAABQAAAMYAAACEAAAAywAAAAUAAADGAAAAhAAAAMsAAAAFAAAAxgAAAIQAAADLAAAABQAAAMYAAACEAAAAywAAAAUAAADGAAAAhAAAAMsAAAAFAAAAxgAAAIQAAADLAAAABQAAAMYAAACEAAAAywAAAAUAAADGAAAAhAAAAMsAAAAFAAAAxgAAAIQAAADLAAAABQAAAMYAAACEAAAAywAAAAUAAADGAAAAhAAAAMsAAAAFAAAAxgAAAIQAAADLAAAABQAAAMYAAACEAAAAywAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABLQwAABEMAAEZDAACgQAAAS0MAAARDAABGQwAAoEAAAEtDAAAEQwAARkMAAKBAAABLQwAABEMAAEZDAACgQAAAS0MAAARDAABGQwAAoEAAAEtDAAAEQwAARkMAAKBAAABLQwAABEMAAEZDAACgQAAAS0MAAARDAABGQwAAoEAAAEtDAAAEQwAARkMAAKBAAABLQwAABEMAAEZDAACgQAAAS0MAAARDAABGQwAAoEAAAEtDAAAEQwAARkMAAKBAAABLQwAABEMAAEZDAACgQAAAS0MAAARDAABGQwAAoEAAAEtDAAAEQwAARkMAAKBAAABLQwAABEMAAEZDAACgQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

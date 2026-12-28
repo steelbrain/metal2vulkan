@@ -52,12 +52,14 @@ fn the_lavapipe_images_suite_passes() {
     python(&["-m", "unittest", "discover", "-s", "scripts/lavapipe-image"]);
 }
 
-/// The kernels drawn by lot are what their generator draws of the seeds it names.
+/// The functions drawn by lot are what their generator draws of the seeds it names.
 #[test]
-fn the_kernels_drawn_by_lot_are_as_drawn() {
+fn the_functions_drawn_by_lot_are_as_drawn() {
     python(&["scripts/drawn-programs/drawn_programs.py", "--check"]);
     python(&["scripts/drawn-programs/threads_together.py", "--check"]);
     python(&["scripts/drawn-programs/written_textures.py", "--check"]);
+    python(&["scripts/drawn-programs/stage_links.py", "--check"]);
+    python(&["scripts/drawn-programs/patch_points.py", "--check"]);
     python(&["scripts/drawn-programs/walked_structures.py", "--check"]);
     python(&["scripts/drawn-programs/drawn_unions.py", "--check"]);
 }
