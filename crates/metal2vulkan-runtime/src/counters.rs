@@ -4168,8 +4168,7 @@ pub struct IdleFrees {
     pub spilled: u64,
     /// A long allocation, made for a take longer than 16 MiB, freed whatever its age, once the
     /// work committed before it went idle retired, while its class's idle long allocations held
-    /// more than 512 MiB, or those that served one take each more than 256 MiB: the oldest of
-    /// them, never the newest.
+    /// more than 256 MiB: the oldest of them, never the newest.
     pub over_bound: u64,
 }
 

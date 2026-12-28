@@ -2,10 +2,8 @@
 //! on every device of the cfg's kind, on the idle clock the tests hold and move on
 //! (`Pool::hold_idle_clock`): a long allocation taken again at a slow device's pace, with nothing
 //! in flight and with work in flight, is made once and never freed; distinct long lengths in
-//! rotation keep their allocations; two long lengths past the bound of those taken once, taken
-//! again each frame, are kept once each served a second take, where lengths stepped through once
-//! stay within that bound, and lengths a drag goes back over within the bound of all; more than the
-//! idle events within the idle age free nothing; the
+//! rotation keep their allocations; lengths stepped through, once each or back and forth, stay
+//! within the long bound; more than the idle events within the idle age free nothing; the
 //! event that completes the idle events frees what was passed over, and wakes the block-maker
 //! thread to do it; and a device that holds no block, quiet for the quiet time, gives back
 //! everything idle, each class's reserve and the staging region included, then makes the reserves
@@ -173,18 +171,18 @@ mod on_device {
         });
     }
 
-    /// Idle long allocations of a class that served one take each hold at most their bound
-    /// (`IDLE_LONG_ONCE_BYTES`): with the idle clock held and no commit, so nothing is due by the
-    /// idle age or the events, twenty Private blocks of lengths from 17 MiB up by 1% each, about
-    /// 374 MiB in all, each an allocation of its own length, are taken and given back in turn.
-    /// After each give-back's pass the class's idle long bytes are at most the bound; every free is
-    /// counted over the bound; the lengths kept are the newest, so the frees took the oldest first;
-    /// and the newest is never freed. Without the bound nothing is freed. None of the lengths'
-    /// makes counts as memory made again (`Metrics::private_remade_after_frees`), though each comes
-    /// right after a free of its class; a make of a length just freed does.
+    /// Idle long allocations of a class hold at most the long bound (`IDLE_LONG_BYTES`): with the
+    /// idle clock held and no commit, so nothing is due by the idle age or the events, twenty
+    /// Private blocks of lengths from 17 MiB up by 1% each, about 374 MiB in all, each an
+    /// allocation of its own length, are taken and given back in turn. After each give-back's
+    /// pass the class's idle long bytes are at most the bound; every free is counted over the
+    /// bound; the lengths kept are the newest, so the frees took the oldest first; and the
+    /// newest is never freed. Without the bound nothing is freed. None of the lengths' makes counts
+    /// as memory made again (`Metrics::private_remade_after_frees`), though each comes right after a
+    /// free of its class; a make of a length just freed does.
     #[test]
     fn every_device_holds_idle_long_allocations_of_stepping_lengths_under_their_bound() {
-        use crate::memory::IDLE_LONG_ONCE_BYTES;
+        use crate::memory::IDLE_LONG_BYTES;
         each_device_with(idle_clock_held, |name, _, device| {
             let core = device.core();
             let pool = &core.pool;
@@ -216,7 +214,7 @@ mod on_device {
                 kept.len()
             );
             assert!(
-                most <= IDLE_LONG_ONCE_BYTES,
+                most <= IDLE_LONG_BYTES,
                 "{name}: {most} idle long bytes after a pass, past the bound"
             );
             assert!(over > 0, "{name}: no free over the bound");
@@ -255,75 +253,14 @@ mod on_device {
         });
     }
 
-    /// Two long lengths of a program's every frame, past the bound of lengths taken once together
-    /// and within the bound of all, are kept: with
-    /// the idle clock held, Private blocks of 150 and 170 MiB are taken, both, and given back,
-    /// both, ten times. The first frame leaves the bound one of them, the second makes the other
-    /// again, and from the third on, each allocation past its second take, none is made and none
-    /// freed. A bound over every idle long allocation frees and makes one in each frame. They stay
-    /// no longer than any idle allocation: once the idle events and the idle age have passed, both
-    /// go, passed over.
-    #[test]
-    fn every_device_keeps_two_long_lengths_past_the_bound_taken_again_each_frame() {
-        const LENS: [u64; 2] = [150 * MIB, 170 * MIB];
-        each_device_with(idle_clock_held, |name, _, device| {
-            let pool = &device.core().pool;
-            let counters = device.counters();
-            let clock = pool.hold_idle_clock();
-            let before = counters.metrics();
-            let mut frames = Vec::new();
-            for _ in 0..10 {
-                let start = counters.metrics();
-                let blocks = LENS.map(|len| {
-                    (device.take_block(MemoryClass::Private, len))
-                        .unwrap_or_else(|error| panic!("{name}: a block of {len} bytes: {error}"))
-                });
-                for block in blocks {
-                    let id = block.id;
-                    device.release_block(block).expect("a release");
-                    within("the block given back", || pool.holds(id));
-                }
-                pool.await_pass();
-                frames.push(made_and_freed(&start, &counters.metrics()));
-            }
-            println!("two long lengths a frame: {name}: made and freed a frame: {frames:?}");
-            let after = counters.metrics();
-            assert_eq!(
-                frames,
-                [vec![(2, 1), (1, 0)], vec![(0, 0); 8]].concat(),
-                "{name}: long makes and frees a frame; {}",
-                causes(&before, &after)
-            );
-            assert_eq!(
-                idle_long(&device).iter().sum::<u64>(),
-                LENS.iter().sum::<u64>(),
-                "{name}: the idle long bytes"
-            );
-            pass_events(&device, IDLE_EVENTS);
-            clock.advance(IDLE_AGE_NANOS);
-            within("both passed over at the idle age", || {
-                idle_long(&device).is_empty()
-            });
-            let passed_over = |metrics: &Metrics| metrics.idle_frees_by_cause.passed_over;
-            assert_eq!(
-                passed_over(&counters.metrics()) - passed_over(&after),
-                2,
-                "{name}: the two freed passed over"
-            );
-            drop(clock);
-        });
-    }
-
     /// A drag that goes back over its lengths: forty Private lengths from 17 MiB up by 1% each, 854
     /// MiB together, are taken and given back in turn, and then in the opposite order and in the
-    /// first again, with the idle clock held. On the way out, each taken once, they stay under the
-    /// bound of those (`IDLE_LONG_ONCE_BYTES`). On the way back each length kept serves a second take,
-    /// which takes it out of that bound, and each freed one is made once more, so the idle long bytes
-    /// pass it, and stay under the bound of all (`IDLE_LONG_BYTES`), which a pool without that bound
-    /// passes too. They go once the idle events and the idle age have passed.
+    /// first again, with the idle clock held. However often each was taken, the idle long bytes stay
+    /// under 256 MiB, a number of this test's own: a wider bound turns it red. The newest is kept
+    /// throughout, and all go once the idle events and the idle age have passed.
     #[test]
-    fn every_device_holds_the_lengths_of_a_drag_and_back_under_the_bound_of_all() {
-        use crate::memory::{IDLE_LONG_BYTES, IDLE_LONG_ONCE_BYTES};
+    fn every_device_holds_the_lengths_of_a_drag_and_back_under_256_mib() {
+        const MOST: u64 = 256 * MIB;
         each_device_with(idle_clock_held, |name, _, device| {
             let pool = &device.core().pool;
             let clock = pool.hold_idle_clock();
@@ -332,10 +269,6 @@ mod on_device {
                 .take(40)
                 .collect();
             let all: u64 = lens.iter().sum();
-            assert!(
-                all > IDLE_LONG_BYTES,
-                "{all} bytes of lengths pass no bound"
-            );
             let turn = |len: u64| {
                 take_and_give_back(name, &device, len);
                 pool.await_pass();
@@ -352,18 +285,10 @@ mod on_device {
                 out / MIB,
                 back / MIB
             );
-            assert!(
-                out <= IDLE_LONG_ONCE_BYTES,
-                "{name}: {out} idle long bytes out"
-            );
-            assert!(
-                back > IDLE_LONG_ONCE_BYTES,
-                "{name}: {back} idle long bytes back"
-            );
-            assert!(
-                back <= IDLE_LONG_BYTES,
-                "{name}: {back} idle long bytes back"
-            );
+            for (way, held) in [("out", out), ("back and out again", back)] {
+                assert!(held > 0, "{name}: {way}: the newest is kept");
+                assert!(held <= MOST, "{name}: {way}: {held} idle long bytes");
+            }
             pass_events(&device, IDLE_EVENTS);
             clock.advance(IDLE_AGE_NANOS);
             within("every length passed over at the idle age", || {

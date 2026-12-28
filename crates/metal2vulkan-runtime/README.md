@@ -625,19 +625,14 @@ in its memory.
   Takes land in the first allocation with
   room, so they reach the reserve last, and a class whose other idle allocations are due holds
   that one wholly free unit and no other. A long allocation, which a take longer than 16 MiB made
-  for itself, is never the reserve. A class's idle long allocations that served one take each hold
-  at most 256 MiB while the device is in use, and all its idle long allocations 512 MiB: past
-  either the block-maker thread frees the oldest of
-  them once the work committed before it went idle retired, whatever its age, one a pass, and never
-  the newest (`IdleFrees::over_bound`). So lengths a program steps through once each, as a window's
-  drag does, stay within the first bound, and those of a drag that goes back over its lengths within
-  the second, where they would each stay for the idle age. A program that takes
-  some long lengths again each frame keeps them while they fit in 512 MiB: two of 150 and 170 MiB
-  are both kept from the third frame, one of them made again in the second. A program whose every
-  frame takes more long lengths of one class than that makes one of them again in each frame.
+  for itself, is never the reserve. Idle long allocations of a class hold at most 256 MiB while the
+  device is in use: past it the block-maker thread frees the oldest of them once the work
+  committed before it went idle retired, whatever its age, one a pass, and never the newest, so a
+  program that takes one long length again each frame keeps it (`IdleFrees::over_bound`). One whose
+  every frame takes several that come to more than 256 MiB makes one of them again in each frame.
   `Metrics::allocations_freed` counts the frees,
   `Metrics::idle_frees_by_age` their idle times and `Metrics::idle_frees_by_cause` why each went
-  (passed over, quiet, short of memory, a spilled allocation that emptied, or over a long
+  (passed over, quiet, short of memory, a spilled allocation that emptied, or over the long
   bound);
   `Metrics::private_makes_by_len` counts the Private allocations made by length, the unit's and a
   long one's in buckets up to 32, 64, 128 and 256 MiB and past it; `Metrics::idle_reuses_by_age`
