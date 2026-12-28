@@ -184,6 +184,7 @@ pub mod function_constant_setters;
 pub mod function_constants_half3;
 pub mod function_facts;
 pub mod functions_by_lot;
+pub mod functions_specialized_by_lot;
 pub mod gpu_frames;
 pub mod half_derivatives;
 pub mod half_output_blends;
@@ -862,6 +863,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(shader_words::all()),
         boxed(short_arms::all()),
         boxed(textures_by_lot::all()),
+        boxed(functions_specialized_by_lot::all()),
         boxed(textures_written_by_lot::all()),
         boxed(threads_by_lot::all()),
         boxed(functions_by_lot::all()),
