@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""A stand-in for `xcrun metallib IN.air -o OUT.metallib`, for a Mac without Xcode.
+
+It writes a library of the functions of one AIR module, in the layout `crates/metal2vulkan-air`'s
+`container::mtlb` reads. `LLVM14_BIN` names the directory of LLVM 14's `llvm-as`, `llvm-dis` and
+`opt`: AIR is LLVM 14 bitcode with typed pointers, which no later release writes.
+"""
+import hashlib
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+LLVM = os.environ.get("LLVM14_BIN") or sys.exit("metallib: LLVM14_BIN names no directory of LLVM 14's programs")
+
+TYPE = {"vertex": 0, "fragment": 1, "kernel": 2, "visible": 4, "intersection": 6, "mesh": 7, "object": 8}
+SCALARS = {"float": 3, "half": 16, "int": 29, "uint": 33, "short": 37, "ushort": 41, "char": 45,
+           "uchar": 49, "bool": 53, "long": 81, "ulong": 85, "bfloat": 121}
+
+
+def data_type(name):
+    match = re.fullmatch(r"([a-z]+?)([234]?)", name)
+    if not match or match.group(1) not in SCALARS:
+        raise SystemExit(f"metallib: no MTLDataType for {name!r}")
+    return SCALARS[match.group(1)] + (int(match.group(2)) - 1 if match.group(2) else 0)
+
+
+def llvm(program, *args):
+    result = subprocess.run([os.path.join(LLVM, program), *args],
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise SystemExit(f"{program}: {result.stderr.strip()[:2000]}")
+
+
+def split(body):
+    """The operands of a metadata node's text."""
+    out, depth, quoted, start = [], 0, False, 0
+    for at, char in enumerate(body):
+        if char == '"':
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif char in "([{<":
+            depth += 1
+        elif char in ")]}>":
+            depth -= 1
+        elif char == "," and depth == 0:
+            out.append(body[start:at].strip())
+            start = at + 1
+    last = body[start:].strip()
+    return out + [last] if last else out
+
+
+class Module:
+    def __init__(self, text):
+        self.text = text
+        self.nodes, self.named = {}, {}
+        for line in text.splitlines():
+            match = re.match(r"!([\w.]+) = (?:distinct )?!\{(.*)\}$", line)
+            if match:
+                table = self.nodes if match.group(1).isdigit() else self.named
+                table[match.group(1)] = split(match.group(2))
+
+    def node(self, ref):
+        return self.nodes[ref[1:]] if re.fullmatch(r"!\d+", ref) else []
+
+    def list(self, name):
+        return [self.node(ref) for ref in self.named.get(name, [])]
+
+    def ints(self, name):
+        return [int(op.split()[1]) for op in self.list(name)[0]]
+
+
+def string(op):
+    return op[2:-1] if op.startswith('!"') else None
+
+
+def symbol(op):
+    """The function a node's first operand names."""
+    match = re.search(r'@("[^"]*"|[-\w$.]+)$', op)
+    return match.group(1).strip('"') if match else None
+
+
+def entries(module):
+    return [(stage, symbol(node[0]), node) for stage in TYPE for node in module.list("air." + stage)
+            if node and symbol(node[0])]
+
+
+def alone(text, module, stage, name):
+    """The module with only one of its functions, as Apple's linker writes it."""
+    lines = []
+    target = re.search(r"^target triple = .*$", text, re.M).group(0)
+    for line in text.splitlines():
+        if line == target:
+            continue  # opt refuses an architecture it has no target for
+        match = re.match(r"!air\.(\w+) = !\{(.*)\}$", line)
+        if match and match.group(1) in TYPE:
+            keep = [ref for ref in split(match.group(2)) if match.group(1) == stage
+                    and symbol(module.node(ref)[0]) == name]
+            if not keep:
+                continue
+            line = f"!air.{match.group(1)} = !{{{', '.join(keep)}}}"
+        lines.append(line)
+    with tempfile.TemporaryDirectory() as scratch:
+        full, small = scratch + "/full.ll", scratch + "/small.ll"
+        with open(full, "w") as file:
+            file.write("\n".join(lines) + "\n")
+        llvm("opt", "-S", "-passes=internalize,globaldce", f"-internalize-public-api-list={name}", full, "-o", small)
+        with open(small) as file:
+            text = target + "\n" + file.read()
+        # Constants only the removed functions read leave empty nodes behind.
+        kept = Module(text)
+        used = [ref for ref in kept.named.get("air.function_constants", [])
+                if symbol(kept.node(ref)[0])]
+        text = re.sub(r"^!air\.function_constants = .*$",
+                      f"!air.function_constants = !{{{', '.join(used)}}}" if used else "", text, flags=re.M)
+        with open(small, "w") as file:
+            file.write(text)
+        llvm("llvm-as", small, "-o", scratch + "/small.air")
+        with open(scratch + "/small.air", "rb") as file:
+            return text, file.read()
+
+
+def tag(name, data):
+    return name + struct.pack("<H", len(data)) + data
+
+
+def cstr(text):
+    return text.encode() + b"\0"
+
+
+def operand_after(node, key):
+    for at, op in enumerate(node):
+        if string(op) == key:
+            return node[at + 1]
+    return None
+
+
+SYMBOL = r'@("[^"]*"|[-\w$.]+)'
+
+
+def constants_read(module, name, entry):
+    """The symbols a function reaches, with what the static initializers compute them from."""
+    bodies, current = {}, None
+    for line in module.text.splitlines():
+        match = re.match(r"define .*?" + SYMBOL + r"\(", line)
+        if match:
+            current = bodies.setdefault(match.group(1).strip('"'), [])
+        elif line == "}":
+            current = None
+        elif current is not None:
+            current.append(line)
+    names, todo = set(), [name]
+    seen, refs = set(), list(entry)
+    while refs:
+        ref = refs.pop()
+        todo += [found.strip('"') for found in re.findall(SYMBOL, ref)]
+        if ref not in seen:
+            seen.add(ref)
+            refs += module.node(ref)
+    starts = {found.strip('"') for line in module.text.splitlines() if line.startswith("@llvm.global_ctors")
+              for found in re.findall(SYMBOL, line)[1:]}
+    stores = []  # (symbols the address names, symbols the value comes from)
+    for start in starts:
+        defined = {match.group(1): line for line in bodies.get(start, [])
+                   if (match := re.match(r"\s*(%[-\w$.]+) = ", line))}
+
+        def sources(text):
+            found, queue, done = set(), [text], set()
+            while queue:
+                line = queue.pop()
+                found |= {symbol.strip('"') for symbol in re.findall(SYMBOL, line)}
+                for value in re.findall(r"%[-\w$.]+", line):
+                    if value in defined and value not in done:
+                        done.add(value)
+                        queue.append(defined[value])
+            return found
+        branches = " ".join(line for line in bodies.get(start, []) if re.match(r"\s*(br i1|switch)", line))
+        for line in bodies.get(start, []):
+            if line.lstrip().startswith("store "):
+                value, address = split(line.lstrip()[6:])[:2]
+                stores.append((sources(address), sources(value) | sources(branches)))
+            elif re.search(r"\bcall void ", line):
+                stores.append((sources(line), sources(line) | sources(branches)))
+    while todo:
+        at = todo.pop()
+        if at in names:
+            continue
+        names.add(at)
+        if at in starts:
+            continue
+        todo += [found.strip('"') for line in bodies.get(at, []) for found in re.findall(SYMBOL, line)]
+        for address, value in stores:
+            if at in address:
+                todo += value
+    asked = {found.strip('"') for at in names | starts for line in bodies.get(at, []) if "is_function_constant_defined" in line
+             for found in re.findall(SYMBOL, line)}
+    return names, asked
+
+
+def attributes(module, stage, entry):
+    """(name, MTLDataType, index and flags) per stage input of a vertex or kernel function."""
+    found = []
+
+    def visit(node, flags):
+        kinds = [string(op) for op in node]
+        if "air.vertex_input" in kinds or "air.stage_in" in kinds or (flags and "air.location_index" in kinds):
+            index = int(operand_after(node, "air.location_index").split()[1])
+            found.append((string(operand_after(node, "air.arg_name")),
+                          data_type(string(operand_after(node, "air.arg_type_name"))),
+                          index | flags | (0 if "air.arg_unused" in kinds and flags != 0x4000 else 0x8000)))
+        elif "air.patch_control_point_input" in kinds or "air.patch_input" in kinds:
+            if "air.location_index" in kinds:
+                visit([op for op in node if string(op) != "air.patch_input"], 0x2000)
+            for op in node:
+                child = module.node(op)
+                if child and string(child[0]) != "air.patch_control_point_function":
+                    visit(child, 0x4000)
+
+    for op in module.node(entry[2]) if len(entry) > 2 else []:
+        visit(module.node(op), 0)
+    return found
+
+
+def metadata(tags):
+    body = b"".join(tags) + b"ENDT"
+    return struct.pack("<I", len(body)) + body
+
+
+def library(module, bitcode):
+    names = entries(module)
+    if not names:
+        raise SystemExit("metallib: no functions")
+    air = module.ints("air.version")
+    language = [int(op.split()[1]) for op in module.list("air.language_version")[0][1:]]
+    target = re.search(r'target triple = "[^"]*macosx(\d+)\.(\d+)', module.text)
+    os_version = (int(target.group(1)), int(target.group(2))) if target else (26, 0)
+    listing, public, private, code = b"", b"", b"", b""
+    for stage, name, entry in names:
+        text, blob = (module.text, bitcode) if len(names) == 1 else alone(module.text, module, stage, name)
+        own = Module(text)
+        node = next(node for _, other, node in entries(own) if other == name)
+        blob += b"\0" * (-len(blob) % 16)
+        tags = []
+        reached, asked = constants_read(own, name, node[1:])
+        constants = [node for node in own.list("air.function_constants") if symbol(node[0]) in reached]
+        if constants:
+            data = struct.pack("<H", len(constants))
+            for constant in constants:
+                data += cstr(string(constant[2])) + struct.pack(
+                    "<BHB", data_type(string(constant[1])), int(constant[3].split()[1]),
+                    symbol(constant[0]) not in asked)
+            tags.append(tag(b"CNST", data))
+        inputs = attributes(own, stage, node) if stage in ("vertex", "kernel") else []
+        if inputs:
+            tags.append(tag(b"VATT", struct.pack("<H", len(inputs)) + b"".join(
+                cstr(label) + struct.pack("<H", packed) for label, _, packed in inputs)))
+            tags.append(tag(b"VATY", struct.pack("<H", len(inputs)) + bytes(kind for _, kind, _ in inputs)))
+        extra = b""
+        for op in node[3:]:
+            patch = own.node(op)
+            if patch and string(patch[0]) == "air.patch":
+                sides = {"triangle": 1, "quad": 2}[string(patch[1])]
+                count = operand_after(patch, "air.patch_control_point")
+                extra += tag(b"TESS", bytes([sides | (int(count.split()[1]) if count else 63) << 2]))
+        if stage == "vertex" and any('air.render_target_array_index' in str(own.node(op)) for op in own.node(node[1])):
+            extra += tag(b"LAYR", b"\1")
+        row = (tag(b"NAME", cstr(name)) + tag(b"TYPE", bytes([TYPE[stage]]))
+               + tag(b"HASH", hashlib.sha256(blob).digest()) + tag(b"MDSZ", struct.pack("<Q", len(blob)))
+               + tag(b"OFFT", struct.pack("<3Q", len(public), len(private), len(code)))
+               + tag(b"VERS", struct.pack("<4H", air[0], air[1], language[0], language[1])) + extra + b"ENDT")
+        listing += struct.pack("<I", len(row) + 4) + row
+        public += metadata(tags)
+        private += metadata([])
+        code += blob
+    at = 0x58 + 4 + len(listing) + 4
+    sections = []
+    for part in (public, private, code):
+        sections += [at, len(part)]
+        at += len(part)
+    return (b"MTLB" + struct.pack("<3H2B2H", 0x8001, 2, 9, 0, 0x81, *os_version)
+            + struct.pack("<9Q", at, 0x58, len(listing), *sections)
+            + struct.pack("<I", len(names)) + listing + b"ENDT" + public + private + code)
+
+
+def main():
+    if len(sys.argv) != 4 or sys.argv[2] != "-o":
+        raise SystemExit("usage: metallib IN.air -o OUT.metallib")
+    source, output = sys.argv[1], sys.argv[3]
+    with tempfile.TemporaryDirectory() as scratch:
+        llvm("llvm-dis", source, "-o", scratch + "/in.ll")
+        with open(scratch + "/in.ll") as text, open(source, "rb") as bitcode:
+            data = library(Module(text.read()), bitcode.read())
+    with open(output, "wb") as file:
+        file.write(data)
+
+
+main()

@@ -1,0 +1,4 @@
+#!/bin/sh
+# A stand-in for `xcrun metal-as IN.air.ll -o OUT.air`, for a Mac without Xcode: LLVM 14's own
+# `llvm-as`, from the directory LLVM14_BIN names. AIR is LLVM 14 bitcode with typed pointers.
+exec "${LLVM14_BIN:?names no directory of the programs of LLVM 14}/llvm-as" "$@"
