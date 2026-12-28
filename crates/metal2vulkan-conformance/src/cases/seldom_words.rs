@@ -15,6 +15,8 @@
 //! - `null-pointers-without-optimization`: functions that are handed an object of the thread or none
 //!   and compare the pointer with null, called with none alone, with both, and with a pointer the run
 //!   may have stored an object's address into, in a library built without optimization.
+//! - `unions-of-pointers`: a slot that holds a pointer into thread, threadgroup, device or constant
+//!   memory and a tag beside it, named by the run, chosen whole, listed, written through and null.
 //!
 //! # Why this family is safe
 //!
@@ -23,6 +25,7 @@
 
 use crate::case::{Abort, ArgumentSlot, Handle};
 use crate::compute_pass::{ComputeStep, PassResource, USAGE_READ, USAGE_WRITE};
+use crate::degradation::Degradation;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
@@ -43,6 +46,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("pointers-at-chosen-places", at_chosen_places),
         // Row: none, core Metal
         Scene::new("null-pointers-without-optimization", null_alone),
+        // Row: none, core Metal
+        Scene::new("unions-of-pointers", unions).announcing(&[Degradation::ThreadPointerBits]),
     ]
 }
 
@@ -286,5 +291,56 @@ fn own_objects(b: &mut Bench<'_>, fixture: &'static str, kernels: &[&'static str
             b.shows("words", words, Element::U32, THREADS);
             Ok(())
         });
+    }
+}
+
+fn unions(b: &mut Bench<'_>) {
+    /// The bytes of threadgroup memory, four words for each thread.
+    const SHARED: u32 = 16 * THREADS;
+    // Whether each reads the table and threadgroup memory too.
+    let kernels = [
+        ("pu_named", true),
+        ("pu_chosen", false),
+        ("pu_listed", true),
+        ("pu_changed", false),
+        ("pu_absent", false),
+    ];
+    let words = |seed: u32, count: u32| -> Vec<u32> {
+        (seed..seed + count)
+            .map(|i| i.wrapping_mul(0x9e37_79b1).rotate_left(i % 32))
+            .collect()
+    };
+    for fixture in [
+        "shader_programs/pointer_unions",
+        "shader_programs/pointer_unions_o0",
+    ] {
+        for (name, all) in kernels {
+            // Metal's optimized build of `pu_changed` answers otherwise than its unoptimized one,
+            // cause not known: the unoptimized one is compared.
+            if name == "pu_changed" && !fixture.ends_with("_o0") {
+                continue;
+            }
+            let row = match fixture.ends_with("_o0") {
+                true => format!("{name}-without-optimization"),
+                false => name.to_owned(),
+            };
+            b.row(&row, |b| {
+                let out = b.zeroed(4 * THREADS as usize)?;
+                let mut buffers = vec![out, b.words(&words(1, 48))?];
+                let mut memory = Vec::new();
+                if all {
+                    buffers.push(b.words(&words(100, 16))?);
+                    memory.push(ComputeStep::ThreadgroupMemory {
+                        length: SHARED,
+                        index: 0,
+                    });
+                }
+                let kernel = b.kernel(fixture, name)?;
+                dispatched(b, kernel, &buffers, memory)?;
+                let words = b.read(out, 4 * THREADS as usize)?;
+                b.shows("words", words, Element::U32, THREADS);
+                Ok(())
+            });
+        }
     }
 }

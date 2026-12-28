@@ -1744,8 +1744,9 @@ impl Words {
     }
 }
 
-/// The zero of type `ty` (the result of a call past the stack's capacity).
-fn zero_of(parts: &mut ModuleParts, ty: TypeId, m: &mut Meter) -> Result<Value, Error> {
+/// The zero of type `ty` (the result of a call past the stack's capacity, or of a read through a
+/// null pointer).
+pub(super) fn zero_of(parts: &mut ModuleParts, ty: TypeId, m: &mut Meter) -> Result<Value, Error> {
     let c = parts.consts.intern(
         Constant {
             ty,

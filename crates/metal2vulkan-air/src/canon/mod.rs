@@ -113,10 +113,13 @@
 //!    root shares the parameter's pointer, marked speculative, as a speculated arm's load is
 //!    (`const_hoist`). **Addresses in constant expressions**: an operand worked out from the
 //!    integer of a program-scope object's address becomes the instructions it stands for
-//!    (`addresses`). **Interpolants chosen at run time**: in a fragment function, an interpolation
-//!    function whose interpolant is a `select` or a PHI of the entry's, or loaded from thread
-//!    memory that holds them, reads each it may be, and a `select` over which it is takes the
-//!    answer (`interpolant_choice`). **Read samplers**: a PHI or `select` whose every side is
+//!    (`addresses`). **Unions of pointers**: a slot of thread memory that holds pointers into
+//!    different memories, and a pointer of thread or threadgroup memory that may be another's, is the
+//!    64-bit integer until it is used (`pointer_unions`). **Interpolants chosen at run time**: in a
+//!    fragment function, an interpolation function whose interpolant is a `select` or a PHI of the
+//!    entry's, or loaded from thread memory that holds them, reads each it may be, and a `select`
+//!    over which it is takes the answer (`interpolant_choice`). **Read samplers**: a PHI or
+//!    `select` whose every side is
 //!    `air.get_read_sampler`'s answer is that answer (`read_sampler`). **Program-scope
 //!    bindings**: each load of the pointer or handle
 //!    the global of a bound buffer, texture, sampler or threadgroup memory holds becomes a read of
@@ -190,6 +193,7 @@ mod opencl_math;
 mod out;
 mod packed_numbers;
 mod pieces;
+mod pointer_unions;
 mod pointer_words;
 mod promote;
 mod prune;
@@ -904,6 +908,8 @@ pub fn specialize_dynamic(
     let body = members::chosen(body, &mut parts, &params, m)?;
     // Threadgroup pointers kept in memory threads share, held there as integers.
     let body = shared_pointers::expand(body, &mut parts, &params, m)?;
+    // Pointers of a union into different memories, held as the integers they are until used.
+    let body = pointer_unions::expand(body, &mut parts, &params, m)?;
     // The address of a program-scope object that a constant expression makes an integer.
     let body = addresses::expand(body, &mut parts, m)?;
     // A kernel's plain loads of its constant references, made in its entry block where nothing

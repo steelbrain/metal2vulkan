@@ -153,6 +153,7 @@ mod engine_pixel_types;
 mod engine_places;
 mod engine_pointer_cells;
 mod engine_pointer_memory;
+mod engine_pointer_unions;
 mod engine_pointer_values;
 mod engine_pooled_cells;
 mod engine_pow_chain;

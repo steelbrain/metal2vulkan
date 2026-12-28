@@ -42,6 +42,7 @@ mod live_blocks;
 mod merged_calls;
 mod opencl;
 mod payloads;
+mod pointer_unions;
 mod private_memory;
 mod private_reach;
 mod promoted_fields;
