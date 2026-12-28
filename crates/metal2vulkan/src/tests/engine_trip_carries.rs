@@ -20,7 +20,7 @@ use super::engine_divergent_barriers::{kernel, run_case, Case};
 use crate::pipeline::testing::{compile, link_and_validate, profile, typed_module};
 use crate::spirv::carry::dead_carries;
 use crate::spirv::interp::SubgroupSize;
-use crate::spirv::ir::{Inst, TypedModule};
+use crate::spirv::ir::{ConstKind, Constant, Inst, TypedModule, ValueOrigin};
 
 /// Profiles of every vendor, and the emulating ones.
 const PROFILES: [&str; 6] = [
@@ -32,16 +32,29 @@ const PROFILES: [&str; 6] = [
     "runtime-floor",
 ];
 
-/// The stores of an undefined value in `m`.
-fn undefined_stores(m: &TypedModule) -> usize {
+/// The stores of a null in `m`, and those of an undefined value.
+fn ended_stores(m: &TypedModule) -> [usize; 2] {
     let insts = || m.blocks().iter().flat_map(|b| b.insts.iter());
     let undefs: BTreeSet<_> = insts()
         .filter(|node| matches!(node.inst, Inst::Undef))
         .filter_map(|node| node.result)
         .collect();
-    insts()
-        .filter(|node| matches!(&node.inst, Inst::Store { value, .. } if undefs.contains(value)))
-        .count()
+    let null = |value| {
+        let origin = m.value(value).expect("a stored value").origin;
+        matches!(origin, ValueOrigin::Const(c)
+            if matches!(m.consts().get(c).expect("a constant").kind,
+                ConstKind::Plain(Constant::Null { .. })))
+    };
+    let stored = insts().filter_map(|node| match node.inst {
+        Inst::Store { value, .. } => Some(value),
+        _ => None,
+    });
+    stored.fold([0; 2], |[nulls, undefined], value| {
+        [
+            nulls + usize::from(null(value)),
+            undefined + usize::from(undefs.contains(&value)),
+        ]
+    })
 }
 
 /// The kernels' values read by one exit each are ended at each trip's top, none is kept around a
@@ -68,12 +81,13 @@ fn a_value_no_later_trip_reads_is_ended_at_each_trips_top() {
                 plan.families.simd.predication.is_none(),
                 "{stem} {name}: the walk is not predicated"
             );
-            let ended = undefined_stores(&m);
+            let [ended, undefined] = ended_stores(&m);
             eprintln!("{stem} {name}: {ended} values ended at a trip's top");
             assert!(
                 ended > 0,
                 "{stem} {name}: no value is ended at a trip's top"
             );
+            assert_eq!(undefined, 0, "{stem} {name}: an undefined value is stored");
             assert_eq!(
                 dead_carries(&m),
                 0,

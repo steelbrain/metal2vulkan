@@ -97,7 +97,7 @@ fn module(by_parts: bool) -> TypedModule {
 }
 
 /// A marked variable a trip writes by parts, which the next trip reads, is never ended: a store
-/// of an undefined value at the next trip's top would wipe the part. The same loop with the
+/// of a null at the next trip's top would wipe the part. The same loop with the
 /// variable written whole takes the store (its variable breaks the mark's promise, which only
 /// shows that the access chain alone keeps the first one out).
 #[test]

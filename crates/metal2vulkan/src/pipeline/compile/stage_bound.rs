@@ -290,6 +290,8 @@ fn weighed_module(
     // A structurizer variable whose value no later trip of a loop reads is ended at each
     // trip's top, so the driver carries none of it around the loop.
     crate::spirv::carry::end_dead_carries(&mut emitted.module, m)?;
+    // A variable some path reads before it stored it starts at 0.
+    crate::spirv::unset::start_at_zero(&mut emitted.module, m)?;
     let weight = crate::spirv::roll::bound_weight(&emitted.module, m)?;
     Ok((emitted, weight))
 }

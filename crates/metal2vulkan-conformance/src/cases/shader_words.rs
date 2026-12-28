@@ -3,8 +3,8 @@
 //! picks, through functions called from many places, into packed pixels, and in the forms of the
 //! older and the newest front ends; structures passed by value in a library built without
 //! optimization; the integer functions and operators where one operand is a literal; and the
-//! expressions a compiler's pattern tables look for; 64-bit shifts of narrower words; and unsigned
-//! differences held at 0 beside other conditions.
+//! expressions a compiler's pattern tables look for; 64-bit shifts of narrower words; unsigned
+//! differences held at 0 beside other conditions; and joins a path reaches with a value left out.
 
 use crate::allowance::Allowance;
 use crate::case::{StageInAttribute, StageInLayout, StageInput};
@@ -18,12 +18,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 18] {
+pub fn all() -> [ShaderPrograms; 19] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 18] = [
+const CASES: [ShaderPrograms; 19] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -78,6 +78,12 @@ const CASES: [ShaderPrograms; 18] = [
         // Row: none, core Metal
         name: "differences-held-at-zero",
         rows: held_differences,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        // Row: none, core Metal
+        name: "joins-a-path-leaves-empty",
+        rows: joins_left_empty,
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -277,6 +283,31 @@ fn held_differences() -> Vec<Row> {
         row("optimized", "shader_programs/differences_held_at_zero"),
         row("unoptimized", "shader_programs/differences_held_at_zero_o0"),
     ]
+}
+
+/// A kernel of four kinds that stores a word a thread: three make a colour and join at its packing,
+/// the fourth makes a hash and comes by it, and all join at the store; four trips of a loop
+/// around the same, one kind of which leaves the trip early; and four trips that each store. Each
+/// kind in threadgroups whose sides are powers of two and in ones whose are not.
+fn joins_left_empty() -> Vec<Row> {
+    // Each kernel's grid is a square of a side, over which a thread stores some words.
+    const KERNELS: [([&str; 1], u32, u32); 3] =
+        [(["pattern"], 48, 1), (["rows"], 48, 1), (["trips"], 32, 4)];
+    let mut rows = Vec::new();
+    for (entries, side, each) in &KERNELS {
+        for group in [[16, 16, 1], [12, 6, 1]] {
+            rows.extend((0..4).map(|kind| {
+                let name = format!("{}-{kind}-by-{}", entries[0], group[0]);
+                Row::new(name, "shader_programs/joins_left_empty", entries, 1)
+                    .over([*side, *side, 1], group)
+                    .buffers([
+                        answer(0, (side * side * each) as usize, U32),
+                        given(1, [*side, kind]),
+                    ])
+            }));
+        }
+    }
+    rows
 }
 
 /// The expressions compilers' pattern tables look for, some thousand of them, each over sixteen

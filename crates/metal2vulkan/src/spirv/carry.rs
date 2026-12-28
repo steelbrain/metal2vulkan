@@ -1,5 +1,5 @@
-//! Stores of an undefined value at the top of each loop trip, which end the structurizer variables
-//! whose values no later trip reads.
+//! Stores of a null at the top of each loop trip, which end the structurizer variables whose values
+//! no later trip reads.
 //!
 //! P4 gives every block-crossing value and every phi of the source a `Function` variable
 //! (`structurize::demote`): a demoted value's variable is stored where the value is defined, a
@@ -13,8 +13,12 @@
 //! trip left in it. In the source, the value's definition dominates each of its uses and the
 //! loop's header dominates the definition, so every path from the header to a use passes the
 //! definition again; a phi's variable is read only at its block, which is entered from one of the
-//! blocks that store it. [`end_dead_carries`] stores an undefined value into the variable at the
-//! top of each trip, so the driver keeps nothing of it around the back edge.
+//! blocks that store it. [`end_dead_carries`] stores a null into the variable at the top of each
+//! trip, so the driver keeps nothing of it around the back edge.
+//!
+//! The value is a null and not an undefined one, on every device: a path of the same trip may
+//! reach a read of the variable without its store, and what NVIDIA's driver makes of an undefined
+//! value there is wrong on an RTX 2080 (`spirv::unset` says how).
 //!
 //! The variables it ends are the ones P8 marks [`LocalVar::trip_local`]: the demoted values' and
 //! the phis' of a walk that is not predicated. The predicated walk runs a loop while any
@@ -50,8 +54,8 @@ use crate::budget::Meter;
 use crate::error::{invariant, Error};
 use crate::spirv::ids::{BlockId, FuncId, TypeId, Value};
 use crate::spirv::ir::{
-    Block, Function, Inst, InstNode, LocalVar, MemAccess, Merge, Terminator, TypedModule, ValueDef,
-    ValueOrigin,
+    Block, Constant, Function, Inst, InstNode, LocalVar, MemAccess, Merge, Terminator, TypedModule,
+    ValueDef,
 };
 
 /// No block, or no variable: the sentinel of the per-block tables.
@@ -67,18 +71,14 @@ pub fn end_dead_carries(m: &mut TypedModule, meter: &mut Meter) -> Result<u32, E
     for f in 0..m.functions.len() {
         let f = FuncId::new(u32::try_from(f).map_err(|_| invariant("function ids"))?);
         let ends = ends(m, f, meter)?;
-        // The module keeps what it gains: two instructions and a value for each store.
+        // The module keeps what it gains: an instruction and at most a value for each store.
         let bytes = ends
             .len()
-            .saturating_mul(2 * std::mem::size_of::<InstNode>() + std::mem::size_of::<ValueDef>());
+            .saturating_mul(std::mem::size_of::<InstNode>() + std::mem::size_of::<ValueDef>());
         meter.charge(bytes)?;
         for (ptr, ty, first) in ends {
-            let undef =
-                Value::new(u32::try_from(m.values.len()).map_err(|_| invariant("value ids"))?);
-            m.values.push(ValueDef {
-                ty,
-                origin: ValueOrigin::Inst(first),
-            });
+            let null = m.constant(Constant::Null { ty })?;
+            let null = m.const_value(null)?;
             let block = m
                 .blocks
                 .get_mut(first.index())
@@ -89,16 +89,9 @@ pub fn end_dead_carries(m: &mut TypedModule, meter: &mut Meter) -> Result<u32, E
                     result: None,
                     inst: Inst::Store {
                         ptr,
-                        value: undef,
+                        value: null,
                         access: MemAccess::default(),
                     },
-                },
-            );
-            block.insts.insert(
-                0,
-                InstNode {
-                    result: Some(undef),
-                    inst: Inst::Undef,
                 },
             );
             written = written.saturating_add(1);

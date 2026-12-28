@@ -152,6 +152,8 @@ mod instances;
 mod interleave;
 mod interpolation;
 mod interpolation_exact;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod joins_left_empty;
 mod kept;
 mod kept_alpha;
 mod kept_libraries;
