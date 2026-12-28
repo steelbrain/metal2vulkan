@@ -43,10 +43,12 @@ pub fn all() -> Vec<ShaderPrograms> {
 /// The row whose loops Metal writes out.
 const WRITTEN_OUT: &str = "arms_behind_a_break, optimized";
 
-/// The notice of a shape the translator does not decide as Metal does, and the one row that holds it.
+/// The notice of a device without maximal reconvergence, whose threads meet where it lets them, and
+/// that of a shape the translator does not decide as Metal does, with the one row that holds it.
 fn notices() -> Vec<Allowance> {
     let undecided = Degradation::UnmeasuredGroupSpeculation;
     vec![
+        notice_allowance(Degradation::DeviceReconvergence.code()),
         notice_allowance(undecided.code()),
         Allowance::new(
             format!("case/{WRITTEN_OUT}/buffer/0"),
