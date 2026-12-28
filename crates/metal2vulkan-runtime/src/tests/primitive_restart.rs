@@ -22,17 +22,21 @@
 //! - An encoder that sets nothing, or only the all-ones index, records none.
 //! - Commands of an indirect command buffer restart at the all-ones index under an index of the
 //!   encoder's and under no restart, by generated commands and as draws over their records.
+//! - The lists of an indirect command buffer that is executed first in its command buffer, behind
+//!   one of the same submission that ended with a strip, restart nowhere: neither at index 0 nor at
+//!   an all-ones index of 16 bits, whatever index buffer the strip read, if any. Nor do they behind a
+//!   strip of the commands, or without indices.
 
 use crate::floor::DriverBug;
-use crate::tests::command::on_device::{each_device_and_without, ran, Without};
+use crate::tests::command::on_device::{each_device_and_without, finished, ran, Without, BODY_RUN};
 use crate::tests::draw::on_device::{library, pass, state, texels_of, Buffers};
 use crate::tests::indirect::on_device::{commands, descriptor, each_form, ok};
 use crate::{
     Buffer, ColorAttachmentDescriptor, CommandBuffer, Device, DrawKind, Error, FunctionDescriptor,
-    Gap, IndexBuffer, IndexType, Instance, LoadAction, PassCut, PixelFormat, PrimitiveRestart,
-    PrimitiveType, RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
-    ResourceUsage, StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
-    Viewport,
+    Gap, IndexBuffer, IndexType, IndirectCommandType, Instance, LoadAction, PassCut, PixelFormat,
+    PrimitiveRestart, PrimitiveType, RenderCommandEncoder, RenderPipelineDescriptor,
+    RenderPipelineState, Resource, ResourceUsage, StageSource, StorageMode, Texture,
+    TextureDescriptor, TextureType, TextureUsage, Viewport,
 };
 use metal2vulkan::metal::PrimitiveTopologyClass;
 use metal2vulkan_devtools::engine_dir;
@@ -211,6 +215,15 @@ impl Rig {
         e
     }
 
+    /// The first word of each texel of `band`: one more than the place its triangle's first vertex
+    /// has, or 0.
+    fn places(&self, band: u32) -> Vec<u8> {
+        let whole = WIDE * HIGH * self.bands * 16;
+        let texels = texels_of(&self.color, 0, 0, whole as usize);
+        let band = &texels[(band * WIDE * HIGH * 16) as usize..][..(WIDE * HIGH * 16) as usize];
+        band.chunks(16).map(|texel| texel[0]).collect()
+    }
+
     /// `band` covers what `indices` of `kind` do where strips restart at `restart`.
     #[track_caller]
     fn holds(
@@ -221,10 +234,9 @@ impl Rig {
         indices: &[u32],
         restart: Option<u32>,
     ) {
-        let whole = WIDE * HIGH * self.bands * 16;
-        let texels = texels_of(&self.color, 0, 0, whole as usize);
-        let band = &texels[(band * WIDE * HIGH * 16) as usize..][..(WIDE * HIGH * 16) as usize];
-        let drawn: Vec<bool> = band.chunks(16).map(|texel| texel[0] != 0).collect();
+        let drawn: Vec<bool> = (self.places(band).iter())
+            .map(|&place| place != 0)
+            .collect();
         let wanted = covered(kind, indices, restart);
         assert!(wanted.contains(&Some(true)), "{what}: covers pixels");
         let map = |at: usize| {
@@ -533,6 +545,150 @@ fn every_device_executes_strips_that_restart_at_all_ones() {
             rig.holds(&what, 2, STRIP, ONES, own);
             println!("primitive_restart: {name}: commands restart at all ones under {restart:?}");
         }
+    });
+}
+
+/// The vertices of a list without indices that has more than an index of 16 bits counts. The last
+/// triangle's first is vertex 0xffff.
+const PAST: u32 = 0x1_0002;
+
+/// Command buffers committed close together go in one submission, and what one leaves set reaches
+/// the next where a driver takes a command buffer to begin with a state of its own: RADV (Mesa
+/// 26.3.2) from GFX11 on, of whether draws restart and at which index.
+#[test]
+fn every_device_executes_whole_lists_behind_a_strip_of_the_same_submission() {
+    /// The encoder's index, and commands, in order, each executed (true) or drawn outside the
+    /// commands: 0 and 1 are the lists, 2 a strip and 3 a list without indices.
+    type Behind = (PrimitiveRestart, &'static [(usize, bool)]);
+    let behinds: [Behind; 6] = [
+        (
+            AllOnes,
+            &[(0, true), (1, true), (0, false), (1, true), (0, false)],
+        ),
+        (
+            AllOnes,
+            &[(1, true), (0, true), (1, false), (0, true), (1, false)],
+        ),
+        (AllOnes, &[(2, true), (0, true), (1, true)]),
+        (AllOnes, &[(3, true), (0, true), (3, false)]),
+        // No list restarts at the index of its encoder's strips.
+        (Index(0), &[(0, false), (1, false), (0, true)]),
+        (Index(0), &[(0, true), (0, false), (1, false)]),
+    ];
+    each_form(|name, _, device| {
+        let mut rig = Rig::new(name, &device);
+        let wide = rig.indices(&device, UInt32, WIDE_ONES);
+        let draws: [(PrimitiveType, &[u32]); 3] = [
+            (LIST, &[0, 1, 2, 4, 5, 6]),
+            (LIST, &[4, 5, 0xffff, 8, 10, 11]),
+            (STRIP, ONES),
+        ];
+        let mut d = descriptor(0, 0);
+        d.command_types = IndirectCommandType::DRAW | IndirectCommandType::DRAW_INDEXED;
+        let Some(commands) = commands(name, &device, &d, 4) else {
+            return;
+        };
+        let read = draws.map(|(_, indices)| rig.indices(&device, UInt16, indices));
+        for (at, ((kind, indices), buffer)) in (0..).zip(draws.iter().zip(&read)) {
+            let of = IndexBuffer {
+                buffer,
+                offset: 0,
+                index_type: UInt16,
+            };
+            let command = ok(name, commands.indirect_render_command(at));
+            let encoded = command.draw_indexed_primitives(*kind, indices.len() as u32, of, 1, 0, 0);
+            ok(name, encoded);
+        }
+        let command = ok(name, commands.indirect_render_command(3));
+        ok(name, command.draw_primitives(LIST, 0, PAST, 1, 0));
+        let core = device.core();
+        let queue = device.new_command_queue(4).expect("a queue");
+        for left in [None, Some((&read[2], UInt16)), Some((&wide, UInt32))] {
+            for (row, (restart, behinds)) in behinds.iter().enumerate() {
+                if *restart != AllOnes && !device.supports_primitive_restart_index() {
+                    continue;
+                }
+                let ahead = queue.command_buffer().expect("a command buffer");
+                let mut e = rig.encoder(name, &ahead, true);
+                into_band(name, &mut e, 0, STRIP);
+                let drawn = match left {
+                    None => e.draw_primitives(STRIP, 0, 4, 1, 0),
+                    Some((buffer, index_type)) => {
+                        let of = IndexBuffer {
+                            buffer,
+                            offset: 0,
+                            index_type,
+                        };
+                        e.draw_indexed_primitives(STRIP, ONES.len() as u32, of, 1, 0, 0)
+                    }
+                };
+                ok(name, drawn);
+                e.end_encoding();
+                let behind = queue.command_buffer().expect("a command buffer");
+                let mut e = rig.encoder(name, &behind, false);
+                for buffer in &read {
+                    let read = ResourceUsage::READ;
+                    ok(name, e.use_resource(Resource::Buffer(buffer), read));
+                }
+                ok(name, e.set_primitive_restart(*restart));
+                for (band, &(at, executed)) in (1..).zip(*behinds) {
+                    into_band(name, &mut e, band, LIST);
+                    let drawn = match (executed, draws.get(at)) {
+                        (true, _) => {
+                            let at = at as u32;
+                            e.execute_commands_in_buffer(&commands, at..at + 1)
+                        }
+                        (false, None) => e.draw_primitives(LIST, 0, PAST, 1, 0),
+                        (false, Some(&(kind, indices))) => {
+                            let of = IndexBuffer {
+                                buffer: &read[at],
+                                offset: 0,
+                                index_type: UInt16,
+                            };
+                            e.draw_indexed_primitives(kind, indices.len() as u32, of, 1, 0, 0)
+                        }
+                    };
+                    ok(name, drawn);
+                }
+                e.end_encoding();
+                // A draw that does not restart sets no index to restart at, whatever its encoder's:
+                // RADV compares that too, with 0 in a new command buffer, and would state nothing
+                // for a list behind an index of 0.
+                let set = behind.restarts_for_test();
+                assert!(set.is_empty(), "{name}: {row}: no restart index is set");
+                // A queue whose runs are short sends them together.
+                ahead.queue().set_run_for_test(BODY_RUN);
+                let submissions = || device.counters().metrics().submissions;
+                let before = submissions();
+                core.work.pause();
+                ahead.commit().expect("a commit");
+                behind.commit().expect("a commit");
+                core.work.resume();
+                for command_buffer in [&ahead, &behind] {
+                    finished(name, command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{name}");
+                }
+                assert_eq!(submissions() - before, 1, "{name}: one submission");
+                let left = left.map(|(_, index_type)| index_type);
+                let mut past = Vec::new();
+                for (band, &(at, _)) in (1..).zip(*behinds) {
+                    let what = format!("{name}: a strip of {left:?}, then {row}: {at} at {band}");
+                    match draws.get(at) {
+                        Some(&(kind, indices)) => {
+                            let restart = (kind == STRIP).then_some(0xffff);
+                            rig.holds(&what, band, kind, indices, restart);
+                        }
+                        None => past.push(rig.places(band)),
+                    }
+                }
+                // Each triangle leaves its first place, over those before it.
+                if let [executed, drawn] = &past[..] {
+                    assert_eq!(executed, drawn, "{name}: behind a strip of {left:?}");
+                    assert!(drawn.contains(&16), "{name}: vertex 0xffff's triangle");
+                }
+            }
+        }
+        println!("primitive_restart: {name}: lists of commands behind a strip are whole");
     });
 }
 

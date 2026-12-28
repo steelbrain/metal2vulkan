@@ -467,6 +467,9 @@ pub(crate) struct Building {
     /// none, so that a draw that restarts at its type's all ones binds its buffer again and looks
     /// at nothing more than it does where no index is ever set.
     restarting: Option<((vk::Buffer, u64, vk::IndexType), u32)>,
+    /// Whether the current segment's command buffer bound an index buffer, for a draw or for an
+    /// execution ([`first_index`](Self::first_index)).
+    indexed: bool,
     /// For the device tests: each restart index set, in order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     restarts: Vec<u32>,
@@ -1135,6 +1138,7 @@ impl CommandBuffer {
                         last_draw: LastDraw::default(),
                         index: None,
                         restarting: None,
+                        indexed: false,
                         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                         restarts: Vec::new(),
                         index_kept: None,
@@ -2632,6 +2636,7 @@ impl Building {
         self.vertex_changes += 1;
         self.index = None;
         self.restarting = None;
+        self.indexed = false;
         self.gpu.dynamic.forget();
     }
 
@@ -4070,7 +4075,15 @@ impl Building {
     pub(crate) fn index_needed(&mut self, index: (vk::Buffer, u64, vk::IndexType)) -> bool {
         let needed = self.index != Some(index);
         self.index = Some(index);
+        self.indexed = true;
         needed
+    }
+
+    /// Whether the current command buffer has bound no index buffer yet. It has from now.
+    pub(crate) fn first_index(&mut self) -> bool {
+        let first = !self.indexed;
+        self.indexed = true;
+        first
     }
 
     /// Whether a draw whose strips restart at index `at` of `index`, a buffer, its offset and its
@@ -4083,6 +4096,7 @@ impl Building {
     ) -> [bool; 2] {
         let held = self.restarting.filter(|_| self.index.is_none());
         self.index = None;
+        self.indexed = true;
         self.restarting = Some((index, at));
         let bind = held.is_none_or(|(held, _)| held != index);
         let set = bind || held.is_none_or(|(_, held)| held != at);

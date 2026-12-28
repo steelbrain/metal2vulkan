@@ -88,6 +88,7 @@ pub mod command_edits_by_lot;
 pub mod command_frames;
 pub mod command_pipelines;
 pub mod command_queues;
+pub mod commands_behind_draws;
 pub mod compositor_frames;
 pub mod compositor_layers;
 pub mod compressed_blits;
@@ -818,6 +819,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(volume_frames::all()),
         boxed(many_command_buffers::all()),
         boxed(command_frames::all()),
+        boxed(commands_behind_draws::all()),
         boxed(fold_frames::all()),
         boxed(mesh_frames::all()),
         boxed(patch_frames::all()),

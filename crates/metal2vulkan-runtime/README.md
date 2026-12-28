@@ -11016,7 +11016,10 @@ of its command buffer reads: a render pass's end orders its writes before every 
   indices in two blocks (or in two 4 GiB parts of one), are runs of their own. The command does not keep its index buffer, as Metal's does
   not: a strip whose indices' block is gone when the execution is encoded draws nothing, where Metal
   defines nothing. Giving an executed command's strip indices in another block before that command
-  buffer commits is refused as another primitive type is (`IndirectCommandsKind::StateAfterExecution`).
+  buffer commits is refused as another primitive type is (`IndirectCommandsKind::StateAfterExecution`). An
+  execution of indexed lists binds an index buffer first too, once in a command buffer that has bound
+  none: from GFX11 on, RADV otherwise lets a list restart where a strip of the command buffer before
+  it, in the same submission, did.
 - `BlitCommandEncoder::copy_indirect_commands_to_buffer` copies the records of a range of commands
   into a buffer of the program's, and the `CommandRecords` it answers reads them there once the
   command buffer completed: each command's draw, the device addresses of its buffers, its strides,

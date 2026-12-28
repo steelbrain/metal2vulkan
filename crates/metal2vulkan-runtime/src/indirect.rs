@@ -1852,10 +1852,27 @@ impl Execution {
                     let region = *preprocess + shapes.part_stride() * (u64::from(at) + part as u64);
                     for (kind, shape, offset) in shapes.each() {
                         pushed(&[(shapes.base as usize, first)]);
-                        if let (CommandDraw::Strips, Some((indices, at, ty))) = (kind, indices) {
-                            // SAFETY: the caller's contract: the buffer lives until the command
-                            // buffer retires, of every usage (`floor::BUFFER_USAGE`), and `at` is
-                            // inside it and a multiple of an index's size.
+                        let bound = match kind {
+                            CommandDraw::Strips => indices,
+                            // A command buffer that has bound no index buffer binds one here,
+                            // though each command's token binds its own. RADV (Mesa 26.3.2, from
+                            // GFX11 on) states whether draws restart, and at which index, only
+                            // where one of the two differs from what the command buffer had, and
+                            // takes it to begin with no restart, where the hardware still has what
+                            // the command buffer before it in the submission left. A bind outside
+                            // the commands changes the index, so RADV states both. No draw reads
+                            // an index here.
+                            CommandDraw::Indexed if building.first_index() => {
+                                let (records, at) = buffer.records();
+                                Some((records, at, vk::IndexType::UINT32))
+                            }
+                            _ => None,
+                        };
+                        if let Some((indices, at, ty)) = bound {
+                            // SAFETY: the caller's contract: the buffer, of the indices' block or
+                            // the records', lives until the command buffer retires, of every usage
+                            // (`floor::BUFFER_USAGE`), and `at` is inside it and a multiple of an
+                            // index's size.
                             unsafe { device.cmd_bind_index_buffer(command, indices, at, ty) };
                         }
                         // SAFETY: the caller's contract.
