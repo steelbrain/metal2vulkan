@@ -4423,11 +4423,10 @@ named states the rule in full.
   the Metal Shading Language specification do not declare, and no family, feature set or property
   tells a program about it. Metal makes a sampler state of it on every Mac measured, and what a
   sample through it reads is the Mac's: an Apple M3 Max (macOS 27.0.1) filters it over a footprint
-  wider than one texel, the answer the conformance case `sampler-cubic-filter` records; a Radeon
-  Pro 5300M and an Intel UHD Graphics 630 (macOS 26.7.1) read the nearest texel, read once with
-  that case's inputs and held in no recording. The runtime makes the state and
-  filters it as nearest on every device, the x86 Macs' answer: its device sampler and its sampler
-  word are the nearest filter's (`SamplerMinMagFilter::Cubic`). A guest's raw 2 reaches the
+  wider than one texel; a Radeon Pro 5300M and an Intel UHD Graphics 630 (macOS 26.7.1) read the
+  nearest texel. No conformance case compares a value no document declares. The runtime makes the
+  state and filters it as nearest on every device, the x86 Macs' answer: its device sampler and its
+  sampler word are the nearest filter's (`SamplerMinMagFilter::Cubic`). A guest's raw 2 reaches the
   runtime as that variant. A constexpr sampler of `filter::bicubic` is another path, sampled
   through Metal's bicubic filter (section 1, `PushField::BicubicTexels`).
 - **A constexpr sampler's own `bias(value)` is added to the level of every sample.** The Metal
