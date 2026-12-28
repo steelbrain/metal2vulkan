@@ -66,7 +66,7 @@ mod objects;
 
 pub use cells::CellFacts;
 use cells::{Cells, Slot, SlotGroups};
-use folds::{Sum, Term};
+use folds::{Sum, SumLists, Sums, Term};
 use objects::is_object;
 
 // ---- Roots and root sets ----
@@ -117,6 +117,8 @@ pub struct RootSets {
     sets: Vec<Box<[Root]>>,
     index: HashMap<Box<[Root]>, RootSetId>,
     joins: HashMap<(RootSetId, RootSetId), RootSetId>,
+    /// The offsets of the pointers whose offsets differ by alloca ([`Sums::Each`]).
+    sums: SumLists,
 }
 
 /// Ledger bytes of one interned set of `n` roots: the set and its index key (two copies of the
@@ -139,6 +141,7 @@ impl RootSets {
             sets: vec![empty],
             index,
             joins: HashMap::new(),
+            sums: SumLists::default(),
         }
     }
 
@@ -163,6 +166,7 @@ impl RootSets {
             sets: self.sets,
             index: HashMap::new(),
             joins: HashMap::new(),
+            sums: SumLists::default(),
         }
     }
 
@@ -205,6 +209,37 @@ impl RootSets {
     /// The set of one root.
     fn single(&mut self, r: Root, m: &mut Meter) -> Result<RootSetId, Error> {
         self.intern(vec![r], m)
+    }
+
+    /// The offsets in each alloca of a pointer that is one of two, each given as its roots and its
+    /// offsets. One work unit per alloca.
+    fn join_sums(
+        &mut self,
+        (ra, a): (RootSetId, Sums),
+        (rb, b): (RootSetId, Sums),
+        m: &mut Meter,
+    ) -> Result<Sums, Error> {
+        if a == b || b == Sums::NONE {
+            return Ok(a);
+        }
+        if a == Sums::NONE {
+            return Ok(b);
+        }
+        let (ra, rb) = (cells::allocas(self.get(ra)), cells::allocas(self.get(rb)));
+        m.tick(ra.len().saturating_add(rb.len()) as u32)?;
+        let mut all: Vec<(InstId, Sum)> = ra.iter().map(|r| (*r, self.sums.of(a, *r))).collect();
+        for r in rb {
+            let sum = self.sums.of(b, r);
+            match all.binary_search_by_key(&r, |(a, _)| *a) {
+                Ok(at) => {
+                    if let Some((_, s)) = all.get_mut(at) {
+                        *s = s.join(sum);
+                    }
+                }
+                Err(at) => all.insert(at, (r, sum)),
+            }
+        }
+        self.sums.hold(all, m)
     }
 
     /// The union of two sets.
@@ -319,9 +354,9 @@ pub struct PtrFact {
     /// its index is known to carry ([`low_zeros`]). It is never widened: it only falls, and has
     /// five values.
     pub align: u8,
-    /// The offsets as a sum, where the analysis folds cells ([`cells`], **Folded cells**);
-    /// [`Sum::NONE`] in every other analysis.
-    sum: Sum,
+    /// The offsets in each alloca the value may address, as sums, in the second analysis
+    /// ([`cells`]); [`Sums::NONE`] in the first.
+    sum: Sums,
 }
 
 impl PtrFact {
@@ -330,7 +365,7 @@ impl PtrFact {
         range: OffsetRange::Empty,
         shape: Shape::Empty,
         align: ALIGN_LOG_CAP,
-        sum: Sum::NONE,
+        sum: Sums::NONE,
     };
 
     fn at(roots: RootSetId, offset: i64) -> PtrFact {
@@ -342,7 +377,7 @@ impl PtrFact {
             },
             shape: Shape::Exact(offset),
             align: twos(i128::from(offset)),
-            sum: Sum::exact(offset),
+            sum: Sums::One(Sum::exact(offset)),
         }
     }
 
@@ -352,18 +387,19 @@ impl PtrFact {
             range: OffsetRange::Top,
             shape: Shape::Top,
             align: 0,
-            sum: Sum::ANY,
+            sum: Sums::One(Sum::ANY),
         }
     }
 
     /// The fact of a pointer that is either of two.
     fn join(self, o: PtrFact, sets: &mut RootSets, m: &mut Meter) -> Result<PtrFact, Error> {
+        let sum = sets.join_sums((self.roots, self.sum), (o.roots, o.sum), m)?;
         Ok(PtrFact {
             roots: sets.join(self.roots, o.roots, m)?,
             range: self.range.join(o.range),
             shape: self.shape.join(o.shape),
             align: self.align.min(o.align),
-            sum: self.sum.join(o.sum),
+            sum,
         })
     }
 }
@@ -1698,14 +1734,44 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// Fact `f` as this analysis holds it: with its offsets' sum only where cells fold. Null's
-    /// offset is no place in any object.
+    /// Fact `f` as this analysis holds it: with sums only where it follows them, and where the
+    /// value may address an alloca.
     fn summed(&self, f: PtrFact) -> PtrFact {
-        let sum = match self.cells.fine && self.sets.get(f.roots) != [Root::Null] {
+        let alloca = |r: &Root| matches!(r, Root::Alloca(_));
+        let sum = match self.cells.fine && self.sets.get(f.roots).iter().any(alloca) {
             true => f.sum,
-            false => Sum::NONE,
+            false => Sums::NONE,
         };
         PtrFact { sum, ..f }
+    }
+
+    /// The offsets in alloca `a` of a pointer with fact `f` that may address it.
+    fn sum_in(&self, a: InstId, f: PtrFact) -> Sum {
+        self.sets.sums.of(f.sum, a)
+    }
+
+    /// `of` with each alloca's offsets as `op` makes them. One work unit per alloca.
+    fn each_sum(
+        &mut self,
+        of: Sums,
+        m: &mut Meter,
+        op: impl Fn(&Self, Sum) -> Sum,
+    ) -> Result<Sums, Error> {
+        let list = match of {
+            Sums::One(sum) => return Ok(Sums::One(op(self, sum))),
+            Sums::Each(list) => self.sets.sums.get(list),
+        };
+        m.tick(list.len() as u32)?;
+        let list = list.iter().map(|(a, sum)| (*a, op(self, *sum))).collect();
+        self.sets.sums.hold(list, m)
+    }
+
+    /// Whether `new`'s offsets in some alloca `old` may address too are others.
+    fn sums_moved(&self, old: PtrFact, new: PtrFact) -> bool {
+        new.sum != old.sum
+            && cells::allocas(self.sets.get(old.roots))
+                .into_iter()
+                .any(|a| self.sum_in(a, old) != self.sum_in(a, new))
     }
 
     /// The offsets of `getelementptr src_ty, base, idx..`, instruction `id`, over a base at `base`.
@@ -1900,17 +1966,13 @@ impl<'a> Cx<'a> {
             (Shape::Top, _, _) => Shape::Top,
         };
         let align = base.align.min(gep_twos(self.e, self.layouts, src_ty, idx));
-        // A run-time index's part is the transfer's to say ([`Cx::gep_sum`]).
-        let sum = match fixed {
-            true => base.sum.moved(delta),
-            false => Sum::ANY,
-        };
+        // The sums are the transfer's to say ([`Cx::gep_sum`]).
         Ok(PtrFact {
             roots: base.roots,
             range,
             shape,
             align,
-            sum,
+            sum: Sums::NONE,
         })
     }
 
@@ -2070,7 +2132,9 @@ impl<'a> Cx<'a> {
                 let f = self.gep(b, *src_ty, indices)?;
                 let mut f = self.array_bound(id, b, f, *src_ty, indices)?;
                 if self.cells.fine && f != PtrFact::BOTTOM {
-                    f.sum = self.gep_sum((id, *inbounds), b.sum, *src_ty, indices);
+                    f.sum = self.each_sum(b.sum, m, |cx, base| {
+                        cx.gep_sum((id, *inbounds), base, *src_ty, indices)
+                    })?;
                 }
                 f
             }
@@ -2894,7 +2958,7 @@ fn round(
         if verdict.holds() {
             m.release(verdict.bytes());
             // A pointer that only a forwarding cell can hold and none does: once more, with the
-            // cells whose elements repeat folded (`cells`, **Folded cells**).
+            // cells whose elements repeat folded (`cells`, **The second analysis**).
             if cells::loses(&mut cx, m)? && cells::fold(&mut cx, body, m)? {
                 failures = 0;
                 continue;
@@ -3033,7 +3097,18 @@ fn classify(
     cx.cells.facts.spilled = spilled;
     let mut facts = Vec::new();
     m.reserve_exact(&mut facts, n)?;
-    facts.extend(cx.ptr_values.iter().copied().zip(cx.facts.iter().copied()));
+    // The sums are this analysis's own.
+    cx.sets.sums.clear(m);
+    let whole = |f: &PtrFact| PtrFact {
+        sum: Sums::NONE,
+        ..*f
+    };
+    facts.extend(
+        cx.ptr_values
+            .iter()
+            .copied()
+            .zip(cx.facts.iter().map(whole)),
+    );
     let held_geps = cx.held_geps(m)?;
     Ok(Provenance {
         values,
@@ -3071,6 +3146,7 @@ fn fixpoint(
     let bare = |err: Error| (err, None);
     let metered = |err: crate::air::error::Error| (Error::from(err), None);
     cx.facts.fill(PtrFact::BOTTOM);
+    cx.sets.sums.clear(m);
     cx.changes.fill(0);
     cx.cells.reset(m);
     for (i, _) in param_tys.iter().enumerate() {
@@ -3141,7 +3217,7 @@ fn fixpoint(
             }
             // Only the offsets widen, so only their changes count: the alignment falls at most
             // `ALIGN_LOG_CAP` times on its own.
-            let further = new.sum != old.sum && old.sum != Sum::NONE;
+            let further = cx.sums_moved(old, new);
             let moved = new.range != old.range || new.shape != old.shape || further;
             let changes = cx
                 .changes
@@ -3156,7 +3232,7 @@ fn fixpoint(
                 if new.shape != Shape::Empty {
                     new.shape = Shape::Top;
                 }
-                new.sum = new.sum.widened();
+                new.sum = (cx.each_sum(new.sum, m, |_, sum| sum.widened())).map_err(bare)?;
             }
             if let Some(c) = cx.changes.get_mut(i) {
                 *c = changes;
@@ -3490,7 +3566,7 @@ impl Walk<'_, '_> {
         let cells = cells::allocas(roots);
         grow(&mut self.slots, cells.len(), m)?;
         for a in cells {
-            self.slots.push((a, self.cx.cells.place(a, f), v, id));
+            self.slots.push((a, self.cx.place(a, f), v, id));
         }
         Ok(true)
     }

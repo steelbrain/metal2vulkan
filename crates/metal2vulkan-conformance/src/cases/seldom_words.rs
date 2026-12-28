@@ -10,6 +10,8 @@
 //! - `pointers-in-arrays-of-structs`: kernels that put pointers into threadgroup memory, and
 //!   pointers to objects of the thread, beside numbers into the elements of arrays in thread
 //!   memory, at places the run knows, move the elements whole and read through what they hold.
+//! - `pointers-at-chosen-places`: kernels that read or store such a pointer at one of two places the
+//!   run chooses, which lie at different offsets of different objects of the thread.
 //!
 //! # Why this family is safe
 //!
@@ -34,6 +36,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("high-halves-of-wide-products", products),
         // Row: none, core Metal
         Scene::new("pointers-in-arrays-of-structs", in_arrays),
+        // Row: none, core Metal
+        Scene::new("pointers-at-chosen-places", at_chosen_places),
     ]
 }
 
@@ -235,9 +239,7 @@ fn products(b: &mut Bench<'_>) {
 }
 
 fn in_arrays(b: &mut Bench<'_>) {
-    /// The words of threadgroup memory each thread has.
-    const OWN: u32 = 32;
-    for name in [
+    let kernels = [
         "oa_kinds",
         "oa_places",
         "oa_stack",
@@ -245,13 +247,26 @@ fn in_arrays(b: &mut Bench<'_>) {
         "oa_wide",
         "oa_moved",
         "oa_rows",
-    ] {
+    ];
+    own_objects(b, "shader_programs/object_arrays", &kernels);
+}
+
+fn at_chosen_places(b: &mut Bench<'_>) {
+    let kernels = ["cp_put", "cp_elements", "cp_walk", "cp_maybe"];
+    own_objects(b, "shader_programs/chosen_places", &kernels);
+}
+
+/// A row for each of `kernels`, over 32 words given and 32 of threadgroup memory for each thread.
+fn own_objects(b: &mut Bench<'_>, fixture: &'static str, kernels: &[&'static str]) {
+    /// The words of threadgroup memory each thread has.
+    const OWN: u32 = 32;
+    for &name in kernels {
         b.row(name, |b| {
             let given: Vec<u32> = (0..32u32)
                 .map(|i| (i + 1).wrapping_mul(0x9e37_79b1).rotate_left(i))
                 .collect();
             let (out, given) = (b.zeroed(4 * THREADS as usize)?, b.words(&given)?);
-            let kernel = b.kernel("shader_programs/object_arrays", name)?;
+            let kernel = b.kernel(fixture, name)?;
             let memory = ComputeStep::ThreadgroupMemory {
                 length: 4 * OWN * THREADS,
                 index: 0,

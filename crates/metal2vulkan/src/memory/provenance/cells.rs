@@ -60,19 +60,26 @@
 //! unknown offset, or null ([`Cx::spilled`]): no other object's address was ever data, so Metal
 //! defines no pointer to one. In a function that spills none it stays `Dynamic`.
 //!
+//! **The second analysis**. Where the first leaves a thread or threadgroup pointer in an open cell,
+//! which no lowering stores ([`loses`]), it runs once more and follows a pointer's offsets in each
+//! alloca apart ([`super::folds::Sums`]), folded where the alloca holds arrays (below). A pointer
+//! that is one object's member or another's, at another offset in each, so has a slot in both. A
+//! load through a pointer that is null alone reads nothing yet, as the pointer may be one not known
+//! to be more; where it stays null alone the load reads any pointer, as in the first analysis
+//! ([`Cells::nowhere`]).
+//!
 //! **Folded cells**. An array of structures indexed at run time, whose elements hold a number beside
 //! a pointer, or pointers to different objects, has undisciplined slots: the offset of an access is
-//! unknown, so its data meets its pointers. Where that leaves a thread or threadgroup pointer in an
-//! open cell, which no lowering stores ([`loses`]), the analysis runs once more, with each cell
-//! that holds arrays of pointers or of structures that hold them read as one element of each, all
-//! its elements lain over one another ([`fold`], [`super::folds`]). A slot is then a place in that
+//! unknown, so its data meets its pointers. The second analysis reads each cell that holds arrays of
+//! pointers, or of structures that hold them, as one element of each, all its elements lain over
+//! one another ([`fold`], [`super::folds`]). A slot is then a place in that
 //! element, and a data access covers the places of its bytes, on from the element's start past its
 //! end. Accesses that meet in memory meet as places, so the discipline above over places keeps
 //! pointers from data as it does over offsets, and no layout is taken on trust: an access of another
 //! type, a copy of part of an element, a step that is no whole number of elements, or bytes at an
 //! offset not known at all make the cell undisciplined. It then folds no more, and is read as in
 //! the first analysis. A folded cell's load reads the pointers stored at its slot in any element.
-//! An analysis that folds runs at most five rounds.
+//! The second analysis runs at most four rounds.
 //!
 //! **Slot copies**. A `memcpy` or `memmove` of a translation-time constant length between two
 //! pointers into forwarding cells at constant offsets moves each source pointer slot that lies
@@ -128,7 +135,7 @@ use crate::budget::{tree_bytes, Meter};
 use crate::error::Error;
 use crate::memory::union_find::UnionFind;
 
-use super::folds::Folds;
+use super::folds::{Folds, Sum};
 use super::{grow, map_entry_bytes, push_working, Cx, Extent, OffsetRange, PtrFact, Root};
 
 /// Where a pointer access into a cell lands.
@@ -390,7 +397,7 @@ pub(crate) struct Cells {
     pub(crate) settled: bool,
     /// Ledger bytes of `contents`, `readers`, and `zeros`.
     bytes: usize,
-    /// Whether this analysis folds cells (module doc, **Folded cells**).
+    /// Whether this is the second analysis (module doc).
     pub(crate) fine: bool,
     /// The arrays of each cell that folds.
     folds: BTreeMap<InstId, Rc<Folds>>,
@@ -417,6 +424,12 @@ impl Cells {
         }
     }
 
+    /// Whether a pointer with `roots` is null alone, in the second analysis. While the analysis runs
+    /// it may be one of the pointers it is not known to be yet, so a load through it reads none.
+    fn nowhere(&self, roots: &[Root]) -> bool {
+        self.fine && roots == [Root::Null]
+    }
+
     /// The arrays of cell `a`, where it folds.
     fn folds(&self, a: InstId) -> Option<&Rc<Folds>> {
         self.folds.get(&a)
@@ -429,13 +442,14 @@ impl Cells {
         }
     }
 
-    /// The slot of cell `a` that a pointer with fact `f` addresses: its offset, or in a folded
-    /// cell the place of its eight bytes.
-    pub(crate) fn place(&self, a: InstId, f: PtrFact) -> Slot {
+    /// The slot of cell `a` that a pointer addresses whose offsets are in `range` and, where the
+    /// analysis follows each alloca's own, `sum`: its offset, or in a folded cell the place of its
+    /// eight bytes.
+    fn place(&self, a: InstId, range: OffsetRange, sum: Sum) -> Slot {
         let Some(folds) = self.folds(a) else {
-            return Slot::of(f.range);
+            return Slot::of(sum.within(range));
         };
-        let Some((at, 0)) = folds.place(f.sum, POINTER_BYTES) else {
+        let Some((at, 0)) = folds.place(sum, POINTER_BYTES) else {
             return Slot::Any;
         };
         // One that lies over an element's end has no one place.
@@ -445,16 +459,16 @@ impl Cells {
         }
     }
 
-    /// Where a copy of `len` bytes through a pointer with fact `f` starts in cell `a`, when that is
-    /// one place.
-    fn end(&self, a: InstId, f: PtrFact, len: i64) -> Option<End> {
+    /// Where a copy of `len` bytes through a pointer at the offsets of `range` and `sum`
+    /// ([`Cells::place`]) starts in cell `a`, when that is one place.
+    fn end(&self, a: InstId, range: OffsetRange, sum: Sum, len: i64) -> Option<End> {
         let folds = self.folds(a);
         let at = match folds {
-            Some(folds) => match folds.place(f.sum, len)? {
+            Some(folds) => match folds.place(sum, len)? {
                 (at, 0) => at,
                 _ => return None,
             },
-            None => f.range.exact()?,
+            None => sum.within(range).exact()?,
         };
         Some(End {
             cell: a,
@@ -463,15 +477,16 @@ impl Cells {
         })
     }
 
-    /// The bytes of cell `a` that an access of `len` bytes (`None`: not known) through a pointer with
-    /// fact `f` may touch.
-    fn extent(&self, a: InstId, f: PtrFact, len: Option<u64>) -> Extent {
+    /// The bytes of cell `a` that an access of `len` bytes (`None`: not known) through a pointer at
+    /// the offsets of `range` and `sum` ([`Cells::place`]) may touch.
+    fn extent(&self, a: InstId, range: OffsetRange, sum: Sum, len: Option<u64>) -> Extent {
         let Some(folds) = self.folds(a) else {
-            return Extent::of(f.range, len.map(super::Reach::at));
+            let range = sum.within(range);
+            return Extent::of(range, len.map(super::Reach::at));
         };
         let known = || {
             let len = i64::try_from(len?).ok()?;
-            let (at, past) = folds.place(f.sum, len)?;
+            let (at, past) = folds.place(sum, len)?;
             Some((at, at.checked_add(past)?.checked_add(len)?))
         };
         known().map_or(Extent::Unknown, |(lo, hi)| Extent::Span { lo, hi })
@@ -521,9 +536,21 @@ impl Cells {
 }
 
 impl Cx<'_> {
+    /// The slot of cell `a` that a pointer with fact `f` addresses ([`Cells::place`]).
+    pub(super) fn place(&self, a: InstId, f: PtrFact) -> Slot {
+        self.cells.place(a, f.range, self.sum_in(a, f))
+    }
+
+    /// The bytes of cell `a` an access through a pointer with fact `f` may touch
+    /// ([`Cells::extent`]).
+    fn extent(&self, a: InstId, f: PtrFact, len: Option<u64>) -> Extent {
+        self.cells.extent(a, f.range, self.sum_in(a, f), len)
+    }
+
     /// The fact of the pointer that load `at` (pointer index `me`) reads through a pointer with
     /// fact `f`, when `f` addresses only forwarding cells: the join of the pointers stored at the
-    /// slots it reads. `None` for any other load.
+    /// slots it reads; none yet while `f` is null alone. `None` for any other load, one through a
+    /// pointer that stays null alone among them: it reads any pointer, as in the first analysis.
     pub(super) fn cell_load(
         &mut self,
         at: InstId,
@@ -532,6 +559,9 @@ impl Cx<'_> {
         m: &mut Meter,
     ) -> Result<Option<PtrFact>, Error> {
         let roots = self.sets.get(f.roots);
+        if self.cells.nowhere(roots) && !self.cells.settled {
+            return Ok(Some(PtrFact::BOTTOM));
+        }
         if !self.cells.facts.forwards(roots) {
             return Ok(None);
         }
@@ -539,7 +569,7 @@ impl Cx<'_> {
         let mut out = PtrFact::BOTTOM;
         let mut zeroed = false;
         for a in cells {
-            let slot = self.cells.place(a, f);
+            let slot = self.place(a, f);
             if self.cells.readers.insert((a, me)) {
                 self.cells.charge(READER_BYTES, m)?;
             }
@@ -614,7 +644,7 @@ impl Cx<'_> {
                 let slot = if self.cells.facts.pooled.contains(&a) {
                     Slot::Any
                 } else {
-                    self.cells.place(a, pf)
+                    self.place(a, pf)
                 };
                 if self.hold(a, slot, vf, m)? {
                     grew.push(a);
@@ -674,7 +704,7 @@ impl Cx<'_> {
             return None;
         }
         let bytes = |a: InstId| {
-            let end = self.cells.end(a, pf, len)?;
+            let end = self.cells.end(a, pf.range, self.sum_in(a, pf), len)?;
             Some((a, end.at, end.at.checked_add(len)?))
         };
         allocas(roots).into_iter().map(bytes).collect()
@@ -700,7 +730,8 @@ impl Cx<'_> {
         }
         let ends = |roots: &[Root], f: PtrFact| {
             let cells = allocas(roots).into_iter();
-            cells.map(|a| self.cells.end(a, f, len)).collect()
+            let end = |a| self.cells.end(a, f.range, self.sum_in(a, f), len);
+            cells.map(end).collect()
         };
         let (dst, src): (Option<Vec<End>>, _) = (ends(droots, df), ends(sroots, sf));
         Ok(dst.zip(src).map(|(dst, src)| CopyEnds { src, dst }))
@@ -911,7 +942,8 @@ impl Cx<'_> {
                 continue;
             }
             let pf = self.get(ptr, m)?;
-            if pf != PtrFact::BOTTOM && self.cells.facts.forwards(self.sets.get(pf.roots)) {
+            let roots = self.sets.get(pf.roots);
+            if self.cells.nowhere(roots) || self.cells.facts.forwards(roots) {
                 out.push(me);
             }
         }
@@ -981,8 +1013,8 @@ pub(super) fn loses(cx: &mut Cx<'_>, m: &mut Meter) -> Result<bool, Error> {
     Ok(false)
 }
 
-/// Start the analysis over with the cells folded whose elements repeat (module doc, **Folded
-/// cells**); `false`, and nothing changed, where none does or it has been done.
+/// Start the second analysis (module doc), with the cells folded whose elements repeat; `false`, and
+/// nothing changed, where it has been done.
 pub(super) fn fold(cx: &mut Cx<'_>, body: &Body, m: &mut Meter) -> Result<bool, Error> {
     if cx.cells.fine {
         return Ok(false);
@@ -997,9 +1029,6 @@ pub(super) fn fold(cx: &mut Cx<'_>, body: &Body, m: &mut Meter) -> Result<bool, 
             m.charge(folds.retained_bytes())?;
             cx.cells.folds.insert(id, Rc::new(folds));
         }
-    }
-    if cx.cells.folds.is_empty() {
-        return Ok(false);
     }
     cx.cells.fine = true;
     let facts = &mut cx.cells.facts;
@@ -2238,7 +2267,7 @@ fn note_access(
                 u.open = true;
                 continue;
             }
-            match cx.cells.place(a, f) {
+            match cx.place(a, f) {
                 Slot::At(o) => {
                     if !u.slots.contains_key(&o) {
                         m.charge(map_entry_bytes::<i64, TypeId>())?;
@@ -2257,7 +2286,7 @@ fn note_access(
         } else if cx.e.module.types().holds_pointer(ty) {
             u.open = true;
         } else {
-            match cx.cells.extent(a, f, size) {
+            match cx.extent(a, f, size) {
                 Extent::Empty => {}
                 Extent::Span { lo, hi } => {
                     note_range(u, (lo, hi), m)?;
@@ -2364,7 +2393,7 @@ fn note_data(
     for r in roots {
         let Root::Alloca(a) = r else { continue };
         let u = use_of(cx, uses, a, m)?;
-        match cx.cells.extent(a, f, len) {
+        match cx.extent(a, f, len) {
             Extent::Empty => {}
             Extent::Span { lo, hi } => {
                 note_range(u, (lo, hi), m)?;

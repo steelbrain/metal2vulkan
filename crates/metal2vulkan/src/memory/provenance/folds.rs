@@ -16,13 +16,15 @@
 //! index of 32 bits or fewer, extended or not, or an address the compiler says stays inside its
 //! object (`inbounds`). Any other counts with the power of two in its step ([`Term::of`]).
 
-use crate::air::ir::{BinOp, CastOp, InstKind, IntFlags, Type, TypeId, Value};
+use std::collections::HashMap;
+
+use crate::air::ir::{BinOp, CastOp, InstId, InstKind, IntFlags, Type, TypeId, Value};
 use crate::air::Entry;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::memory::alloca::gcd;
 
-use super::{index_stride, low_zeros, Cx, STRIDE_LOG_CAP};
+use super::{index_stride, low_zeros, map_entry_bytes, Cx, OffsetRange, STRIDE_LOG_CAP};
 
 /// The most steps a sum keeps apart.
 const STEPS: usize = 3;
@@ -33,7 +35,7 @@ const ANY_NUMBER: u32 = u32::MAX;
 /// Every offset a pointer may have: `at`, and of each step up to so many more ([`ANY_NUMBER`]: any
 /// number). The steps are distinct, largest first, with zeros after the last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Sum {
+pub(super) struct Sum {
     at: i64,
     steps: [(u32, u32); STEPS],
 }
@@ -146,6 +148,27 @@ impl Sum {
         Sum { at: self.at, steps }
     }
 
+    /// The offsets of `range` that are the sum's too, as a range.
+    pub(super) fn within(self, range: OffsetRange) -> OffsetRange {
+        let most = |past: i64, (step, most): (u32, u32)| {
+            let most = (most != ANY_NUMBER).then_some(i64::from(most))?;
+            past.checked_add(i64::from(step).checked_mul(most)?)
+        };
+        if self == Sum::NONE {
+            return range;
+        }
+        let Some(hi) = self.steps().try_fold(self.at, most) else {
+            return range;
+        };
+        match range {
+            OffsetRange::Span { lo, hi: top } => OffsetRange::Span {
+                lo: lo.max(self.at),
+                hi: top.min(hi),
+            },
+            _ => OffsetRange::Span { lo: self.at, hi },
+        }
+    }
+
     /// The offsets with every step added any number of times: what a sum that keeps growing
     /// widens to.
     pub(super) fn widened(self) -> Sum {
@@ -157,6 +180,82 @@ impl Sum {
             *most = ANY_NUMBER;
         }
         Sum { at: self.at, steps }
+    }
+}
+
+/// The offsets of a pointer in the allocas it may address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Sums {
+    /// The same in each.
+    One(Sum),
+    /// Each alloca's own, a list of [`SumLists`].
+    Each(u32),
+}
+
+impl Sums {
+    /// Of a pointer that addresses no alloca, or whose offsets nothing asks for.
+    pub(super) const NONE: Sums = Sums::One(Sum::NONE);
+}
+
+/// Allocas in order, each with the offsets of a pointer in it.
+type SumList = Box<[(InstId, Sum)]>;
+
+/// The interned lists of [`Sums::Each`].
+#[derive(Clone, Debug, Default)]
+pub(super) struct SumLists {
+    lists: Vec<SumList>,
+    index: HashMap<SumList, u32>,
+    /// The ledger bytes they hold.
+    bytes: usize,
+}
+
+impl SumLists {
+    pub(super) fn get(&self, list: u32) -> &[(InstId, Sum)] {
+        self.lists.get(list as usize).map_or(&[], |l| &**l)
+    }
+
+    /// The offsets in `alloca` of a pointer with the offsets `sums` that may address it.
+    pub(super) fn of(&self, sums: Sums, alloca: InstId) -> Sum {
+        let list = match sums {
+            Sums::One(sum) => return sum,
+            Sums::Each(list) => self.get(list),
+        };
+        let at = list.binary_search_by_key(&alloca, |(a, _)| *a);
+        at.ok()
+            .and_then(|at| list.get(at))
+            .map_or(Sum::ANY, |(_, sum)| *sum)
+    }
+
+    /// The offsets `list` gives, as one sum where each alloca has the same.
+    pub(super) fn hold(&mut self, list: Vec<(InstId, Sum)>, m: &mut Meter) -> Result<Sums, Error> {
+        let Some(&(_, first)) = list.first() else {
+            return Ok(Sums::NONE);
+        };
+        if list.iter().all(|(_, sum)| *sum == first) {
+            return Ok(Sums::One(first));
+        }
+        let list = list.into_boxed_slice();
+        if let Some(&at) = self.index.get(&list) {
+            return Ok(Sums::Each(at));
+        }
+        let bytes = std::mem::size_of_val(&*list)
+            .saturating_mul(2)
+            .saturating_add(std::mem::size_of::<SumList>())
+            .saturating_add(map_entry_bytes::<SumList, u32>());
+        m.charge(bytes)?;
+        self.bytes = self.bytes.saturating_add(bytes);
+        let at = u32::try_from(self.lists.len()).map_err(|_| super::invariant("too many sums"))?;
+        self.lists.push(list.clone());
+        self.index.insert(list, at);
+        Ok(Sums::Each(at))
+    }
+
+    /// Forget every list.
+    pub(super) fn clear(&mut self, m: &mut Meter) {
+        m.release(self.bytes);
+        self.bytes = 0;
+        self.lists.clear();
+        self.index.clear();
     }
 }
 

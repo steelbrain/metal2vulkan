@@ -8,6 +8,11 @@
 //! model of it here gives, which the conformance case `pointers-in-arrays-of-structs` compares with
 //! Metal's. Each `oe_` kernel reads a pointer's bytes as numbers and is refused.
 //!
+//! The owned fixture `shader_programs/chosen_places` reads and stores such pointers at one of two
+//! places the run chooses, which lie at different offsets of different objects: each object's
+//! pointers are followed at its own offset. Its `cp_` and `ce_` kernels are held likewise, the
+//! case `pointers-at-chosen-places` being the one compared with Metal.
+//!
 //! The kernels of [`reached`] hold the fold to what it knows: which bytes an access covers, and
 //! which steps are whole elements.
 
@@ -27,8 +32,8 @@ const PROFILES: [&str; 3] = ["moltenvk-m3", "lavapipe", "runtime-floor"];
 
 const THREADS: u32 = 8;
 
-fn fixture() -> Vec<u8> {
-    llvm_assemble(&engine_dir().join("../shader_programs/object_arrays.ll"))
+fn fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("../shader_programs/{name}.ll")))
 }
 
 /// The words the kernels are given.
@@ -226,10 +231,74 @@ fn rows(t: &mut Thread<'_>) {
     }
 }
 
+fn put(t: &mut Thread<'_>) {
+    // Each structure's place in `mine`, and its number.
+    let (mut a, mut b) = ((0, 1u32), (8, 2u32));
+    for i in 0..4 {
+        let to = 4 * i as usize + t.bits(0, 15);
+        *(if t.bits(i, 1) != 0 {
+            &mut a.0
+        } else {
+            &mut b.0
+        }) = to;
+        *(if t.bits(i + 1, 1) != 0 {
+            &mut a.1
+        } else {
+            &mut b.1
+        }) += 3;
+        let (one, other) = (t.mine[a.0 + t.bits(i, 3)], t.mine[b.0 + t.bits(i + 2, 3)]);
+        t.add(
+            one.wrapping_add(other.wrapping_mul(7))
+                .wrapping_add(a.1 + 5 * b.1),
+        );
+    }
+}
+
+fn elements(t: &mut Thread<'_>) {
+    let kept: [[u32; 8]; 2] = [
+        std::array::from_fn(|i| t.given[i] ^ t.w),
+        std::array::from_fn(|i| t.given[i + 8].wrapping_add(t.w)),
+    ];
+    // Which kit an element names, and where its own pointer goes.
+    let places = [(t.bits(3, 1), 1, 4), (1, 0, 3)];
+    for i in 0..4 {
+        let element = t.bits(i, 1);
+        let (kit, of, from) = places[element];
+        let word = match t.bits(2 * i, 1) {
+            0 => kept[of][from + t.bits(2 * i + 1, 3)],
+            _ => kept[kit][t.bits(2 * i + 1, 3)],
+        };
+        let mine = t.mine[16 * kit + t.bits(2 * i + 3, 7)];
+        t.add(word.wrapping_add(mine).wrapping_add(1 + element as u32));
+    }
+}
+
+fn maybe(t: &mut Thread<'_>) {
+    let kept: [u32; 8] = std::array::from_fn(|i| t.given[i] ^ t.w);
+    t.sum = t.w & 255;
+    for i in 0..4 {
+        if t.bits(i, 1) != 0 {
+            t.sum = t.sum.wrapping_mul(5).wrapping_add(kept[i as usize]);
+            continue;
+        }
+        let word = t.mine[t.bits(0, 15) + t.bits(i, 7)];
+        let behind = kept[2 + t.bits(i + 3, 3)].wrapping_add(t.w >> 9);
+        t.add(word.wrapping_add(behind));
+    }
+}
+
+fn walk(t: &mut Thread<'_>) {
+    for i in 0..1 + (t.w >> 4) % 3 {
+        let mine = t.mine[8 * i as usize + t.bits(3 * i, 7)];
+        t.add(mine.wrapping_add(10 * i + t.tid));
+    }
+}
+
+type Model = fn(&mut Thread<'_>);
+
 /// Each kernel's words are its model's.
 #[test]
 fn pointers_in_arrays_of_structures_come_back_from_their_elements() {
-    type Model = fn(&mut Thread<'_>);
     let kernels: [(&str, Model); 7] = [
         ("oa_kinds", kinds),
         ("oa_places", places),
@@ -239,8 +308,13 @@ fn pointers_in_arrays_of_structures_come_back_from_their_elements() {
         ("oa_moved", moved),
         ("oa_rows", rows),
     ];
-    let (bc, given) = (fixture(), given());
-    for (name, model) in kernels {
+    as_modelled("object_arrays", &kernels);
+}
+
+/// The words of each of `kernels` of fixture `name` are its model's.
+fn as_modelled(name: &str, kernels: &[(&str, Model)]) {
+    let (bc, given) = (fixture(name), given());
+    for &(name, model) in kernels {
         let want: Vec<u32> = (0..THREADS)
             .map(|tid| {
                 let mut t = Thread::new(&given, tid);
@@ -254,11 +328,27 @@ fn pointers_in_arrays_of_structures_come_back_from_their_elements() {
     }
 }
 
+/// A pointer read or stored at one of two places, at different offsets of different objects, is
+/// that object's.
+#[test]
+fn a_pointer_at_a_chosen_place_is_its_object_s() {
+    as_modelled(
+        "chosen_places",
+        &[
+            ("cp_put", put),
+            ("cp_elements", elements),
+            ("cp_walk", walk),
+            ("cp_maybe", maybe),
+        ],
+    );
+    refused(&fixture("chosen_places"), "ce_bytes");
+}
+
 /// A number over the pointer's bytes, elements read as ones of another size, and part of an element
 /// copied by its bytes: each is refused, as no place of the element holds the pointer alone.
 #[test]
 fn a_pointer_s_bytes_read_as_numbers_are_refused() {
-    let bc = fixture();
+    let bc = fixture("object_arrays");
     for name in ["oe_union", "oe_cast", "oe_bytes"] {
         refused(&bc, name);
     }
@@ -361,6 +451,34 @@ fn a_step_that_may_wrap_is_no_whole_number_of_elements() {
     for at in part {
         refused(&element(at), "reached");
     }
+}
+
+/// A pointer that is null in every run, and a pointer read through it. The pointer loaded there is no
+/// known one, so the kernel is refused, and no word takes its place. The branch asks the thread's
+/// number, so the refusal is the load's and not a compare's.
+#[test]
+fn a_pointer_read_through_null_alone_is_refused() {
+    let through = |other: &str| {
+        reached(&format!(
+            "  %cell = alloca ptr, align 8\n  %low = trunc i32 %t to i1\n  \
+             br i1 %low, label %one, label %two\none:\n  \
+             store ptr null, ptr %cell, align 8\n  br label %both\ntwo:\n  \
+             store ptr {other}, ptr %cell, align 8\n  br label %both\nboth:\n  \
+             %e = load ptr, ptr %cell, align 8\n  \
+             br i1 %low, label %end, label %some\nsome:\n  \
+             %mp = getelementptr inbounds %E, ptr %e, i64 0, i32 1\n  \
+             %m = load ptr addrspace(3), ptr %mp, align 8\n  \
+             %first = getelementptr inbounds [32 x i32], ptr addrspace(3) @g, i64 0, i64 1\n  \
+             %same = icmp eq ptr addrspace(3) %m, %first\n  \
+             %found = select i1 %same, i32 5, i32 6\n  br label %end\nend:\n  \
+             %v = phi i32 [ 4, %both ], [ %found, %some ]\n"
+        ))
+    };
+    let want: Vec<u32> = (0..THREADS).map(|t| 4 + (1 - (t & 1))).collect();
+    for (stem, got) in answers(&through("%n1"), "reached", &given()) {
+        assert_eq!(got, want, "{stem}");
+    }
+    refused(&through("null"), "reached");
 }
 
 /// Which bytes an access covers: a load of an element's number and the bytes beside it keeps clear
