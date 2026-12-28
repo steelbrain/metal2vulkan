@@ -13138,7 +13138,9 @@ pub(crate) trait TextureObject {
     /// textures' level table (`crate::index_tables`), once, where it stores levels
     /// ([`stores_levels`](Self::stores_levels)): a function that reads or writes a storage texture
     /// through a handle at a level other than the constant 0 finds the run there. Any other
-    /// texture's entry is 0, its own element.
+    /// texture's entry is 0, one level. Such a function reaches level 0 through the texture's own
+    /// element, which so holds its view by then, a storage alias's too
+    /// ([`stores_by_handle`](Self::stores_by_handle)).
     ///
     /// Err: as [`hold_levels`](Self::hold_levels).
     fn name_levels(&self) -> Result<(), Error> {
@@ -13149,6 +13151,7 @@ pub(crate) trait TextureObject {
         let (Some(at), Some(run)) = (inner.index, self.level_run()?) else {
             return Ok(());
         };
+        self.stores_by_handle()?;
         run.named.ensure(|| {
             // An entry written where there is no table would be lost.
             index_tables::address(&inner.core, IndexTable::HandleLevels)?;

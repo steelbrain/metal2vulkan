@@ -58,7 +58,7 @@ assoc-const	metal2vulkan::device::OpBits::SHUFFLE	pub const SHUFFLE: OpBits
 assoc-const	metal2vulkan::device::OpBits::SHUFFLE_RELATIVE	pub const SHUFFLE_RELATIVE: OpBits
 assoc-const	metal2vulkan::device::OpBits::VOTE	pub const VOTE: OpBits
 assoc-const	metal2vulkan::metal::TextureSwizzleChannels::DEFAULT	pub const DEFAULT: TextureSwizzleChannels
-assoc-const	metal2vulkan::metal::resource_word::HandleLevels::COUNT_SHIFT	pub const COUNT_SHIFT: u32
+assoc-const	metal2vulkan::metal::resource_word::HandleLevels::LAST_SHIFT	pub const LAST_SHIFT: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	pub const BORDER_TEXELS: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	pub const OUT_OF_BOUNDS_ALPHA_ONE: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	pub const PIXEL_FORMAT: u32
@@ -223,7 +223,7 @@ assoc-const-value	metal2vulkan::device::OpBits::SHUFFLE	OpBits(1 <<4)
 assoc-const-value	metal2vulkan::device::OpBits::SHUFFLE_RELATIVE	OpBits(1 <<5)
 assoc-const-value	metal2vulkan::device::OpBits::VOTE	OpBits(1 <<1)
 assoc-const-value	metal2vulkan::metal::TextureSwizzleChannels::DEFAULT	TextureSwizzleChannels
-assoc-const-value	metal2vulkan::metal::resource_word::HandleLevels::COUNT_SHIFT	24
+assoc-const-value	metal2vulkan::metal::resource_word::HandleLevels::LAST_SHIFT	24
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	0xfff
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	1 <<12
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	0xffff <<Self::PIXEL_FORMAT_SHIFT

@@ -148,7 +148,13 @@ fn a_query_only_argument_buffer_texture_answers_its_elements_size() {
 /// The push bytes of identity plan `plan`, buffer slot `i` bound at the start of `slots[i]`
 /// (its address and length), over one threadgroup of [`THREADS`].
 pub(super) fn push(plan: &Plan, slots: [(u64, usize); 2]) -> Vec<u8> {
+    push_with_levels(plan, slots, 0)
+}
+
+/// [`push`], the textures' level table at `levels`.
+pub(super) fn push_with_levels(plan: &Plan, slots: [(u64, usize); 2], levels: u64) -> Vec<u8> {
     super::identity_harness::push_block(plan, |field| match field {
+        PushField::HandleLevels => Some(levels.to_le_bytes().to_vec()),
         PushField::SlotGuestBase(s) if s.class == SlotClass::Buffer => {
             let (at, _) = slots[s.index as usize];
             Some(slot_word(at).to_le_bytes().to_vec())

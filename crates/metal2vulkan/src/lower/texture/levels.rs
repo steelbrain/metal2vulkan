@@ -5,8 +5,13 @@
 //! through a handle at a level other than the constant 0 looks them up by the index of the ID: a
 //! table in device memory at the pushed `PushField::HandleLevels`, one
 //! [`HandleLevels`] an index. Its run is the one a slot of the same texture reads
-//! (`PushField::TextureLevelBase`), with the same clamp and test of the level; an entry of 0 is the
-//! texture's own element, of one level.
+//! (`PushField::TextureLevelBase`), with the same clamp and test of the level; an entry of 0 is a
+//! texture of one level.
+//!
+//! Level 0 is the texture's own element, never the run's: the accesses at the constant level 0 and
+//! the atomics take it there, and Vulkan's memory model has a shader's barrier order the accesses
+//! made through one descriptor and none made through two (Appendix B, "Reference" and
+//! "Location-Ordered").
 
 use crate::lower::emit::EmitCx;
 use crate::metal::resource_word::HandleLevels;
@@ -40,16 +45,14 @@ pub(super) fn element(
         ..MemAccess::default()
     };
     let entry = fb.load(place, aligned)?;
-    let (zero, one) = (fb.u32_value(0)?, fb.u32_value(1)?);
-    let own = fb.binary(BinOp::IEqual, entry, zero)?;
-    let mask = fb.u32_value((1 << HandleLevels::COUNT_SHIFT) - 1)?;
+    let mask = fb.u32_value((1 << HandleLevels::LAST_SHIFT) - 1)?;
     let first = fb.binary(BinOp::BitwiseAnd, entry, mask)?;
-    let first = fb.select(own, element, first)?;
-    let shift = fb.u32_value(HandleLevels::COUNT_SHIFT)?;
-    let count = fb.binary(BinOp::ShiftRightLogical, entry, shift)?;
-    let count = fb.select(own, one, count)?;
-    let within = fb.binary(BinOp::ULessThan, level, count)?;
-    let top = fb.binary(BinOp::ISub, count, one)?;
-    let level = fb.glsl(GlslOp::UMin, &[level, top])?;
-    Ok((fb.binary(BinOp::IAdd, first, level)?, within))
+    let shift = fb.u32_value(HandleLevels::LAST_SHIFT)?;
+    let last = fb.binary(BinOp::ShiftRightLogical, entry, shift)?;
+    let within = fb.binary(BinOp::ULessThanEqual, level, last)?;
+    let level = fb.glsl(GlslOp::UMin, &[level, last])?;
+    let zero = fb.u32_value(0)?;
+    let own = fb.binary(BinOp::IEqual, level, zero)?;
+    let at = fb.binary(BinOp::IAdd, first, level)?;
+    Ok((fb.select(own, element, at)?, within))
 }

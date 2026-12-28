@@ -252,20 +252,22 @@ impl TexelSwizzle {
 /// through a handle at a level other than the constant 0 reads
 /// ([`PushField::HandleLevels`](crate::pipeline::sym::PushField::HandleLevels)): the first element
 /// of the run of set 1's storage array that holds a single-level view of each of its levels, in
-/// order, in bits 0-23, and its level count in bits 24-31. 0 is an entry without a run: the texture
-/// has one level, the element its resource ID's index names.
+/// order, in bits 0-23, and its last level in bits 24-31. 0 is an entry without a run: the texture
+/// has one level. The function takes level 0 from the element the texture's resource ID's index
+/// names, whatever the entry, and each later one from the run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HandleLevels(pub u32);
 
 impl HandleLevels {
-    /// The bit the level count begins at.
-    pub const COUNT_SHIFT: u32 = 24;
+    /// The bit the last level begins at.
+    pub const LAST_SHIFT: u32 = 24;
 
-    /// The entry of a texture of `count` levels whose run begins at element `first`, which is below
-    /// 2^24.
+    /// The entry of a texture of `count` levels, one at least, whose run begins at element `first`,
+    /// which is below 2^24.
     pub const fn of(first: u32, count: u8) -> HandleLevels {
-        HandleLevels(first & ((1 << Self::COUNT_SHIFT) - 1) | (count as u32) << Self::COUNT_SHIFT)
+        let last = count.saturating_sub(1) as u32;
+        HandleLevels(first & ((1 << Self::LAST_SHIFT) - 1) | last << Self::LAST_SHIFT)
     }
 }
 

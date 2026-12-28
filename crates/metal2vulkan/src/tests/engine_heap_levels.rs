@@ -11,15 +11,16 @@
 //! And such a texture written and read at a level other than the constant 0, by the functions of the
 //! owned fixture `shader_programs/handle_levels`: each looks the texture's run of level views up in
 //! the table at `PushField::HandleLevels`. The conformance family `handle_levels` holds what they
-//! write to Metal's.
+//! write to Metal's. Level 0 is the element the texture's resource ID names, which its accesses at
+//! the constant level 0 and its atomics take, and no element of the run.
 
 use std::collections::BTreeMap;
 
 use super::engine_handles::count;
-use super::engine_heap_groups::{push, ARGS, OUT, THREADS};
+use super::engine_heap_groups::{push, push_with_levels, ARGS, OUT, THREADS};
 use super::engine_word_phases::identity_profiles;
 use crate::error::{ArgumentBufferCause, Cause, Error, Needs};
-use crate::metal::resource_word::TextureWord;
+use crate::metal::resource_word::{HandleLevels, TextureWord};
 use crate::metal::{PixelFormat, TextureSwizzleChannels};
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::sym::{
@@ -418,4 +419,82 @@ fn a_level_of_a_handle_s_texture_is_looked_up_in_the_table() {
             .count();
         assert_eq!(tables, 1, "{entry}");
     }
+}
+
+/// On the CPU interpreter, `hl_halved` over a texture of two levels at element 3, whose run starts
+/// at element 5: at step 1 it reads level 0, which it finds as it runs, and writes level 1. It reads
+/// the texels of element 3 (7 each, so it writes 28) and none of element 5 (100 each), and writes
+/// element 6 alone, on every profile the identity domains derive that reads storage images without a
+/// format.
+#[test]
+fn level_0_of_a_handle_s_texture_is_its_own_element() {
+    const TABLE: u64 = 0x3_0000_0000;
+    const FIRST: u32 = ELEMENT + 2;
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/handle_levels.ll"));
+    let word = (TextureWord::of(PixelFormat::R32Uint, TextureSwizzleChannels::DEFAULT))
+        .expect("a word")
+        .0;
+    let id = u64::from(ELEMENT) | u64::from(word) << 32;
+    let args = [id, 0].map(u64::to_le_bytes).concat();
+    let step = 1u32.to_le_bytes().to_vec();
+    let mut table = vec![0; 4 * (ELEMENT as usize + 1)];
+    table[4 * ELEMENT as usize..].copy_from_slice(&HandleLevels::of(FIRST, 2).0.to_le_bytes());
+    let mut run = 0;
+    for (stem, p) in identity_profiles() {
+        let (a, plan, module) = match compile_kept(&bc, "hl_halved", &p) {
+            Ok(made) => made,
+            Err(Error::Unsupported(_)) => continue,
+            Err(e) => panic!("{stem}: {e}"),
+        };
+        run += 1;
+        let linked = link(&[&a], &LinkInputs::standalone(), &p).unwrap_or_else(|e| panic!("{e}"));
+        let mut images = Vec::new();
+        for key in linked.table.bindings.keys() {
+            let ResourceKind::Heap(HandleClass::Image(_)) = key.kind else {
+                continue;
+            };
+            images.extend((0..=FIRST + 1).map(|element| {
+                let (side, held) = match element {
+                    ELEMENT => (16, 7),
+                    FIRST => (16, 100),
+                    _ => (8, 0),
+                };
+                let mut image = Image::new(*key, [side, side, 1], 1, 1, 1).at_element(element);
+                image.texels.fill([held; 4]);
+                image
+            }));
+        }
+        let before = images.clone();
+        let buffers = [(ARGS, &args), (OUT, &step), (TABLE, &table)];
+        let res = Resources {
+            buffers: buffers
+                .map(|(address, bytes)| Buffer {
+                    slot: None,
+                    address: Some(address),
+                    bytes: bytes.clone(),
+                })
+                .to_vec(),
+            push: push_with_levels(&plan, [(ARGS, args.len()), (OUT, step.len())], TABLE),
+            spec: BTreeMap::from(crate::pipeline::threadgroup_constants([THREADS, 1, 1])),
+        };
+        let (_, after) = run_with_images(&module, &Config::default(), res, images)
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let written: Vec<_> = (before.iter().zip(&after))
+            .filter(|(before, after)| before != after)
+            .map(|(_, after)| after)
+            .collect();
+        let [level_1] = written[..] else {
+            panic!("{stem}: {} elements written", written.len());
+        };
+        assert_eq!(level_1.element, FIRST + 1, "{stem}");
+        let texels = (0..level_1.texels.len()).map(|at| match at < THREADS as usize {
+            true => 28,
+            false => 0,
+        });
+        assert!(
+            level_1.texels.iter().map(|texel| texel[0]).eq(texels),
+            "{stem}"
+        );
+    }
+    assert!(run >= 3, "{run} profiles");
 }

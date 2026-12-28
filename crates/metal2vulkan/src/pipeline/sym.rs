@@ -660,7 +660,7 @@ pub enum PushField {
     TexelSwizzles,
     /// The device address (`u64`, a multiple of 4) of the textures' level table: 65,536 `u32`s,
     /// entry `i` the [`HandleLevels`](crate::metal::resource_word::HandleLevels) of the texture
-    /// whose resource ID holds index `i`: its level count and the first element of its levels' run
+    /// whose resource ID holds index `i`: its last level and the first element of its levels' run
     /// in set 1's storage array, or 0. Pushed to a function that reads or writes a storage texture
     /// through a handle at a level other than the constant 0, and to no other.
     HandleLevels,

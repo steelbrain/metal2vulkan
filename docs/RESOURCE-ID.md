@@ -78,7 +78,9 @@ run's first element (`PushField::TextureLevelBase`) beside the texture's level c
 index, and nil 0 with count 0. A function that reaches a storage texture by its ID at such a level
 has nothing pushed for it: it reads entry `i`, the ID's index, of a table of 65,536 `u32`s at the
 address the consumer pushes (`PushField::HandleLevels`), a `metal::resource_word::HandleLevels`: the
-run's first element in bits 0-23 and the level count in bits 24-31, or 0, one level at element `i`.
+run's first element in bits 0-23 and the last level in bits 24-31, or 0, one level. It takes level
+0 from element `i`, as its accesses at the constant level 0 and its atomics do, so that one
+descriptor holds each texel, and each later level from the run.
 No ID reaches a level element. Element `i` of each image array is the
 texture whose ID holds index `i`, and element `i` of each texel-buffer array the texture buffer
 whose ID holds it (a read texture buffer is a uniform texel buffer, a written one a storage texel
