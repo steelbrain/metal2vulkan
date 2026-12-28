@@ -394,6 +394,35 @@ pub fn check(device: Option<&str>, cases: &[Box<dyn Case>]) -> Result<bool, Stri
     Ok(compliant)
 }
 
+/// [`check`] in children of this command, which goes on behind a case that ends one and gives each
+/// case `limit` to answer in ([`crate::go_on`]). The count of each verdict is its last lines.
+pub fn check_going_on(
+    device: Option<&str>,
+    cases: &[Box<dyn Case>],
+    limit: std::time::Duration,
+) -> Result<bool, String> {
+    let program =
+        std::env::current_exe().map_err(|error| format!("this command's own path: {error}"))?;
+    let names: Vec<String> = cases.iter().map(|case| case.name().to_owned()).collect();
+    let child = |given: &[String]| {
+        let mut command = std::process::Command::new(&program);
+        command.arg("check");
+        command.args(device.iter().flat_map(|&device| ["--device", device]));
+        command.args(given);
+        command
+    };
+    let went = crate::go_on::go_on(&names, limit, child, |line| println!("{line}"))?;
+    print!("\n{}", went.render());
+    if let [next, ..] = &went.left[..] {
+        println!(
+            "\nThe case before {next} gave no answer in {} s, and the GPU may still be at its work. \
+             Once the GPU answers again, `--from {next}` goes on.",
+            limit.as_secs()
+        );
+    }
+    Ok(went.compliant)
+}
+
 /// There is no Metal to check off macOS.
 #[cfg(not(target_os = "macos"))]
 pub fn check(_device: Option<&str>, _cases: &[Box<dyn Case>]) -> Result<bool, String> {
