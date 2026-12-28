@@ -15,8 +15,10 @@
 //! indices, [`ELEMENTS`] in all, the initializer must hold a constant of the load's type there, or
 //! the load stays. The load becomes the `select` chain over each index, the last array's first:
 //! element `k` where the index is `k`, for each `k` below the last, and the last element for every
-//! other index. Metal leaves an index outside the array undefined; the last element keeps the load on
-//! one of the table's, as a handle array's index is clamped to its elements (`memory::handles`). The
+//! other index. Metal leaves an index outside the table undefined; the last element keeps the load on
+//! one of the table's, as a handle array's index is clamped to its elements (`memory::handles`). An
+//! index into numbers that nothing bounds may run on past its array into the members after it
+//! ([`run_of`]): the compiler writes a walk of a struct's bytes so. The chain then has those too. The
 //! sampler family reads a `select` of sampler addresses as a sampler of several candidates, sampled by a
 //! switch at its use. SCCP runs again over a body this pass changed, so a chain whose index it then
 //! finds constant folds to that element.
@@ -39,6 +41,7 @@ use std::collections::BTreeSet;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::LlvmIntrinsic;
+use crate::ir::bounds::Bounds;
 use crate::ir::gep::{self, Step};
 use crate::ir::{AddrSpace, Body, Callee, CastOp, Const, ConstExpr, ConstId, ConstTable, Constant};
 use crate::ir::{FastMath, FuncId, GlobalId, Inst, InstId, InstKind, IntPredicate, ModuleParts};
@@ -52,6 +55,12 @@ use super::rewrite::{expand, invariant, scoped, Becomes};
 /// The most elements of a table this pass reads a load of: a longer table's load stays, refused
 /// by the memory plan as before. Each element costs the load a compare and a `select`.
 pub(super) const ELEMENTS: u64 = 64;
+
+/// The most elements a load is read as where its last index runs on past its array ([`run_of`]).
+const WALKED: u64 = 4 * ELEMENTS;
+
+/// The most places such a load is looked up at.
+const PLACES: u64 = 16 * WALKED;
 
 /// The most `getelementptr`s, and the most constant expressions, one address is followed through.
 const STEPS: usize = 8;
@@ -109,10 +118,16 @@ fn readable(parts: &ModuleParts, g: GlobalId) -> Option<ConstId> {
 #[derive(Clone, Copy)]
 struct Index {
     value: Value,
-    /// The array's element type, its size, and how many it holds.
+    /// The array's element type, its size, and how many it holds: 0 for one that steps over a pointer
+    /// to an element, of which no type says.
     elem: TypeId,
     stride: u64,
     len: u64,
+    /// The `getelementptr` it is of.
+    of: InstId,
+    /// The bytes from the global's start, or from the element the index before it picks, to the
+    /// array.
+    from: i64,
 }
 
 /// Where in a constant global an address lies.
@@ -173,7 +188,7 @@ fn constant_place(
 /// every index is a constant but those into arrays. `None` for any other address.
 fn place(body: &Body, parts: &ModuleParts, layouts: &TypeLayouts, mut v: Value) -> Option<Place> {
     // The `getelementptr`s from `v` down to the constant they start at.
-    let mut steps: Vec<(TypeId, &[Value])> = Vec::new();
+    let mut steps: Vec<(InstId, TypeId, &[Value])> = Vec::new();
     let constant = loop {
         match v {
             Value::Const(c) => break c,
@@ -184,7 +199,7 @@ fn place(body: &Body, parts: &ModuleParts, layouts: &TypeLayouts, mut v: Value) 
                     indices,
                     ..
                 } if steps.len() < STEPS => {
-                    steps.push((*src_ty, indices));
+                    steps.push((i, *src_ty, indices));
                     v = *base;
                 }
                 _ => return None,
@@ -196,9 +211,9 @@ fn place(body: &Body, parts: &ModuleParts, layouts: &TypeLayouts, mut v: Value) 
     let mut p = Place {
         at,
         by: Vec::new(),
-        past: 0,
+        past: at,
     };
-    for &(src_ty, indices) in steps.iter().rev() {
+    for &(of, src_ty, indices) in steps.iter().rev() {
         for step in gep::steps((&parts.types, &parts.consts), layouts, src_ty, indices) {
             let by = match step? {
                 Step::Field(offset) => i64::try_from(offset).ok()?,
@@ -216,7 +231,9 @@ fn place(body: &Body, parts: &ModuleParts, layouts: &TypeLayouts, mut v: Value) 
                             value: index,
                             elem,
                             stride,
-                            len: over.count()?,
+                            len: over.count().unwrap_or(0),
+                            of,
+                            from: p.past,
                         });
                         p.past = 0;
                         0
@@ -244,8 +261,15 @@ fn held(
     let bits = |t: TypeId| word && matches!(types.get(t), Some(Type::Ptr { .. }));
     while at != 0 || (t != want && !bits(t)) {
         m.tick(1)?;
-        let Some((k, next, from)) = member(types, layouts, t, at) else {
-            return Ok(None);
+        let Some((k, next, from)) = member(types, layouts, t, at).or_else(|| {
+            let Type::Vector { elem, .. } = *types.get(t)? else {
+                return None;
+            };
+            let lane = at / layouts.store_size(elem).filter(|&size| size != 0)?;
+            let from = lane * layouts.store_size(elem)?;
+            Some((usize::try_from(lane).ok()?, elem, from))
+        }) else {
+            return byte((types, consts, layouts), (c, t), at, want, m);
         };
         c = match consts.get(c).map(|k| &k.value) {
             Some(Const::Aggregate(elems)) => match elems.get(k) {
@@ -272,6 +296,27 @@ fn held(
             ops: [c],
         }),
     };
+    consts.intern(Constant { ty: want, value }, m).map(Some)
+}
+
+/// The byte `at` of number `c` of type `t`, as a constant of `want`, where that is a byte.
+fn byte(
+    (types, consts, layouts): (&TypeTable, &mut ConstTable, &TypeLayouts),
+    (c, t): (ConstId, TypeId),
+    at: u64,
+    want: TypeId,
+    m: &mut Meter,
+) -> Result<Option<ConstId>, Error> {
+    let wide = layouts.store_size(t).filter(|&size| at < size && size <= 8);
+    let of = match consts.get(c).map(|k| &k.value) {
+        Some(Const::Int(v) | Const::Float(v)) => *v,
+        Some(Const::Null) if !matches!(types.get(t), Some(Type::Ptr { .. })) => 0,
+        _ => return Ok(None),
+    };
+    if wide.is_none() || !matches!(types.get(want), Some(Type::Int(8))) {
+        return Ok(None);
+    }
+    let value = Const::Int((of >> (8 * at)) & 0xFF);
     consts.intern(Constant { ty: want, value }, m).map(Some)
 }
 
@@ -302,10 +347,10 @@ pub(super) fn member(
     (at - from < layouts.alloc_size(ty)?).then_some((k, ty, from))
 }
 
-/// A table load's replacement: the indices it chooses by, each with the count of its elements, and the
+/// A table load's replacement: the indices it chooses by, each with its first element and their count, and the
 /// constants in the order the indices count, the last fastest.
 struct Chain {
-    by: Vec<(Value, u64)>,
+    by: Vec<(Value, i64, u64)>,
     elems: Vec<ConstId>,
 }
 
@@ -427,10 +472,6 @@ fn chain(
     ty: TypeId,
     m: &mut Meter,
 ) -> Result<Option<Chain>, Error> {
-    let count = (place.by.iter()).try_fold(1u64, |n, index| n.checked_mul(index.len));
-    let Some(count) = count.filter(|n| (1..=ELEMENTS).contains(n)) else {
-        return Ok(None);
-    };
     let params = parts.params(func).unwrap_or_default();
     let integer = |v: Value| {
         let ty = body.value_ty(&parts.consts, params, v)?;
@@ -439,30 +480,106 @@ fn chain(
     if !place.by.iter().all(|index| integer(index.value).is_some()) {
         return Ok(None);
     }
-    let mut elems = Vec::new();
-    m.reserve_exact(&mut elems, count as usize)?;
-    for n in 0..count {
-        let (mut left, mut at) = (n, place.at);
-        for index in place.by.iter().rev() {
-            let k = i64::try_from((left % index.len).saturating_mul(index.stride));
-            at = at.saturating_add(k.unwrap_or(i64::MAX));
-            left /= index.len;
-        }
-        let tables = (&parts.types, &mut parts.consts, layouts);
-        let elem = match u64::try_from(at) {
-            Ok(at) => held(tables, (init, value_ty), at, ty, m)?,
-            Err(_) => None,
-        };
-        let Some(elem) = elem else {
-            m.release(elems.capacity() * std::mem::size_of::<ConstId>());
-            return Ok(None);
-        };
-        elems.push(elem);
+    let last = place.by.split_last().map(|(last, _)| last);
+    let own = last.map_or(1, |last| last.len);
+    let rows = (place.by.iter().rev().skip(1))
+        .try_fold(1u64, |n, index| n.checked_mul(index.len).filter(|n| *n > 0));
+    let Some(rows) = rows.filter(|n| n.saturating_mul(own) <= ELEMENTS) else {
+        return Ok(None);
+    };
+    let Some((before, after)) = run_of(body, parts, layouts, value_ty, place) else {
+        return Ok(None);
+    };
+    let run = before.saturating_add(after);
+    if run == 0 || rows.saturating_mul(run) > PLACES {
+        return Ok(None);
     }
-    let by = (place.by.iter())
-        .map(|index| (index.value, index.len))
+    // The places of the last index that some row holds a value at, its array's own first.
+    let mut kept = (before, before + own);
+    let mut found: Vec<Option<ConstId>> = Vec::new();
+    let mut elems = Vec::new();
+    let r = (|| -> Result<bool, Error> {
+        m.reserve_exact(&mut found, (rows * run) as usize)?;
+        for n in 0..rows * run {
+            let (mut left, k) = (n / run, n % run);
+            let step = |k: u64, stride: u64| i64::try_from(k.saturating_mul(stride)).ok();
+            let stride = last.map_or(0, |last| last.stride);
+            let mut at = (step(k, stride).zip(step(before, stride)))
+                .and_then(|(to, back)| place.at.checked_sub(back)?.checked_add(to));
+            for index in place.by.iter().rev().skip(1) {
+                let by = step(left % index.len, index.stride);
+                at = at.zip(by).and_then(|(at, by)| at.checked_add(by));
+                left /= index.len;
+            }
+            let tables = (&parts.types, &mut parts.consts, layouts);
+            let elem = match at.and_then(|at| u64::try_from(at).ok()) {
+                Some(at) => held(tables, (init, value_ty), at, ty, m)?,
+                None => None,
+            };
+            match elem {
+                Some(_) => kept = (kept.0.min(k), kept.1.max(k + 1)),
+                None if (before..before + own).contains(&k) => return Ok(false),
+                // The bytes of a sampler, of padding or of another kind of number.
+                None => {}
+            }
+            found.push(elem);
+        }
+        let count = kept.1 - kept.0;
+        if count == 0 || rows * count > WALKED {
+            return Ok(false);
+        }
+        m.reserve_exact(&mut elems, (rows * count) as usize)?;
+        for row in found.chunks_exact(run as usize) {
+            // What no member is at reads as one that is.
+            let some = row.iter().rev().copied().flatten().next();
+            let kept = row.iter().skip(kept.0 as usize).take(count as usize);
+            elems.extend(kept.filter_map(|e| e.or(some)));
+        }
+        Ok(elems.len() as u64 == rows * count)
+    })();
+    m.release(found.capacity() * std::mem::size_of::<Option<ConstId>>());
+    if !matches!(r, Ok(true)) {
+        m.release(elems.capacity() * std::mem::size_of::<ConstId>());
+        return r.map(|_| None);
+    }
+    let mut by: Vec<_> = (place.by.iter())
+        .map(|index| (index.value, 0, index.len))
         .collect();
+    if let Some((_, first, len)) = by.last_mut() {
+        *first = kept.0 as i64 - before as i64;
+        *len = kept.1 - kept.0;
+    }
     Ok(Some(Chain { by, elems }))
+}
+
+/// The elements the last index of `place`, of a table of type `value_ty`, may pick: how many before the
+/// one at 0, and how many from it on. They are its array's; or, where nothing bounds an index into
+/// numbers, all there is room for in the table, or in the element the index before it picks. The
+/// compiler walks a struct's bytes, or its numbers of one type, as an index into its first array that
+/// runs on past that array's end.
+fn run_of(
+    body: &Body,
+    parts: &ModuleParts,
+    layouts: &TypeLayouts,
+    value_ty: TypeId,
+    place: &Place,
+) -> Option<(u64, u64)> {
+    let Some((last, others)) = place.by.split_last() else {
+        return Some((0, 1));
+    };
+    let mut bounds = Bounds::new(&parts.types, &parts.consts, body);
+    let stays = !numbers_only(&parts.types, last.elem)
+        || last.len > 0 && bounds.below(last.value, last.of, last.len);
+    if stays {
+        return Some((0, last.len));
+    }
+    let whole = match others.last() {
+        Some(other) => other.stride,
+        None => layouts.alloc_size(value_ty)?,
+    };
+    let from = u64::try_from(last.from).ok()?;
+    let after = whole.checked_sub(from)?.checked_div(last.stride)?;
+    Some((from / last.stride, after.max(last.len)))
 }
 
 /// `body` with each load of `found` (in instruction order) replaced, in its place, by its chain:
@@ -492,7 +609,7 @@ fn rebuild(
             };
             scoped(m, |m, held| {
                 let mut compares: Vec<Vec<InstId>> = Vec::new();
-                for &(index, len) in &c.by {
+                for &(index, first, len) in &c.by {
                     let params = parts.params(func).unwrap_or_default();
                     let ty = body
                         .value_ty(&parts.consts, params, index)
@@ -500,8 +617,13 @@ fn rebuild(
                     let index = renamed.value(index);
                     let mut of = Vec::new();
                     m.hold::<InstId>(held, len as usize)?;
-                    for k in 0..len - 1 {
-                        let value = Const::Int(k);
+                    let bits = parts
+                        .types
+                        .int_bits(ty)
+                        .map_or(64, |bits| bits.clamp(1, 64));
+                    for k in 0..len.saturating_sub(1) {
+                        let k = first.saturating_add_unsigned(k) as u64;
+                        let value = Const::Int(k & (u64::MAX >> (64 - bits)));
                         let at = parts.consts.intern(Constant { ty, value }, m)?;
                         let kind = InstKind::icmp(IntPredicate::Eq, index, Value::Const(at));
                         of.push(out.push_inst(Inst { ty: i1, kind }, m)?);

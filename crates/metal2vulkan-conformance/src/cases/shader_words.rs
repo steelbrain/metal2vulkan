@@ -18,12 +18,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 22] {
+pub fn all() -> [ShaderPrograms; 24] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 22] = [
+const CASES: [ShaderPrograms; 24] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -93,6 +93,18 @@ const CASES: [ShaderPrograms; 22] = [
     ShaderPrograms {
         name: "a-structure-with-a-pointer-walked-by-its-bytes",
         rows: walked_beside,
+        allowances: Vec::new,
+    },
+    // Row: none, core Metal
+    ShaderPrograms {
+        name: "sampler-tables-walked-by-their-numbers",
+        rows: || walked_sampler_tables("shader_programs/walked_sampler_tables"),
+        allowances: Vec::new,
+    },
+    // Row: none, core Metal
+    ShaderPrograms {
+        name: "sampler-tables-walked-by-their-numbers-without-optimization",
+        rows: || walked_sampler_tables("shader_programs/walked_sampler_tables_o0"),
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -211,6 +223,26 @@ fn walked_beside() -> Vec<Row> {
     vec![
         row("beside", &["beside"]),
         row("written again", &["written_again"]),
+    ]
+}
+
+/// Constant tables of numbers beside samplers: the numbers read past the array their pointer starts at,
+/// by the word and by the byte, and each table's samplers used.
+fn walked_sampler_tables(fixture: &'static str) -> Vec<Row> {
+    let row = |name, functions, places: &[u32], words: usize| {
+        let picture = Buffer::argument([Word::Texture(Image::Square)]);
+        let threads = places.len();
+        Row::new(name, fixture, functions, threads as u32).buffers([
+            answer(0, threads * words, U32),
+            given(1, places.iter().copied()),
+            picture.at(2, 0),
+        ])
+    };
+    // Each word and byte a member holds; the sampler is words 4 and 5 of eight.
+    let bytes: Vec<u32> = (0..12).chain(16..22).chain(24..26).collect();
+    vec![
+        row("words", &["words"], &[0, 2, 6, 1, 2, 6, 1, 0], 3),
+        row("bytes", &["bytes"], &bytes, 2),
     ]
 }
 

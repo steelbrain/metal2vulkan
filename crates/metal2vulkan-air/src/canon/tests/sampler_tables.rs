@@ -3,6 +3,8 @@
 //! buffer's index, as `{ [N x { ptr }] }` of sampler state addresses.
 
 use super::*;
+use crate::abi::{SamplerState, StaticSampler};
+use crate::ir::{ConstId, Sym};
 
 /// The element a table entry holds.
 #[derive(Clone, Copy)]
@@ -11,6 +13,24 @@ enum Element {
     State(usize),
     /// An undefined pointer.
     Undef,
+}
+
+/// The constant global `name` of type `value_ty`, initialized to `init`.
+fn constant_global(name: Sym, value_ty: TypeId, init: ConstId) -> Global {
+    Global {
+        name,
+        value_ty,
+        space: AddrSpace::Constant,
+        constant: true,
+        init: Some(init),
+        externally_initialized: false,
+        thread_local: false,
+        visibility: Default::default(),
+        unnamed_addr: Default::default(),
+        linkage: Linkage::Internal,
+        align: None,
+        section: None,
+    }
 }
 
 /// `kernel k(device i32 *out, device i64 *idx)`: `table[idx[0]]` of a constant table of
@@ -31,20 +51,7 @@ fn table_kernel(elements: &[Element]) -> Result<Entry, Error> {
         let Value::Const(w) = w else { unreachable!() };
         let init = m.constant(words, Const::Aggregate(Box::new([w, w])));
         let name = m.sym(&format!("state{k}"));
-        states.push(m.global(Global {
-            name,
-            value_ty: words,
-            space: AddrSpace::Constant,
-            constant: true,
-            init: Some(init),
-            externally_initialized: false,
-            thread_local: false,
-            visibility: Default::default(),
-            unnamed_addr: Default::default(),
-            linkage: Linkage::Internal,
-            align: None,
-            section: None,
-        }));
+        states.push(m.global(constant_global(name, words, init)));
     }
     let sampler = m.struct_ty(&[cptr]);
     let arr = m.array(sampler, elements.len() as u64);
@@ -65,20 +72,7 @@ fn table_kernel(elements: &[Element]) -> Result<Entry, Error> {
     let arr_c = m.constant(arr, Const::Aggregate(entries.into()));
     let init = m.constant(wrapper, Const::Aggregate(Box::new([arr_c])));
     let name = m.sym("table");
-    let table = m.global(Global {
-        name,
-        value_ty: wrapper,
-        space: AddrSpace::Constant,
-        constant: true,
-        init: Some(init),
-        externally_initialized: false,
-        thread_local: false,
-        visibility: Default::default(),
-        unnamed_addr: Default::default(),
-        linkage: Linkage::Internal,
-        align: None,
-        section: None,
-    });
+    let table = m.global(constant_global(name, wrapper, init));
     let table_addr = m.global_addr(table);
     let state1 = m.global_addr(states[1]);
     let (z64, z32) = (m.const_int(i64t, 0), m.const_int(i32t, 0));
@@ -159,4 +153,77 @@ fn a_table_load_is_read_only_where_every_element_is_known() {
     let long = body_text(&table_kernel(&long).unwrap());
     assert_eq!(count(&long, "getelementptr"), 1, "{long}");
     assert_eq!(count(&long, " = select "), 0, "{long}");
+}
+
+/// `kernel k(device i32 *out, device i64 *idx)`: word `idx[0]`, or its low `mask` bits, of the array
+/// that starts a constant table `{ [2 x i32], i32, ptr, i32 }` of 1 to 3, a sampler state's address and
+/// 4, stored to `out`.
+fn words_kernel(mask: Option<u64>) -> String {
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let i32t = m.int(32);
+    let i64t = m.int(64);
+    let dev = m.ptr(AddrSpace::Device);
+    let cptr = m.ptr(AddrSpace::Constant);
+    let state = m.array(i64t, 2);
+    let words = m.array(i32t, 2);
+    let table = m.struct_ty(&[words, i32t, cptr, i32t]);
+    let constant = |v: Value| match v {
+        Value::Const(c) => c,
+        _ => unreachable!(),
+    };
+    let words_of_state = [34_901_797_601_020_489, 0];
+    let bits = words_of_state.map(|w| constant(m.const_int(i64t, w)));
+    let init = m.constant(state, Const::Aggregate(Box::new(bits)));
+    let name = m.sym("state");
+    let at_state = m.global(constant_global(name, state, init));
+    let sampler = constant(m.global_addr(at_state));
+    let [a, b, c, d] = [1, 2, 3, 4].map(|k| constant(m.const_int(i32t, k)));
+    let first = m.constant(words, Const::Aggregate(Box::new([a, b])));
+    let init = m.constant(table, Const::Aggregate(Box::new([first, c, sampler, d])));
+    let name = m.sym("table");
+    let at = m.global(constant_global(name, table, init));
+    let base = m.global_addr(at);
+    let (z64, z32) = (m.const_int(i64t, 0), m.const_int(i32t, 0));
+    let mask = mask.map(|k| m.const_int(i64t, k));
+    let fty = m.fn_ty(void, &[dev, dev]);
+    let mut f = m.define("k", fty);
+    let mut i = load(&mut f, i64t, arg(1));
+    if let Some(mask) = mask {
+        i = f.bin(BinOp::And, i, mask);
+    }
+    let indices = Box::new([z64, z32, i]);
+    let at = f.push(
+        cptr,
+        InstKind::Gep {
+            src_ty: table,
+            base,
+            indices,
+            inbounds: true,
+        },
+    );
+    let word = load(&mut f, i32t, at);
+    store(&mut f, word, arg(0));
+    f.ret(None);
+    let k = f.finish();
+    let module = m.finish().unwrap();
+    let mut abi = abi(vec![kernel(k, vec![buffer(0, 0), buffer(1, 1)])], vec![]);
+    abi.static_samplers.push(StaticSampler {
+        global: at_state,
+        state: SamplerState::from_words(words_of_state).expect("a sampler's state"),
+    });
+    body_text(&specialize(module, &abi, &request(&[]), &mut meter()).unwrap())
+}
+
+/// An index into a table's first words that nothing bounds may run on past them, as the compiler
+/// writes a walk of a struct's words: the chain has the word after them, and the one after the
+/// sampler for every other index. One that stays in the array picks among its two.
+#[test]
+fn an_index_past_a_tables_array_picks_the_member_there() {
+    let text = words_kernel(None);
+    assert_eq!(count(&text, " = select "), 3, "{text}");
+    assert_eq!(count(&text, "i32 3, i32 4"), 1, "{text}");
+    assert_eq!(count(&text, "getelementptr"), 0, "{text}");
+    let text = words_kernel(Some(1));
+    assert_eq!(count(&text, " = select "), 1, "{text}");
 }
