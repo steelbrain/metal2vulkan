@@ -238,6 +238,10 @@ struct Record {
     /// Each recorded device's image barriers to or from the attachment feedback layout
     /// ([`feedback_moves`]).
     feedback_moves: HashMap<vk::Device, u64>,
+    /// The images each command buffer moved to that layout since its begin and not away again.
+    in_feedback: HashMap<vk::CommandBuffer, HashSet<vk::Image>>,
+    /// How many each recorded device's submitted command buffers left there ([`left_in_feedback`]).
+    left_in_feedback: HashMap<vk::Device, usize>,
     /// Each recorded device's driver commands.
     drivers: HashMap<vk::Device, Driver>,
     /// Each recorded device's `vkFlushMappedMemoryRanges` and `vkInvalidateMappedMemoryRanges`
@@ -567,6 +571,13 @@ pub(crate) fn forget() {
     record().named.clear();
 }
 
+/// How many images `device`'s command buffers submitted so far moved to the attachment feedback
+/// layout and left there at their ends, each command buffer's counted: an image at home there is
+/// such a one as it is made.
+pub(crate) fn left_in_feedback(device: vk::Device) -> usize {
+    (record().left_in_feedback.get(&device).copied()).unwrap_or_default()
+}
+
 /// `device`'s `vkFlushMappedMemoryRanges` and `vkInvalidateMappedMemoryRanges` calls since it was
 /// made, and the bytes of the ranges they named: the flushes, their bytes, the invalidates, their
 /// bytes. A range whose end is unknown (`VK_WHOLE_SIZE` past a mapping of `VK_WHOLE_SIZE`) counts
@@ -646,6 +657,8 @@ fn step(command_buffer: vk::CommandBuffer, steps: impl IntoIterator<Item = (vk::
 /// Takes `command_buffer`'s steps, of `device`, as its queue runs it: after every command buffer
 /// submitted before it.
 fn take(record: &mut Record, device: vk::Device, command_buffer: vk::CommandBuffer) {
+    let left = (record.in_feedback.remove(&command_buffer)).map_or(0, |held| held.len());
+    *record.left_in_feedback.entry(device).or_default() += left;
     let steps = record.steps.remove(&command_buffer).unwrap_or_default();
     let moves = record.moves.entry(device).or_default();
     for (image, step) in steps {
@@ -1107,6 +1120,7 @@ unsafe extern "system" fn begin_command_buffer(
     record.steps.remove(&command_buffer);
     record.order.remove(&command_buffer);
     record.transfers.remove(&command_buffer);
+    record.in_feedback.remove(&command_buffer);
     // SAFETY: the caller's begin info.
     let own = unsafe { (*info).flags }.contains(vk::CommandBufferUsageFlags::SIMULTANEOUS_USE);
     match own {
@@ -1334,6 +1348,13 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
         }
         *record.home_moves.entry(device).or_default() += crate::counters::home_moves(barriers);
         *record.feedback_moves.entry(device).or_default() += feedback;
+        let held = record.in_feedback.entry(command_buffer).or_default();
+        for b in barriers.iter().filter(|b| b.old_layout != b.new_layout) {
+            match b.new_layout == looped {
+                true => held.insert(b.image),
+                false => held.remove(&b.image),
+            };
+        }
     }
     let other =
         |family: u32| [vk::QUEUE_FAMILY_EXTERNAL, vk::QUEUE_FAMILY_FOREIGN_EXT].contains(&family);

@@ -117,12 +117,7 @@ mod on_device {
                 || depth_range(&encoder.viewports[0], encoder.raster.clip.clamps()),
                 || [0.0; 4],
             ),
-            (
-                &encoder.moved,
-                &encoder.shadow_slots,
-                &encoder.in_place,
-                &encoder.pass,
-            ),
+            (&encoder.pass, Some(&encoder.elsewhere())),
             state,
         );
         assert_eq!(encoder.push, full);

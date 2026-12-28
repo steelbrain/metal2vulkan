@@ -344,11 +344,44 @@ impl Building {
     pub(crate) fn leave_open(&mut self, open: OpenPass) {
         debug_assert!(self.open_pass.is_none(), "one rendering at a time");
         self.open_pass = Some(open);
+        self.unsettled = true;
+    }
+
+    /// Ends the rendering an encoder's end left open, if one is, and takes home the images passes
+    /// left in the feedback layout (`crate::loops`), but within a render encoder, whose own that
+    /// is.
+    #[inline]
+    pub(crate) fn settle_pass(&mut self) {
+        debug_assert!(
+            self.unsettled || self.open_pass.is_none() && !self.loops_held().wait(),
+            "a pass a command does not know to settle"
+        );
+        if self.unsettled {
+            self.settle();
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn settle(&mut self) {
+        self.unsettled = false;
+        self.end_open_pass();
+        if self.loops().wait() {
+            self.loops_home();
+        }
+    }
+
+    /// The render encoder's pass ends, as [`Loops::pass_ended`](crate::loops::Loops::pass_ended)
+    /// says: the next command that is none takes home what stays.
+    pub(crate) fn loops_ended(&mut self, drew: bool) -> Vec<vk::ImageMemoryBarrier2<'static>> {
+        let gone = self.loops().pass_ended(drew);
+        self.unsettled |= !self.loops_held().is_empty();
+        gone
     }
 
     /// Ends the rendering an encoder's end left open, if one is.
     #[inline]
-    pub(crate) fn settle_pass(&mut self) {
+    pub(crate) fn end_open_pass(&mut self) {
         if let Some(open) = self.open_pass.take() {
             self.end_pass(open);
         }

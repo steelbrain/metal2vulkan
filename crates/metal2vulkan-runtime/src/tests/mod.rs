@@ -184,6 +184,7 @@ mod lock_spread;
 #[cfg(m2v_gpu)]
 mod locks;
 mod loop_regions;
+mod loops;
 mod lost_progress;
 mod lost_writes;
 mod lowered;

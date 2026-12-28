@@ -759,7 +759,8 @@ contract (below) where the surface is made, and each check matches where the sta
   `early_passes_vertex_address`, `early_passes_execution` and
   `early_passes_remembered` the passes that waited with every stage from their start, by cause
   (`Metrics::early_passes_vertex_texture`), its `passes_apart` those that began with no barrier
-  beside passes they share nothing with (`Metrics::passes_apart`), its
+  beside passes they share nothing with (`Metrics::passes_apart`), its `feedback_layouts_found`
+  the images a pass read as its own attachments and found in the feedback layout, its
   `renderings_before_first_draw` those ended before the encoder's first draw, and its
   `renderings_not_begun` the render encoders that began none (no draw, no clear, no resolve and no
   visibility result query).

@@ -9671,7 +9671,8 @@ cache is answered compile-required on both.
   rendered and sampled. Through the feedback loop, at the pass's first such draw the rendering
   ends, one barrier moves the whole image to the feedback layout (the attachment's level and layer
   from the layout the pass renders it in, the rest from home), and the rendering begins again
-  with the attachment in that layout; the pass's second barrier moves the whole image home. Until then every draw of the
+  with the attachment in that layout; the pass's second barrier moves the whole image home, but
+  where the image may stay for the next pass, below. Until then every draw of the
   pass reads the image's textures through their second elements (Set 1), a texture that reaches
   no rendered level among them. Vulkan asks a draw that reads an attachment in the feedback layout
   other than as an attachment to enable the loop for the colour aspect. Every render pipeline
@@ -9689,6 +9690,17 @@ cache is answered compile-required on both.
   sets nothing (`Metrics::unslotted_attachment_reads`, below). Each draw that reads an attachment
   through the loop, through a texture or by a fetch (below), counts in
   `Metrics::attachment_loop_reads`, its barriers in `Metrics::barriers`.
+- An image a pass read through the feedback loop stays in the feedback layout at the pass's end,
+  where nothing but the image reaches its memory (no heap placement, no texture over a buffer, no
+  surface's plane, no import or export) and the pass rendered it as a colour attachment of its own.
+  A later pass of the command buffer renders it there, and moves nothing where a draw reads it
+  through the loop again (`Metrics::feedback_layouts_found`); one that samples it through its
+  functions' slots reads its second element. It goes home at the end of the first pass that drew
+  into it and read none of it through the loop, before a draw that may reach a texture past its
+  slots or writes it, before a pass that resolves, before the first command of any other encoder, and
+  always at its `VkCommandBuffer`'s end, so another command buffer finds it at home. A
+  command buffer leaves 16 images there at a time, and one more goes home at its pass's end: a safety
+  limit on what each draw compares, not a measured crossover.
 - Beside what the pass renders, on a device without the feedback loop: a draw samples the image
   itself, with nothing copied, through a texture that reaches the attachment's level and layers and
   others of its image too, as each pass of a blur samples the whole of a pyramid one level of which
@@ -10752,8 +10764,9 @@ cache is answered compile-required on both.
   general form to replay against. Not run: no tile-based GPU is in the lab, and Turnip's source was
   not read, so whether it lists the extension, and how it renders an attachment at home in the
   general layout, are unknown. On every device, a pass that reads it through a texture moves the
-  whole image to the feedback layout at its first reading draw and home at its end, also
-  where the next pass over it reads it so again. Their cost, measured in the harness (release;
+  whole image to the feedback layout at its first reading draw, where no earlier pass left it there.
+  A pass that draws into it and reads none of it draws in that layout once, without the image's
+  compression on RADV, before it goes home. The moves' cost, measured in the harness (release;
   Mesa 26.2.6, NVIDIA 620.70.06): a pass that clears a `BGRA8Unorm` target of shader-read and
   render-target usage and draws over it once, the fragment function reading its own pixel of the
   target, against the same pass reading another texture of the same size; GPU time a pass, the

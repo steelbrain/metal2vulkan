@@ -3256,6 +3256,7 @@ macro-member	metal2vulkan-runtime::Metrics::extended_view_dispatches	extended_vi
 macro-member	metal2vulkan-runtime::Metrics::external_acquires	external_acquires: u64 = ExternalAcquires,
 macro-member	metal2vulkan-runtime::Metrics::external_releases	external_releases: u64 = ExternalReleases,
 macro-member	metal2vulkan-runtime::Metrics::failed_finishes	failed_finishes: u64 = FailedFinishes,
+macro-member	metal2vulkan-runtime::Metrics::feedback_layouts_found	feedback_layouts_found: u64 = FeedbackLayoutsFound,
 macro-member	metal2vulkan-runtime::Metrics::finished_pipeline_nanos	finished_pipeline_nanos: u64 = FinishedPipelineNanos,
 macro-member	metal2vulkan-runtime::Metrics::finished_pipelines	finished_pipelines: u64 = FinishedPipelines,
 macro-member	metal2vulkan-runtime::Metrics::first_use_line_wait_max_nanos	first_use_line_wait_max_nanos: u64 = FirstUseLineWaitMaxNanos,

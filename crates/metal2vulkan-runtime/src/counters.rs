@@ -3817,6 +3817,10 @@ counted! {
     /// counts in [`rendering_interrupts`](Self::rendering_interrupts). No Metal counterpart: Metal
     /// orders two passes by the resources they share.
     passes_apart: u64 = PassesApart,
+    /// Images a pass read as its own attachments that it found in the attachment feedback layout,
+    /// where an earlier pass of the command buffer that read them left them: each is a move there,
+    /// and one home before it, that was not made. No Metal counterpart: Metal has no layouts.
+    feedback_layouts_found: u64 = FeedbackLayoutsFound,
     /// Mesh draws recorded of a state without an object function: each one task workgroup of the
     /// state's launcher, which emits the mesh grid (`drawMeshThreadgroups:`, `drawMeshThreads:` and
     /// `drawMeshThreadgroupsWithIndirectBuffer:`). A draw of an empty grid records nothing and is

@@ -463,11 +463,12 @@ mod on_device {
                 ("home_moves", 6 * moves),
             ],
             // The second pass goes on in the first's rendering. Through the loop its first draw ends
-            // that one once, to move the target to the feedback layout.
+            // that one once, to move the target to the feedback layout, where it stays until the
+            // command buffer's end barrier.
             4 => {
                 let (barriers, home) = match (form.looped, form.moves) {
-                    (true, true) => (6, 1),
-                    (true, false) => (5, 0),
+                    (true, true) => (5, 1),
+                    (true, false) => (4, 0),
                     (false, true) => (6, 2),
                     (false, false) => (4, 0),
                 };

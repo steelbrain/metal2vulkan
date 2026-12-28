@@ -11,7 +11,7 @@
 //! image layouts moves each pass's attachments and so counts none; there the values alone are held.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::render_encoder::INLINE_BARRIERS;
     use crate::tests::command::on_device::{each_device, private_heap, ran};
     use crate::tests::draw::on_device::{
@@ -37,29 +37,29 @@ mod on_device {
     /// The first texture index the tests grant, and how many.
     const FIRST: u32 = 4096;
     const COUNT: u32 = 64;
-    const BLUE8: [u8; 4] = [0, 0, 255, 255];
-    const TRIANGLE: PrimitiveType = PrimitiveType::Triangle;
+    pub(crate) const BLUE8: [u8; 4] = [0, 0, 255, 255];
+    pub(crate) const TRIANGLE: PrimitiveType = PrimitiveType::Triangle;
     /// A box over the whole of clip space, its depth 0, as `at_mesh` takes it.
     const WHOLE_BOX: [f32; 8] = [-1.0, -1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
 
     /// What the cases of one device draw with.
-    struct Kit<'a> {
-        name: &'a str,
-        device: &'a Device,
-        queue: CommandQueue,
+    pub(crate) struct Kit<'a> {
+        pub(crate) name: &'a str,
+        pub(crate) device: &'a Device,
+        pub(crate) queue: CommandQueue,
         /// One colour over a rectangle.
-        solid: RenderPipelineState,
+        pub(crate) solid: RenderPipelineState,
         /// Texture 0's first texel, plus the vertices' colour.
-        sampling: RenderPipelineState,
+        pub(crate) sampling: RenderPipelineState,
         /// Two triangles over the whole target, and a colour of nothing for each vertex.
-        corners: Buffer,
-        nothing: Buffer,
-        buffers: RefCell<Buffers>,
+        pub(crate) corners: Buffer,
+        pub(crate) nothing: Buffer,
+        pub(crate) buffers: RefCell<Buffers>,
         next: RefCell<u32>,
     }
 
     impl<'a> Kit<'a> {
-        fn new(name: &'a str, device: &'a Device) -> Kit<'a> {
+        pub(crate) fn new(name: &'a str, device: &'a Device) -> Kit<'a> {
             done(
                 name,
                 device.grant_indices(IndexClass::Texture, FIRST, COUNT),
@@ -84,7 +84,7 @@ mod on_device {
         }
 
         /// The next index granted.
-        fn index(&self) -> Option<u32> {
+        pub(crate) fn index(&self) -> Option<u32> {
             let mut next = self.next.borrow_mut();
             *next += 1;
             assert!(*next <= FIRST + COUNT, "more textures than indices");
@@ -92,38 +92,38 @@ mod on_device {
         }
 
         /// A target of `side` texels a side that shaders read, its texels blue.
-        fn target(&self, side: u32) -> Texture {
+        pub(crate) fn target(&self, side: u32) -> Texture {
             let texture = target(self.device, side, self.index());
             self.blue(&texture);
             texture
         }
 
         /// Clears `texture` to blue in a command buffer of its own.
-        fn blue(&self, texture: &Texture) {
+        pub(crate) fn blue(&self, texture: &Texture) {
             let cb = self.queue.command_buffer().expect("a command buffer");
             self.clear(&cb, texture);
             ran(self.name, &cb);
         }
 
         /// A pass that clears `texture` to blue and draws nothing.
-        fn clear(&self, cb: &CommandBuffer, texture: &Texture) {
+        pub(crate) fn clear(&self, cb: &CommandBuffer, texture: &Texture) {
             let pass = blue(std::slice::from_ref(texture));
             done(self.name, cb.render_command_encoder(&pass)).end_encoding();
         }
 
         /// The encoder of a pass that clears `texture` to blue.
-        fn open(&self, cb: &CommandBuffer, texture: &Texture) -> RenderCommandEncoder {
+        pub(crate) fn open(&self, cb: &CommandBuffer, texture: &Texture) -> RenderCommandEncoder {
             let pass = blue(std::slice::from_ref(texture));
             done(self.name, cb.render_command_encoder(&pass))
         }
 
         /// The long pass over `texture`, which leaves it green.
-        fn long(&self, cb: &CommandBuffer, texture: &Texture) {
+        pub(crate) fn long(&self, cb: &CommandBuffer, texture: &Texture) {
             long(self.name, cb, texture, &self.solid, None);
         }
 
         /// Draws `color` over the whole of a pass.
-        fn fill(&self, encoder: &mut RenderCommandEncoder, color: [f32; 4]) {
+        pub(crate) fn fill(&self, encoder: &mut RenderCommandEncoder, color: [f32; 4]) {
             done(self.name, encoder.set_render_pipeline_state(&self.solid));
             done(self.name, encoder.set_vertex_bytes(&floats(&WHOLE), 0));
             done(self.name, encoder.set_fragment_bytes(&floats(&color), 0));
@@ -131,14 +131,19 @@ mod on_device {
         }
 
         /// A pass that draws green over the whole of `texture`.
-        fn filled(&self, cb: &CommandBuffer, texture: &Texture) {
+        pub(crate) fn filled(&self, cb: &CommandBuffer, texture: &Texture) {
             let mut encoder = self.open(cb, texture);
             self.fill(&mut encoder, GREEN);
             encoder.end_encoding();
         }
 
         /// Draws the first texel of `from` over the whole of a pass, `times` times.
-        fn sample(&self, encoder: &mut RenderCommandEncoder, from: &Texture, times: u32) {
+        pub(crate) fn sample(
+            &self,
+            encoder: &mut RenderCommandEncoder,
+            from: &Texture,
+            times: u32,
+        ) {
             let name = self.name;
             done(name, encoder.set_render_pipeline_state(&self.sampling));
             done(name, encoder.set_vertex_buffer(Some(&self.corners), 0, 0));
@@ -148,7 +153,7 @@ mod on_device {
         }
 
         /// A pass that draws the first texel of `from` over the whole of `to`, `times` times.
-        fn sampled(&self, cb: &CommandBuffer, from: &Texture, to: &Texture, times: u32) {
+        pub(crate) fn sampled(&self, cb: &CommandBuffer, from: &Texture, to: &Texture, times: u32) {
             let mut encoder = self.open(cb, to);
             self.sample(&mut encoder, from, times);
             encoder.end_encoding();
@@ -158,7 +163,7 @@ mod on_device {
         /// it began with no barrier, and `ended` renderings ended for a draw of theirs; on another
         /// none began so. `read` holds textures and the colour of their last texel after it.
         #[track_caller]
-        fn case(
+        pub(crate) fn case(
             &self,
             what: &str,
             [apart, ended]: [u64; 2],

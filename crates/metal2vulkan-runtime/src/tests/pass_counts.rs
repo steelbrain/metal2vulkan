@@ -261,8 +261,9 @@ mod on_device {
                  whose first draw reads its loaded target records {drawn:?} barriers (start, \
                  home, other), one without draws {empty:?}"
             );
+            // Through the loop the image goes home in the command buffer's end barrier.
             let want = match looped {
-                true => [0, 1, 1],
+                true => [0, 0, 1],
                 false => [0, u64::from(!unified), 2],
             };
             assert_eq!(drawn, want, "{name}: the reading pass's barriers");

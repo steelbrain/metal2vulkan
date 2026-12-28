@@ -67,6 +67,7 @@ mod joined;
 mod kept;
 mod kernel_map;
 mod last_used;
+mod loops;
 mod made;
 mod memory;
 mod mesh_draw;
