@@ -28,6 +28,9 @@ use crate::spirv::ir::{Constant, Function, Inst, TypedModule};
 /// No variable the pass reads: the sentinel of [`Own`].
 const NONE: u32 = u32::MAX;
 
+/// How many words of a row one work unit reads.
+const ROW: usize = 16;
+
 /// The place of each variable of a function among those the pass reads, by the variable's value. One
 /// table serves a module's functions in turn: every operand of every instruction is looked up.
 struct Own(Vec<u32>);
@@ -134,7 +137,7 @@ fn unset(
         edges += block(i)?.term.targets().count();
     }
     let tables = (n.saturating_mul(width)).saturating_mul(2 * 8);
-    let lists = (n.saturating_mul(24 + 8)).saturating_add(edges.saturating_mul(8));
+    let lists = (n.saturating_mul(24 + 8 + 1)).saturating_add(edges.saturating_mul(8));
     meter.hold::<u8>(held, tables.saturating_add(lists))?;
 
     // Each block's predecessors, and the variables it stores.
@@ -174,13 +177,20 @@ fn unset(
     }
 
     // The variables stored on every path into each block: every one until a path shows otherwise.
+    // A block is looked at again only where one before it has changed.
     let mut into = Rows::new(n, width, u64::MAX);
     into.row_mut(0).fill(0);
     let mut meet = vec![0u64; width];
+    let mut stale = vec![true; n];
     loop {
         let mut changed = false;
         for (i, before) in before.iter().enumerate().skip(1) {
-            tick(meter, (1 + before.len()).saturating_mul(width))?;
+            tick(meter, 1)?;
+            let Some(look) = stale.get_mut(i).filter(|stale| **stale) else {
+                continue;
+            };
+            *look = false;
+            tick(meter, (1 + before.len()).saturating_mul(width / ROW + 1))?;
             meet.copy_from_slice(into.row(i));
             for &p in before {
                 let on_leaving = into.row(p).iter().zip(stored.row(p));
@@ -191,6 +201,11 @@ fn unset(
             if meet != into.row(i) {
                 into.row_mut(i).copy_from_slice(&meet);
                 changed = true;
+                for t in block(i)?.term.targets() {
+                    if let Some(stale) = places.get(&t).and_then(|&t| stale.get_mut(t)) {
+                        *stale = true;
+                    }
+                }
             }
         }
         if !changed {

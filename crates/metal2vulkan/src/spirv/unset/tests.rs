@@ -171,3 +171,48 @@ fn a_variable_a_path_reads_before_it_stored_it_starts_at_zero() {
         assert_eq!(starts_at_zero(way), wanted, "{way:?}");
     }
 }
+
+/// The search counts what it reads of its table of blocks and variables, 16 words a unit, and looks
+/// at a block again only where one before it changed: 2,048 variables, each stored in one arm of an
+/// `if` before its load, cost less than 100 units a variable.
+#[test]
+fn many_variables_and_blocks_are_little_work() {
+    const VARS: u32 = 2048;
+    let mut b = ModuleBuilder::new();
+    let void = b.ty(Type::Void).expect("void");
+    let mut f = b.function(void).expect("function");
+    let body = |f: &mut FunctionBuilder<'_>| -> BResult<()> {
+        let u32_ = f.module().ty(Type::Int {
+            width: 32,
+            signed: false,
+        })?;
+        let zero = f.u32_const(0)?;
+        let of = f.local_var(u32_, Some(zero))?;
+        let of = f.var_ptr(of)?;
+        let access = MemAccess::default();
+        for k in 0..VARS {
+            let v = f.local_var(u32_, None)?;
+            let v = f.var_ptr(v)?;
+            let (t, k) = (f.load(of, access)?, c32(f, k));
+            let first = f.binary(BinOp::IEqual, t, k)?;
+            let store = Box::new(move |f: &mut FunctionBuilder<'_>, _: &mut ()| {
+                f.store(v, t, access)?;
+                Ok(ArmEnd::FallThrough(Vec::new()))
+            });
+            f.if_(&mut (), first, store, None)?;
+            let read = f.load(v, access)?;
+            f.store(of, read, access)?;
+        }
+        f.ret(None)
+    };
+    body(&mut f).expect("body");
+    let main = f.finish().expect("finish");
+    let size = ExecMode::LocalSize { x: 1, y: 1, z: 1 };
+    b.entry(ExecModel::GLCompute, main, vec![size])
+        .expect("entry");
+    let mut m = b.finalize().expect("finalize");
+    let mut meter = Meter::new(&Budget::default());
+    assert_eq!(start_at_zero(&mut m, &mut meter), Ok(VARS));
+    let units = meter.work();
+    assert!(units < u64::from(VARS) * 100, "{units} units");
+}
