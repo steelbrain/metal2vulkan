@@ -25,17 +25,43 @@ use crate::error::{invariant, Error};
 use crate::spirv::ids::{BlockId, Value, VarId};
 use crate::spirv::ir::{Constant, Function, Inst, TypedModule};
 
-/// The bytes one entry of a `BTreeMap<Value, usize>` is charged.
-const MAP_ENTRY: usize = 32;
+/// No variable the pass reads: the sentinel of [`Own`].
+const NONE: u32 = u32::MAX;
+
+/// The place of each variable of a function among those the pass reads, by the variable's value. One
+/// table serves a module's functions in turn: every operand of every instruction is looked up.
+struct Own(Vec<u32>);
+
+impl Own {
+    fn get(&self, v: Value) -> Option<usize> {
+        (self.0.get(v.index()).copied())
+            .filter(|&k| k != NONE)
+            .and_then(|k| usize::try_from(k).ok())
+    }
+
+    fn set(&mut self, v: Value, k: u32) {
+        if let Some(held) = self.0.get_mut(v.index()) {
+            *held = k;
+        }
+    }
+}
 
 /// Give each variable that needs one an initializer of 0. Returns how many it gave one.
 pub fn start_at_zero(m: &mut TypedModule, meter: &mut Meter) -> Result<u32, Error> {
     let mut given = 0u32;
+    let mut table = 0usize;
+    meter.hold::<u32>(&mut table, m.values.len())?;
+    let mut own = Own(vec![NONE; m.values.len()]);
     for f in 0..m.functions.len() {
         let mut held = 0usize;
         let func = (m.functions.get(f)).ok_or_else(|| invariant("function"))?;
-        let unset = unset(m, func, meter, &mut held);
+        let unset = unset(m, func, &mut own, meter, &mut held);
         meter.release(held);
+        for var in &func.vars {
+            if let Some(var) = m.vars.get(var.index()) {
+                own.set(var.value, NONE);
+            }
+        }
         for var in unset? {
             let ty = m.vars.get(var.index()).map(|v| v.pointee);
             let ty = ty.ok_or_else(|| invariant("a function's variable"))?;
@@ -46,6 +72,7 @@ pub fn start_at_zero(m: &mut TypedModule, meter: &mut Meter) -> Result<u32, Erro
             given = given.saturating_add(1);
         }
     }
+    meter.release(table);
     Ok(given)
 }
 
@@ -78,16 +105,17 @@ impl Rows {
 fn unset(
     m: &TypedModule,
     func: &Function,
+    own: &mut Own,
     meter: &mut Meter,
     held: &mut usize,
 ) -> Result<Vec<VarId>, Error> {
-    let mut own: BTreeMap<Value, usize> = BTreeMap::new();
     let mut vars = Vec::new();
-    meter.hold::<u8>(held, func.vars.len().saturating_mul(MAP_ENTRY + 5))?;
+    meter.hold::<u8>(held, func.vars.len().saturating_mul(5))?;
     for id in &func.vars {
         let var = (m.vars.get(id.index())).ok_or_else(|| invariant("a function's variable"))?;
         if var.init.is_none() && m.types.facts(var.pointee)?.whole_data() {
-            own.insert(var.value, vars.len());
+            let k = u32::try_from(vars.len()).map_err(|_| invariant("a function's variables"))?;
+            own.set(var.value, k);
             vars.push(*id);
         }
     }
@@ -123,7 +151,7 @@ fn unset(
             }
         }
         let mut elsewhere = |v: Value| {
-            if let Some(w) = own.get(&v).and_then(|&k| whole.get_mut(k)) {
+            if let Some(w) = own.get(v).and_then(|k| whole.get_mut(k)) {
                 *w = false;
             }
         };
@@ -136,7 +164,7 @@ fn unset(
                 Inst::Load { .. } => {}
                 Inst::Store { ptr, value, .. } => {
                     elsewhere(*value);
-                    if let Some(&k) = own.get(ptr) {
+                    if let Some(k) = own.get(*ptr) {
                         set(stored.row_mut(i), k);
                     }
                 }
@@ -178,7 +206,7 @@ fn unset(
         for node in &b.insts {
             match &node.inst {
                 Inst::Load { ptr, .. } => {
-                    if let Some(&k) = own.get(ptr) {
+                    if let Some(k) = own.get(*ptr) {
                         let held = meet
                             .get(k / 64)
                             .is_some_and(|bits| bits >> (k % 64) & 1 == 1);
@@ -188,7 +216,7 @@ fn unset(
                     }
                 }
                 Inst::Store { ptr, .. } => {
-                    if let Some(&k) = own.get(ptr) {
+                    if let Some(k) = own.get(*ptr) {
                         set(&mut meet, k);
                     }
                 }
