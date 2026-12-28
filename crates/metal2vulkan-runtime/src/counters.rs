@@ -4167,8 +4167,8 @@ pub struct IdleFrees {
     /// allocation of its class tries device-local memory again.
     pub spilled: u64,
     /// A long allocation, made for a take longer than 16 MiB, freed whatever its age, once the
-    /// work committed before it went idle retired, while its class's idle long allocations held
-    /// more than 256 MiB: the oldest of them, never the newest.
+    /// work committed before it went idle retired, while its class's idle long allocations that
+    /// served one take each held more than 256 MiB: the oldest of them, never the newest.
     pub over_bound: u64,
 }
 

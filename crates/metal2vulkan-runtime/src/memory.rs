@@ -128,9 +128,11 @@ pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
 /// The long bound: the bytes a class's idle long allocations, each made for a take longer than
 /// [`ALLOCATION_LEN`], hold at most while the device is in use. Past it the idle rule frees the
 /// oldest of them but the newest, whatever its age, once the work committed before it went idle
-/// retired ([`Cause::OverBound`]), one a pass; the newest goes only as the rule frees any, so a
-/// program that takes one long length again each frame keeps it whatever its length. 256 MiB,
-/// sixteen units.
+/// retired ([`Cause::OverBound`]), one a pass; the newest goes only as the rule frees any. It is
+/// for lengths a program steps through, each taken once (a window's drag). An allocation that
+/// served a second take ([`Allocation::reused`]) is none of them, whatever the bytes: it goes only
+/// as the rule frees any, so a program that takes some long lengths again each frame keeps them.
+/// 256 MiB, sixteen units.
 pub(crate) const IDLE_LONG_BYTES: u64 = 256 << 20;
 
 /// How soon the block-maker thread reads again a sparse bind that an imported block given back
@@ -1204,9 +1206,10 @@ struct Allocation {
     /// the store's free bytes, and the idle rule frees it next, so the next allocation tries
     /// device-local memory again.
     retiring: bool,
-    /// A long allocation, longer than [`ALLOCATION_LEN`], that holds a block of a take after the
-    /// one it was made for, until it is idle again
-    /// ([`Gauges::shared_long_reused_bytes`](crate::Gauges::shared_long_reused_bytes)).
+    /// A long allocation, longer than [`ALLOCATION_LEN`], that a take after the one it was made for
+    /// landed in, from then on: idle, the long bound passes over it ([`IDLE_LONG_BYTES`]); holding
+    /// a block, it counts in
+    /// [`Gauges::shared_long_reused_bytes`](crate::Gauges::shared_long_reused_bytes).
     reused: bool,
     /// Made by the block-maker thread while its store held no wholly free unit ([`run`]), and no
     /// take has landed in it yet: the first take that does is counted at its site
@@ -1299,7 +1302,7 @@ impl Holds {
 }
 
 /// What one allocation adds to its class's gauges ([`State::moved`]): its bytes where it is idle;
-/// one where it holds a block; its bytes where it is a long allocation a later take reused; where
+/// one where it holds a block; its bytes where that is a later take's in a long allocation; where
 /// it holds a block and no texture block, its bytes, its blocks' bytes, and its bytes and one
 /// where those blocks fill less than a sixteenth of it ([`SPARSE`]); and where it is a unit that
 /// holds a block, one, and its blocks' bytes but a texture block's. Each change to an allocation
@@ -1329,7 +1332,7 @@ impl Share {
         Share {
             idle: bytes(!live, allocation.len),
             in_use: u64::from(live),
-            reused: bytes(allocation.reused, allocation.len),
+            reused: bytes(live && allocation.reused, allocation.len),
             held: bytes(consumer, allocation.len),
             placed: bytes(consumer, allocation.placed),
             sparse_bytes: bytes(sparse, allocation.len),
@@ -3072,10 +3075,11 @@ impl Pool {
     /// The idle rule for `store` in `pass`: its next allocation to free is a retiring one, a
     /// spilled one that emptied, so the next allocation tries device-local memory again; else,
     /// while the device is in use, the oldest idle long allocation but the newest where the
-    /// store's idle long allocations hold more than [`IDLE_LONG_BYTES`] ([`State::over_bound`]),
-    /// whatever its age; else the oldest idle one it weighs ([`State::aging`]), once it is due
-    /// ([`idle_due`]), whatever its age for a call short of memory, and with the store's reserve
-    /// weighed too once the device is quiet and the store holds no block.
+    /// store's idle long allocations of one take each hold more than [`IDLE_LONG_BYTES`]
+    /// ([`State::over_bound`]), whatever its age; else the oldest idle one it weighs
+    /// ([`State::aging`]), once it is due ([`idle_due`]), whatever its age for a call short of
+    /// memory, and with the store's reserve weighed too once the device is quiet and the store
+    /// holds no block.
     fn rule(&self, state: &State, store: Store, pass: Pass) -> Rule {
         let allocations = &state.allocations[store.index()];
         if let Some(retiring) = (allocations.iter()).find(|allocation| allocation.retiring) {
@@ -3387,7 +3391,6 @@ impl Pool {
                 // before any of them was committed before this read, which waits for it.
                 allocation.wait = self.reaching.noted();
                 allocation.retiring = allocation.spilled;
-                allocation.reused = false;
             }
             (out, Share::of(allocation), allocation.live == 0)
         });
@@ -3745,11 +3748,11 @@ impl State {
         self.shares.iter().any(|share| share.in_use > 0)
     }
 
-    /// Where the idle long allocations of `store`, each longer than [`ALLOCATION_LEN`], hold more
-    /// than [`IDLE_LONG_BYTES`]: the oldest of them, never the newest.
+    /// Where the idle long allocations of `store` that served one take each, longer than
+    /// [`ALLOCATION_LEN`], hold more than [`IDLE_LONG_BYTES`]: the oldest of them, never the newest.
     fn over_bound(&self, store: Store) -> Option<vk::DeviceMemory> {
         let idle_long = (self.allocations[store.index()].iter()).filter(|allocation| {
-            allocation.live == 0 && !allocation.retiring && !allocation.unit()
+            allocation.live == 0 && !allocation.retiring && !allocation.unit() && !allocation.reused
         });
         let bytes: u64 = idle_long.clone().map(|allocation| allocation.len).sum();
         if bytes <= IDLE_LONG_BYTES {
