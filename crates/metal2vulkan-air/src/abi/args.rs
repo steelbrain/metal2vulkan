@@ -756,7 +756,7 @@ impl<'m> Cx<'m, '_> {
                     location: a.location(site)?,
                     access: a.rw_access(site)?,
                     space,
-                    buffer_size: a.buffer_size,
+                    buffer_size: a.buffer_size.filter(|size| *size > 0),
                     layout: l.layout,
                     raster_order_group: a.raster_order_group,
                 };

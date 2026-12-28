@@ -363,6 +363,39 @@ class RegenAirFixturesTests(unittest.TestCase):
                 self.assertIn(message, result.stderr)
                 self.assertEqual(self.committed(), {})
 
+    def test_a_compile_option_is_listed_before_the_compiler_s(self):
+        (self.fixtures / "gl.metal").write_text(
+            "// air-compile-option: air.compile.fast_math_disable\n"
+            "!air.compile_options = !{!8, !9}\n"
+            '!8 = !{!"air.compile.denorms_disable"}\n'
+            '!9 = !{!"air.compile.fast_math_enable"}\n')
+        result = self.run_script([self.pinned])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files = self.committed()
+        for suffix in (".ll", ".air.ll"):
+            with self.subTest(file="gl" + suffix):
+                body = files["gl" + suffix].splitlines()
+                node, added = body[-1].split(" = ", 1)
+                self.assertEqual(added, '!{!"air.compile.fast_math_disable"}')
+                self.assertIn(f"!air.compile_options = !{{{node}, !8, !9}}", body)
+        check = self.run_script([self.pinned], "--check")
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertEqual(self.committed(), files)
+
+    def test_a_compile_option_needs_a_name_and_one_list(self):
+        for text, message in (
+            ("// air-compile-option: fast_math_disable\n!air.compile_options = !{!8}\n",
+             "gl.metal: air-compile-option needs one air.compile.* name, not: fast_math_disable"),
+            ("// air-compile-option: air.compile.fast_math_disable\n!8 = !{}\n",
+             "gl.metal: air-compile-option: 0 lists of compile options, not one"),
+        ):
+            with self.subTest(text=text):
+                (self.fixtures / "gl.metal").write_text(text)
+                result = self.run_script([self.pinned])
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(self.committed(), {})
+
     def test_a_fast_math_value_other_than_off_is_refused(self):
         (self.fixtures / "kernel.metal").write_text("// metal-fast-math: on\nkernel\n")
         for args in ((), ("--check",)):

@@ -51,9 +51,9 @@
 //!   a struct with one member `__s`), else the pointee's scalar, vector or matrix type; a packed
 //!   vector reports its unpacked type; `void` is data type `None` of size 0 and alignment 0 (4 in
 //!   `constant`), and a type AIR does not name `None` of the size and alignment it states, for
-//!   which Metal gives no answer. Every buffer states itself as a pointer. A texture array
-//!   argument (`array<texture2d<T>, N>`) has array length `N`; a `texture2d_array` has array
-//!   length 1.
+//!   which Metal gives no answer; one it does not state is 0 likewise, and no size to bind by.
+//!   Every buffer states itself as a pointer. A texture array argument (`array<texture2d<T>, N>`)
+//!   has array length `N`; a `texture2d_array` has array length 1.
 //! - **Argument buffers.** A member's argument index is its `[[id]]` (implicit ids count up in
 //!   declaration order), relative to the struct that holds it; an array member's argument index
 //!   stride is the number of ids one element takes. An array's stride is its element size, except
@@ -637,12 +637,15 @@ impl BufferBinding {
         }
     }
 
-    /// `bufferAlignment`: the pointee's alignment.
+    /// `bufferAlignment`: the pointee's alignment. 0 (4 of a `constant` buffer) of a `void` buffer,
+    /// and where AIR states none, as Apple's OpenGL front end leaves it out.
     pub fn buffer_alignment(&self) -> u64 {
         self.alignment
     }
 
-    /// `bufferDataSize`: the pointee's size.
+    /// `bufferDataSize`: the pointee's size. 0 of a `void` buffer, and where AIR states none, as
+    /// Apple's OpenGL front end leaves it out: nothing then says how long the buffer has to be, so
+    /// 0 is no length to bind it by.
     pub fn buffer_data_size(&self) -> u64 {
         self.data_size
     }

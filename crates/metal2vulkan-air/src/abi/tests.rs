@@ -683,6 +683,31 @@ fn a_by_value_argument_is_a_constant_buffer_of_its_own_size() {
     );
 }
 
+/// `air.buffer_size` 0 is a size nobody states, whatever the size of the buffer's type is; that
+/// type's size stands as it is stated.
+#[test]
+fn a_buffer_of_no_bytes_states_no_size() {
+    let sized = |size: u64| {
+        let mut buffer = buffer_arg(0);
+        buffer.splice(2..2, [S("air.buffer_size"), I(size)]);
+        let k = Kernel::with(&[
+            buffer,
+            buffer_arg(1),
+            buffer_arg_without_space(2),
+            gid_arg(3),
+        ]);
+        let f = k.f;
+        let abi = k.decode().unwrap();
+        let p = abi.entry(f).unwrap().params[0].clone();
+        let ParamRole::Buffer(arg) = p.role else {
+            panic!("a buffer is {:?}", p.role);
+        };
+        (arg.buffer_size, p.ty.size)
+    };
+    assert_eq!(sized(0), (None, Some(4)));
+    assert_eq!(sized(4), (Some(4), Some(4)));
+}
+
 /// `buffer_arg(i)` without its `air.address_space` key and value, as an older compiler writes a
 /// buffer's node (the AIR 2.2 of macOS 13's system libraries).
 fn buffer_arg_without_space<'a>(i: u64) -> Vec<O<'a>> {
@@ -3525,6 +3550,23 @@ fn a_repeated_compile_option_states_it_once() {
     );
 }
 
+/// Apple's OpenGL front end states fast math both disabled and enabled for an assembly program: the
+/// module is one with it, in either order.
+#[test]
+fn fast_math_stated_both_ways_is_fast_math() {
+    let [off, on] = [
+        "air.compile.fast_math_disable",
+        "air.compile.fast_math_enable",
+    ];
+    for list in [&[off, on][..], &[on, off], &[on, off, on]] {
+        let abi = module_with(|b| {
+            let nodes: Vec<_> = list.iter().map(|&o| node(b, &[S(o)])).collect();
+            b.named_md("air.compile_options", &nodes);
+        });
+        assert_eq!(abi.unwrap().compile.fast_math, Some(true), "{list:?}");
+    }
+}
+
 #[test]
 fn closed_module_level_sets() {
     // Unknown named metadata.
@@ -3552,8 +3594,8 @@ fn closed_module_level_sets() {
     // Contradictory compile options, alone and after a repeat of the first.
     for list in [
         &[
-            "air.compile.fast_math_enable",
-            "air.compile.fast_math_disable",
+            "air.compile.framebuffer_fetch_enable",
+            "air.compile.framebuffer_fetch_disable",
         ][..],
         &[
             "air.compile.framebuffer_fetch_disable",
@@ -3584,6 +3626,8 @@ fn closed_module_level_sets() {
         "OpenGL",
         "opengl glsl",
         "OpenGL GLSL ",
+        "OpenGL program",
+        "Program",
         "metal",
         "",
     ] {
@@ -3597,9 +3641,9 @@ fn closed_module_level_sets() {
     }
 }
 
-/// Apple's OpenGL front end names its own language, `OpenGL GLSL` at 1.0.0. The module is that
-/// language's, never Metal's of the same number, and a list that names both is refused as one of
-/// two versions is.
+/// Apple's OpenGL front end names its own language, `OpenGL GLSL` at 1.0.0, or `OpenGL Program` for
+/// an assembly program. The module is that language's, never Metal's of the same number, and a list
+/// that names two of them is refused as one of two versions is.
 #[test]
 fn a_module_of_opengl_s_front_end_names_its_language() {
     type Nodes<'a> = &'a [(&'a str, u64)];
@@ -3619,6 +3663,11 @@ fn a_module_of_opengl_s_front_end_names_its_language() {
     };
     let language = |nodes: Nodes<'_>| stated(nodes).unwrap().language;
     let gl = ("OpenGL GLSL", 1);
+    let program = ("OpenGL Program", 1);
+    let assembled = Some(LanguageVersion::OpenGlProgram(one));
+    assert_eq!(language(&[program]), assembled);
+    assert_eq!(language(&[program, program]), assembled);
+    expect_abi(stated(&[program, gl]), AbiError::BadValue);
     assert_eq!(language(&[gl]), Some(LanguageVersion::OpenGl(one)));
     assert_eq!(language(&[gl, gl]), Some(LanguageVersion::OpenGl(one)));
     assert_eq!(language(&[("Metal", 1)]), Some(LanguageVersion::Metal(one)));

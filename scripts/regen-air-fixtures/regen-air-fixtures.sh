@@ -28,7 +28,8 @@
 # pointer, which MSL cannot spell: a read-only `device` buffer of one `char`; the module is then
 # metal-as of the rewritten typed text, as for a rename. A line `// air-language: <name> <version>`
 # states another language than Metal's as the one the module was compiled from (`OpenGL GLSL 1.0.0`,
-# as Apple's OpenGL front end does), its module metal-as of the rewritten typed text too.
+# as Apple's OpenGL front end does), its module metal-as of the rewritten typed text too, and a line
+# `// air-compile-option: <option>` lists that option before the compiler's own.
 #
 # The .air companion: a run refreshes a <name>.air the fixture directory already holds, and
 # writes none where there is none. The committed outputs are <name>.ll, <name>.air.ll and
@@ -199,8 +200,9 @@ metal_toolchain() {
 
 # Sets `flags` to the compile flags the source $1's directives select, `renames` to its
 # `air-rename` pairs (declared, intrinsic, ...), `by_value` to its `air-by-value-buffer` argument
-# names, `language` to its `air-language` node, and `macos_min` to the deployment target it compiles for (`macos_min_from` saying what
-# selected it), and `code` to the file it compiles, or fails naming a bad directive.
+# names, `language` to its `air-language` node, `options` to its `air-compile-option` names, and
+# `macos_min` to the deployment target it compiles for (`macos_min_from` saying what selected it),
+# and `code` to the file it compiles, or fails naming a bad directive.
 directive_flags() {
   local source="$1" name std fast_math optimize debug_info toolchain sdk from to rest arg other
   local language_line='^(.*[^ ]) ([0-9]+)\.([0-9]+)\.([0-9]+)$'
@@ -209,6 +211,16 @@ directive_flags() {
   renames=()
   by_value=()
   language=""
+  options=()
+  # Optional `// air-compile-option: <option>` lines: options the module's `air.compile_options`
+  # lists before the compiler's own.
+  while read -r arg rest; do
+    if [[ ! "$arg" =~ ^air\.compile\.[a-z_]+$ || -n "$rest" ]]; then
+      echo "$name.metal: air-compile-option needs one air.compile.* name, not: $arg $rest" >&2
+      exit 1
+    fi
+    options+=("$arg")
+  done < <(sed -n 's|^// air-compile-option: *||p' "$source")
   # An optional `// air-language: <name> <major>.<minor>.<patch>` line: the module's one
   # `air.language_version` node states that language and version in place of Metal's.
   other="$(sed -n 's|^// air-language: *||p' "$source")"
@@ -307,7 +319,7 @@ directive_flags() {
     if [[ ! "$other" =~ ^[a-z_]+/[A-Za-z0-9_]+$ || ! -f "$code" ]]; then
       echo "$name.metal: metal-source names no fixture: $other" >&2; exit 1
     fi
-    if grep -q -E '^// (metal-source|air-rename|air-by-value-buffer|air-language):' "$code"; then
+    if grep -q -E '^// (metal-source|air-rename|air-by-value-buffer|air-language|air-compile-option):' "$code"; then
       echo "$name.metal: metal-source: $other names a source or edits its module" >&2; exit 1
     fi
   fi
@@ -383,6 +395,23 @@ rewrite_language() {
   mv "$text.rewritten" "$text"
 }
 
+# Lists option $3 first in the `air.compile_options` of typed module text $2 of fixture $1, in place,
+# its node behind the module's others. Fails when the text has no such list, or two.
+state_option() {
+  local name="$1" text="$2" option="$3" count last
+  count="$(grep -c -E '^!air\.compile_options = !\{![0-9]' "$text" || true)"
+  if [[ "$count" -ne 1 ]]; then
+    echo "$name.metal: air-compile-option: $count lists of compile options, not one" >&2
+    exit 1
+  fi
+  last="$(sed -n -E 's/^!([0-9]+) = .*/\1/p' "$text" | sort -n | sed -n '$p')"
+  {
+    sed -E "s/^(!air\.compile_options = !\{)/\1!$((last + 1)), /" "$text"
+    echo "!$((last + 1)) = !{!\"$option\"}"
+  } >"$text.rewritten"
+  mv "$text.rewritten" "$text"
+}
+
 # Compiles fixture $1 into $out (<name>.ll, <name>.air.ll, <name>.air), checking both companions.
 compile_fixture() {
   local name="$1" source="$dir/$1.metal"
@@ -395,8 +424,8 @@ compile_fixture() {
   # gives an intrinsic it knows its own declaration (`llvm.agx3.yield` becomes `convergent
   # noduplicate nounwind`, without the parameter's attributes), so that module is not the one
   # `xcrun metal` compiled with the plain declaration, and is not compared with it. A fixture whose
-  # buffer nodes (`air-by-value-buffer`) or language (`air-language`) are rewritten is likewise
-  # metal-as of the rewritten text.
+  # buffer nodes (`air-by-value-buffer`), language (`air-language`) or compile options
+  # (`air-compile-option`) are rewritten is likewise metal-as of the rewritten text.
   if [[ ${#renames[@]} -gt 0 ]]; then
     rename_text "$name" "$work/$name.typed.ll"
   fi
@@ -406,9 +435,14 @@ compile_fixture() {
   if [[ -n "$language" ]]; then
     rewrite_language "$name" "$work/$name.typed.ll"
   fi
+  local option
+  for option in ${options[@]+"${options[@]}"}; do
+    state_option "$name" "$work/$name.typed.ll" "$option"
+  done
   xcrun -sdk macosx metal-as "$work/$name.typed.ll" -o "$work/$name.rt.air"
   "$llvm_dis" -o "$work/$name.rt.ll" <"$work/$name.rt.air"
-  if [[ ${#renames[@]} -gt 0 || ${#by_value[@]} -gt 0 || -n "$language" ]]; then
+  if [[ ${#renames[@]} -gt 0 || ${#by_value[@]} -gt 0 || -n "$language" ||
+        ${#options[@]} -gt 0 ]]; then
     cp "$work/$name.rt.air" "$work/$name.air"
     cp "$work/$name.rt.ll" "$work/$name.dis.ll"
   fi

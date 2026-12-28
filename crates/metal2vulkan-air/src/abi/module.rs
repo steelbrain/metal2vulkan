@@ -149,6 +149,7 @@ pub(super) fn decode(
                     let language = match n.string(Some(key))? {
                         b"Metal" => LanguageVersion::Metal,
                         b"OpenGL GLSL" => LanguageVersion::OpenGl,
+                        b"OpenGL Program" => LanguageVersion::OpenGlProgram,
                         _ => return Err(site.err(AbiError::BadValue, Some(key))),
                     };
                     version(n, key).map(language)
@@ -387,8 +388,12 @@ fn version(mut n: Ops<'_>, key: &'static str) -> Result<Version, Error> {
 
 /// `!air.compile_options`: a closed set of single-string nodes. An option may repeat (a module
 /// Metal links at run time merges its modules' lists, Core Image's kernels among them); a repeat
-/// states nothing new. An option stated both enabled and disabled is refused: the format gives
-/// neither precedence.
+/// states nothing new. A module that states fast math both disabled and enabled, as Apple's OpenGL
+/// front end does for an assembly program and for fixed-function drawing, is one with it, as Metal
+/// takes it (the conformance case `metadata-open-gl-program`: a product of `half`s reaches a 32-bit
+/// float attachment unrounded). The option decides which precision notes a color output takes and
+/// nothing the module computes, whose instructions carry their own flags. Framebuffer fetch both
+/// enabled and disabled is refused: the format gives neither precedence.
 fn compile_options(
     m: &Module,
     ops: &[MdId],
@@ -403,8 +408,14 @@ fn compile_options(
         let option = n.string(key)?;
         n.finish()?;
         let (slot, value) = match option {
-            b"air.compile.fast_math_enable" => (&mut c.fast_math, true),
-            b"air.compile.fast_math_disable" => (&mut c.fast_math, false),
+            b"air.compile.fast_math_enable" => {
+                c.fast_math = Some(true);
+                continue;
+            }
+            b"air.compile.fast_math_disable" => {
+                c.fast_math.get_or_insert(false);
+                continue;
+            }
             b"air.compile.framebuffer_fetch_enable" => (&mut c.framebuffer_fetch, true),
             b"air.compile.framebuffer_fetch_disable" => (&mut c.framebuffer_fetch, false),
             b"air.compile.denorms_disable" => {

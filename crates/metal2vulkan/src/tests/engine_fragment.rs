@@ -144,32 +144,49 @@ fn discard_forms_follow_the_d6_matrix() {
 }
 
 /// A module of Apple's OpenGL front end states its own language, `OpenGL GLSL` 1.0.0
-/// (`metadata/open_gl_language`). Each of its functions compiles on every profile to the module it
-/// has where it states MSL 2.2 instead, and passes L3. A discard ends the invocation where nothing
-/// after it can tell, and keeps a helper where a derivative follows, as at MSL 2.2.
+/// (`metadata/open_gl_language`), or `OpenGL Program` for an assembly program, whose fast math it
+/// states both disabled and enabled (`metadata/open_gl_program`). Each of its functions compiles on
+/// every profile to the module it has where it states MSL 2.2 and one math mode instead, and passes
+/// L3. A discard ends the invocation where nothing after it can tell, and keeps a helper where a
+/// derivative follows, as at MSL 2.2. With both math modes a `half` colour takes the notes of a
+/// module with fast math.
 #[test]
-fn a_glsl_module_compiles_and_discards_as_msl_before_2_3_does() {
-    let path = metal2vulkan_devtools::fixtures_dir().join("metadata/open_gl_language.ll");
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-    let glsl = "!{!\"OpenGL GLSL\", i32 1, i32 0, i32 0}";
-    assert_eq!(text.matches(glsl).count(), 1);
-    let metal = text.replace(glsl, "!{!\"Metal\", i32 2, i32 2, i32 0}");
-    let [glsl, metal] = [&text, &metal].map(|t| llvm_assemble_text(t));
-    for (stem, p) in &discard_profiles() {
-        let helper = if p.fields().fragment.demote_to_helper {
-            DiscardForm::Demote
-        } else {
-            DiscardForm::Predicate
-        };
-        check_form(&glsl, "gl_cutout", stem, p, DiscardForm::Terminate);
-        check_form(&glsl, "gl_cutout_edge", stem, p, helper);
-        for entry in ["gl_vertex", "gl_cutout", "gl_cutout_edge", "gl_transform"] {
-            let [a, b] = [&glsl, &metal].map(|bc| {
-                compile(bc, entry, p).unwrap_or_else(|e| panic!("{entry} on {stem}: {e}"))
-            });
-            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{entry} on {stem}: L3: {e}"));
-            assert_eq!(a.module.words, b.module.words, "{entry} on {stem}");
-            assert_eq!(a.precision, b.precision, "{entry} on {stem}");
+fn a_module_of_opengl_s_front_end_compiles_and_discards_as_msl_before_2_3_does() {
+    for (fixture, language) in [
+        ("open_gl_language", "OpenGL GLSL"),
+        ("open_gl_program", "OpenGL Program"),
+    ] {
+        let path = metal2vulkan_devtools::fixtures_dir().join(format!("metadata/{fixture}.ll"));
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        let stated = format!("!{{!\"{language}\", i32 1, i32 0, i32 0}}");
+        assert_eq!(text.matches(&stated).count(), 1);
+        let metal = text.replace(&stated, "!{!\"Metal\", i32 2, i32 2, i32 0}");
+        let [off, on] = ["disable", "enable"].map(|to| format!("air.compile.fast_math_{to}"));
+        let both = text.contains(&off);
+        assert_eq!(both, fixture == "open_gl_program");
+        // One mode alone: the other's node repeats it.
+        let metal = metal.replace(&off, &on);
+        let [gl, metal] = [&text, &metal].map(|t| llvm_assemble_text(t));
+        for (stem, p) in &discard_profiles() {
+            let helper = if p.fields().fragment.demote_to_helper {
+                DiscardForm::Demote
+            } else {
+                DiscardForm::Predicate
+            };
+            check_form(&gl, "gl_cutout", stem, p, DiscardForm::Terminate);
+            check_form(&gl, "gl_cutout_edge", stem, p, helper);
+            let entries = ["gl_vertex", "gl_cutout", "gl_cutout_edge", "gl_transform"];
+            for entry in entries.into_iter().chain(both.then_some("gl_halves")) {
+                let what = format!("{entry} of {fixture} on {stem}");
+                let [a, b] = [&gl, &metal]
+                    .map(|bc| compile(bc, entry, p).unwrap_or_else(|e| panic!("{what}: {e}")));
+                link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                assert_eq!(a.module.words, b.module.words, "{what}");
+                assert_eq!(a.precision, b.precision, "{what}");
+                let halves = [&a, &b].map(|s| s.interface.io.half_fast_colors.as_slice());
+                let color: &[u32] = if entry == "gl_halves" { &[0] } else { &[] };
+                assert_eq!(halves, [color; 2], "{what}");
+            }
         }
     }
 }

@@ -18,11 +18,12 @@
 //!   - no tangled instruction: [`DiscardForm::Terminate`] (`OpTerminateInvocation` where the
 //!     profile has it, else `OpKill`): nothing after the site can tell it from a helper;
 //!   - otherwise demote or predication as at MSL 2.3.
-//! - **GLSL** (a module of Apple's OpenGL front end) takes the forms of MSL < 2.3: its
-//!   specification ends the shader at a discard as MSL's did, and the version it states is its own
-//!   language's, which says nothing of Metal's. The choice needs no more than the measurement above:
-//!   Metal runs a discarded thread alike whichever version a module states, and each form answers as
-//!   that thread does, `Terminate` where nothing after the site can tell.
+//! - **GLSL** and OpenGL's assembly programs (modules of Apple's OpenGL front end) take the forms
+//!   of MSL < 2.3: their specifications end the shader at a discard as MSL's did, and the version a
+//!   module states is its own language's, which says nothing of Metal's. The choice needs no more
+//!   than the measurement above: Metal runs a discarded thread alike whichever version a module
+//!   states, and each form answers as that thread does, `Terminate` where nothing after the site
+//!   can tell.
 //! - A module that does not state its language version cannot say which semantics apply: a discard
 //!   there is `Unsupported{Lowering(Fragment), NotImplemented}`.
 //!
@@ -528,7 +529,7 @@ pub(super) fn plan(
     }
     let demote_semantics = match cx.entry.language {
         Some(LanguageVersion::Metal(version)) => version >= DEMOTE_SEMANTICS,
-        Some(LanguageVersion::OpenGl(_)) => false,
+        Some(LanguageVersion::OpenGl(_) | LanguageVersion::OpenGlProgram(_)) => false,
         None => return Err(not_lowered()),
     };
     let helper = if cx.profile.fields().fragment.demote_to_helper {

@@ -1,8 +1,11 @@
 //! A program whose buffers' types have no names, as Apple's OpenGL front end leaves them, under a
-//! device cfg on every device of the cfg's kind: the fixture `metadata/open_gl_language.ll` with the
-//! names taken out. Its pipelines are asked for their reflection, which states each buffer's size and
-//! no type, then made, and what they draw and write is what the module with the names draws and writes.
-//! Each module is a library as bare AIR and as a metallib, the form a program hands over.
+//! device cfg on every device of the cfg's kind: the fixture `metadata/open_gl_language.ll` with
+//! the names taken out, and it and `metadata/open_gl_program.ll`, whose module states an assembly
+//! program's language and both math modes, with each buffer's node as that front end writes it,
+//! which states no size, alignment or address space either. Their pipelines are asked for their
+//! reflection, which states no type, and a buffer's size where its node does, then made, and what
+//! they draw and write is what the module with the names draws and writes. Each module is a library
+//! as bare AIR and as a metallib, the form a program hands over.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -21,6 +24,7 @@ mod on_device {
     use metal2vulkan::reflection::Binding;
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
+    use metal2vulkan_devtools::open_gl::front_end_buffers;
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble_text};
 
     /// The kernel's threads, in one threadgroup.
@@ -66,11 +70,15 @@ mod on_device {
         metallib(&[("gl_vertex", 0), ("gl_cutout", 1), ("gl_transform", 2)].map(entry))
     }
 
-    /// The fixture's module and the one where no buffer names its type, each a library of either
-    /// form, with the data type its buffers answer.
-    fn libraries() -> Vec<(String, Library, DataType)> {
-        let path = fixtures_dir().join("metadata/open_gl_language.ll");
-        let named = std::fs::read_to_string(&path).expect("the fixture");
+    /// The fixture's module, the one where no buffer names its type, and it and the assembly
+    /// program's with the front end's own nodes, each a library of either form, with the data type
+    /// and the size its buffers answer.
+    fn libraries() -> Vec<(String, Library, (DataType, u64))> {
+        let text = |stem: &str| {
+            let path = fixtures_dir().join(format!("metadata/{stem}.ll"));
+            std::fs::read_to_string(&path).expect("the fixture")
+        };
+        let named = text("open_gl_language");
         let name = "!\"air.arg_type_name\", !\"float4\", ";
         let mut taken = 0;
         let mut unnamed = String::new();
@@ -85,14 +93,18 @@ mod on_device {
         }
         assert_eq!(taken, 5, "the buffers' names");
         let mut libraries = Vec::new();
-        for (what, text, ty) in [
-            ("named", &named, DataType::Float4),
-            ("unnamed", &unnamed, DataType::None),
+        let bare = front_end_buffers(&named);
+        let program = front_end_buffers(&text("open_gl_program"));
+        for (what, text, answers) in [
+            ("named", &named, (DataType::Float4, 16)),
+            ("unnamed", &unnamed, (DataType::None, 16)),
+            ("no size", &bare, (DataType::None, 0)),
+            ("an assembly program", &program, (DataType::None, 0)),
         ] {
             let air = Library::from_air(&llvm_assemble_text(text)).expect("the library");
             let packed = Library::from_metallib(&packed(text)).expect("the metallib");
-            libraries.push((format!("{what}, AIR"), air, ty));
-            libraries.push((format!("{what}, a metallib"), packed, ty));
+            libraries.push((format!("{what}, AIR"), air, answers));
+            libraries.push((format!("{what}, a metallib"), packed, answers));
         }
         libraries
     }
@@ -175,13 +187,13 @@ mod on_device {
     fn every_device_draws_a_program_whose_buffers_name_no_type() {
         let libraries = libraries();
         let budget = Budget::standard();
-        for (what, library, ty) in &libraries {
+        for (what, library, buffer) in &libraries {
             let drawing = drawing(library).reflection(&budget).expect(what);
-            assert_eq!(buffers(drawing.vertex_bindings()), [(*ty, 16)], "{what}");
-            assert_eq!(buffers(drawing.fragment_bindings()), [(*ty, 16)], "{what}");
+            assert_eq!(buffers(drawing.vertex_bindings()), [*buffer], "{what}");
+            assert_eq!(buffers(drawing.fragment_bindings()), [*buffer], "{what}");
             let kernel = ComputePipelineDescriptor::new(stage(library, "gl_transform"));
             let kernel = kernel.reflection(&budget).expect(what);
-            assert_eq!(buffers(kernel.bindings()), [(*ty, 16); 3], "{what}");
+            assert_eq!(buffers(kernel.bindings()), [*buffer; 3], "{what}");
         }
         let texels: Vec<u8> = (0..SIDE * SIDE)
             .flat_map(|at| match (at % SIDE + at / SIDE) & 1 {

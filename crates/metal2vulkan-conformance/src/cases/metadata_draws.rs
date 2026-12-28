@@ -1,7 +1,9 @@
-//! Patches and mesh draws of the functions of `fixtures/public/metadata/`, whose arguments' metadata
-//! takes its less usual forms ([`super::metadata_answers`] lists them; `fixture-NAME` and
-//! `drawn-NAME` run the fixtures' kernels and plain draws), and `metadata-open-gl`, the draws and the
-//! kernel of a program in the form Apple's OpenGL front end gives one.
+//! Patches and mesh draws of the functions of `fixtures/public/metadata/`, whose arguments'
+//! metadata takes its less usual forms ([`super::metadata_answers`] lists them; `fixture-NAME` and
+//! `drawn-NAME` run the fixtures' kernels and plain draws), and `metadata-open-gl` and
+//! `metadata-open-gl-program`, the draws and the kernel of a program in the form Apple's OpenGL
+//! front end gives one of GLSL and an assembly program, whose module states fast math both disabled
+//! and enabled.
 //!
 //! Each row draws one triangle over a target of 4 by 4 pixels in one colour, or one colour a side of
 //! a clip distance, so nothing here rests on the tessellator's points or the device's
@@ -9,6 +11,7 @@
 
 use super::frame_targets::pass;
 use super::tessellation_sweeps::Domain;
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{ArgumentSlot, Handle, SamplerSpec};
 use crate::compute_pass::ComputeStep;
 use crate::degradation::Degradation;
@@ -43,6 +46,17 @@ pub fn all() -> Vec<Scene> {
             Degradation::PixelSamplerScaling,
             Degradation::DeviceInterpolation,
         ]),
+        // Row: none, core Metal
+        Scene::new("metadata-open-gl-program", |b| {
+            open_gl(b, "program", "metadata/open_gl_program");
+            b.row("program-halves", halves);
+        })
+        .announcing(&[
+            Degradation::PixelSamplerScaling,
+            Degradation::DeviceInterpolation,
+            Degradation::HalfOutputFastMathBlend,
+        ])
+        .or(rounded_halves),
     ]
 }
 
@@ -328,6 +342,55 @@ fn open_gl(b: &mut Bench<'_>, build: &str, fixture: &'static str) {
         b.shows("moved", bytes, Element::F32, 4);
         Ok(())
     });
+}
+
+/// A product of two `half`s in a 32-bit float attachment, whose exact value a `half` cannot hold.
+/// Metal takes a module that states both math modes as one with fast math: it stores the product
+/// unrounded.
+fn halves(b: &mut Bench<'_>) -> Result<(), crate::case::Abort> {
+    let colors = [Some(ColorState::new(PixelFormat::RGBA32Float))];
+    let [vertex, fragment] = ["gl_vertex", "gl_halves"].map(StageFunction::named);
+    let mut spec = RenderPipelineSpec::of(vertex, Some(fragment), &colors);
+    spec.vertex_layout = Some(OPEN_GL_FETCH);
+    let pipeline = b.pipeline("metadata/open_gl_program", &spec)?;
+    // The vertex function scales the tint by 2, 0.5, 0.125 and 1.
+    let next = 1.0 + 2f32.powi(-10);
+    let tint = [0.5 * next, 2.0 * next, 8.0 * next, next];
+    let corners =
+        [[0.0, 0.0], [2.0, 0.0], [0.0, 2.0]].map(|[x, y]| [[x, y, 0.5, 1.0], tint].concat());
+    let vertices = b.floats(&corners.concat())?;
+    let uniforms = b.floats(&uniforms([next, 3.0 * next, -next, 5.0 * next]))?;
+    let target = b.target(&TargetSpec::read(PixelFormat::RGBA32Float, SIZE))?;
+    b.render(&[pass(
+        vec![PassColor::cleared(target, [0.0; 4])],
+        None,
+        vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::vertex_buffer(uniforms, 0),
+            RenderStep::vertex_buffer(vertices, VERTICES),
+            RenderStep::fragment_buffer(uniforms, 0),
+            RenderStep::triangle(),
+        ],
+    )])?;
+    b.shows_texels("target", target, SIZE, Element::F32, 16)
+}
+
+/// The products of [`halves`] as the `half`s the function returns, each at most half a step of a
+/// `half` of its size from Metal's; the first and the third are `2^-20` from it.
+fn rounded_halves() -> Vec<Allowance> {
+    const ROW: u32 = 256;
+    let apart = [20, 10, 20, 9].map(|bits| 1.0 / f64::from(1u32 << bits));
+    let texels = (0..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| ROW * y + 16 * x));
+    texels
+        .flat_map(|texel| (texel..).step_by(4).zip(apart))
+        .map(|(at, bound)| {
+            Allowance::new(
+                format!("case/program-halves/target/{at}"),
+                Loosening::Absolute(bound),
+                Justification::notice(Degradation::HalfOutputFastMathBlend),
+            )
+        })
+        .collect()
 }
 
 /// Encode `steps` into a pass over one cleared target, and show it.

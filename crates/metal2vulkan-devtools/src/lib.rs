@@ -13,7 +13,8 @@
 //! runtime's device test and the conformance suite both hold ([`threadgroup_start`]), the `half`
 //! simdgroup sums and products and Metal's answers to them, which the product's interpreter tests
 //! and the runtime's device test both run ([`half_simd_reductions`]), an OpenCL kernel of any
-//! number of arguments and what it computes ([`opencl_arguments`]), the waits the runtime's tests and
+//! number of arguments and what it computes ([`opencl_arguments`]), a module's buffer arguments as
+//! Apple's OpenGL front end writes them ([`open_gl`]), the waits the runtime's tests and
 //! the conformance suite bound by the CPU time their process gets ([`waits`]), and the
 //! counter of a thread's user-space instructions the matrix's
 //! instructions-per-draw records are measured with ([`instructions`]).
@@ -42,6 +43,7 @@ pub mod linked_signatures;
 pub mod litmus;
 pub mod loop_kernels;
 pub mod metallib;
+pub mod open_gl;
 pub mod opencl_arguments;
 pub mod opencl_functions;
 pub mod opencl_maths;

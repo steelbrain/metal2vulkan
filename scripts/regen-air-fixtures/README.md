@@ -78,7 +78,7 @@ directives, so one source has a companion for each of several deployment targets
 (`reflection/old_bindings_10_13` is `reflection/old_bindings` for macOS 10.13). The compiler takes
 targets down to 10.11, and writes other metadata and other intrinsic declarations for them. The
 other source may name no source itself and edit no module (`air-rename`, `air-by-value-buffer`,
-`air-language`).
+`air-language`, `air-compile-option`).
 
 A line `// air-rename: <declared> <intrinsic>` (any number of them) names a function the source
 declares and never defines (its mangled name, such as `_Z9rfs_yieldt` for `void rfs_yield(ushort)`)
@@ -95,6 +95,11 @@ A line `// air-language: <name> <major>.<minor>.<patch>` states another language
 one the module was compiled from (`OpenGL GLSL 1.0.0`, which Apple's OpenGL front end writes): the
 typed text's one `air.language_version` node is rewritten, and the fixture's module is `xcrun
 metal-as` of it, as for a rename. A text with another number of Metal's versions fails the run.
+
+A line `// air-compile-option: <option>` (any number of them) lists an option of `air.compile_options`
+before the compiler's own (`air.compile.fast_math_disable` beside the enabled one, which Apple's
+OpenGL front end states of an assembly program), in the same way. A text without one such list fails
+the run.
 
 Sources are compiled from stdin, so no absolute path reaches the output (`source_filename` is
 `-` and there is no `air.source_file_name`). Each run checks the typed text: `xcrun metal-as` of

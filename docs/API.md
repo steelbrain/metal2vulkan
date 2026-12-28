@@ -701,10 +701,13 @@ for info in sampling.functions() {
   `Unsupported(Feature::Reflection)`.
 - A buffer whose type AIR does not name, as Apple's OpenGL front end leaves them, answers
   everything else that is stated of it: place, access, use, size, alignment and, where it has them,
-  a structure's members. Its data type is then `DataType::None`, as it is for `void`. Metal gives no
-  answer for such a function. A buffer that states no size either, and a texture or an attribute
-  whose type is not named, are `Unsupported(Feature::Reflection)`; the function translates, and a
-  pipeline is made of it, all the same.
+  a structure's members. Its data type is then `DataType::None`, as it is for `void`. A size or an
+  alignment it does not state is 0, as `void`'s are (4 is the least alignment of a `constant`
+  buffer): nothing says how long the buffer has to be, so 0 is no length to bind it by. Metal gives
+  no answer for such a function. A buffer that names its type or describes a structure and states no
+  size, threadgroup memory that states none, and a texture or an attribute whose type is not named,
+  are `Unsupported(Feature::Reflection)`; the function translates, and a pipeline is made of it, all
+  the same.
 - A pipeline descriptor's `reflection(&budget)` answers what the `reflection:` out-parameter of
   Metal's creation call does.
 - A struct that points to its own type, or to one that leads back to it (a list, a tree), answers
@@ -3530,8 +3533,9 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   keeps the sample where its sample mask output has the sample's bit (an M3 Max under macOS 27.0.1).
 - `metal2vulkan-degrade-half-output-fast-math-blend` (precision).
   `PrecisionNote::HalfOutputFastMathBlend`: A fragment function of a module compiled with fast math
-  (`air.compile.fast_math_enable`) returns a `half` color output to an attachment the pipeline has
-  that stores some channel (its write mask names one of its format's channels;
+  (`air.compile.fast_math_enable`, also where the module states `air.compile.fast_math_disable`
+  beside it, which Metal takes as fast math) returns a `half` color output to an attachment the
+  pipeline has that stores some channel (its write mask names one of its format's channels;
   `StageIo::half_fast_colors`, which the pipeline's stage reads), where
   `PrecisionNote::HalfOutputPrecision`'s conditions hold. Every device receives the output widened
   to `float`. Metal's compiler folds the attachment's blend and conversion into the function and,

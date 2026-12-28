@@ -273,12 +273,15 @@ pub enum LanguageVersion {
     /// The OpenGL shading language (`"OpenGL GLSL"`), as Apple's OpenGL front end states it: 1.0.0
     /// whichever `#version` the source asks for.
     OpenGl(Version),
+    /// An OpenGL assembly program (`"OpenGL Program"`), whose language has another version than
+    /// GLSL's, or fixed-function drawing, which Apple's OpenGL front end states alike.
+    OpenGlProgram(Version),
 }
 
 /// `!air.compile_options`. Each option is `None` when the module does not state it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct CompileOptions {
-    /// `air.compile.fast_math_enable` / `_disable`.
+    /// `air.compile.fast_math_enable` / `_disable`; enabled where the module states both.
     pub fast_math: Option<bool>,
     /// `air.compile.denorms_disable`.
     pub denorms_disable: bool,
@@ -583,7 +586,9 @@ pub struct BufferArg {
     pub access: Access,
     /// `air.address_space`.
     pub space: AddrSpace,
-    /// `air.buffer_size`: the size of a sized pointee.
+    /// `air.buffer_size`: the size of a sized pointee. A stated 0 is `None`, whatever
+    /// `air.arg_type_size` states beside it, which is one element's size: no object has no bytes,
+    /// and Apple's OpenGL front end states it of a buffer of any size.
     pub buffer_size: Option<u32>,
     /// `air.struct_type_info`.
     pub layout: Option<StructRef>,

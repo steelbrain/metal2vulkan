@@ -7979,6 +7979,7 @@ variant	metal2vulkan-air::abi::Interpolation::Flat	Flat
 variant	metal2vulkan-air::abi::Interpolation::Smooth	Smooth { sampling: Sampling, perspective: bool }
 variant	metal2vulkan-air::abi::LanguageVersion::Metal	Metal(Version)
 variant	metal2vulkan-air::abi::LanguageVersion::OpenGl	OpenGl(Version)
+variant	metal2vulkan-air::abi::LanguageVersion::OpenGlProgram	OpenGlProgram(Version)
 variant	metal2vulkan-air::abi::LinkageSignatureKind::LinkedConstants	LinkedConstants
 variant	metal2vulkan-air::abi::LinkageSignatureKind::StitchingModules	StitchingModules
 variant	metal2vulkan-air::abi::MemberKind::Indirect	Indirect(IndirectArg)
