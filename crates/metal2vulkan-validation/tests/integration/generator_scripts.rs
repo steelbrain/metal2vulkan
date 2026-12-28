@@ -57,6 +57,7 @@ fn the_lavapipe_images_suite_passes() {
 fn the_functions_drawn_by_lot_are_as_drawn() {
     python(&["scripts/drawn-programs/drawn_programs.py", "--check"]);
     python(&["scripts/drawn-programs/threads_together.py", "--check"]);
+    python(&["scripts/drawn-programs/simd_flow.py", "--check"]);
     python(&["scripts/drawn-programs/written_textures.py", "--check"]);
     python(&["scripts/drawn-programs/stage_links.py", "--check"]);
     python(&["scripts/drawn-programs/patch_points.py", "--check"]);
