@@ -91,8 +91,6 @@ metal2vulkan kernel.ll kernel.spv --profile device.json --emit-meta kernel.json
   `bufferDeviceAddress` and `shaderInt64` is refused. `--device FILE` takes its place with a
   device description as JSON (`{"description": ...}`), which is how a runtime's compile device is
   reproduced: metal2vulkan-runtime's is the description restricted to the features it enables.
-- `RGBX8Unorm`, `RGBX16Float` and `RGBX32Float` color targets use their RGBA twins. Blending
-  with source alpha needs dual-source blending; see [the API guide](docs/API.md) for the limits.
 - Without `--function` it compiles the library's only kernel or vertex function. A kernel with
   `--color-format` compiles as a tile pipeline. A post-tessellation vertex function adds
   `.tesc.spv` and `.tese.spv` modules; on a device without `tessellationShader` it answers
