@@ -3578,7 +3578,11 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   texture's, 1.832, 0.764, 0.912 and 0.781. A nearest sample at a coordinate within the device's
   sub-texel precision of a texel boundary may read the neighbouring texel: 0.1% of the coordinates
   on NVIDIA and ANV, 0.02% on RADV, none on lavapipe. Level selection, anisotropy, cube maps, 3D
-  textures, gathers, comparisons and offsets are not measured. The cube's faces were read on an
+  textures, gathers and comparisons are not measured. A constant texel offset is added to the texel
+  before the address mode places it, as Metal's documentation has it. An Apple M3 Max and an M4 drop
+  it on an axis that repeats or mirrors and is 3, 5, 6 or 7 texels long (at a level above the base, 2
+  to 7 texels under a base length that is no power of two): there a sample or a gather reads the
+  texel the offset leads to, where those GPUs read the one it started from. The cube's faces were read on an
   Apple M4 under macOS 27.0.1 (`rgba32_float` cubes of 8x8 and 5x5 faces, nearest samples): authored
   case `914ba505`'s lane 239, `(-1, -0.885, -1)`, read the `-z` face on five Vulkan devices where
   Metal reads `-x`. The top of the range is the probe `wrg_cube_ties`'s: at `(2^126, 2^125, 0)`
