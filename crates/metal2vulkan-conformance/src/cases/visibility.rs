@@ -23,6 +23,10 @@
 //!   after it, `Disabled` at another offset, and two draws at one offset; then a second pass over
 //!   the same buffer, which rewrites only its own offset.
 //! - An offset taken again after another offset, in both orders.
+//!   Metal documents an offset as set once a pass, and its validation layer refuses the second set
+//!   ("using the same offset (0) in the visibility buffer twice in the same command encoder is not
+//!   allowed"): this row, the counted ones and the accumulated one record what an Apple GPU does without
+//!   the layer. The runtime refuses the second set (`Refusal::VisibilityResultOffsetTaken`).
 //! - A draw behind the cleared depth, which passes no sample: the one shape here with a **depth
 //!   attachment** and a depth/stencil state.
 //! - An indirect draw of no instances.
