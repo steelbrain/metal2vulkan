@@ -1,7 +1,7 @@
 # What holds each refusal of docs/REFUSALS.md that a Metal program can reach, one line each:
 # section<TAB>refusal[:kind]<TAB>`case NAME`, `lacks NAME`, a word why no case can hold it, or `owed`[<TAB>why]. `held.py` beside
 # this file defines the words and checks the lines; `WORD ?` is one read once and not yet checked.
-feature	UnknownIntrinsic	no-oracle	The names left outside the closed set are a conversion to an 8-bit float, which Metal on an M3 Max does not compile from a float and answers from an integer with bytes that are not of the format, a reached trap, which the language does not define (`UNDECODED`), and the atomic functions of a cube texture, which Metal gives GPUs of the Apple10 family alone (no test machine has one).
+feature	UnknownIntrinsic	no-oracle	The names left outside the closed set are a conversion to an 8-bit float, which Metal on an M3 Max does not compile from a float and answers from an integer with bytes that are not of the format, a reached trap, which the language does not define (`UNDECODED`), the maths and the reductions of LLVM's that Metal's back end stops at (`llvm.sin`, `llvm.vector.reduce.umax`; the seven it takes are the case `maths-by-the-compiler-s-names`'s), and the atomic functions of a cube texture, which Metal gives GPUs of the Apple10 family alone (no test machine has one).
 feature	StaticInitializer	metal	An M3 Max makes no function with such a constant either (the cases `constants-metal-makes-no-function-with` and `constants-of-steps-without-optimization`); the limits on steps and leaves are cost
 feature	Recursion	host	Only a render function's call stack past 192 KiB a thread is left: Metal keeps one for every thread its GPU can run at once, 4.2 GiB measured at 18 KiB a thread on an M3 Max, so about 45 GiB (worked out, not run)
 feature	Linking	metal	A reference no function given defines: an M3 Max makes no pipeline of it either (the case `linked-functions-by-name`), and one defined with a type whose arguments no position matches is called by no rule Metal states
@@ -57,6 +57,7 @@ feature	Tensors	case fixture-tensor-operations
 feature	RasterizationRateMap	consumer	A pass descriptor of the runtime has no rate map: only the translator's own inputs name one
 feature	GpuEncodedIndirectCommands	case kernel-commands-beside-their-states
 feature	IdentityDomains	case ray-functions-instance-count
+feature	Constant	no-oracle	Metal states no order of two objects' addresses, and only a program that orders two program-scope objects, or chooses one by their order, meets it
 feature	SubgroupOperations	case discard-quad-sum-placement
 feature	DirectCall	none
 feature	Lowering	owed

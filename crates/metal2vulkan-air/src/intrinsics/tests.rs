@@ -782,8 +782,9 @@ fn llvm(name: &str, ret: Operand, params: &[Operand]) -> DeclClass {
 }
 
 /// The libm-like `llvm.*` functions Apple's math library defines `air.exp2`, `air.log2`,
-/// `air.sqrt`, and the `half` `air.atan2` with decode as kept float operations of their LangRef
-/// arity, checked against the declaration like the other float bases.
+/// `air.sqrt`, and the `half` `air.atan2` with, and those the compiler's own names call
+/// (`__builtin_floorf`), decode as kept float operations of their LangRef arity, checked against
+/// the declaration like the other float bases.
 #[test]
 fn llvm_math_library_bases_decode() {
     let f32s = Operand::Num(NumTy::scalar(Elem::F32));
@@ -799,6 +800,13 @@ fn llvm_math_library_bases_decode() {
         ("llvm.copysign.f32", LlvmFloatOp::CopySign, f32s, 2),
         ("llvm.exp2.f16", LlvmFloatOp::Exp2, f16s, 1),
         ("llvm.copysign.v2f32", LlvmFloatOp::CopySign, v2f32, 2),
+        ("llvm.floor.f32", LlvmFloatOp::Floor, f32s, 1),
+        ("llvm.ceil.v2f32", LlvmFloatOp::Ceil, v2f32, 1),
+        ("llvm.trunc.f16", LlvmFloatOp::Trunc, f16s, 1),
+        ("llvm.round.f32", LlvmFloatOp::Round, f32s, 1),
+        ("llvm.rint.f16", LlvmFloatOp::Rint, f16s, 1),
+        ("llvm.exp.f32", LlvmFloatOp::Exp, f32s, 1),
+        ("llvm.log.f16", LlvmFloatOp::Log, f16s, 1),
     ] {
         let Operand::Num(nt) = ty else { unreachable!() };
         assert_eq!(
@@ -814,6 +822,8 @@ fn llvm_math_library_bases_decode() {
         ("llvm.exp2.f32", f32s, &[f32s, f32s][..]),
         ("llvm.sqrt.f16", f32s, &[f32s][..]),
         ("llvm.log2.i32", i32s, &[i32s][..]),
+        ("llvm.floor.f32", f32s, &[f32s, f32s][..]),
+        ("llvm.exp.i32", i32s, &[i32s][..]),
     ] {
         assert_eq!(llvm(name, ret, params), DeclClass::Mismatch, "{name}");
     }
@@ -1040,7 +1050,10 @@ fn llvm_bases_decode_against_their_declarations() {
         classify(b"llvm.fabs.f64", sym(), f64fn, &t),
         Some(DeclClass::Unknown)
     );
-    assert_eq!(llvm("llvm.floor.f32", f32s, &[f32s]), DeclClass::Unknown);
+    assert_eq!(
+        llvm("llvm.nearbyint.f32", f32s, &[f32s]),
+        DeclClass::Unknown
+    );
     assert_eq!(llvm("llvm.fabsx.f32", f32s, &[f32s]), DeclClass::Unknown);
     assert_eq!(llvm("llvm.agx", f32s, &[f32s]), DeclClass::Unknown);
     // AGX: an operation without a modeled contract is kept unmodeled, whatever the declaration;
@@ -1234,7 +1247,7 @@ fn markers_are_dropped() {
         );
     }
     let bases: Vec<&str> = BASES.iter().map(|(n, _)| *n).collect();
-    assert_eq!(bases.len(), 41);
+    assert_eq!(bases.len(), 48);
 }
 
 /// `llvm.trap` (MSL's `__builtin_trap`, a call followed by `unreachable`) is outside the closed

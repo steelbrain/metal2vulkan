@@ -9,7 +9,7 @@ feature	ModuleRecord	none	LLVM constructs AIR does not emit
 feature	Instruction	none	LLVM instructions AIR does not emit
 feature	Type	none	LLVM types AIR does not emit, and an operation on an integer of more than 64 bits outside those its compiler was seen to write
 feature	CallingConvention	none	LLVM calling conventions AIR does not use
-feature	UnknownIntrinsic	rare	AIR from a newer compiler (macOS 27 AIR 2.9); atomic functions of a cube texture (Metal: Apple10 GPUs and later)
+feature	UnknownIntrinsic	rare	AIR from a newer compiler (macOS 27 AIR 2.9); a trap (`__builtin_trap`); maths by a name of the compiler's that Metal's back end stops at too (`__builtin_sinf`); atomic functions of a cube texture (Metal: Apple10 GPUs and later)
 feature	AgxUnmodeled	none	AGX intrinsics in Apple's own libraries, which no MSL source can name
 feature	StaticInitializer	rare	a program-scope constant Metal leaves a constructor for, and refuses the function too: one computed from function constants by a maths function, copied from another whole, filled by a loop into a table or, lane by lane without optimization, a vector, or read across members
 feature	Recursion	rare	recursion through visible functions
@@ -76,7 +76,7 @@ feature	GpuEncodedIndirectCommands	rare	indirect command buffers encoded by a ke
 feature	VulkanVersion	none	a device below Vulkan 1.2
 feature	PushWindow	none	a description whose maxPushConstantsSize is below 128 bytes, less than Vulkan lets a device report
 feature	IdentityDomains	rare	a function that holds a form the runtime README's known gaps name, such as a program-scope constant table past 64 KiB or an argument buffer's cube read as an array
-feature	Constant	none	LLVM constant forms AIR does not emit
+feature	Constant	rare	the order of two program-scope objects' addresses (`a < b ? a : b` over two threadgroup arrays or constant tables), and what is chosen by it; other forms AIR does not emit
 feature	Attribute	none	LLVM ABI attributes AIR does not use
 feature	BitcodeRecord	none	bitcode records AIR does not emit
 feature	SyncScope	none	synchronization scopes AIR does not use

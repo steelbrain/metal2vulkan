@@ -43,6 +43,7 @@ mod engine_buffer_table;
 mod engine_center_flat_varying;
 mod engine_chosen_pointers;
 mod engine_chroma_pairs;
+mod engine_compiler_maths;
 mod engine_compute_limits;
 mod engine_constant_data;
 mod engine_constant_views;

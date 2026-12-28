@@ -17,6 +17,8 @@
 //!   may have stored an object's address into, in a library built without optimization.
 //! - `unions-of-pointers`: a slot that holds a pointer into thread, threadgroup, device or constant
 //!   memory and a tag beside it, named by the run, chosen whole, listed, written through and null.
+//! - `maths-by-the-compiler-s-names`: the roundings, `exp` and `log` called by the compiler's names
+//!   (`__builtin_floorf`), of `float` and `half`, alone and in the lanes of a vector.
 //!
 //! # Why this family is safe
 //!
@@ -48,6 +50,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("null-pointers-without-optimization", null_alone),
         // Row: none, core Metal
         Scene::new("unions-of-pointers", unions).announcing(&[Degradation::ThreadPointerBits]),
+        // Row: none, core Metal
+        Scene::new("maths-by-the-compiler-s-names", compilers_names),
     ]
 }
 
@@ -343,4 +347,34 @@ fn unions(b: &mut Bench<'_>) {
             });
         }
     }
+}
+
+fn compilers_names(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "shader_programs/compiler_maths";
+    b.row("rounded", |b| {
+        // Ties to either side, fractions near a whole number, and what a `half` holds exactly.
+        let numbers = [2.5f32, -2.5, 0.5, -0.5, 1.4375, 3.9375, -7.1875, 1000.5];
+        let read = b.buffer(&numbers.map(f32::to_le_bytes).concat())?;
+        let out = b.zeroed(4 * 32 * THREADS as usize)?;
+        let kernel = b.kernel(FIXTURE, "cm_rounded")?;
+        dispatched(b, kernel, &[read, out], Vec::new())?;
+        let held = b.read(out, 4 * 32 * THREADS as usize)?;
+        b.shows("a-line-a-number", held, Element::I32, 32);
+        Ok(())
+    });
+    b.row("grown", |b| {
+        // Exponents and numbers whose scaled answers lie far from a half.
+        #[rustfmt::skip]
+        let pairs = [
+            0.0f32, 1.0,  1.0, 2.5,  -1.0, 0.375,  2.25, 12.0,
+            -3.75, 100.0,  5.0, 0.03125,  0.25, 7.5,  7.5, 3.0,
+        ];
+        let read = b.buffer(&pairs.map(f32::to_le_bytes).concat())?;
+        let out = b.zeroed(4 * 4 * THREADS as usize)?;
+        let kernel = b.kernel(FIXTURE, "cm_grown")?;
+        dispatched(b, kernel, &[read, out], Vec::new())?;
+        let held = b.read(out, 4 * 4 * THREADS as usize)?;
+        b.shows("exp, log, of a half", held, Element::I32, 4);
+        Ok(())
+    });
 }

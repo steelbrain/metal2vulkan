@@ -1594,7 +1594,16 @@ fn callee_families(callee: &Callee) -> Families {
                 LlvmFloatOp::FMulAdd | LlvmFloatOp::Fma => one(F::Fma),
                 LlvmFloatOp::MinNum | LlvmFloatOp::MaxNum => one(F::MinMax),
                 LlvmFloatOp::FAbs | LlvmFloatOp::CopySign => one(F::FloatArithmetic),
-                LlvmFloatOp::Exp2 | LlvmFloatOp::Log2 | LlvmFloatOp::Sqrt => one(F::Function),
+                LlvmFloatOp::Exp2
+                | LlvmFloatOp::Log2
+                | LlvmFloatOp::Sqrt
+                | LlvmFloatOp::Floor
+                | LlvmFloatOp::Ceil
+                | LlvmFloatOp::Trunc
+                | LlvmFloatOp::Round
+                | LlvmFloatOp::Rint
+                | LlvmFloatOp::Exp
+                | LlvmFloatOp::Log => one(F::Function),
             },
             LlvmIntrinsic::Int { .. }
             | LlvmIntrinsic::NarrowInt { .. }

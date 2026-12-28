@@ -1732,6 +1732,13 @@ fn llvm_math(op: &LlvmIntrinsic) -> Result<Fun, Error> {
             LlvmFloatOp::Log2 => FloatFn::Log2,
             LlvmFloatOp::Sqrt => FloatFn::Sqrt,
             LlvmFloatOp::CopySign => FloatFn::CopySign,
+            LlvmFloatOp::Floor => FloatFn::Floor,
+            LlvmFloatOp::Ceil => FloatFn::Ceil,
+            LlvmFloatOp::Trunc => FloatFn::Trunc,
+            LlvmFloatOp::Round => FloatFn::Round,
+            LlvmFloatOp::Rint => FloatFn::Rint,
+            LlvmFloatOp::Exp => FloatFn::Exp,
+            LlvmFloatOp::Log => FloatFn::Log,
         }),
         LlvmIntrinsic::Int { op, .. } => Fun::Int(match op {
             LlvmIntOp::SMax => IntFn::Max(Sign::Signed),
@@ -1869,7 +1876,7 @@ fn select_call(
 ) -> Result<ArithStrategy, Error> {
     use crate::air::intrinsics::Precision;
     use crate::air::ir::Callee;
-    let mut fast = false;
+    let fast;
     let fun = match &call.callee {
         Callee::Air {
             op: AirIntrinsic::Math(m),
@@ -1897,7 +1904,12 @@ fn select_call(
             op: AirIntrinsic::Interleave(i),
             ..
         } if chunk.is_none() => return select_interleave(cx, inst, call, i.apart),
-        Callee::Llvm { op, .. } => llvm_math(op)?,
+        Callee::Llvm { op, .. } => {
+            let fun = llvm_math(op)?;
+            // One name for both modes: fast math is the call's flags, where `air` has a symbol.
+            fast = matches!(fun, Fun::Float(FloatFn::Exp | FloatFn::Log)) && every_flag(call.fmf);
+            fun
+        }
         _ => return Err(not_lowered()),
     };
     let arity = match &fun {

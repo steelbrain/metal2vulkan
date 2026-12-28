@@ -35,6 +35,23 @@ pub enum LlvmFloatOp {
     /// `llvm.copysign`: the magnitude of the first operand with the sign bit of the second
     /// (LangRef), exact for every operand, NaNs and zeros included.
     CopySign,
+    /// `llvm.floor`: libm's `floor` (LangRef), which `__builtin_floorf` and, in the lanes of a
+    /// vector, `__builtin_elementwise_floor` are in MSL. Metal's back end takes it and the six
+    /// below; it stops at `llvm.sin`, `llvm.cos`, `llvm.pow`, `llvm.log10`, `llvm.nearbyint` and
+    /// `llvm.roundeven`.
+    Floor,
+    /// `llvm.ceil`: libm's `ceil` (LangRef).
+    Ceil,
+    /// `llvm.trunc`: libm's `trunc` (LangRef).
+    Trunc,
+    /// `llvm.round`: libm's `round` (LangRef), a tie away from zero.
+    Round,
+    /// `llvm.rint`: libm's `rint` (LangRef), a tie to the even number.
+    Rint,
+    /// `llvm.exp`: libm's `exp` (LangRef).
+    Exp,
+    /// `llvm.log`: libm's `log` (LangRef).
+    Log,
 }
 
 /// A kept integer `llvm.*` operation, `T (T × n)`.
@@ -354,6 +371,13 @@ pub(super) const BASES: &[(&str, Base)] = &[
     ("log2", Base::Float(LlvmFloatOp::Log2)),
     ("sqrt", Base::Float(LlvmFloatOp::Sqrt)),
     ("copysign", Base::Float(LlvmFloatOp::CopySign)),
+    ("floor", Base::Float(LlvmFloatOp::Floor)),
+    ("ceil", Base::Float(LlvmFloatOp::Ceil)),
+    ("trunc", Base::Float(LlvmFloatOp::Trunc)),
+    ("round", Base::Float(LlvmFloatOp::Round)),
+    ("rint", Base::Float(LlvmFloatOp::Rint)),
+    ("exp", Base::Float(LlvmFloatOp::Exp)),
+    ("log", Base::Float(LlvmFloatOp::Log)),
     ("smax", Base::Int(LlvmIntOp::SMax)),
     ("smin", Base::Int(LlvmIntOp::SMin)),
     ("umax", Base::Int(LlvmIntOp::UMax)),
@@ -440,7 +464,17 @@ fn longest_base(rest: &str) -> Option<(Base, Option<&str>)> {
 impl LlvmFloatOp {
     fn arity(self) -> usize {
         match self {
-            LlvmFloatOp::FAbs | LlvmFloatOp::Exp2 | LlvmFloatOp::Log2 | LlvmFloatOp::Sqrt => 1,
+            LlvmFloatOp::FAbs
+            | LlvmFloatOp::Exp2
+            | LlvmFloatOp::Log2
+            | LlvmFloatOp::Sqrt
+            | LlvmFloatOp::Floor
+            | LlvmFloatOp::Ceil
+            | LlvmFloatOp::Trunc
+            | LlvmFloatOp::Round
+            | LlvmFloatOp::Rint
+            | LlvmFloatOp::Exp
+            | LlvmFloatOp::Log => 1,
             LlvmFloatOp::MinNum | LlvmFloatOp::MaxNum | LlvmFloatOp::CopySign => 2,
             LlvmFloatOp::FMulAdd | LlvmFloatOp::Fma => 3,
         }
