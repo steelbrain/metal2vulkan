@@ -7702,6 +7702,16 @@ cache is answered compile-required on both.
 
 ### Known gaps of pipeline states
 
+- While a program dispatches kernels that bind their buffers, the device may keep more memory for
+  their descriptor sets than one that kept 16 free pools for every size of kernel would: up to 64
+  free pools for a second after their last use ([Bound kernel buffers](#bound-kernel-buffers)).
+  Computed from a pool's measured weight in the driver's host memory, 0.257 MiB for 256 sets of 4
+  slots of each type and 0.475 MiB for 256 of 31 on an RTX 2080 (NVIDIA), 68 pools hold up to 17.5
+  MiB there, 9.4 MiB more than 17 pools of 256 sets of 31 slots do; on an RX 7900 XTX (RADV), where
+  either weighs about 0.03 MiB, up to 1.6 MiB more; on an Iris Xe (ANV) less. A quiet device holds
+  less on each, host and device memory together. On the RTX 2080 the memory of destroyed pools went
+  back to the process's allocator, for its next allocations, and not to the system. Metal keeps no
+  such sets.
 - The runtime makes a state of a kernel whose text asks for more than 1,024 threads
   (`[[max_total_threads_per_threadgroup(2048)]]`), whose `maxTotalThreadsPerThreadgroup` is then
   1,024; Metal answers nil (`compute-pipelines-made-or-not`).
