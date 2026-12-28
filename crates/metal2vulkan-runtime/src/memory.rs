@@ -125,15 +125,20 @@ pub(crate) const IDLE_EVENTS: u64 = 1024;
 /// ([`crate::submit::Work::idle_region`]).
 pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
 
-/// The long bound: the bytes a class's idle long allocations, each made for a take longer than
-/// [`ALLOCATION_LEN`], hold at most while the device is in use. Past it the idle rule frees the
-/// oldest of them but the newest, whatever its age, once the work committed before it went idle
-/// retired ([`Cause::OverBound`]), one a pass; the newest goes only as the rule frees any. It is
-/// for lengths a program steps through, each taken once (a window's drag). An allocation that
-/// served a second take ([`Allocation::reused`]) is none of them, whatever the bytes: it goes only
-/// as the rule frees any, so a program that takes some long lengths again each frame keeps them.
-/// 256 MiB, sixteen units.
-pub(crate) const IDLE_LONG_BYTES: u64 = 256 << 20;
+/// The bytes a class's idle long allocations, each made for a take longer than [`ALLOCATION_LEN`],
+/// hold at most while the device is in use. Past it the idle rule frees the oldest of them but the
+/// newest, whatever its age, once the work committed before it went idle retired
+/// ([`Cause::OverBound`]), one a pass; the newest goes only as the rule frees any. So a program
+/// that takes some long lengths again each frame keeps them as long as they fit, and a window's
+/// drag that goes back over its lengths holds no more than this of them, where each length would
+/// stay for the idle age and events: 32 MiB apiece at 3840 by 2160. 512 MiB, thirty-two units.
+pub(crate) const IDLE_LONG_BYTES: u64 = 512 << 20;
+
+/// The bytes that those of the idle long allocations ([`IDLE_LONG_BYTES`]) which served one take
+/// each hold at most: past it the oldest of these goes, as past the other bound. It is for lengths
+/// a program steps through once each, as a window's drag does; one that served a second take
+/// ([`Allocation::reused`]) is none of them. 256 MiB, sixteen units.
+pub(crate) const IDLE_LONG_ONCE_BYTES: u64 = 256 << 20;
 
 /// How soon the block-maker thread reads again a sparse bind that an imported block given back
 /// waits for ([`bound`]), or the submission that settles an import of host memory given back
@@ -1207,8 +1212,8 @@ struct Allocation {
     /// device-local memory again.
     retiring: bool,
     /// A long allocation, longer than [`ALLOCATION_LEN`], that a take after the one it was made for
-    /// landed in, from then on: idle, the long bound passes over it ([`IDLE_LONG_BYTES`]); holding
-    /// a block, it counts in
+    /// landed in, from then on: idle, it is none of those taken once ([`IDLE_LONG_ONCE_BYTES`]);
+    /// holding a block, it counts in
     /// [`Gauges::shared_long_reused_bytes`](crate::Gauges::shared_long_reused_bytes).
     reused: bool,
     /// Made by the block-maker thread while its store held no wholly free unit ([`run`]), and no
@@ -1652,8 +1657,9 @@ pub(crate) enum Cause {
     /// A spilled allocation emptied, freed at once so the next allocation tries device-local
     /// memory again.
     Spilled,
-    /// The store's idle long allocations held more than [`IDLE_LONG_BYTES`]: the oldest of them
-    /// but the newest, whatever its age.
+    /// The store's idle long allocations held more than [`IDLE_LONG_BYTES`], or those that served
+    /// one take each more than [`IDLE_LONG_ONCE_BYTES`]: the oldest of them but the newest, whatever
+    /// its age.
     OverBound,
 }
 
@@ -3074,8 +3080,7 @@ impl Pool {
 
     /// The idle rule for `store` in `pass`: its next allocation to free is a retiring one, a
     /// spilled one that emptied, so the next allocation tries device-local memory again; else,
-    /// while the device is in use, the oldest idle long allocation but the newest where the
-    /// store's idle long allocations of one take each hold more than [`IDLE_LONG_BYTES`]
+    /// while the device is in use, an idle long allocation past a bound of them
     /// ([`State::over_bound`]), whatever its age; else the oldest idle one it weighs
     /// ([`State::aging`]), once it is due ([`idle_due`]), whatever its age for a call short of
     /// memory, and with the store's reserve weighed too once the device is quiet and the store
@@ -3748,21 +3753,27 @@ impl State {
         self.shares.iter().any(|share| share.in_use > 0)
     }
 
-    /// Where the idle long allocations of `store` that served one take each, longer than
-    /// [`ALLOCATION_LEN`], hold more than [`IDLE_LONG_BYTES`]: the oldest of them, never the newest.
+    /// The idle long allocation of `store`, longer than [`ALLOCATION_LEN`], that a bound of them
+    /// frees: where those that served one take each hold more than [`IDLE_LONG_ONCE_BYTES`], the
+    /// oldest of these; else, where all of them hold more than [`IDLE_LONG_BYTES`], the oldest;
+    /// never the newest of those a bound counts.
     fn over_bound(&self, store: Store) -> Option<vk::DeviceMemory> {
-        let idle_long = (self.allocations[store.index()].iter()).filter(|allocation| {
-            allocation.live == 0 && !allocation.retiring && !allocation.unit() && !allocation.reused
-        });
-        let bytes: u64 = idle_long.clone().map(|allocation| allocation.len).sum();
-        if bytes <= IDLE_LONG_BYTES {
-            return None;
-        }
-        let age =
-            |allocation: &&Allocation| (allocation.idle_since.at, allocation.idle_since.events);
-        let oldest = idle_long.clone().min_by_key(age)?;
-        let newest = idle_long.max_by_key(age)?;
-        (oldest.memory != newest.memory).then_some(oldest.memory)
+        let oldest_past = |bound: u64, once: bool| {
+            let idle_long = (self.allocations[store.index()].iter()).filter(|allocation| {
+                let idle = allocation.live == 0 && !allocation.retiring && !allocation.unit();
+                idle && !(once && allocation.reused)
+            });
+            let bytes: u64 = idle_long.clone().map(|allocation| allocation.len).sum();
+            if bytes <= bound {
+                return None;
+            }
+            let age =
+                |allocation: &&Allocation| (allocation.idle_since.at, allocation.idle_since.events);
+            let oldest = idle_long.clone().min_by_key(age)?;
+            let newest = idle_long.max_by_key(age)?;
+            (oldest.memory != newest.memory).then_some(oldest.memory)
+        };
+        oldest_past(IDLE_LONG_ONCE_BYTES, true).or_else(|| oldest_past(IDLE_LONG_BYTES, false))
     }
 
     /// Takes the allocation of `store` whose memory is `memory` out of the pool, for the caller to
