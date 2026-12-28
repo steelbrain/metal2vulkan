@@ -292,6 +292,8 @@ fn weighed_module(
     crate::spirv::carry::end_dead_carries(&mut emitted.module, m)?;
     // A variable some path reads before it stored it starts at 0.
     crate::spirv::unset::start_at_zero(&mut emitted.module, m)?;
+    // A shared word loaded again behind the invocation's own atomic has a barrier before it.
+    crate::spirv::reread::fence_rereads(&mut emitted.module, m)?;
     let weight = crate::spirv::roll::bound_weight(&emitted.module, m)?;
     Ok((emitted, weight))
 }

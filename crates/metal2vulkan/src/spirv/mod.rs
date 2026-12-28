@@ -15,6 +15,7 @@ pub mod ids;
 pub mod interp;
 pub mod ir;
 pub mod requirements;
+pub mod reread;
 pub mod roll;
 pub mod serialize;
 pub mod share;
