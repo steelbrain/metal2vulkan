@@ -176,6 +176,7 @@ enum Report {
 #[derive(Clone, Copy)]
 struct Row {
     name: &'static str,
+    format: PixelFormat,
     /// `alphaToCoverageEnabled`.
     alpha_to_coverage: bool,
     /// `alphaToOneEnabled`.
@@ -206,6 +207,7 @@ impl Row {
     const fn sweep(name: &'static str, alpha_to_coverage: bool, alpha: f32) -> Self {
         Self {
             name,
+            format: FORMAT,
             alpha_to_coverage,
             alpha_to_one: false,
             samples: 4,
@@ -324,6 +326,14 @@ const ROWS: &[Row] = &[
         report: Report::NoAlpha,
         ..Row::sweep("a2c-off-4-no-alpha-output", false, 0.5)
     },
+    // Green (0.5) differs from source alpha (0.25) so a blend that reads X instead is visible.
+    Row {
+        format: PixelFormat::RGBX8Unorm,
+        samples: 1,
+        blended: true,
+        notices: SINGLE,
+        ..Row::sweep("rgbx8-alpha-over", false, 0.25)
+    },
     // Alpha-to-one, and the blend that says what it fed.
     Row {
         name: "a2one-off-1-blend-source-alpha",
@@ -394,7 +404,7 @@ impl AlphaCoverageCase {
     fn format(&self) -> PixelFormat {
         match self.row.report {
             Report::NoAlpha => RG_FORMAT,
-            _ => FORMAT,
+            _ => self.row.format,
         }
     }
 

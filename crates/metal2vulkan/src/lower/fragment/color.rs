@@ -234,6 +234,12 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         let refused = Unsupported::format_use(FormatCause::RotatedRead);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
+    // A color input of an RGBX attachment Metal renders into reads alpha 1 in Metal, where this
+    // image's alpha lane holds the stored X: the read is not modelled yet.
+    if matches!(held.form, ColorForm::XChannel) {
+        let refused = Unsupported::format_use(FormatCause::XChannelRead);
+        return Err(refused.at_attachment(Attachment::Color(color)).into());
+    }
     // Two reads of one attachment must agree on its numeric class (one element class).
     let known = &cx.families.fragment.colors;
     if known

@@ -2712,6 +2712,14 @@ pub(crate) fn clear_color(
         return formats::extended_unorm_clear(pf, rgba)
             .map(|float32| vk::ClearColorValue { float32 });
     }
+    if matches!(emulation, FormatEmulation::XChannel) {
+        // An RGBX format Metal renders into stores X as the bits of the green field it stores
+        // (`metal::format::x_channel_renders`): the clear colour's green goes to the fourth lane.
+        let float32 = rgba.map(|x| x as f32);
+        return Some(vk::ClearColorValue {
+            float32: [float32[0], float32[1], float32[2], float32[1]],
+        });
+    }
     if !matches!(
         emulation,
         FormatEmulation::Direct | FormatEmulation::RotatedView | FormatEmulation::AlphaInRed

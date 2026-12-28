@@ -58,7 +58,10 @@ use crate::spirv::ir::{Constant, ConvOp, MemAccess, Type as SType};
 /// without fast math Metal computes in `half` arithmetic.
 pub(crate) fn half_float_format(pf: crate::metal::PixelFormat) -> bool {
     use crate::metal::PixelFormat as P;
-    matches!(pf, P::R16Float | P::RG16Float | P::RGBA16Float)
+    matches!(
+        pf,
+        P::R16Float | P::RG16Float | P::RGBA16Float | P::RGBX16Float
+    )
 }
 
 /// Plan the invocation's sample for a function compiled for a multisampled pipeline

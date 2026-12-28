@@ -574,6 +574,7 @@ surface! {
         fn second_plane_clear;
         fn second_plane_attachments;
         fn x_channel;
+        fn x_channel_renders;
         fn integer_channels_word;
         fn bicubic_texels_word;
         const BICUBIC_TEXELS_UNBOUND;

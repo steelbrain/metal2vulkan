@@ -213,7 +213,8 @@ pub enum FormatEmulation {
     /// held in the twin's Vulkan format. [`FormatMapping::components`] reads alpha as one for
     /// sampling (exact at the border too: Metal's border texels read alpha 1 there), and a storage
     /// image's slot converts its texels in the shader (`StorageImageChoice::x_channel`). Admitted
-    /// for sampling and for storage images.
+    /// for sampling, storage images, and, for `RGBX8Unorm`, `RGBX16Float` and `RGBX32Float`
+    /// (`x_channel_renders`), color attachments and their blends.
     XChannel,
     /// One of Apple's bfloat formats ([`ExtendedRange::R16Bfloat`], `RG16Bfloat`, `RGBA16Bfloat`):
     /// each channel's 16-bit code held raw in the unsigned integer format of its words, which a
@@ -261,8 +262,9 @@ pub enum FormatEmulation {
 }
 
 impl FormatEmulation {
-    /// Whether a candidate with this emulation is valid for `usage` (independent of the device).
-    fn admits(self, usage: FormatUsage) -> bool {
+    /// Whether a candidate with this emulation is valid for `usage` on `pf` (independent of the
+    /// device).
+    fn admits(self, pf: PixelFormat, usage: FormatUsage) -> bool {
         use FormatUsage as U;
         let read = matches!(usage, U::SampledImage | U::SampledImageFilterLinear);
         let sampled = read || usage == U::SampledImageFilterMinmax;
@@ -281,7 +283,7 @@ impl FormatEmulation {
             FormatEmulation::YCbCr | FormatEmulation::ChromaPairs => read,
             FormatEmulation::YCbCrRendered => rendered,
             FormatEmulation::YCbCrPassRefused => usage == U::ColorAttachment,
-            FormatEmulation::XChannel => sampled || stored,
+            FormatEmulation::XChannel => sampled || stored || (rendered && x_channel_renders(pf)),
             FormatEmulation::CopiesOnly => false,
             FormatEmulation::StencilInCombined
             | FormatEmulation::DepthInCombined
@@ -1192,6 +1194,17 @@ pub fn x_channel(pf: PixelFormat) -> bool {
     emulated(pf, FormatEmulation::XChannel).is_some()
 }
 
+/// Whether `pf` is one of the RGBX formats Metal renders into: `RGBX8Unorm`, `RGBX16Float` and
+/// `RGBX32Float` (`x_channel`'s measurements). A render pass's tiles, a resolve, the samples of a
+/// multisample texture and the levels `generateMipmaps` computes store its X field as the bits of
+/// the green field they store; its reads of the fourth field give alpha 1.
+pub fn x_channel_renders(pf: PixelFormat) -> bool {
+    matches!(
+        pf,
+        PixelFormat::RGBX8Unorm | PixelFormat::RGBX16Float | PixelFormat::RGBX32Float
+    )
+}
+
 /// Metal's channels `[red, green, blue, alpha]` as the image of a
 /// [`FormatEmulation::RotatedView`] format holds them, in its red, green, blue and alpha: alpha,
 /// red, green, blue.
@@ -1588,7 +1601,7 @@ pub fn vk_format(
     for c in candidates.iter().filter(|c| {
         usages
             .iter()
-            .all(|&u| c.emulation.admits(u) && planes_admit(pf, u))
+            .all(|&u| c.emulation.admits(pf, u) && planes_admit(pf, u))
     }) {
         // A format with a second plane that shaders sample, where the device's limits hold no
         // second-plane array.
@@ -2176,7 +2189,12 @@ pub(crate) fn color_output_components(pf: PixelFormat) -> Option<u8> {
     if ycbcr_format(pf).is_some() {
         return (ycbcr_renders(pf) || ycbcr_pass_refused(pf)).then_some(3);
     }
-    // No pass renders a depth, stencil or compressed format as color, an RGBX one or a 4:2:2 one.
+    // An RGBX format Metal renders into follows its three colour channels, red, green and blue
+    // (alpha reads 1; `x_channel_renders`). No pass renders a depth, stencil or compressed format
+    // as color, another RGBX one or a 4:2:2 one.
+    if x_channel_renders(pf) {
+        return Some(3);
+    }
     if is_depth_stencil(pf)
         || x_channel(pf)
         || block_extent(pf).is_some()
@@ -2278,6 +2296,12 @@ pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
         P::R8Unorm => [u(8), None, None, None],
         P::RG8Unorm => [u(8), u(8), None, None],
         P::RGBA8Unorm | P::BGRA8Unorm => [u(8); 4],
+        // The RGBX formats Metal renders into take their RGBA twin's rules: the function's
+        // fourth output channel is replaced by its green one after the conversion
+        // (`ColorForm::XChannel`), since the store writes X as the bits of the green field.
+        P::RGBX8Unorm => [u(8); 4],
+        P::RGBX16Float => [h; 4],
+        P::RGBX32Float => return Some(WriteConversion::Float),
         // Stored as `RGBA8Unorm`, its channels rotated after the conversion (16
         // colors, ties at half a code, NaN and infinities among them, byte for byte).
         P::ARGB8Unorm => [u(8); 4],

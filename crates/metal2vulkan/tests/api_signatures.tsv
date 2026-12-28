@@ -2732,6 +2732,7 @@ fn	metal2vulkan::metal::format::views_without_usage	pub fn views_without_usage(p
 fn	metal2vulkan::metal::format::vk_format	pub fn vk_format(pf: PixelFormat, usages: &BTreeSet<FormatUsage>, profile: &DeviceProfile) -> Result<FormatMapping, Error>
 fn	metal2vulkan::metal::format::word_format	pub fn word_format(code: u32) -> Option<PixelFormat>
 fn	metal2vulkan::metal::format::x_channel	pub fn x_channel(pf: PixelFormat) -> bool
+fn	metal2vulkan::metal::format::x_channel_renders	pub fn x_channel_renders(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::ycbcr	pub fn ycbcr(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::ycbcr_clear	pub fn ycbcr_clear(pf: PixelFormat, rgba: [f64; 4]) -> Option<[f32; 4]>
 fn	metal2vulkan::metal::format::ycbcr_format	pub fn ycbcr_format(pf: PixelFormat) -> Option<YCbCrFormat>
@@ -10434,6 +10435,9 @@ variant	metal2vulkan::error::FormatCause::TwoPlaneBlend	TwoPlaneBlend
 variant	metal2vulkan::error::FormatCause::TwoPlaneSamples	TwoPlaneSamples
 variant	metal2vulkan::error::FormatCause::VideoRead	VideoRead
 variant	metal2vulkan::error::FormatCause::WordRead	WordRead
+variant	metal2vulkan::error::FormatCause::XChannelBlend	XChannelBlend
+variant	metal2vulkan::error::FormatCause::XChannelCoverage	XChannelCoverage
+variant	metal2vulkan::error::FormatCause::XChannelRead	XChannelRead
 variant	metal2vulkan::error::GenericPointer::Aggregate	Aggregate
 variant	metal2vulkan::error::GenericPointer::Call	Call
 variant	metal2vulkan::error::GenericPointer::Integer	Integer
@@ -10699,6 +10703,7 @@ variant	metal2vulkan::pipeline::ColorForm::Raw	Raw(ExtendedRangeColor)
 variant	metal2vulkan::pipeline::ColorForm::Rotated	Rotated { alpha_in_red: bool, inexact: bool }
 variant	metal2vulkan::pipeline::ColorForm::Unorm	Unorm(ExtendedUnormColor)
 variant	metal2vulkan::pipeline::ColorForm::Word	Word(metal::format::WordAttachment)
+variant	metal2vulkan::pipeline::ColorForm::XChannel	XChannel
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr10420	Ycbcr10420
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr10420Srgb	Ycbcr10420Srgb
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8420	Ycbcr8420

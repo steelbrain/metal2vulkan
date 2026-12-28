@@ -1443,9 +1443,15 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   (`Unsupported{Format}` at color attachment 0, naming its cause
   `FormatCause::ExtendedRangeCoverage`): the function writes raw texels or codes there, whose alpha
   the device's coverage cannot read.
+  `RGBX8Unorm`, `RGBX16Float` and `RGBX32Float` (`metal::format::x_channel_renders`) render
+  into their RGBA twins (`ColorForm::XChannel`). Stores and clears copy green to X; a mask of
+  alpha alone writes nothing. A blend reads destination alpha as one. Where it needs source
+  alpha, a second output supplies it (`dualSrcBlend` and the attachment limit); a three-component
+  source supplies one. The translator refuses an attachment read (`FormatCause::XChannelRead`),
+  an unrepresentable blend (`XChannelBlend`) or alpha to coverage over color 0 (`XChannelCoverage`).
   `alphaToOneEnabled` over a color attachment 0 whose image does not hold Metal's alpha as its own
   alpha (an extended-range format, a word attachment with an alpha field, `ARGB8Unorm`, `A8Unorm`
-  held in red) is the fragment function's: `LoweringInputs::opaque_color` makes it take color 0's
+  held in red or a renderable RGBX format) is the fragment function's: `LoweringInputs::opaque_color` makes it take color 0's
   alpha as one before it converts, rotates or blends, the attachment's blend factors are those of a
   source alpha of one, `GraphicsState::alpha_to_one` is false, and the device needs no `alphaToOne`.
   A `BGR10_XR_sRGB` attachment uses the same UNORM image as `BGR10_XR`. Clears and stores

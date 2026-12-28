@@ -137,11 +137,14 @@ fn color_form(
     }
     let rotated = metal::format::rotated_channels(pf);
     let alpha_in_red = metal::format::alpha_in_red(pf, p);
-    match rotated || alpha_in_red {
-        true => ColorForm::Rotated {
+    if rotated || alpha_in_red {
+        return ColorForm::Rotated {
             alpha_in_red,
             inexact: rotated && inexact(c, p),
-        },
+        };
+    }
+    match metal::format::x_channel_renders(pf) {
+        true => ColorForm::XChannel,
         false => ColorForm::Own,
     }
 }
@@ -178,6 +181,7 @@ pub(crate) fn wanted(
                     alpha_in_red,
                     inexact: inexact && first,
                 },
+                ColorForm::XChannel if written(color, None) => ColorForm::XChannel,
                 _ => ColorForm::Own,
             };
             let held = HeldColor {
@@ -686,6 +690,7 @@ pub(crate) fn opaque_color(
         || metal::format::ExtendedRange::of(pf).is_some()
         || metal::format::rotated_channels(pf)
         || metal::format::alpha_in_red(pf, p)
+        || metal::format::x_channel_renders(pf)
         || word_color(0, &c, alpha_to_coverage, p).is_some_and(|w| w.fields()[3].is_some());
     held.then(|| {
         let mut out = *colors;
@@ -820,10 +825,14 @@ fn second_output_lanes(
             .ok()??
             .lanes;
     }
-    if !metal::format::rotated_channels(c.pixel_format) {
+    let blend = if metal::format::x_channel_renders(c.pixel_format) {
+        crate::pipeline::rotated_blend::x_channel_blend(c, p)
+    } else if metal::format::rotated_channels(c.pixel_format) {
+        rotated_blend(c, p)
+    } else {
         return None;
-    }
-    match rotated_blend(c, p) {
+    };
+    match blend {
         Ok(Some(RotatedBlend::Synthesized(_, lanes))) => Some(lanes),
         _ => None,
     }

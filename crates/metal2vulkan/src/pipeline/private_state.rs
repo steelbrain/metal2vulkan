@@ -477,6 +477,12 @@ pub(crate) fn logic_operation<'a>(
             refused(PrivateRenderField::LogicOperation)
                 .at_attachment(Attachment::Color(index as u32))
         };
+        // An RGBX attachment Metal renders into (`crate::metal::format::x_channel_renders`) stores X
+        // as the bits of its green field; Vulkan's operation on the twin's own fourth channel
+        // would take bits a CPU copy or blit may have left different from green.
+        if !blendless && crate::metal::format::x_channel_renders(a.pixel_format) {
+            return Err(refused());
+        }
         match (logic_class(a.pixel_format), blendless) {
             (LogicClass::Unmeasured, _) => return Err(refused()),
             (LogicClass::Float, true) => {}

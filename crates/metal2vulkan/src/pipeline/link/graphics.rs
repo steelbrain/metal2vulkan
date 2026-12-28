@@ -255,6 +255,12 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
             let refused = Unsupported::format_use(cause);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
         }
+        // An RGBX attachment Metal renders into reads alpha 1 through a color input where this
+        // image's alpha lane holds the stored X: the textured fetch is not modelled yet.
+        if metal::format::x_channel_renders(pf) {
+            let refused = Unsupported::format_use(FormatCause::XChannelRead);
+            return Err(refused.at_attachment(Attachment::Color(color)).into());
+        }
         let own = match raw {
             Some(_) => SampledType::Uint,
             None => sampled_type(pf).unwrap_or(SampledType::Float),
@@ -520,8 +526,12 @@ pub fn graphics_state(
                             };
                             f.in_place_colors.contains(&color) && ordered
                         });
-                    let replaced =
-                        float_blend || (stored && color_writes::replaces(a) && !keeps_zero);
+                    let x_channel = metal::format::x_channel_renders(a.pixel_format);
+                    // An RGBX attachment Metal renders into stores X as the bits of green and
+                    // reads its fourth output channel as alpha; a blend of one and zero stores
+                    // the output as written there as on any other attachment.
+                    let replaced = float_blend
+                        || ((stored || x_channel) && color_writes::replaces(a) && !keeps_zero);
                     // An extended-range attachment no first output writes (every attachment of a
                     // pipeline without a fragment function) is left as it is, as Metal leaves an
                     // unwritten attachment (the module docs), so its blend changes nothing: it
@@ -543,6 +553,10 @@ pub fn graphics_state(
                         (false, true) => rotated_mask(descriptor_mask),
                         (false, false) => descriptor_mask,
                     };
+                    let descriptor_mask = match x_channel {
+                        true => x_channel_mask(descriptor_mask),
+                        false => descriptor_mask,
+                    };
                     // An extended-range attachment holds its raw texels, whose components the
                     // function writes whole (`extended_write_mask`). An unwritten attachment's mask
                     // is empty whatever the descriptor's.
@@ -551,8 +565,19 @@ pub fn graphics_state(
                         Some(form) => extended_write_mask(form, descriptor_mask)?,
                         None => descriptor_mask,
                     };
-                    let blend = match (replaced || unwritten_extended, rotated) {
+                    // An alpha-only mask writes nothing to RGBX and needs no second output.
+                    let unwritten_x = x_channel && write_mask.is_empty();
+                    if unwritten_x {
+                        blended = false;
+                    }
+                    let blend = match (replaced || unwritten_extended || unwritten_x, rotated) {
                         (true, _) => None,
+                        (false, false) if x_channel => {
+                            use crate::pipeline::rotated_blend::x_channel_blend;
+                            x_channel_blend(a, p)?.map(|b| match b {
+                                RotatedBlend::Direct(s) | RotatedBlend::Synthesized(s, _) => s,
+                            })
+                        }
                         (false, false) => blend_factors(a, p)?,
                         (false, true) if alpha_red => alpha_in_red_blend(a, p)?,
                         // The second output the rotation needs is the function's only beside
@@ -1023,6 +1048,12 @@ fn reads_alpha_to_coverage(
         let refused = Unsupported::format_use(FormatCause::ExtendedRangeCoverage);
         return Err(refused.at_attachment(Attachment::Color(0)).into());
     }
+    // An RGBX attachment 0 has no alpha channel: the fragment output's alpha lane is its green
+    // one (`ColorForm::XChannel`), which is not Metal's alpha to coverage.
+    if r.color_attachments[0].is_some_and(|a| metal::format::x_channel_renders(a.pixel_format)) {
+        let refused = Unsupported::format_use(FormatCause::XChannelCoverage);
+        return Err(refused.at_attachment(Attachment::Color(0)).into());
+    }
     let reads = fs.into_iter().flat_map(|f| &f.io.outputs).any(|o| {
         o.role
             == IoRole::Color {
@@ -1363,4 +1394,15 @@ fn rotated_mask(mask: vk::ColorComponentFlags) -> vk::ColorComponentFlags {
         .zip(image)
         .filter(|&(_, on)| on)
         .fold(C::empty(), |out, (c, _)| out | c)
+}
+
+/// The write mask of an RGBX attachment Metal renders into, in the image's channels: X (the
+/// image's fourth channel) follows the green channel, and a mask of alpha alone writes nothing.
+fn x_channel_mask(mask: vk::ColorComponentFlags) -> vk::ColorComponentFlags {
+    use vk::ColorComponentFlags as C;
+    let rgb = mask & (C::R | C::G | C::B);
+    match rgb.contains(C::G) {
+        true => rgb | C::A,
+        false => rgb,
+    }
 }
