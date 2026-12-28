@@ -66,9 +66,9 @@ fn a_kernel_past_the_bound_keeps_one_body_of_its_helper() {
 }
 
 #[test]
-fn a_kernel_with_a_barrier_keeps_every_copy() {
+fn a_kernel_with_a_barrier_after_its_calls_keeps_one_body_too() {
     let calls = WHOLE / HELPER + 1;
-    assert_eq!(counted(&called(calls, true)), (calls * (HELPER - 3), 0));
+    assert_eq!(counted(&called(calls, true)).0, HELPER - 3);
 }
 
 #[test]

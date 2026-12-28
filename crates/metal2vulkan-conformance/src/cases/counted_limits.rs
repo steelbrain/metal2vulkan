@@ -9,6 +9,9 @@
 //! - `functions-that-call-twice-between-tests-of-a-constant`: a kernel whose chain of functions tests
 //!   a function constant around its calls, made with a value that takes the tested code out and
 //!   with one that leaves it.
+//! - `functions-that-call-twice-between-barriers`: a kernel whose eight threads each make such a
+//!   chain's 16,384 calls in each turn of a loop, hand the word to the thread beside them between
+//!   two barriers, and make the calls again where the word they got says so.
 //! - `fragment-function-of-a-million-calls`: the kernel's chain, in a fragment function whose pixels
 //!   make none of the calls.
 //! - `short-threadgroups-beside-full-memory`: threadgroups that are no whole number of SIMD groups,
@@ -47,6 +50,8 @@ pub fn all() -> Vec<Scene> {
             "functions-that-call-twice-between-tests-of-a-constant",
             gated,
         ),
+        // Row: none, core Metal
+        Scene::new("functions-that-call-twice-between-barriers", met),
         Scene::new("fragment-function-of-a-million-calls", doubled_more),
         Scene::new("short-threadgroups-beside-full-memory", short_groups),
         Scene::new("samplers-bound-with-as-many-clamps", clamps)
@@ -109,6 +114,20 @@ fn gated(b: &mut Bench<'_>) {
             let pipeline = b.kernel_with("shader_programs/calls_gated", "cg_gated", &[added])?;
             let out = b.words(&[1, 2, 3, 40, 500, 6_000, 70_000, 800_000])?;
             b.render(&[dispatched(pipeline, vec![out], 8, 8)])?;
+            let words = b.read(out, 32)?;
+            b.shows("words", words, Element::U32, 8);
+            Ok(())
+        });
+    }
+}
+
+fn met(b: &mut Bench<'_>) {
+    for turns in [0u32, 1, 3] {
+        b.row(&format!("{turns}-turns"), |b| {
+            let pipeline = b.kernel("shader_programs/calls_met", "cm_met")?;
+            let out = b.words(&[1, 2, 3, 40, 500, 6_000, 70_000, 800_000])?;
+            let turns = b.words(&[turns])?;
+            b.render(&[dispatched(pipeline, vec![out, turns], 8, 8)])?;
             let words = b.read(out, 32)?;
             b.shows("words", words, Element::U32, 8);
             Ok(())

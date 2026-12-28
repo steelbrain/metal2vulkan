@@ -7503,8 +7503,9 @@ came by different arms run it together. Where the copies left would still cost m
 instructions, the calls a thread makes one after another go round to one body too, in a loop of
 their own. That loop takes in the kernel's own loops whose every turn calls: such loops, one after
 another or one in another, share one body, and a loop with a turn that makes no call keeps its own.
-A function in which threads meet, at a barrier or another operation among them, keeps its copies,
-and in a kernel where any does no calls go round.
+A function in which threads meet, at a barrier or another operation among them, keeps its copies.
+No such loop leads through a meeting either, as threads would come to it in different turns: the
+calls that go round to one body are those no path takes from one to the next past a meeting.
 
 Where the merged body is past 32,768 instructions, or past four times those the kernel has in its
 other form, it is made in that form: from its own body, with one body of each function whose copies
@@ -8374,8 +8375,9 @@ cache is answered compile-required on both.
   RPL-P, an RX 7900 XTX or an RTX 2080.
 - A kernel past 131,072 inlined instructions with a barrier, a simdgroup or quad operation or a call
   through a function pointer keeps every copy of each function that has one, and every copy of the
-  others that no merge of calls takes (Kernels past the stage bound, above). A generated kernel
-  with a barrier came to 28 times its program's instructions so. One that inlines past the
+  others that no merge of calls takes (Kernels past the stage bound, above): one for each stretch
+  of the program between two of these operations, and more where a loop's turns do not all call. One
+  that inlines past the
   translator's instruction limit is refused (`Limit::InlinedInstructions`), and one under it can be
   refused as the kernels above are.
 - On a host whose Vulkan driver is ANV, Mesa's Intel driver, a guest's kernels of entry weight

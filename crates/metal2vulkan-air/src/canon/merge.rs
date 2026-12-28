@@ -27,13 +27,20 @@
 //!
 //! **What keeps calls apart.** The calls of an irreducible loop stay. A merged call cannot choose
 //! among pointers to the thread's own memory, so two that pass different ones stay apart, but for
-//! variables the call can be given a copy of ([`own`]). In a kernel whose threads
-//! [meet](super::share::Node::meets) anywhere no round is made, as threads would come to the
-//! meeting in different turns; and a function they meet in, or that calls such a one, keeps its
-//! copies: the threads that answer together are those that made the same call. So does one an
-//! intrinsic's immediates come to as parameters ([`super::share::Node::binds`]). Nothing merges
-//! under an entry whose functions hand each other an object that holds an address
-//! ([`super::share::Node::hands`]).
+//! variables the call can be given a copy of ([`own`]). A function in which threads
+//! [meet](meets), or that calls such a one, keeps its copies: the threads that answer together are
+//! those that made the same call. So does one an intrinsic's immediates come to as parameters
+//! ([`super::share::Node::binds`]). Nothing merges under an entry whose functions hand each other an
+//! object that holds an address ([`super::share::Node::hands`]).
+//!
+//! **Where threads meet.** No round leads through a meeting, as threads would come to it in
+//! different turns. Over a turn as above, the *epoch* of a place is the most meetings a path makes
+//! before it. A path from one place to another of its epoch passes no meeting, since the second
+//! would be later. So a round takes calls of one epoch that is its start's too, and does not go
+//! through the turns of a loop with a meeting in it: every meeting is then before the round's loop
+//! or after it, where the threads are together again. In a kernel where an immediate comes from a
+//! value a body makes ([`super::share::Node::made`]) no round is made, as the round could keep
+//! that value from being the constant it is.
 //!
 //! **Which functions.** Those whose copies cost more than the calls, callers first: a function's
 //! calls have then all come into the entry's body when they merge, and those of two callers that
@@ -63,7 +70,7 @@ use super::inline;
 use super::link::Stubs;
 use super::recursion::redirect;
 use super::rewrite::{filled, hold, invariant, retarget, scoped};
-use super::share::{Bounds, Graph as Calls};
+use super::share::{meets, Bounds, Graph as Calls};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::{Cfg, DomTree, Graph, LoopForest, LoopId, Sccs};
@@ -126,7 +133,7 @@ pub(super) fn merge(
         chosen: &chosen,
         marks: &marks,
         alone: BTreeMap::new(),
-        apart: calls.0.iter().any(|node| node.meets),
+        rounds: !calls.0.iter().any(|node| node.made),
         own: (!hidden).then_some(&layouts),
     };
     // How large each function is with its own calls merged, callees first.
@@ -159,8 +166,8 @@ struct Rule<'a> {
     marks: &'a BTreeMap<FuncId, FuncId>,
     /// Per function, the instructions it has with its own calls merged.
     alone: BTreeMap<FuncId, u64>,
-    /// Threads meet somewhere under the entry, so calls that one path makes stay apart.
-    apart: bool,
+    /// Calls that one path makes may go round to one copy (*Where threads meet* above).
+    rounds: bool,
     /// The types' layouts, where no function under the entry puts an address of the thread's own
     /// memory in memory, so that a call reaches the variables it is given alone.
     own: Option<&'a TypeLayouts>,
@@ -193,7 +200,7 @@ impl Rule<'_> {
                     let mut groups = groups(&body, marker, (false, self.own), parts, m, held)?;
                     let merged: usize = groups.iter().map(|group| group.calls.len() - 1).sum();
                     let more = calls.saturating_sub(merged + 1) as u64;
-                    round = !self.apart && more.saturating_mul(one) > Bounds::now().keep;
+                    round = self.rounds && more.saturating_mul(one) > Bounds::now().keep;
                     if round {
                         groups = self::groups(&body, marker, (true, self.own), parts, m, held)?;
                     }
@@ -257,7 +264,7 @@ fn chosen(calls: &Calls, m: &mut Meter, held: &mut usize) -> Result<Vec<FuncId>,
     let mut meets = filled(m, held, nodes.len(), false)?;
     let mut whole: Vec<u64> = Vec::with_capacity(nodes.len());
     for (n, node) in nodes.iter().enumerate() {
-        let (mut size, mut met) = (node.own, node.meets);
+        let (mut size, mut met) = (node.own, node.meets || node.made);
         for &(g, count) in &node.calls {
             m.tick(1)?;
             let of = whole.get(g).copied().unwrap_or(0);
@@ -404,9 +411,17 @@ fn groups(
         false => None,
     };
     *held += doms.as_ref().map_or(0, DomTree::ledger_bytes);
+    let mut meetings = Vec::new();
     if let Some(doms) = &doms {
+        for (i, inst) in body.insts.iter() {
+            m.tick(1)?;
+            if meets(&inst.kind) {
+                hold(m, held, std::mem::size_of::<InstId>() * 2)?;
+                meetings.push(i);
+            }
+        }
         let kind = |call: &Call| threads(call, &params, &movable, parts);
-        let at = (&cfg, &forest, doms);
+        let at = (&cfg, &forest, doms, meetings.as_slice());
         if let Some(group) = across(body, marker, at, &by_loop, kind, m, held)? {
             return Ok(vec![group]);
         }
@@ -417,13 +432,7 @@ fn groups(
         {
             continue;
         }
-        let mut inside = filled(m, held, body.blocks.len(), l.is_none())?;
-        for b in l.iter().flat_map(|&l| forest.blocks(l)) {
-            m.tick(1)?;
-            if let Some(slot) = inside.get_mut(b.index()) {
-                *slot = true;
-            }
-        }
+        let inside = inside(body, &forest, l, m, held)?;
         let turn = Turn {
             body,
             inside: &inside,
@@ -464,9 +473,32 @@ fn groups(
         let plain = |calls: &[(BlockId, InstId)]| calls.iter().map(|&(_, i)| i).collect();
         if let Some(doms) = &doms {
             // Two rounds of one loop could start in one block: the next pass takes the other kind.
-            if let Some(levels) = alike.values().find(|levels| levels.len() > 1) {
-                let calls: Vec<(BlockId, InstId)> = levels.values().flatten().copied().collect();
-                out.push(round_of(&calls, l, (&forest, doms), m)?);
+            let epochs = Epochs::of(&turn, &order, &meetings, m, held)?;
+            let mut round = None;
+            for levels in alike.values().filter(|levels| levels.len() > 1) {
+                // The calls of one level alone need no round.
+                let mut at = BTreeMap::new();
+                for (&level, calls) in levels {
+                    hold(
+                        m,
+                        held,
+                        calls.len() * std::mem::size_of::<(InstId, u32)>() * 2,
+                    )?;
+                    at.extend(calls.iter().map(|&(_, i)| (i, level)));
+                }
+                let apart = |calls: &[(BlockId, InstId)]| {
+                    let mut levels = calls.iter().map(|(_, i)| at.get(i));
+                    let first = levels.next();
+                    levels.any(|level| Some(level) != first)
+                };
+                let calls = levels.values().flatten().copied();
+                round = epochs.round(calls, l, (&forest, doms), apart, m, held)?;
+                if round.is_some() {
+                    break;
+                }
+            }
+            if let Some(round) = round {
+                out.push(round);
                 continue;
             }
         }
@@ -480,6 +512,149 @@ fn groups(
         }
     }
     Ok(out)
+}
+
+/// The blocks of loop `l`, or with none every block.
+fn inside(
+    body: &Body,
+    forest: &LoopForest<BlockId>,
+    l: Option<LoopId>,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<Vec<bool>, Error> {
+    let mut inside = filled(m, held, body.blocks.len(), l.is_none())?;
+    for b in l.iter().flat_map(|&l| forest.blocks(l)) {
+        m.tick(1)?;
+        if let Some(slot) = inside.get_mut(b.index()) {
+            *slot = true;
+        }
+    }
+    Ok(inside)
+}
+
+/// How many of `meetings`, ascending, are in block `b`, those before `end` where it names one.
+fn met(body: &Body, meetings: &[InstId], b: BlockId, end: Option<InstId>) -> u32 {
+    let before = |i: InstId| meetings.partition_point(|&met| met < i);
+    let count = body.blocks.get(b).map_or(0, |block| {
+        before(end.unwrap_or(block.end)).saturating_sub(before(block.start))
+    });
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+/// The epochs of one turn's blocks (*Where threads meet*, in the module docs).
+struct Epochs<'a> {
+    body: &'a Body,
+    /// The meetings of the body, ascending.
+    meetings: &'a [InstId],
+    /// Per block, the most meetings a path of the turn makes before it; none where it is in a loop
+    /// of the turn with a meeting in it.
+    before: Vec<Option<u32>>,
+}
+
+impl<'a> Epochs<'a> {
+    /// The epochs of `turn`, whose components `order` lists with what they lead to before them.
+    fn of(
+        turn: &Turn<'a>,
+        order: &Sccs<BlockId>,
+        meetings: &'a [InstId],
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Epochs<'a>, Error> {
+        let body = turn.body;
+        let mut most = filled(m, held, body.blocks.len(), 0u32)?;
+        let mut before = filled(m, held, body.blocks.len(), None)?;
+        let components = u32::try_from(order.len()).map_err(|_| invariant("components"))?;
+        for c in (0..components).rev() {
+            let (mut on, mut here) = (0, 0u32);
+            for b in order.members(c) {
+                m.tick(1)?;
+                on = most.get(b.index()).copied().unwrap_or(0).max(on);
+                here = here.saturating_add(met(body, meetings, b, None));
+            }
+            for b in order.members(c) {
+                if let Some(before) = before.get_mut(b.index()) {
+                    *before = (here == 0 || !order.is_cyclic(c)).then_some(on);
+                }
+                for to in turn.successors(b) {
+                    m.tick(1)?;
+                    if let Some(most) = most.get_mut(to.index()) {
+                        *most = on.saturating_add(here).max(*most);
+                    }
+                }
+            }
+        }
+        Ok(Epochs {
+            body,
+            meetings,
+            before,
+        })
+    }
+
+    /// The epoch of `call` in block `b`, or of the block's end.
+    fn at(&self, b: BlockId, call: Option<InstId>) -> Option<u32> {
+        let before = self.before.get(b.index()).copied().flatten()?;
+        Some(before.saturating_add(met(self.body, self.meetings, b, call)))
+    }
+
+    /// The first block of those that dominate `call` in block `b` within the turn, from whose end no
+    /// path to it passes a meeting: `b` itself where there is none.
+    fn anchor(
+        &self,
+        (b, epoch): (BlockId, u32),
+        (header, doms): (Option<BlockId>, &DomTree<BlockId>),
+        m: &mut Meter,
+    ) -> Result<BlockId, Error> {
+        let (mut first, mut at) = (b, b);
+        while Some(at) != header {
+            m.tick(1)?;
+            let Some(up) = doms.idom(at) else { break };
+            if self.at(up, None) != Some(epoch) {
+                // One further up is of a lower epoch, or in a loop with a meeting in it.
+                break;
+            }
+            (first, at) = (up, up);
+        }
+        Ok(first)
+    }
+
+    /// A round of those of `calls`, whose innermost loop that holds them all is `l`, that are of one
+    /// epoch, their round's start's too: the first such calls, more than one, that `takes` says to
+    /// take.
+    fn round(
+        &self,
+        calls: impl Iterator<Item = (BlockId, InstId)>,
+        l: Option<LoopId>,
+        (forest, doms): (&LoopForest<BlockId>, &DomTree<BlockId>),
+        takes: impl Fn(&[(BlockId, InstId)]) -> bool,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<Group>, Error> {
+        let header = l.map(|l| forest.header(l));
+        type Places = BTreeMap<(u32, Option<BlockId>), Vec<(BlockId, InstId)>>;
+        let mut places: Places = BTreeMap::new();
+        for (b, i) in calls {
+            m.tick(1)?;
+            let Some(epoch) = self.at(b, Some(i)) else {
+                continue;
+            };
+            let anchor = match self.meetings.is_empty() {
+                true => None,
+                false => Some(self.anchor((b, epoch), (header, doms), m)?),
+            };
+            hold(m, held, std::mem::size_of::<(BlockId, InstId)>() * 2)?;
+            places.entry((epoch, anchor)).or_default().push((b, i));
+        }
+        for ((epoch, _), calls) in places {
+            if calls.len() < 2 || !takes(&calls) {
+                continue;
+            }
+            let round = round_of(&calls, l, (forest, doms), m)?;
+            if round.head.is_none_or(|b| self.at(b, None) == Some(epoch)) {
+                return Ok(Some(round));
+            }
+        }
+        Ok(None)
+    }
 }
 
 /// Blocks that call, with their calls.
@@ -509,12 +684,17 @@ fn round_of(
 ///
 /// A round leads from one of its calls on to the next and to one block, so where each turn of a loop
 /// makes one of the calls every cycle of the loop passes the round's header, and nothing is left of
-/// the loop. A loop with a turn that makes none stays, and so do its calls. No other round is made
-/// beside it: its loop may be one this takes apart.
+/// the loop. A loop with a turn that makes none stays, and so do its calls, as does one in which
+/// threads meet. No other round is made beside it: its loop may be one this takes apart.
 fn across(
     body: &Body,
     marker: FuncId,
-    (cfg, forest, doms): (&Cfg<BlockId>, &LoopForest<BlockId>, &DomTree<BlockId>),
+    (cfg, forest, doms, meetings): (
+        &Cfg<BlockId>,
+        &LoopForest<BlockId>,
+        &DomTree<BlockId>,
+        &[InstId],
+    ),
     by_loop: &BTreeMap<Option<LoopId>, Calling>,
     kind: impl Fn(&Call) -> Vec<Own>,
     m: &mut Meter,
@@ -546,6 +726,9 @@ fn across(
             let Some(calling) = places.get(&at).filter(|_| whole(at) && whole(out)) else {
                 continue;
             };
+            if forest.blocks(l).any(|b| met(body, meetings, b, None) > 0) {
+                continue;
+            }
             if each_turn_calls(body, forest, l, calling, &mut seen, m)? {
                 let calling = places.remove(&at).unwrap_or_default();
                 places.entry(out).or_default().extend(calling);
@@ -561,8 +744,22 @@ fn across(
                 let calls = calling
                     .iter()
                     .flat_map(|(&b, calls)| calls.iter().map(move |&i| (b, i)));
-                let calls: Vec<(BlockId, InstId)> = calls.collect();
-                return round_of(&calls, at, (forest, doms), m).map(Some);
+                let inside = inside(body, forest, at, m, held)?;
+                let turn = Turn {
+                    body,
+                    inside: &inside,
+                    header: at.map(|l| forest.header(l)),
+                };
+                let order = Sccs::compute(&turn, m)?;
+                *held += order.ledger_bytes();
+                let epochs = Epochs::of(&turn, &order, meetings, m, held)?;
+                let inner = |calls: &[(BlockId, InstId)]| {
+                    calls.iter().any(|&(b, _)| forest.innermost(b) != at)
+                };
+                let round = epochs.round(calls, at, (forest, doms), inner, m, held)?;
+                if round.is_some() {
+                    return Ok(round);
+                }
             }
         }
     }

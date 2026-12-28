@@ -93,6 +93,8 @@ pub(super) struct Node {
     /// that a call or another address reaches. A block copy into an object it is given tells nothing
     /// of the addresses among the bytes, so it is not one.
     pub hands: bool,
+    /// An intrinsic's immediates come from a value its body makes ([`Constants::Made`]).
+    pub made: bool,
     /// The parameters an intrinsic's immediates come from ([`Callee::Unbound`]), in its body or
     /// in one it calls: each call gives them as constants, which only a copy of its own can read.
     pub binds: Vec<ArgIdx>,
@@ -116,7 +118,7 @@ fn fixed_memory(f: &Function) -> bool {
 /// Whether `kind` is an operation among threads, or may become one: a barrier, a simdgroup's or
 /// quad's operation, a work-group copy, a derivative, or a call through a pointer. One whose
 /// immediates inlining binds, as OpenCL C's `barrier(flags)` is, is one before too.
-fn meets(kind: &InstKind) -> bool {
+pub(super) fn meets(kind: &InstKind) -> bool {
     let InstKind::Call(call) = kind else {
         return false;
     };
@@ -241,11 +243,10 @@ impl Constants {
 
 impl Node {
     /// Take in that a call in the body reads immediates as `read` tells. Where one is made in the
-    /// function, nothing tells what a copy would have it be, so the kernel keeps every copy, as
-    /// where threads meet.
+    /// function, nothing tells what a copy would have it be, so the kernel keeps every copy.
     fn reads(&mut self, read: Constants, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
         match read {
-            Constants::Made => self.meets = true,
+            Constants::Made => self.made = true,
             Constants::Given(given) => {
                 for a in given {
                     if !self.binds.contains(&a) {
@@ -313,6 +314,7 @@ impl Graph {
                 calls: Vec::new(),
                 meets: false,
                 hands: hands(funcs, types, consts, f, m, held)?,
+                made: false,
                 binds: Vec::new(),
                 shares: fixed_memory(function),
             };
@@ -399,7 +401,9 @@ impl Graph {
         let shares = nodes.last().is_some_and(|entry| entry.shares);
         if total <= Bounds::now().whole
             || !shares
-            || nodes.iter().any(|node| node.meets || node.hands)
+            || nodes
+                .iter()
+                .any(|node| node.meets || node.hands || node.made)
         {
             return Ok((shared, total));
         }
