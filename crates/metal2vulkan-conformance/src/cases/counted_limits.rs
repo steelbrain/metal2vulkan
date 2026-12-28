@@ -66,7 +66,8 @@ pub fn all() -> Vec<Scene> {
         // Row: Argument buffers tier 2, from Apple6
         Scene::new("texture-found-by-seventy-moves", moved_on),
         // Row: none, core Metal
-        Scene::new("interpolant-ten-structs-deep", nested),
+        Scene::new("interpolant-ten-structs-deep", nested)
+            .announcing(&[Degradation::DeviceInterpolation]),
         Scene::new("fragment-function-of-a-million-calls", doubled_more),
         Scene::new("short-threadgroups-beside-full-memory", short_groups),
         Scene::new("samplers-bound-with-as-many-clamps", clamps)
