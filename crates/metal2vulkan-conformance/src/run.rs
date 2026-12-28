@@ -53,6 +53,14 @@ pub fn part_of<T>(cases: Vec<T>, (part, of): (usize, usize)) -> Vec<T> {
     cases.into_iter().skip(part - 1).step_by(of).collect()
 }
 
+/// The case named `from` and those behind it in `cases`.
+pub fn from_on(mut cases: Vec<Box<dyn Case>>, from: &str) -> Result<Vec<Box<dyn Case>>, String> {
+    let at = (cases.iter().position(|case| case.name() == from))
+        .ok_or_else(|| format!("--from {from}: no case of the selection"))?;
+    cases.drain(..at);
+    Ok(cases)
+}
+
 /// Replay `cases` on the runtime (`metal2vulkan-runtime`), on the device `venues` names, as a report,
 /// and say whether the same selection read the same thing in each of `runs` passes
 /// ([`crate::stability`]).
@@ -367,15 +375,20 @@ pub fn check(device: Option<&str>, cases: &[Box<dyn Case>]) -> Result<bool, Stri
     let mut compliant = true;
     for case in cases {
         let name = case.name();
+        // Ahead of the case's line: a device that is not there, or not there any more, is no
+        // answer of the case, and it ends the check.
+        let side = matches!(case.metal_source(), crate::case::MetalSource::Run).then(|| {
+            device.map_or_else(
+                crate::metal_side::MetalSide::new,
+                crate::metal_side::MetalSide::on_named,
+            )
+        });
+        let side = side.transpose()?;
         eprintln!("{STARTS}{name}");
         crate::gpu_fault::starts(name);
-        if !matches!(case.metal_source(), crate::case::MetalSource::Run) {
+        let Some(mut side) = side else {
             println!("{ANSWERS}{name} skipped");
             continue;
-        }
-        let mut side = match device {
-            Some(wanted) => crate::metal_side::MetalSide::on_named(wanted)?,
-            None => crate::metal_side::MetalSide::new()?,
         };
         match replay(case.as_ref(), &mut side) {
             Ok(row) => {
@@ -411,14 +424,13 @@ pub fn check_going_on(
         command.args(given);
         command
     };
-    let went = crate::go_on::go_on(&names, limit, child, |line| println!("{line}"))?;
+    let went = crate::go_on::go_on(&names, limit, child, |line| println!("{line}"));
     print!("\n{}", went.render());
-    if let [next, ..] = &went.left[..] {
-        println!(
-            "\nThe case before {next} gave no answer in {} s, and the GPU may still be at its work. \
-             Once the GPU answers again, `--from {next}` goes on.",
-            limit.as_secs()
-        );
+    if let Some(why) = &went.stopped {
+        println!("\nThe run stopped: {why}. The GPU may still be at a case's work.");
+        if let [next, ..] = &went.left[..] {
+            println!("Once it answers again, the same command with `--from {next}` goes on.");
+        }
     }
     Ok(went.compliant)
 }

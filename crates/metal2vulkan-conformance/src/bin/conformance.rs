@@ -5,7 +5,7 @@
 //! conformance record [case ...]
 //! conformance replay [--cpu] [--part K/N] [--runs N | --alone] [--built DIR] [case ...]
 //! conformance repeat [--cpu] [case ...]
-//! conformance check [--device NAME] [--go-on [--limit SECONDS]] [--from CASE | case ...]
+//! conformance check [--device NAME] [--go-on [--limit SECONDS]] [--part K/N] [--from CASE] [case ...]
 //! conformance vary [--cpu] TABLE NUMBER
 //! conformance cases
 //! ```
@@ -54,7 +54,8 @@
 //! device whose name or class holds `NAME` in place of the system's default. It writes no recording,
 //! and reads no ledger. `--go-on` runs the cases in children of this command and goes on behind one
 //! that ends its process ([`metal2vulkan_conformance::go_on`]); one that gives no answer within
-//! `--limit SECONDS` stops the run, and `--from CASE` starts at a case of the whole set.
+//! `--limit SECONDS` stops the run, and the same command with `--from CASE` starts at that case of
+//! its selection.
 //!
 //! `vary` runs one row of a table of options (`option-pairs-TABLE.tsv`), then the row with each of its
 //! values set back to the first of its dimension ([`run::vary`]): what differs between two devices,
@@ -71,7 +72,7 @@ const USAGE: &str = "\
 conformance record [case ...]
 conformance replay [--cpu] [--part K/N] [--runs N | --alone] [--built DIR] [case ...]
 conformance repeat [--cpu] [case ...]
-conformance check [--device NAME] [--go-on [--limit SECONDS]] [--from CASE | case ...]
+conformance check [--device NAME] [--go-on [--limit SECONDS]] [--part K/N] [--from CASE] [case ...]
 conformance vary [--cpu] TABLE NUMBER
 conformance cases
 
@@ -100,7 +101,7 @@ fn command() -> Result<bool, String> {
         eprintln!("{USAGE}");
         return Ok(false);
     };
-    let mut venues = Venues::Gpu;
+    let mut on = None;
     let mut names = Vec::new();
     // One pass where nothing says otherwise: the point of a replay is one honest pass over a venue,
     // and a venue is shared. More than one is asked for, and what it buys is the run-to-run
@@ -116,8 +117,8 @@ fn command() -> Result<bool, String> {
     let mut words = words.peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
-            "--cpu" => venues = Venues::Cpu,
-            "--gpu" => venues = Venues::Gpu,
+            "--cpu" => on = Some(Venues::Cpu),
+            "--gpu" => on = Some(Venues::Gpu),
             "--alone" => alone = true,
             "--built" => {
                 let dir = words.next().ok_or("--built wants a directory")?;
@@ -157,6 +158,12 @@ fn command() -> Result<bool, String> {
     if limit.is_some() && !going_on {
         return Err("--limit bounds the cases of --go-on".to_owned());
     }
+    if verb == "check" && (on.is_some() || alone || built || passes != 1) {
+        return Err(format!(
+            "{verb} runs each case once on Metal: it takes no --cpu, --gpu, --runs, --alone or --built"
+        ));
+    }
+    let venues = on.unwrap_or(Venues::Gpu);
     if verb == "vary" {
         let [table, number] = &names[..] else {
             return Err("vary wants a table and a row's number".to_owned());
@@ -174,15 +181,15 @@ fn command() -> Result<bool, String> {
         });
         println!("{} case(s) have a build there", cases.len());
     }
-    if let Some(from) = from {
-        let at = (names.is_empty())
-            .then(|| cases.iter().position(|case| case.name() == from))
-            .flatten()
-            .ok_or_else(|| format!("--from {from}: no case of the whole set"))?;
-        cases.drain(..at);
-    }
     if let Some(part) = part {
         cases = run::part_of(cases, part);
+    }
+    // Of the part, so that a run of one goes on with its own cases.
+    if let Some(from) = from {
+        cases = run::from_on(cases, &from)?;
+    }
+    if verb == "check" && cases.is_empty() {
+        return Err("no case is selected, so nothing is checked".to_owned());
     }
     match verb.as_str() {
         "cases" => {

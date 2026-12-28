@@ -136,29 +136,30 @@ one such answer in ten (than two of fewer than thirty) does.
 ```sh
 conformance check                             # this Mac's default Metal device
 conformance check --device "Radeon" CASE      # the one device whose name or class holds the word
+conformance check --go-on --limit 120         # on behind a case that ends the process, too
 ```
 
 `check` runs the cases on this Mac's own Metal and compares them with the recordings: how another
-chip, another macOS release or another Metal driver answers. Where two drivers offer one card under
-one name, their classes tell them apart. Each case prints `checking CASE` on the standard error
-stream before its first call and `checked CASE VERDICT` on the standard output once it answered,
-with the differences below it. It writes no recording and reads no ledger, and it exits 0 only
-where every case is compliant. The recordings are an M3 Max's, so where another device's own
-arithmetic answers otherwise the case reads `divergent`: a difference to look at and not yet a bug.
-A case that record mode must not run on Metal is `skipped`.
+chip, another macOS release or another Metal driver answers. The GPU it runs on may draw your desktop
+too, and a driver under test can fault or hang it. Two drivers may offer one card under one name;
+their classes tell them apart. Where no device or several hold the word, the command lists them all.
 
-A driver whose private methods have other argument types than Apple's can end a debug build in
-objc2's own check of a message's types; `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false` leaves it out.
+Each case prints `checking CASE` on the standard error stream before its first call and
+`checked CASE VERDICT` on the standard output once it answered, with the differences below it. A
+case that record mode must not run on Metal is `skipped`. `check` writes no recording and reads no
+ledger, and it exits 0 only where every case it ran is compliant. The recordings are an M3 Max's, so
+where another device's own arithmetic answers otherwise the case reads `divergent`: a difference to
+look at and not yet a bug.
 
-```sh
-conformance check --go-on --limit 120         # behind a case that ends the process, too
-```
+`--go-on` runs the cases in children of the command. A case that ends its child reads `GPU fault`, or
+`ended` with the child's status, and the next child starts behind it. A case that gives no answer
+within the limit (180 seconds where none is named) stops the run, because its work may still hold the
+GPU, and so does a child that does not end once it is killed: the command then leaves that process
+behind and names it. The last lines count each verdict and say why a run stopped, and the same
+command with `--from CASE` goes on from the case they name.
 
-A driver under test can fault its GPU, abort or never answer, and each ends the process that runs
-the case. `--go-on` runs the cases in children of the command: a case that ends its child reads
-`GPU fault` or `ended` with the child's status, and the next child starts behind it. The last lines
-count each verdict. A case that gives no answer within the limit (180 seconds where none is named)
-stops the run, because its work may still hold the GPU; `--from CASE` goes on once the GPU answers.
+A driver whose methods have other argument types than Apple's can end a debug build in objc2's own
+check of a message's types, which a build with `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false` leaves out.
 
 ### Without Xcode
 

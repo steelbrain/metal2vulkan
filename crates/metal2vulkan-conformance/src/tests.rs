@@ -3187,6 +3187,22 @@ fn the_parts_of_a_selection_hold_each_case_once() {
     }
 }
 
+/// A run of a part that stopped goes on with that part's own cases.
+#[test]
+fn a_selection_goes_on_from_one_of_its_cases() {
+    use crate::run::{from_on, part_of};
+    let part = || part_of(crate::cases::all(), (2, 3));
+    let names = |cases: &[Box<dyn Case>]| -> Vec<String> {
+        cases.iter().map(|case| case.name().to_owned()).collect()
+    };
+    let whole = names(&part());
+    let rest = from_on(part(), &whole[4]).expect("a case of the part");
+    assert_eq!(names(&rest), whole[4..]);
+    let other = crate::cases::all()[0].name().to_owned();
+    let why = from_on(part(), &other).err().expect("a case of part 1");
+    assert!(why.contains("no case of the selection"), "{why}");
+}
+
 #[test]
 fn a_replay_records_how_many_cases_the_venue_lacks_a_feature_for() {
     let case = WordsCase::new("words", 2);
