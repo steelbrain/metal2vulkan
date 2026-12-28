@@ -13,8 +13,10 @@
 //!
 //! - A **mixed object** is thread memory whose pointer accesses at one place are of more than one
 //!   memory, with what its addresses are chosen among and what is copied into or out of it; or
-//!   one a mixed pointer is stored in. Each pointer stored there is stored as its integer, and
-//!   each loaded is the integer's load.
+//!   one a mixed pointer is stored in. Two objects one address may be in are told apart place by
+//!   place: they are mixed only where an access may be at a place of each and the two hold pointers
+//!   of different memories, or where one of them is by itself. Each pointer stored there is stored
+//!   as its integer, and each loaded is the integer's load.
 //! - A **mixed pointer** is one of thread or threadgroup memory loaded from a mixed object, or made
 //!   of an integer that a pointer of another memory was made; and each PHI, `select`, `freeze` or
 //!   cast of one. Its value is the integer, a PHI's or a `select`'s other entries made integers.
@@ -34,6 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::budget::Meter;
 use crate::error::{Error, Feature, Unsupported};
+use crate::graph::Cfg;
 use crate::intrinsics::LlvmIntrinsic;
 use crate::ir::gep::{self, Step};
 use crate::ir::{
@@ -255,6 +258,239 @@ fn join(sets: &mut [usize], a: usize, b: usize) {
     }
 }
 
+/// A place of an object: the object by one of its addresses, and how far past its start, where that
+/// is known.
+type At = (usize, Option<u64>);
+
+/// The most places a run may choose between that are told apart.
+const MOST: usize = 4;
+
+/// Where each address in thread memory may be. An address is named by its instruction, and what is
+/// not followed by one name more ([`Places::unknown`]).
+struct Places {
+    /// The object an address is in, as sets of the addresses in one object.
+    objects: Vec<usize>,
+    /// Per instruction, how far past its object's start it is, every element of an array taken as
+    /// the first.
+    place: Vec<Option<u64>>,
+    /// The addresses a run chooses between places of one object or more, each with those places:
+    /// such an address is in no set of `objects` but its own.
+    either: BTreeMap<usize, Vec<At>>,
+    /// Per instruction, whether what it is has been told ([`Places::past`], [`Places::chosen`]).
+    told: Vec<bool>,
+    unknown: usize,
+}
+
+impl Places {
+    fn new(insts: usize, m: &mut Meter, held: &mut usize) -> Result<Places, Error> {
+        let mut objects = filled(m, held, insts.saturating_add(1), 0usize)?;
+        for (at, slot) in objects.iter_mut().enumerate() {
+            *slot = at;
+        }
+        Ok(Places {
+            objects,
+            place: filled(m, held, insts, None)?,
+            either: BTreeMap::new(),
+            told: filled(m, held, insts, false)?,
+            unknown: insts,
+        })
+    }
+
+    /// The name of address `v`; a constant is in no object.
+    fn name(&self, v: Value) -> Option<usize> {
+        match v {
+            Value::Inst(i) => Some(i.index()),
+            Value::Arg(_) => Some(self.unknown),
+            Value::Const(_) => None,
+        }
+    }
+
+    /// Whether where address `v` may be has been told.
+    fn is_told(&self, v: Value) -> bool {
+        match v {
+            Value::Inst(i) => self.told.get(i.index()).copied().unwrap_or(false),
+            _ => true,
+        }
+    }
+
+    /// The places the address `name` may be.
+    fn named(&self, name: usize) -> impl Iterator<Item = At> + '_ {
+        let either = self.either.get(&name);
+        let one = match either {
+            Some(_) => None,
+            None => Some((name, self.place.get(name).copied().unwrap_or(Some(0)))),
+        };
+        either.into_iter().flatten().copied().chain(one)
+    }
+
+    /// The places address `v` may be.
+    fn of(&self, v: Value) -> impl Iterator<Item = At> + '_ {
+        self.name(v).into_iter().flat_map(|n| self.named(n))
+    }
+
+    /// Address `me` is `by` bytes past `base`, which is not followed where it was not told before.
+    fn past(
+        &mut self,
+        me: usize,
+        base: Value,
+        by: Option<u64>,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<(), Error> {
+        if !self.is_told(base) {
+            join(&mut self.objects, me, self.unknown);
+            self.put(me, None);
+            return Ok(());
+        }
+        let on = |at: Option<u64>| at.zip(by).map(|(at, by)| at.wrapping_add(by));
+        let name = self.name(base);
+        if let Some(either) = name.and_then(|n| self.either.get(&n)) {
+            let either = either.iter().map(|&(n, at)| (n, on(at))).collect();
+            m.hold::<(usize, Vec<At>, [At; MOST])>(held, 1)?;
+            self.either.insert(me, either);
+            self.tell(me);
+            return Ok(());
+        }
+        let at = match name {
+            Some(n) => self.place.get(n).copied().unwrap_or(Some(0)),
+            None => Some(0),
+        };
+        if let Some(n) = name {
+            join(&mut self.objects, me, n);
+        }
+        self.put(me, on(at));
+        Ok(())
+    }
+
+    /// Address `me` is `at` bytes past its object's start.
+    fn put(&mut self, me: usize, at: Option<u64>) {
+        if let Some(slot) = self.place.get_mut(me) {
+            *slot = at;
+        }
+        self.tell(me);
+    }
+
+    fn tell(&mut self, me: usize) {
+        if let Some(slot) = self.told.get_mut(me) {
+            *slot = true;
+        }
+    }
+
+    /// Address `me` is one of `among`: each of their places where they are few and all known, else
+    /// in one object with every one of them.
+    fn chosen(
+        &mut self,
+        me: usize,
+        among: &[Value],
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<(), Error> {
+        let mut all: Vec<At> = Vec::new();
+        // Whether each was told before `me`: one a loop hands on was not.
+        let mut known = true;
+        for &v in among {
+            m.tick(1)?;
+            known &= self.is_told(v);
+            let places: Vec<At> = self.of(v).collect();
+            for (n, at) in places {
+                let one = (first(&mut self.objects, n), at);
+                if !all.contains(&one) && all.len() <= MOST {
+                    all.push(one);
+                }
+            }
+        }
+        if known && (2..=MOST).contains(&all.len()) {
+            m.hold::<(usize, Vec<At>, [At; MOST])>(held, 1)?;
+            self.either.insert(me, all);
+            self.tell(me);
+            return Ok(());
+        }
+        for &v in among {
+            self.one(v, me);
+        }
+        self.put(me, all.iter().find_map(|&(_, at)| at));
+        Ok(())
+    }
+
+    /// Every object address `v` may be in is one with that of address `to`, which is in one.
+    fn one(&mut self, v: Value, to: usize) {
+        if let Some(name) = self.name(v) {
+            self.one_named(name, to);
+        }
+    }
+
+    fn one_named(&mut self, name: usize, to: usize) {
+        let objects: Vec<usize> = self.named(name).map(|(n, _)| n).collect();
+        for n in objects {
+            join(&mut self.objects, n, to);
+        }
+    }
+
+    /// Of each of `moved`, whether a place it may move its pointer at holds pointers of two
+    /// memories: that place of its object, or those of others that one access may be at too.
+    fn two_memories(
+        &mut self,
+        moved: &[(InstId, Value, Of)],
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Vec<bool>, Error> {
+        // The places as sets, with what is moved at each.
+        let mut known: BTreeMap<At, usize> = BTreeMap::new();
+        let mut sets: Vec<usize> = Vec::new();
+        let mut holds: Vec<u8> = Vec::new();
+        let mut own: Vec<usize> = Vec::new();
+        for &(_, ptr, what) in moved {
+            let nowhere = self.name(ptr).is_none();
+            let nowhere = nowhere.then_some((self.unknown, Some(0)));
+            let places: Vec<At> = self.of(ptr).chain(nowhere).collect();
+            let mut one = None;
+            for (n, at) in places {
+                m.tick(1)?;
+                let place = (first(&mut self.objects, n), at);
+                let set = match known.get(&place) {
+                    Some(&set) => set,
+                    None => {
+                        m.hold::<(At, usize)>(held, 1)?;
+                        known.insert(place, sets.len());
+                        let set = sets.len();
+                        push(&mut sets, set, m, held)?;
+                        push(&mut holds, 0, m, held)?;
+                        set
+                    }
+                };
+                join(&mut sets, set, *one.get_or_insert(set));
+            }
+            let one = one.unwrap_or(0);
+            if let Some(slot) = holds.get_mut(one) {
+                *slot |= what.bit();
+            }
+            push(&mut own, one, m, held)?;
+        }
+        for set in 0..sets.len() {
+            let all = holds.get(set).copied().unwrap_or(0);
+            if let Some(slot) = holds.get_mut(first(&mut sets, set)) {
+                *slot |= all;
+            }
+        }
+        let two = |set: usize| {
+            let all = holds.get(first(&mut sets, set)).copied().unwrap_or(0);
+            all.count_ones() > 1
+        };
+        Ok(own.into_iter().map(two).collect())
+    }
+
+    /// The objects as sets that each address chosen between some makes one set of them.
+    fn together(&mut self, m: &mut Meter) -> Result<(), Error> {
+        for (&me, places) in &self.either {
+            for &(n, _) in places {
+                m.tick(1)?;
+                join(&mut self.objects, me, n);
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Found<'_> {
     fn of(&self, parts: &ModuleParts, v: Value) -> Option<Of> {
         of(parts, self.body.value_ty(&parts.consts, self.params, v))
@@ -265,10 +501,11 @@ impl Found<'_> {
     }
 
     /// The accesses of thread memory that move a pointer (`sets`, `loads`), and the sets that are
-    /// mixed by the types of these alone. The objects an address may be in are one set; so are
-    /// those a copy joins, and those whose address goes where it is not followed, where a pointer
-    /// is moved through one that comes from there. A place is counted from the object's start,
-    /// every element of an array at the first.
+    /// mixed by the types of these alone: a place holds pointers of two memories, that place of one
+    /// object or places of two that one access may be at. The objects an address may be in are one
+    /// set; so are those a copy joins, and those whose address goes where it is not followed, where
+    /// a pointer is moved through one that comes from there. A place is counted from the object's
+    /// start, every element of an array at the first.
     fn objects(
         &mut self,
         parts: &ModuleParts,
@@ -304,67 +541,51 @@ impl Found<'_> {
             return Ok(mixed);
         }
         let layouts = TypeLayouts::new(&parts.data_layout, &parts.types, m)?;
-        // One more than the instructions: what is not followed.
-        let unknown = body.insts.len();
-        let mut sets = filled(m, held, unknown + 1, 0usize)?;
-        for (at, slot) in sets.iter_mut().enumerate() {
-            *slot = at;
-        }
-        let node = |v: Value| match v {
-            Value::Inst(i) => Some(i.index()),
-            Value::Arg(_) => Some(unknown),
-            Value::Const(_) => None,
-        };
-        let mut place: Vec<Option<u64>> = filled(m, held, unknown, None)?;
+        let mut places = Places::new(body.insts.len(), m, held)?;
+        let unknown = places.unknown;
         // The objects whose address goes where it is not followed.
         let mut gone: Vec<usize> = Vec::new();
         let mut whole: Vec<(InstId, usize)> = Vec::new();
         let mut copied: Vec<usize> = Vec::new();
-        for (i, inst) in body.insts.iter() {
+        // Each instruction after those that dominate it, and what no run reaches last.
+        let cfg = Cfg::build(body, m)?;
+        *held += cfg.ledger_bytes();
+        let unreached = body.blocks.ids().filter(|&b| cfg.rpo_number(b).is_none());
+        let insts = (cfg.rpo().chain(unreached)).flat_map(|b| body.block_insts(b));
+        for (i, inst) in insts {
             m.tick(1)?;
             let me = i.index();
-            let placed = |v: Value| match v {
-                Value::Inst(i) => place.get(i.index()).copied().flatten(),
-                _ => Some(0),
-            };
-            let mut at = None;
             if of(parts, Some(inst.ty)) == Some(Of::Thread) {
                 match &inst.kind {
-                    InstKind::Alloca { .. } => at = Some(0),
+                    InstKind::Alloca { .. } => places.put(me, Some(0)),
                     InstKind::Gep {
                         src_ty,
                         base,
                         indices,
                         ..
                     } => {
-                        node(*base).into_iter().for_each(|n| join(&mut sets, me, n));
-                        let past = past(parts, &layouts, *src_ty, indices);
-                        at = placed(*base).zip(past).map(|(at, by)| at.wrapping_add(by));
+                        let by = past(parts, &layouts, *src_ty, indices);
+                        places.past(me, *base, by, m, held)?;
                     }
                     InstKind::Cast {
                         op: CastOp::Bitcast,
                         v,
                     }
-                    | InstKind::Freeze(v) => {
-                        node(*v).into_iter().for_each(|n| join(&mut sets, me, n));
-                        at = placed(*v);
-                    }
+                    | InstKind::Freeze(v) => places.past(me, *v, Some(0), m, held)?,
                     InstKind::Phi { .. } | InstKind::Select { .. } => {
+                        let mut among = Vec::new();
                         inst.kind.for_each_value(|v| {
                             if thread(v) {
-                                node(v).into_iter().for_each(|n| join(&mut sets, me, n));
-                                at = at.or(placed(v));
+                                among.push(v);
                             }
                         });
+                        places.chosen(me, &among, m, held)?;
                     }
                     _ => {
-                        join(&mut sets, me, unknown);
-                        at = Some(0);
+                        join(&mut places.objects, me, unknown);
+                        places.put(me, Some(0));
                     }
                 }
-            }
-            if let Some(slot) = place.get_mut(me) {
-                *slot = at;
             }
             let moves = match &inst.kind {
                 InstKind::Load { ptr, .. } => Some((Some(inst.ty), *ptr)),
@@ -375,15 +596,20 @@ impl Found<'_> {
             };
             if let Some((Some(ty), ptr)) = moves {
                 if thread(ptr) && of(parts, Some(ty)).is_none() && parts.types.holds_pointer(ty) {
-                    push(&mut whole, (i, node(ptr).unwrap_or(unknown)), m, held)?;
+                    push(
+                        &mut whole,
+                        (i, places.name(ptr).unwrap_or(unknown)),
+                        m,
+                        held,
+                    )?;
                 }
             }
             match &inst.kind {
                 InstKind::Store { val, .. } if thread(*val) => {
-                    push(&mut gone, node(*val).unwrap_or(unknown), m, held)?;
+                    push(&mut gone, places.name(*val).unwrap_or(unknown), m, held)?;
                 }
                 InstKind::Cast { v, .. } if thread(*v) && !pointer(Value::Inst(i)) => {
-                    push(&mut gone, node(*v).unwrap_or(unknown), m, held)?;
+                    push(&mut gone, places.name(*v).unwrap_or(unknown), m, held)?;
                 }
                 InstKind::Call(call) => {
                     let mut of_call = call.args.iter().filter(|&&v| thread(v));
@@ -403,13 +629,16 @@ impl Found<'_> {
                     );
                     if goes {
                         for &v in of_call {
-                            push(&mut gone, node(v).unwrap_or(unknown), m, held)?;
+                            push(&mut gone, places.name(v).unwrap_or(unknown), m, held)?;
                         }
                     } else if let (Some(&a), Some(&b)) = (of_call.next(), of_call.next()) {
-                        let (a, b) = (node(a).unwrap_or(unknown), node(b).unwrap_or(unknown));
-                        join(&mut sets, a, b);
+                        let Some((to, _)) = places.of(a).next() else {
+                            continue;
+                        };
+                        places.one(a, to);
+                        places.one(b, to);
                     } else if let (Some(&to), false) = (call.args.first(), fills) {
-                        push(&mut copied, node(to).unwrap_or(unknown), m, held)?;
+                        push(&mut copied, places.name(to).unwrap_or(unknown), m, held)?;
                     }
                 }
                 _ => {}
@@ -417,22 +646,32 @@ impl Found<'_> {
         }
         m.release(layouts.retained_bytes());
         // Where a pointer is moved through one that is not followed, that may be into any of them.
-        let blind = first(&mut sets, unknown);
-        if (moved.iter()).any(|&(_, ptr, _)| node(ptr).is_none_or(|n| first(&mut sets, n) == blind))
-        {
-            gone.iter().for_each(|&n| join(&mut sets, n, unknown));
-        }
-        // What each set holds at each place, and whether that is of more than one memory.
-        let mut kept: BTreeMap<(usize, Option<u64>), Of> = BTreeMap::new();
-        m.hold::<(InstId, usize, InstId)>(held, moved.len())?;
-        for (i, ptr, what) in moved {
+        let blind = first(&mut places.objects, unknown);
+        let mut through = false;
+        for &(_, ptr, _) in &moved {
             m.tick(1)?;
-            let set = first(&mut sets, node(ptr).unwrap_or(unknown));
-            let at = match ptr {
-                Value::Inst(i) => place.get(i.index()).copied().flatten(),
-                _ => Some(0),
+            through |= places.name(ptr).is_none();
+            for (n, _) in places.of(ptr).collect::<Vec<_>>() {
+                through |= first(&mut places.objects, n) == blind;
+            }
+        }
+        if through {
+            for &n in &gone {
+                places.one_named(n, unknown);
+            }
+        }
+        let two = places.two_memories(&moved, m, held)?;
+        places.together(m)?;
+        let mut sets = places.objects;
+        m.hold::<(InstId, usize, InstId)>(held, moved.len())?;
+        for ((i, ptr, _), two) in moved.into_iter().zip(two) {
+            m.tick(1)?;
+            let name = match ptr {
+                Value::Inst(i) => i.index(),
+                _ => unknown,
             };
-            if *kept.entry((set, at)).or_insert(what) != what {
+            let set = first(&mut sets, name);
+            if two {
                 mixed.insert(set);
             }
             self.sets.insert(i, set);

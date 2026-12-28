@@ -219,3 +219,82 @@ fn a_slot_filled_by_no_pointer_store_is_not_null() {
     );
     assert_eq!(moved(Into::Copied).expect("a copy into the slot"), 1);
 }
+
+/// The pointers held as integers where a thread pointer is read at an address in either of two
+/// objects, `one` bytes into the first and `other` into the second. At 0 the first holds a thread
+/// pointer and the second a buffer's; at 8 and at 16 both hold thread pointers. The block that reads
+/// it lies before the one that chooses the address where `against`.
+fn in_either(one: u64, other: u64, against: bool) -> usize {
+    let mut m = ModuleBuilder::new();
+    let (void, i1, i8t, i32t) = (m.void(), m.int(1), m.int(8), m.int(32));
+    let (dev, thread) = (m.ptr(AddrSpace::Device), m.ptr(AddrSpace::Thread));
+    let object = m.struct_ty(&[thread, thread, thread]);
+    let (single, zero) = (m.const_int(i32t, 1), m.const_int(i32t, 0));
+    let i64t = m.int(64);
+    let at = [0, 8, 16].map(|by| (by, m.const_int(i64t, by)));
+    let fty = m.fn_ty(void, &[dev]);
+    let mut f = m.define("k", fty);
+    let laid = [f.block(), f.block()];
+    let [choosing, reading] = if against { [laid[1], laid[0]] } else { laid };
+    f.br(choosing);
+    f.switch_to(choosing);
+    let own = f.push(thread, InstKind::alloca(i32t, single, None));
+    let objects = [(); 2].map(|()| f.push(thread, InstKind::alloca(object, single, None)));
+    let [first, second] = objects.map(|base| {
+        at.map(|(by, index)| {
+            let kind = InstKind::Gep {
+                src_ty: i8t,
+                base,
+                indices: Box::new([index]),
+                inbounds: true,
+            };
+            (by, f.push(thread, kind))
+        })
+    });
+    for (_, to) in first {
+        store(&mut f, own, to);
+    }
+    for (by, to) in second {
+        store(&mut f, if by == 0 { arg(0) } else { own }, to);
+    }
+    let word = load(&mut f, i32t, arg(0));
+    let c = f.push(i1, InstKind::icmp(IntPredicate::Eq, word, zero));
+    let place = |all: [(u64, Value); 3], by: u64| all.iter().find(|(b, _)| *b == by).unwrap().1;
+    let (t, e) = (place(first, one), place(second, other));
+    let from = f.push(thread, InstKind::select(c, t, e));
+    f.br(reading);
+    f.switch_to(reading);
+    let from = f.push(thread, InstKind::Freeze(from));
+    let view = load(&mut f, thread, from);
+    let read = load(&mut f, i32t, view);
+    store(&mut f, read, arg(0));
+    f.ret(None);
+    let k = f.finish();
+    let mut parts = m.finish().unwrap().into_parts();
+    let body = parts.funcs.get(k).unwrap().body.clone().unwrap();
+    let mut held = meter();
+    let body = rewrite::copied(&body, &mut held).unwrap();
+    let new = expand(body, &mut parts, &[dev], &mut held).unwrap();
+    let held = |inst: &&Inst| match inst.kind {
+        InstKind::Load { .. } => inst.ty == i64t,
+        InstKind::Cast { op, .. } => op == CastOp::PtrToInt,
+        _ => false,
+    };
+    new.insts.values().filter(held).count()
+}
+
+/// Two structures an address may be in are no union: what one holds at a place is nothing to the
+/// other, but at the places that one access may be at, however the blocks lie.
+#[test]
+fn two_objects_an_address_may_be_in_are_told_apart_place_by_place() {
+    for against in [false, true] {
+        for (one, other) in [(8, 16), (16, 8), (8, 8)] {
+            let held = in_either(one, other, against);
+            assert_eq!(held, 0, "{one} and {other}, {against}");
+        }
+        for (one, other) in [(0, 0), (8, 0)] {
+            let held = in_either(one, other, against);
+            assert!(held > 0, "{one} and {other}, {against}");
+        }
+    }
+}

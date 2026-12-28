@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::SpecKey;
 use crate::pipeline::testing::{
     compile, engine_dir, interp_buffer, kernel_meta, le_words, link_and_validate, llvm_assemble,
@@ -331,5 +332,25 @@ fn a_view_in_a_structures_value_is_what_was_put_there() {
     match handed(chosen) {
         Ok(all) => assert!(all.iter().all(|(_, got)| *got == want), "{all:?}"),
         Err(e) => assert!(e.contains("DereferenceLoadedPointer"), "{e}"),
+    }
+}
+
+/// A kernel without a union, one of whose functions reads a pointer at an address in either of two
+/// structures: they hold pointers into different memories at one place, and none at a place that
+/// address may be. No pointer in it is held as an integer, so it announces none.
+#[test]
+fn two_structures_an_address_may_be_in_are_no_union() {
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/functions_handed.ll"));
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        match compile(&bc, "handed_2", &p) {
+            Err(e) if refuses_threadgroup_memory(&e, &p) => {}
+            Err(e) => panic!("{stem}: {e}"),
+            Ok(a) => assert!(
+                !a.precision.contains(&PrecisionNote::ThreadPointerBits),
+                "{stem}: {:?}",
+                a.precision
+            ),
+        }
     }
 }
