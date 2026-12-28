@@ -665,7 +665,8 @@ impl Bench {
         row: &Row,
         entry: &'static str,
     ) -> Result<Handle, Abort> {
-        let key = format!("{entry}/{:?}", row.constants);
+        let of = (row.fixture, entry, &row.constants, &row.stage_input);
+        let key = format!("{of:?}/{:?}", (row.linked, row.also_linked, row.dynamic));
         if let Some(pipeline) = kept(&self.pipelines, &key) {
             return Ok(pipeline);
         }

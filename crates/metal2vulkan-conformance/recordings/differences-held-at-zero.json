@@ -205,6 +205,28 @@
                   ]
                 },
                 {
+                  "name": "library/shader_programs/differences_held_at_zero_o0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "unoptimized/pipeline/differences",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
                   "name": "unoptimized/buffer/0",
                   "observed": {
                     "value": {

@@ -860,6 +860,28 @@
                   ]
                 },
                 {
+                  "name": "library/shader_programs/unoptimized_sampler_tables",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "st_two_indices/unoptimized/pipeline/st_two_indices",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
                   "name": "st_two_indices/unoptimized/buffer/0",
                   "observed": {
                     "value": {
@@ -936,6 +958,17 @@
                       }
                     }
                   ]
+                },
+                {
+                  "name": "st_handed_on/unoptimized/pipeline/st_handed_on",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
                 },
                 {
                   "name": "st_handed_on/unoptimized/buffer/0",
@@ -1016,6 +1049,17 @@
                   ]
                 },
                 {
+                  "name": "st_weighed/unoptimized/pipeline/st_weighed",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
                   "name": "st_weighed/unoptimized/buffer/0",
                   "observed": {
                     "value": {
@@ -1092,6 +1136,17 @@
                       }
                     }
                   ]
+                },
+                {
+                  "name": "st_referred/unoptimized/pipeline/st_referred",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
                 },
                 {
                   "name": "st_referred/unoptimized/buffer/0",
@@ -1172,6 +1227,17 @@
                   ]
                 },
                 {
+                  "name": "st_copied/unoptimized/pipeline/st_copied",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
                   "name": "st_copied/unoptimized/buffer/0",
                   "observed": {
                     "value": {
@@ -1248,6 +1314,17 @@
                       }
                     }
                   ]
+                },
+                {
+                  "name": "st_kept/unoptimized/pipeline/st_kept",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
                 },
                 {
                   "name": "st_kept/unoptimized/buffer/0",
