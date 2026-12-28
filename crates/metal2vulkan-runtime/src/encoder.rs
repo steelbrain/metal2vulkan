@@ -2273,6 +2273,14 @@ impl ComputeCommandEncoder {
             }
             building.again.views &= self.facts.filled;
             let wrote = building.dispatch_hazards(self.serial, waits, interface, &accesses)?;
+            let moved = building.again.moved;
+            if moved != 0 {
+                building.overs_moved(
+                    (accesses.moved(interface, moved))
+                        .map(|(buffer, access)| (Reached::Buffer(buffer.span()), access)),
+                );
+                building.again.moved = 0;
+            }
             building.overs_after_again(
                 || accesses.overs(interface, true, true),
                 interface.writes_unbound,
@@ -3772,6 +3780,17 @@ impl<const COMMANDS: bool> Accesses<'_, COMMANDS> {
         self.buffers(interface).chain(self.others(interface))
     }
 
+    /// What the dispatch marks: [`each`](Self::each), and the [`older`](Self::older) buffers where
+    /// it looks for them.
+    #[cfg(debug_assertions)]
+    fn marks<'b>(
+        &'b self,
+        interface: &'b Interface,
+    ) -> impl Iterator<Item = ([u32; 2], Access)> + 'b {
+        let older = self.over.then(|| self.older(interface));
+        self.each(interface).chain(older.into_iter().flatten())
+    }
+
     /// The buffer slots' of [`each`](Self::each), which a dispatch walks in a loop of their own:
     /// they are most of what it touches.
     #[inline(always)]
@@ -3783,6 +3802,18 @@ impl<const COMMANDS: bool> Accesses<'_, COMMANDS> {
             let buffer = self.table.buffer(slot)?;
             Some(([buffer.tracked_id(), buffer.id()], access))
         })
+    }
+
+    /// The buffers of the slots `moved` (bit `i` slot `i`) that the kernel reaches.
+    #[inline(always)]
+    fn moved<'b>(
+        &'b self,
+        interface: &'b Interface,
+        moved: u32,
+    ) -> impl Iterator<Item = (&'b Arc<BufferInner>, Access)> + 'b {
+        (interface.buffers.iter())
+            .filter(move |&&(slot, _)| moved.wrapping_shr(slot) & 1 == 1)
+            .filter_map(move |&(slot, access)| Some((self.table.buffer(slot)?, access)))
     }
 
     /// The rest of [`each`](Self::each).
@@ -4086,7 +4117,7 @@ impl Depends {
 impl Building {
     /// A dispatch of a kernel of `interface` finds other buffers at the slots `replaced` of `table`
     /// than the last one did, of memory the last ones' facts are true of: what it writes of them, and
-    /// it no longer touches what the last dispatch did.
+    /// that they are not in the sets with the rest ([`Again::moved`](crate::command::Again::moved)).
     #[inline(never)]
     fn replaced(&mut self, table: &Tables, interface: &Interface, replaced: u32) {
         for &(slot, access) in &interface.buffers {
@@ -4096,7 +4127,7 @@ impl Building {
                 }
             }
         }
-        (self.again.marked, self.again.overs) = (None, None);
+        self.again.moved |= replaced;
     }
 
     /// Places a dispatch's barrier where it needs one, and adds what it touches to the sets.
@@ -4107,12 +4138,15 @@ impl Building {
     /// ([`Depends::source`]).
     ///
     /// [`Again::marked`] is the sets as the encoder's last dispatch left them, of the same accesses
-    /// but for an indirect dispatch's arguments, or none. Where the sets are so still, they hold
+    /// but for an indirect dispatch's arguments and the slots that hold another buffer since
+    /// ([`Again::moved`]), or none. Where the sets are so still and no slot does, they hold
     /// every access of this dispatch, so its marks would change nothing, and where it writes a
     /// resource it names, it depends on that write: neither walk of its resources runs. Where
     /// every such resource takes a shared id, both run if the sets hold more than its marks: a
     /// write of a resource it reads may be among them, which its barrier would count by. After its
-    /// barrier, sets that held its marks alone would hold the same again, and stay.
+    /// barrier, sets that held its marks alone would hold the same again, and stay. A dispatch with
+    /// other buffers asks what it depends on of all it touches, and marks those buffers alone where
+    /// no barrier came between ([`mark_moved`](Self::mark_moved)).
     ///
     /// The records of `COMMANDS` are arguments no resource names, and those that do not wait
     /// (`waits`) order after nothing the encoder dispatched before them.
@@ -4128,7 +4162,7 @@ impl Building {
         let reach = Reach::Dispatches { indirect };
         let command = self.current()?;
         let owed = self.owed();
-        let marked = self.again.marked;
+        let (marked, moved) = (self.again.marked, self.again.moved);
         let hazards = self.hazards();
         // In either kind of encoder: the barriers since a write of the arguments may have left
         // indirect argument reads out.
@@ -4141,7 +4175,7 @@ impl Building {
         // Metal orders the dispatch after what the sets hold in a serial encoder, and after what
         // an owed barrier orders in either kind.
         let ordered = serial || owed.is_some();
-        let again = marked.filter(|marked| !indirect && marked.holds(hazards));
+        let again = marked.filter(|marked| moved == 0 && !indirect && marked.holds(hazards));
         // A read through an address outside every resource may have been of anything: it orders
         // after every write before it and before every write after it.
         let unbound = |hazards: &Hazards, writes: bool| {
@@ -4154,14 +4188,7 @@ impl Building {
         if let Some(again) = again.filter(|again| !ordered || known(again)) {
             #[cfg(debug_assertions)]
             assert!(
-                hazards.hold(
-                    (accesses.each(interface)).chain(
-                        (accesses.over.then(|| accesses.older(interface)))
-                            .into_iter()
-                            .flatten()
-                    ),
-                    again.alone()
-                ),
+                hazards.hold(accesses.marks(interface), again.alone()),
                 "a dispatch's accesses, marked by the one before it"
             );
             if ordered {
@@ -4209,8 +4236,56 @@ impl Building {
             let source = depends.source(owed, args, unbound);
             let arguments = self.barrier(command, reach, source);
             self.hazards().restart(arguments);
+            return Ok(self.mark_dispatch(interface, accesses));
         }
-        Ok(self.mark_dispatch(interface, accesses))
+        Ok(self.mark_moved(interface, accesses))
+    }
+
+    /// [`mark_dispatch`](Self::mark_dispatch), of the slots alone that hold another buffer since
+    /// the encoder's last dispatch ([`Again::moved`](crate::command::Again::moved)) where the sets
+    /// are as its marks left them, no barrier since: they hold every other access of this one.
+    ///
+    /// Not where either writes a resource that takes a shared id: which of the two a dispatch
+    /// writes by ([`Marked::writes`], [`Marked::shares`]) is known of all its slots.
+    fn mark_moved<const COMMANDS: bool>(
+        &mut self,
+        interface: &Interface,
+        accesses: &Accesses<'_, COMMANDS>,
+    ) -> bool {
+        let (left, moved) = (self.again.marked, self.again.moved);
+        let hazards = self.hazards();
+        let left = left.filter(|left| {
+            !COMMANDS && accesses.indirect.is_none() && !left.shares && left.holds(hazards)
+        });
+        let Some(left) = left else {
+            return self.mark_dispatch(interface, accesses);
+        };
+        let mut marks = Marks::default();
+        for (buffer, access) in accesses.moved(interface, moved) {
+            let ids = [buffer.tracked_id(), buffer.id()];
+            marks.add(hazards, ids, access);
+            if ids[0] != ids[1] {
+                let place = BufferObject::object(buffer).placement();
+                hazards.mark_bytes(ids[0], place.map(|place| place.bytes()), access);
+            }
+            if accesses.over {
+                for &id in buffer.older() {
+                    hazards.mark_over(id, access);
+                }
+            }
+        }
+        if marks.shares {
+            return self.mark_dispatch(interface, accesses);
+        }
+        let wrote = left.wrote | marks.writes;
+        let alone = left.alone() && moved == 0;
+        #[cfg(debug_assertions)]
+        assert!(
+            hazards.hold(accesses.marks(interface), alone),
+            "a dispatch's accesses, marked by the one before it and by the slots that changed"
+        );
+        self.again.marked = Some(hazards.marked(alone, [left.writes | marks.writes, false], wrote));
+        wrote
     }
 
     /// Adds what a dispatch of a kernel of `interface` touches to the hazard sets, which the

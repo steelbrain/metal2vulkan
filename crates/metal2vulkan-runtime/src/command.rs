@@ -556,6 +556,8 @@ pub(crate) struct Again {
     /// ([`Building::overs_after_again`]): the segment, and the state of its [`over::Overs`]
     /// ([`over::Overs::changes()`]).
     pub(crate) overs: Option<(usize, u64)>,
+    /// The buffer slots (bit `i` slot `i`) that hold another buffer since the dispatch both are of.
+    pub(crate) moved: u32,
     /// The held set of set 0 begins with the dispatch's descriptors ([`Building::bind_views`]).
     pub(crate) views: bool,
 }
@@ -5095,6 +5097,25 @@ impl Building {
             return;
         }
         self.overs_after_anew(reached(), unbound);
+    }
+
+    /// Ahead of [`overs_after_again`](Self::overs_after_again) for a command that differs from the
+    /// encoder's last in the buffers of some slots, with `reached` those it holds there: where
+    /// [`Again::overs`] holds, their writes are all it adds to the last one's.
+    pub(crate) fn overs_moved<'a>(
+        &mut self,
+        reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
+    ) {
+        if !self.copies_over() {
+            return;
+        }
+        let (segment, left) = (self.gpu.segments.len(), self.again.overs);
+        let overs = &mut self.last().overs;
+        if left == Some((segment, overs.changes())) {
+            overs.after(reached, false);
+            let changes = overs.changes();
+            self.again.overs = Some((segment, changes));
+        }
     }
 
     /// [`overs_after`](Self::overs_after), and what it left, for the encoder's next command

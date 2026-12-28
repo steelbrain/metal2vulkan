@@ -1090,9 +1090,9 @@ entry:
     const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_000;
 
     /// The same of one after another buffer of the same memory was bound at a slot, the bind and the
-    /// dispatch together. Lavapipe's 1 899 (3 263 less 1 364) in the lavapipe image, plus a tenth,
+    /// dispatch together. Lavapipe's 1 396 (2 720 less 1 324) in the lavapipe image, plus a tenth,
     /// rounded up.
-    const OTHER_BUFFER_INSTRUCTIONS: u64 = 2_089;
+    const OTHER_BUFFER_INSTRUCTIONS: u64 = 1_536;
 
     /// And of one after another texture was, what a kernel that reaches textures finds again of its
     /// slots: 2 999 there (4 368 less 1 369), plus a tenth, rounded up.
