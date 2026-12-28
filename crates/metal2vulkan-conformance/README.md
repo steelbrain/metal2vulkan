@@ -150,6 +150,23 @@ A case that record mode must not run on Metal is `skipped`.
 A driver whose private methods have other argument types than Apple's can end a debug build in
 objc2's own check of a message's types; `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false` leaves it out.
 
+### Without Xcode
+
+The Metal side runs `metal-as`, `metallib` and `metal` through `xcrun`. `METAL2VULKAN_METAL_AS`,
+`METAL2VULKAN_METALLIB` and `METAL2VULKAN_METAL` each name a program to run in its place, and
+`scripts/metal-stand-ins` holds the first two for a Mac with the Command Line Tools alone. They run
+the `llvm-as`, `llvm-dis` and `opt` of LLVM 14, whose bitcode AIR is:
+
+```sh
+export LLVM14_BIN=/path/to/llvm-14/bin
+export METAL2VULKAN_METAL_AS=$PWD/scripts/metal-stand-ins/metal-as
+export METAL2VULKAN_METALLIB=$PWD/scripts/metal-stand-ins/metallib
+conformance check
+```
+
+There is none for `metal`, so a case that links a dynamic library or compiles Metal source with it
+answers a `MetalToolFailed` error there. A recording is taken with Apple's own tools.
+
 ## Does it answer the same with its work cut?
 
 The runtime may be asked for the same work in other pieces than a case makes: a consumer goes on with

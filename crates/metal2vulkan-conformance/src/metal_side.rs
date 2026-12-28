@@ -129,6 +129,7 @@ use metal2vulkan::metal::{
     ArgumentBuffersTier, BindingAccess, BindingType, DataType, FunctionOptions, FunctionType,
     PatchType, PixelFormat, ReadWriteTextureTier, RenderStages,
 };
+use metal2vulkan_devtools::tools::tool_path_override;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{AnyThread, ClassType};
@@ -2766,10 +2767,18 @@ fn replace(
     Ok(())
 }
 
-/// Run `xcrun tool args`, answering why it could not.
+/// Run `xcrun tool args`, or the program `METAL2VULKAN_<TOOL>` names in its place
+/// ([`tool_path_override`]), answering why it could not.
 fn xcrun(tool: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
-    let output = std::process::Command::new("/usr/bin/xcrun")
-        .arg(tool)
+    let mut command = match tool_path_override(tool) {
+        Some(program) => std::process::Command::new(program),
+        None => {
+            let mut command = std::process::Command::new("/usr/bin/xcrun");
+            command.arg(tool);
+            command
+        }
+    };
+    let output = command
         .args(args)
         .output()
         .map_err(|error| format!("xcrun {tool}: {error}"))?;
