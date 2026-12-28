@@ -704,7 +704,8 @@ pub(crate) fn made(
             result,
         }
     })?;
-    let info = vk::ShaderModuleCreateInfo::default().code(&words);
+    let half = crate::half_quantize::Words::new(&words, core.no_quantize_to_f16);
+    let info = vk::ShaderModuleCreateInfo::default().code(half.as_slice());
     // SAFETY: the words are the translator's SPIR-V with its specialization constants fixed, for
     // the features device creation enabled.
     let module = match unsafe { core.device.create_shader_module(&info, None) } {
@@ -1017,7 +1018,8 @@ unsafe fn compile_through(
     cache: vk::PipelineCache,
 ) -> Result<u64, vk::Result> {
     let device = &core.device;
-    let info = vk::ShaderModuleCreateInfo::default().code(words);
+    let half = crate::half_quantize::Words::new(words, core.no_quantize_to_f16);
+    let info = vk::ShaderModuleCreateInfo::default().code(half.as_slice());
     // SAFETY: the caller's contract.
     let module = unsafe { device.create_shader_module(&info, None) }?;
     let mut required = (request.subgroup).map(|size| {

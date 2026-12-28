@@ -264,7 +264,8 @@ impl Reads {
 
 /// `words` as a shader module of `core`'s device.
 fn module(core: &Core, words: &[u32]) -> Result<vk::ShaderModule, Error> {
-    let info = vk::ShaderModuleCreateInfo::default().code(words);
+    let half = crate::half_quantize::Words::new(words, core.no_quantize_to_f16);
+    let info = vk::ShaderModuleCreateInfo::default().code(half.as_slice());
     // SAFETY: the words are the translator's SPIR-V for the device's profile.
     unsafe { core.device.create_shader_module(&info, None) }.map_err(|result| Error::Vulkan {
         call: "vkCreateShaderModule",

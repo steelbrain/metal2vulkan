@@ -385,6 +385,9 @@ pub(crate) struct Core {
     /// For the device tests: [`DeviceOptions::placed_past`].
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) placed_past: u64,
+    /// The consumer asked for `OpQuantizeToF16` to be expanded into integer half rounding before
+    /// `vkCreateShaderModule` ([`crate::half_quantize`]), for a driver whose compiler faults on it.
+    pub(crate) no_quantize_to_f16: bool,
     pub(crate) pool: Pool,
     /// The runtime's `vkQueueSubmit2` calls inside the driver, which the block-maker thread waits
     /// out after each of its memory calls.
@@ -579,6 +582,11 @@ pub struct DeviceOptions {
     /// breach entry that holds no ceiling counts as kept under 0, the default, so on a device
     /// given 0 every memory breach refuses.
     pub stage_memory_ceiling: u64,
+    /// No Metal counterpart: expand `OpQuantizeToF16` into integer half rounding before
+    /// `vkCreateShaderModule`, keeping Metal's value without emitting that instruction. A driver
+    /// whose compiler corrupts the host heap on `OpQuantizeToF16` needs this; `false` by default,
+    /// when the module's words are passed unchanged.
+    pub no_quantize_to_f16: bool,
     /// No Metal counterpart: the most bytes the runtime holds in host memory at once for the
     /// pool's Shared allocations and for Private memory, a block's allocation or a texture's own,
     /// where the device's memory is the host's ([`Device::has_unified_memory`]) or where it
@@ -1089,6 +1097,7 @@ impl Device {
             },
         );
         let core = Arc::new(Core {
+            no_quantize_to_f16: options.no_quantize_to_f16,
             instance,
             physical: raw,
             device,
