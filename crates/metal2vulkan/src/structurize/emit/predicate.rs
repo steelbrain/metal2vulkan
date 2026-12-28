@@ -19,8 +19,13 @@
 //!   every lane is active in a block `uniform::Uniformity` proves uniform, where every invocation
 //!   is live or none is).
 //!
-//! Every condition and selector is combined with `live` by `OpSelect` (never `OpLogicalAnd`), so
-//! a value a non-live invocation never computed does not reach a branch.
+//! Which arm of a branch an invocation takes is worked out where only live invocations are, under the
+//! guard of what stands before the branch or one of its own, and is `false` for every other one
+//! ([`Chosen`]). So nothing compares a value that an invocation never computed. To compare it
+//! everywhere and combine each answer with `live` behind it is right as well, but NVIDIA's compiler
+//! answers it wrong (615.71.09 on an RTX 5080): of a selector `x & 3` with cases for 0, 1 and 2 it
+//! lost the word of the lanes that took case 0, with the variables starting at 0 and with none given a
+//! start. A synchronization's own operands are read everywhere: they are compared with nothing.
 //!
 //! A construct that holds no synchronization runs as it is: guarded by `if live` where some
 //! present invocation may not be live, and, when it can leave itself (`Return`, or a `Break` or
@@ -233,12 +238,6 @@ impl W<'_> {
         }
     }
 
-    /// `l ? x : false`: `x` where `l` holds, never reading a value `l` does not vouch for.
-    fn and(&self, fb: &mut FunctionBuilder<'_>, l: Value, x: Value) -> BResult<Value> {
-        let f = self.konst(fb, false)?;
-        fb.select(l, x, f)
-    }
-
     /// Store `x` to variable `var` where `live` holds (every present invocation when `st.live`).
     fn store_live(
         &self,
@@ -370,8 +369,9 @@ fn walk<E: CodeEmitter>(
                 Some(now)
             }
             _ => {
-                guarded(cx, fb, w, &mut run)?;
-                let r = stmt(cx, fb, w, id, s, next, now, flags)?;
+                let branch = if now.live { None } else { arms(s) };
+                let chosen = guarded(cx, fb, w, &mut run, branch.map(|n| (s, n)))?;
+                let r = stmt(cx, fb, w, id, s, next, now, chosen, flags)?;
                 if !matches!(s, Stmt::Code(_)) {
                     // Values bound inside the statement's constructs do not dominate what follows.
                     cx.c.forget();
@@ -380,7 +380,7 @@ fn walk<E: CodeEmitter>(
             }
         };
     }
-    guarded(cx, fb, w, &mut run)?;
+    guarded(cx, fb, w, &mut run, None)?;
     Ok(st)
 }
 
@@ -416,7 +416,7 @@ fn code_live<E: CodeEmitter>(
                 // here.
                 return Err(BuildError::Control(ControlRule::NoCurrentBlock));
             }
-            guarded(cx, fb, w, run)?;
+            guarded(cx, fb, w, run, None)?;
             let l = w.load(fb, w.live)?;
             cx.c.sync(&s, l, fb, &mut cx.poll)?;
             cx.poll.charge(fb)?;
@@ -425,20 +425,79 @@ fn code_live<E: CodeEmitter>(
     Ok(())
 }
 
-/// The pieces of `run`, which it leaves empty, under one `if live`.
+/// For each arm of a branch, whether the invocation takes it, `false` where it is not live: what
+/// the guard before the branch yields. `None` where every present invocation is live, and for a
+/// statement that is no branch.
+type Chosen = Option<Vec<Value>>;
+
+/// How many arms `s` has, if it is a branch.
+fn arms(s: &Stmt) -> Option<usize> {
+    match s {
+        Stmt::If { .. } | Stmt::GuardPending(_) => Some(2),
+        Stmt::Switch { cases, .. } => Some(cases.len() + 1),
+        Stmt::Dispatch { arms, .. } => Some(arms.len()),
+        _ => None,
+    }
+}
+
+/// For each arm of the branch `s`, whether an invocation that is live takes it, worked out in the
+/// open block.
+fn choose<E: CodeEmitter>(
+    cx: &mut Cx<'_, E>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Stmt,
+) -> BResult<Vec<Value>> {
+    match s {
+        Stmt::If { cond, .. } => {
+            let c = cx.c.cond(*cond, fb)?;
+            Ok(vec![c, fb.unary(UnOp::LogicalNot, c)?])
+        }
+        Stmt::GuardPending(_) => {
+            let (none, _) = cx.pending_is(fb, 0)?;
+            Ok(vec![none, fb.unary(UnOp::LogicalNot, none)?])
+        }
+        Stmt::Switch { sel, cases, .. } => {
+            let x = cx.c.selector(*sel, fb)?;
+            matches(
+                cx,
+                fb,
+                x,
+                cases.iter().map(|(lits, _)| lits.iter().copied()),
+            )
+        }
+        Stmt::Dispatch { sel, arms } => {
+            let ptr = cx.sel_ptr(fb, *sel)?;
+            let x = fb.load(ptr, MemAccess::default())?;
+            // The last arm takes every value but the others'.
+            let cases = arms.len().saturating_sub(1);
+            matches(cx, fb, x, (0..cases).map(|i| std::iter::once(i as u64)))
+        }
+        _ => Err(BuildError::Control(ControlRule::NoCurrentBlock)),
+    }
+}
+
+/// The pieces of `run`, which it leaves empty, under one `if live`, and behind them which of its
+/// arms the branch that follows, given with their number, is taken to.
 fn guarded<E: CodeEmitter>(
     cx: &mut Cx<'_, E>,
     fb: &mut FunctionBuilder<'_>,
     w: &W<'_>,
     run: &mut Vec<Piece>,
-) -> BResult<()> {
-    if run.is_empty() {
-        return Ok(());
+    branch: Option<(&Stmt, usize)>,
+) -> BResult<Chosen> {
+    if run.is_empty() && branch.is_none() {
+        return Ok(None);
     }
     let l = w.load(fb, w.live)?;
     let mark = cx.c.mark();
-    let pieces = &*run;
-    fb.if_(
+    let pieces = run.as_slice();
+    // What a block bound, and what stands bound before it, a branch behind it reads as it is.
+    let bound = matches!(pieces, [] | [Piece::Segment(_)]);
+    let no = w.konst(fb, false)?;
+    let otherwise: Option<ArmFn<'_, Cx<'_, E>>> = branch.map(|(_, arms)| -> ArmFn<'_, _> {
+        Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![no; arms])))
+    });
+    let chosen = fb.if_(
         cx,
         l,
         Box::new(move |fb, cx| {
@@ -463,22 +522,27 @@ fn guarded<E: CodeEmitter>(
                     Piece::Plain { id, next } => plain(cx, fb, id, next)?,
                 }
             }
-            Ok(if fb.current_block().is_some() {
-                ArmEnd::FallThrough(Vec::new())
-            } else {
-                ArmEnd::Exits
-            })
+            if fb.current_block().is_none() {
+                return Ok(ArmEnd::Exits);
+            }
+            let Some((s, _)) = branch else {
+                return Ok(ArmEnd::FallThrough(Vec::new()));
+            };
+            if !bound {
+                cx.c.forget();
+            }
+            Ok(ArmEnd::FallThrough(choose(cx, fb, s)?))
         }),
-        None,
+        otherwise,
     )?;
-    if matches!(run.as_slice(), [Piece::Segment(_)]) {
+    if bound {
         // What the block bound outside the guard stays.
         cx.c.unwind(mark, fb);
     } else {
         cx.c.forget();
     }
     run.clear();
-    Ok(())
+    Ok(branch.map(|_| chosen.0))
 }
 
 /// One statement that is not a sequence.
@@ -491,6 +555,7 @@ fn stmt<E: CodeEmitter>(
     s: &Stmt,
     next: Option<StmtId>,
     st: St,
+    chosen: Chosen,
     flags: Option<Flags<'_>>,
 ) -> BResult<Option<St>> {
     let (hot, escapes) = (w.facts.hot(id), w.facts.escapes(id));
@@ -554,55 +619,42 @@ fn stmt<E: CodeEmitter>(
             then,
             otherwise,
         } => {
-            let arms = [*then, *otherwise];
             if st == UNIFORM && cx.c.uniform_cond(*cond) {
                 let c = cx.c.cond(*cond, fb)?;
-                return real_if(cx, fb, w, c, arms, flags);
+                return real_if(cx, fb, w, c, [*then, *otherwise], flags);
             }
-            let c = cx.c.cond(*cond, fb)?;
-            let nc = fb.unary(UnOp::LogicalNot, c)?;
-            branches(cx, fb, w, id, st, &[(c, *then), (nc, *otherwise)], flags)
-        }
-        Stmt::GuardPending(body) => {
-            let (none, _) = cx.pending_is(fb, 0)?;
-            let some = fb.unary(UnOp::LogicalNot, none)?;
-            branches_opt(
+            let on = taken(cx, fb, s, chosen)?;
+            branches(
                 cx,
                 fb,
                 w,
                 id,
                 st,
-                &[(none, Some(*body)), (some, None)],
+                on,
+                [Some(*then), Some(*otherwise)],
                 flags,
             )
+        }
+        Stmt::GuardPending(body) => {
+            let on = taken(cx, fb, s, chosen)?;
+            branches(cx, fb, w, id, st, on, [Some(*body), None], flags)
         }
         Stmt::Switch {
             sel,
             default,
             cases,
         } => {
-            let x = cx.c.selector(*sel, fb)?;
             if st == UNIFORM && cx.c.uniform_cond(*sel) {
+                let x = cx.c.selector(*sel, fb)?;
                 return real_switch(cx, fb, w, x, cases, *default, flags);
             }
-            let lits: Vec<(Vec<u64>, StmtId)> =
-                cases.iter().map(|(l, a)| (l.to_vec(), *a)).collect();
-            let arms = matches(cx, fb, x, &lits, *default)?;
-            branches(cx, fb, w, id, st, &arms, flags)
+            let on = taken(cx, fb, s, chosen)?;
+            let arms = cases.iter().map(|(_, a)| a).chain([default]);
+            branches(cx, fb, w, id, st, on, arms.map(|a| Some(*a)), flags)
         }
-        Stmt::Dispatch { sel, arms } => {
-            let ptr = cx.sel_ptr(fb, *sel)?;
-            let x = fb.load(ptr, MemAccess::default())?;
-            let Some((default, cases)) = arms.split_last() else {
-                return Err(BuildError::Control(ControlRule::CaseLiterals));
-            };
-            let lits: Vec<(Vec<u64>, StmtId)> = cases
-                .iter()
-                .enumerate()
-                .map(|(i, a)| (vec![i as u64], *a))
-                .collect();
-            let arms = matches(cx, fb, x, &lits, *default)?;
-            branches(cx, fb, w, id, st, &arms, flags)
+        Stmt::Dispatch { arms, .. } => {
+            let on = taken(cx, fb, s, chosen)?;
+            branches(cx, fb, w, id, st, on, arms.iter().map(|a| Some(*a)), flags)
         }
         Stmt::Loop { body, unrolling } => {
             predicated_loop(cx, fb, w, id, (*body, *unrolling), next, st)
@@ -702,20 +754,19 @@ fn real_switch<E: CodeEmitter>(
     Ok(fb.current_block().and(end))
 }
 
-/// For a selector `x` and the case literals `cases` (each with its arm) and `default`, each
-/// arm with the `bool` that selects it.
+/// For a selector `x` and the literals of each of `cases`, the `bool` that selects each case and
+/// behind them the default's.
 fn matches<E: CodeEmitter>(
     cx: &mut Cx<'_, E>,
     fb: &mut FunctionBuilder<'_>,
     x: Value,
-    cases: &[(Vec<u64>, StmtId)],
-    default: StmtId,
-) -> BResult<Vec<(Value, StmtId)>> {
+    cases: impl ExactSizeIterator<Item = impl Iterator<Item = u64>>,
+) -> BResult<Vec<Value>> {
     let mut out = Vec::with_capacity(cases.len() + 1);
     let mut any: Option<Value> = None;
-    for (lits, a) in cases {
+    for lits in cases {
         let mut hit: Option<Value> = None;
-        for &l in lits {
+        for l in lits {
             let l = u32::try_from(l).map_err(|_| BuildError::Control(ControlRule::CaseLiterals))?;
             let k = cx.konst(fb, l)?;
             let eq = fb.binary(BinOp::IEqual, x, k)?;
@@ -729,58 +780,56 @@ fn matches<E: CodeEmitter>(
             Some(h) => fb.binary(BinOp::LogicalOr, h, hit)?,
             None => hit,
         });
-        out.push((hit, *a));
+        out.push(hit);
     }
-    let none = match any {
+    out.push(match any {
         Some(h) => fb.unary(UnOp::LogicalNot, h)?,
         None => {
             let b = fb.module().ty(Type::Bool)?;
             fb.scalar_value(b, 1)?
         }
-    };
-    out.push((none, default));
+    });
     Ok(out)
 }
 
+/// Which arm of the branch `s` each present invocation takes: `chosen` by the guard before it, or
+/// worked out here, where every one is live.
+fn taken<E: CodeEmitter>(
+    cx: &mut Cx<'_, E>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Stmt,
+    chosen: Chosen,
+) -> BResult<Vec<Value>> {
+    match chosen {
+        Some(on) => Ok(on),
+        None => choose(cx, fb, s),
+    }
+}
+
+/// A branch of statement `id` over `arms`, each taken by the invocations its value of `on` holds
+/// for (all of them live, the values disjoint and exhaustive for live invocations; an arm `None`
+/// runs nothing), from state `st` in a position that is not uniform or on a divergent condition.
+///
+/// A statement with a synchronization runs every arm, one after another, with `live` set to the
+/// invocations that take it; `live` is then the union of the arms' ends. One without runs each
+/// arm as a real branch for the live invocations that take it.
 fn branches<E: CodeEmitter>(
     cx: &mut Cx<'_, E>,
     fb: &mut FunctionBuilder<'_>,
     w: &W<'_>,
     id: StmtId,
     st: St,
-    arms: &[(Value, StmtId)],
+    on: Vec<Value>,
+    arms: impl IntoIterator<Item = Option<StmtId>>,
     flags: Option<Flags<'_>>,
 ) -> BResult<Option<St>> {
-    let arms: Vec<(Value, Option<StmtId>)> = arms.iter().map(|(c, a)| (*c, Some(*a))).collect();
-    branches_opt(cx, fb, w, id, st, &arms, flags)
-}
-
-/// A branch of statement `id` over `arms` (each taken where its condition holds, the conditions
-/// disjoint and exhaustive for live invocations; an arm `None` runs nothing), from state `st`
-/// in a position that is not uniform or on a divergent condition.
-///
-/// A statement with a synchronization runs every arm, one after another, with `live` set to the
-/// invocations that take it; `live` is then the union of the arms' ends. One without runs each
-/// arm as a real branch for the live invocations that take it.
-fn branches_opt<E: CodeEmitter>(
-    cx: &mut Cx<'_, E>,
-    fb: &mut FunctionBuilder<'_>,
-    w: &W<'_>,
-    id: StmtId,
-    st: St,
-    arms: &[(Value, Option<StmtId>)],
-    flags: Option<Flags<'_>>,
-) -> BResult<Option<St>> {
-    let l0 = w.live(fb, st)?;
-    // Every arm's condition for the invocations live here, computed before any arm runs.
-    let mut on = Vec::with_capacity(arms.len());
-    for (c, a) in arms {
-        let x = if st.live { *c } else { w.and(fb, l0, *c)? };
+    let mut on_arms = Vec::with_capacity(on.len());
+    for (x, a) in on.into_iter().zip(arms) {
         let empty = match a {
-            Some(a) => super::is_empty(cx, *a)?,
+            Some(a) => super::is_empty(cx, a)?,
             None => true,
         };
-        on.push((x, a.filter(|_| !empty)));
+        on_arms.push((x, a.filter(|_| !empty)));
     }
     let after = St {
         all: st.all,
@@ -792,7 +841,7 @@ fn branches_opt<E: CodeEmitter>(
             all: false,
             live: true,
         };
-        for (x, a) in on {
+        for (x, a) in on_arms {
             let Some(a) = a else { continue };
             let end = Cell::new(None);
             fb.if_(cx, x, arm(w, a, local, flags, &end), None)?;
@@ -804,8 +853,8 @@ fn branches_opt<E: CodeEmitter>(
         all: st.all,
         live: false,
     };
-    let mut ends: Vec<Value> = Vec::with_capacity(on.len());
-    for (x, a) in on {
+    let mut ends: Vec<Value> = Vec::with_capacity(on_arms.len());
+    for (x, a) in on_arms {
         match a {
             Some(a) => {
                 w.store(fb, w.live, x)?;

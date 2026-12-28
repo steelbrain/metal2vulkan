@@ -283,6 +283,39 @@ whole:
 done:
   ret void"#;
 
+/// `out[t] = 0xE0000000 | t; if (t < limits[0]) { switch (t & 3) { case 0: barrier; y = 5 t; break;
+/// case 1: case 2: y = t; break; default: barrier; y = 7 t; } out[t] = y; }`: barriers in two arms
+/// of a switch whose selector the threads that skip it never work out.
+const SWITCH_BARRIER: &str = r#"entry:
+  %n = load i32, ptr addrspace(1) %limits, align 4
+  %tz = zext i32 %t to i64
+  %po = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %tz
+  %m = or i32 %t, -536870912
+  store i32 %m, ptr addrspace(1) %po, align 4
+  %c = icmp ult i32 %t, %n
+  br i1 %c, label %in, label %done
+in:
+  %k = and i32 %t, 3
+  switch i32 %k, label %last [
+    i32 0, label %first
+    i32 1, label %join
+    i32 2, label %join
+  ]
+first:
+  tail call void @air.wg.barrier(i32 2, i32 1) #1
+  %five = mul i32 %t, 5
+  br label %join
+last:
+  tail call void @air.wg.barrier(i32 2, i32 1) #1
+  %seven = mul i32 %t, 7
+  br label %join
+join:
+  %y = phi i32 [ %five, %first ], [ %seven, %last ], [ %t, %in ], [ %t, %in ]
+  store i32 %y, ptr addrspace(1) %po, align 4
+  br label %done
+done:
+  ret void"#;
+
 /// `for (i = 0; i < 3; i++) { a[t] = t + i; barrier; acc += a[(t + 1) % limits[1]]; barrier; }
 /// out[t] = acc;`: every barrier in workgroup-uniform control flow.
 const UNIFORM_BARRIERS: &str = r#"entry:
@@ -371,6 +404,8 @@ fn expected(kernel: &str, c: Case, t: u32) -> u32 {
             lanes if t % 32 == 0 => lanes + t,
             _ => 0xE000_0000 | t,
         },
+        "switch_barrier_k" if t >= l0 => 0xE000_0000 | t,
+        "switch_barrier_k" => t * [5, 1, 1, 7][(t & 3) as usize],
         "uniform_barriers_k" => (0..3).map(|i| (t + 1) % l1 + i).sum(),
         // Threads `t >= limits[0]` return before the first barrier, `t >= limits[1]` between the
         // two.
@@ -513,6 +548,7 @@ fn divergent_barriers_run_predicated_on_every_profile() {
         ("blocks_between_k", BLOCKS_BETWEEN),
         ("continue_barrier_k", CONTINUE_BARRIER),
         ("simd_then_if_barrier_k", SIMD_THEN_IF_BARRIER),
+        ("switch_barrier_k", SWITCH_BARRIER),
     ];
     for (name, body) in kernels {
         let bc = kernel(name, body);
@@ -559,6 +595,39 @@ fn the_blocks_between_two_barriers_share_one_guard() {
             .filter(|l| l.split(' ').next().is_some_and(|c| flags.contains(c)))
             .count();
         assert_eq!(guards, 3, "{stem}\n{text}");
+    }
+}
+
+/// Which arm a thread takes is worked out where only live threads are: no answer of a comparison is
+/// put aside behind it by the live flag. NVIDIA's compiler answers that form wrong (`predicate`).
+#[test]
+fn a_thread_that_is_not_live_compares_no_condition() {
+    for (name, body) in [
+        ("if_barrier_k", IF_BARRIER),
+        ("loop_barrier_k", LOOP_BARRIER),
+        ("continue_barrier_k", CONTINUE_BARRIER),
+        ("switch_barrier_k", SWITCH_BARRIER),
+    ] {
+        let bc = kernel(name, body);
+        for stem in PROFILES {
+            let p = profile(stem).expect("profile");
+            let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
+            let (_, words) =
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
+            let text = spirv_dis(&words);
+            let flags: BTreeSet<&str> = text
+                .lines()
+                .filter(|l| l.contains("= OpLoad %bool "))
+                .filter_map(|l| l.split_whitespace().next())
+                .collect();
+            assert!(!flags.is_empty(), "{stem} {name}: no live flag");
+            let masked = text
+                .lines()
+                .filter_map(|l| l.split_once("= OpSelect %bool "))
+                .filter(|(_, l)| l.split(' ').next().is_some_and(|c| flags.contains(c)))
+                .count();
+            assert_eq!(masked, 0, "{stem} {name}\n{text}");
+        }
     }
 }
 
