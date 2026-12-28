@@ -693,7 +693,8 @@ pub enum Feature {
         /// What of the record is refused.
         form: InstructionForm,
     },
-    /// A type outside the typed model.
+    /// A type outside the typed model, or an operation on an integer of more than 64 bits that
+    /// canonicalization has no 32-bit words for (a product, a run-time shift).
     Type {
         /// The type block's record code.
         code: u32,

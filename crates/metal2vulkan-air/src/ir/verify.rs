@@ -25,7 +25,7 @@
 //! to it when the function is verified.
 
 use super::attrs::ParamAttrs;
-use super::constant::{Const, ConstExpr, Constant};
+use super::constant::{fits_wide, Const, ConstExpr, Constant};
 use super::gep::{self, Step};
 use super::id::{BlockId, ConstId, FuncId, GlobalId, Idx, InstId, Sym, TypeId};
 use super::inst::{BinOp, Callee, CastOp, FastMath, IntFlags, Ordering, Value};
@@ -406,6 +406,7 @@ impl<'a> Verifier<'a> {
                 Type::Int(w) => fits(*bits, u32::from(*w)),
                 _ => false,
             },
+            Const::Wide(words) => matches!(ty, Type::Wide(w) if fits_wide(words, *w)),
             Const::Float(bits) => ty.float_bits().is_some_and(|w| fits(*bits, w)),
             Const::Null | Const::Undef | Const::Poison => ty.is_sized(),
             Const::Aggregate(elems) => {
@@ -785,7 +786,9 @@ impl<'a> Verifier<'a> {
             }
             InstKind::ICmp { a, b, .. } => {
                 let (a, b) = (vt(*a)?, vt(*b)?);
-                operand(a == b && (types.int_bits(a).is_some() || types.ptr_space(a).is_some()))?;
+                operand(
+                    a == b && (types.any_int_bits(a).is_some() || types.ptr_space(a).is_some()),
+                )?;
                 result(self.is_bool_like(res, types.lanes(a)))
             }
             InstKind::FCmp { a, b, .. } => {
@@ -1118,7 +1121,7 @@ impl<'a> Verifier<'a> {
         let kind_ok = if op.is_float() {
             types.float_bits(a).is_some()
         } else {
-            types.int_bits(a).is_some() && fmf.is_empty()
+            types.any_int_bits(a).is_some() && fmf.is_empty()
         };
         a == b && a == res && kind_ok && op.allows(flags)
     }
@@ -1132,7 +1135,7 @@ impl<'a> Verifier<'a> {
             return false;
         }
         let same_lanes = t.lanes(src) == t.lanes(dst);
-        let (si, di) = (t.int_bits(src), t.int_bits(dst));
+        let (si, di) = (t.any_int_bits(src), t.any_int_bits(dst));
         let (sf, df) = (t.float_bits(src), t.float_bits(dst));
         let (sp, dp) = (t.ptr_space(src), t.ptr_space(dst));
         match op {
@@ -1153,8 +1156,8 @@ impl<'a> Verifier<'a> {
                     let bits = |elem: Option<u32>, lanes: Option<u32>| {
                         elem.map(|b| u64::from(b) * u64::from(lanes.unwrap_or(1)))
                     };
-                    let sb = bits(si.map(u32::from).or(sf), t.lanes(src));
-                    let db = bits(di.map(u32::from).or(df), t.lanes(dst));
+                    let sb = bits(si.or(sf), t.lanes(src));
+                    let db = bits(di.or(df), t.lanes(dst));
                     sb.is_some() && sb == db
                 }
                 _ => false,

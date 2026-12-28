@@ -187,12 +187,9 @@ pub(crate) fn decode(
             TYPE_METADATA => Raw::Leaf(Type::Metadata),
             TYPE_INTEGER => {
                 let width = s.op(B, code, 0)?;
-                match u8::try_from(width) {
-                    Ok(w @ 1..=64) => Raw::Leaf(Type::Int(w)),
-                    // LLVM integers are 1..=2^23 bits; wider than 64 is valid but not modeled.
-                    _ if (65..=(1 << 23)).contains(&width) => {
-                        return Err(s.unsupported(Feature::Type { code }))
-                    }
+                match (u8::try_from(width), u32::try_from(width)) {
+                    (Ok(w @ 1..=64), _) => Raw::Leaf(Type::Int(w)),
+                    (_, Ok(w @ 65..=Type::WIDEST)) => Raw::Leaf(Type::Wide(w)),
                     _ => return Err(s.malformed(B, code)),
                 }
             }

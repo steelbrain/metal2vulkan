@@ -107,6 +107,7 @@ impl Printer<'_> {
                 Const::InlineAsm(a) => self.out.push_str(&a.spelling()),
                 Const::Unmodeled(record, n) => w!(self, "{record:?} #{n}"),
                 Const::Int(_)
+                | Const::Wide(_)
                 | Const::Float(_)
                 | Const::Null
                 | Const::Undef
@@ -642,6 +643,7 @@ impl Printer<'_> {
             Some(Type::Label) => "label".into(),
             Some(Type::Metadata) => "metadata".into(),
             Some(Type::Int(w)) => format!("i{w}"),
+            Some(Type::Wide(w)) => format!("i{w}"),
             Some(Type::Half) => "half".into(),
             Some(Type::BFloat) => "bfloat".into(),
             Some(Type::Float) => "float".into(),
@@ -697,6 +699,7 @@ impl Printer<'_> {
     fn const_inline(&self, c: &Const) -> Option<String> {
         Some(match c {
             Const::Int(v) => format!("{v}"),
+            Const::Wide(words) => wide(words),
             Const::Float(bits) => format!("0x{bits:X}"),
             Const::Null => "zeroinitializer".into(),
             Const::Undef => "undef".into(),
@@ -740,4 +743,16 @@ impl Printer<'_> {
         out.push('"');
         out
     }
+}
+
+/// The integer whose 64-bit words are `words`, the low one first, in LLVM's hexadecimal spelling.
+fn wide(words: &[u64]) -> String {
+    let mut out = String::from("u0x");
+    for (i, word) in words.iter().rev().enumerate() {
+        let _ = match i {
+            0 => write!(out, "{word:X}"),
+            _ => write!(out, "{word:016X}"),
+        };
+    }
+    out
 }

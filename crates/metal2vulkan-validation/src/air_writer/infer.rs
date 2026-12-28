@@ -263,6 +263,7 @@ impl Infer<'_, '_> {
         }
         Ok(match &k.value {
             Const::Int(_)
+            | Const::Wide(_)
             | Const::Float(_)
             | Const::Null
             | Const::Undef

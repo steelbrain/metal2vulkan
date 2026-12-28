@@ -574,8 +574,8 @@ fn type_table_errors_are_typed() {
     // Fewer entries than declared.
     let e = types_only(&[(1, vec![3]), (2, vec![])]).unwrap_err();
     assert_eq!(bitcode_kind(&e), Some(&BitcodeError::BadType));
-    // x86_fp80, token, i128, scalable vectors: valid LLVM outside the typed model.
-    for (code, ops, feature_code) in [(13u64, vec![], 13u32), (22, vec![], 22), (7, vec![128], 7)] {
+    // x86_fp80, token, scalable vectors: valid LLVM outside the typed model.
+    for (code, ops, feature_code) in [(13u64, vec![], 13u32), (22, vec![], 22)] {
         let e = types_only(&[(1, vec![1]), (code, ops)]).unwrap_err();
         assert_eq!(
             unsupported_feature(&e),
@@ -584,6 +584,22 @@ fn type_table_errors_are_typed() {
     }
     let e = types_only(&[(1, vec![2]), (7, vec![32]), (12, vec![4, 0, 1])]).unwrap_err();
     assert_eq!(unsupported_feature(&e), Some(&Feature::Type { code: 12 }));
+    // An integer has 1 to 2^23 bits.
+    for (bits, of) in [
+        (64, Type::Int(64)),
+        (65, Type::Wide(65)),
+        (1 << 23, Type::Wide(1 << 23)),
+    ] {
+        let t = types_only(&[(1, vec![1]), (7, vec![bits])]).unwrap();
+        assert!(t.parts.types.lookup(&of).is_some(), "{bits}");
+    }
+    for bits in [0, (1 << 23) + 1] {
+        let e = types_only(&[(1, vec![1]), (7, vec![bits])]).unwrap_err();
+        assert!(matches!(
+            bitcode_kind(&e),
+            Some(BitcodeError::MalformedRecord { .. })
+        ));
+    }
     // LLVM 23's byte type (`b8`).
     let e = types_only(&[(1, vec![1]), (27, vec![8])]).unwrap_err();
     assert_eq!(unsupported_feature(&e), Some(&Feature::Type { code: 27 }));
@@ -1207,8 +1223,7 @@ fn constant_errors_are_typed() {
         bitcode_kind(&e),
         Some(BitcodeError::MalformedRecord { .. })
     ));
-    // A WIDE_INTEGER of an integer type of at most 64 bits, which LLVM never writes (the type
-    // table refuses the wider ones).
+    // A WIDE_INTEGER of an integer type of at most 64 bits, which LLVM never writes.
     let e = constants(&[(1, vec![0]), (5, vec![2, 0])]).unwrap_err();
     assert!(matches!(
         bitcode_kind(&e),
@@ -1222,6 +1237,43 @@ fn constant_errors_are_typed() {
             code: 60
         })
     );
+}
+
+/// An integer of more than 64 bits is its 64-bit words, the low one first, each written as INTEGER
+/// writes its one; a zero is `Null`, however it is written.
+#[test]
+fn wide_integers_decode_as_their_words() {
+    let wide = |bits: u64, words: Vec<u64>| {
+        let types = [(1, vec![1]), (7, vec![bits])];
+        let t = decode(&stream(2, 0, b"", |w| {
+            block(w, codes::TYPE_BLOCK, &types);
+            block(w, codes::CONSTANTS_BLOCK, &[(1, vec![0]), (5, words)]);
+        }))?;
+        let last = t.parts.consts.iter().next_back();
+        Ok(last.map(|(_, c)| c.value.clone()).expect("a constant"))
+    };
+    let of = |words: &[u64]| Const::Wide(words.into());
+    // A word is shifted up by its sign bit: 6 is 3, 7 is -3, and 1 the lowest number.
+    assert_eq!(wide(128, vec![6]).unwrap(), of(&[3]));
+    assert_eq!(
+        wide(128, vec![0, 7]).unwrap(),
+        of(&[0, 3u64.wrapping_neg()])
+    );
+    assert_eq!(wide(96, vec![1, 2]).unwrap(), of(&[1 << 63, 1]));
+    assert_eq!(wide(128, vec![2, 0]).unwrap(), of(&[1]));
+    assert_eq!(wide(128, vec![0]).unwrap(), Const::Null);
+    // More bits than the type has.
+    for (bits, words) in [
+        (96, vec![0, 1 << 33]),
+        (65, vec![0, 4]),
+        (128, vec![0, 0, 2]),
+    ] {
+        let e: Error = wide(bits, words).unwrap_err();
+        assert!(matches!(
+            bitcode_kind(&e),
+            Some(BitcodeError::MalformedRecord { .. })
+        ));
+    }
 }
 
 /// Comparisons of addresses the module decides are their answers, and a `select` on one is what it

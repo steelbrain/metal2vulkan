@@ -7,7 +7,7 @@ feature	Stage	none	an intersection function, which no Metal pipeline takes as it
 feature	AddressSpace	none	Apple's AGX library address spaces
 feature	ModuleRecord	none	LLVM constructs AIR does not emit
 feature	Instruction	none	LLVM instructions AIR does not emit
-feature	Type	none	LLVM types AIR does not emit
+feature	Type	none	LLVM types AIR does not emit, and an operation on an integer of more than 64 bits outside those its compiler was seen to write
 feature	CallingConvention	none	LLVM calling conventions AIR does not use
 feature	UnknownIntrinsic	rare	AIR from a newer compiler (macOS 27 AIR 2.9); atomic functions of a cube texture (Metal: Apple10 GPUs and later)
 feature	AgxUnmodeled	none	AGX intrinsics in Apple's own libraries, which no MSL source can name

@@ -25,8 +25,11 @@ pub struct Constant {
 /// The value of a [`Constant`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Const {
-    /// An integer, zero-extended to 64 bits (wider integers are refused at decode).
+    /// An integer of at most 64 bits, zero-extended to them.
     Int(u64),
+    /// An integer of a type of more than 64 bits ([`Type::Wide`]) that is not zero, which is
+    /// `Null`: its 64-bit words up to the last that is not zero, the low one first.
+    Wide(Box<[u64]>),
     /// A floating-point value's bit pattern, zero-extended to 64 bits.
     Float(u64),
     /// The null pointer or the all-zero value of any sized type (`zeroinitializer`).
@@ -106,13 +109,38 @@ impl InlineAsm {
     }
 }
 
+/// Whether `words`, the low one first, are an integer of `bits` bits, more than 64, as
+/// [`Const::Wide`] holds one: not zero, with no word above the last that is not.
+pub(super) fn fits_wide(words: &[u64], bits: u32) -> bool {
+    let below = u32::try_from(words.len())
+        .ok()
+        .and_then(|n| n.checked_sub(1)?.checked_mul(64));
+    match (words.last(), below.and_then(|b| bits.checked_sub(b))) {
+        (Some(&last), Some(left @ 1..)) => last != 0 && (left >= 64 || last >> left == 0),
+        _ => false,
+    }
+}
+
 impl Const {
+    /// The integer of `bits` bits, more than 64, whose 64-bit words are `words`, the low one first:
+    /// `Null` where all are zero. `None` where it has more bits.
+    pub(crate) fn wide(mut words: Vec<u64>, bits: u32) -> Option<Const> {
+        while words.last() == Some(&0) {
+            words.pop();
+        }
+        if words.is_empty() {
+            return Some(Const::Null);
+        }
+        fits_wide(&words, bits).then(|| Const::Wide(words.into_boxed_slice()))
+    }
+
     /// The constants this constant refers to directly.
     pub fn children(&self) -> &[ConstId] {
         match self {
             Const::Aggregate(elems) => elems,
             Const::Expr(e) => e.operands(),
             Const::Int(_)
+            | Const::Wide(_)
             | Const::Float(_)
             | Const::Null
             | Const::Undef
@@ -125,10 +153,11 @@ impl Const {
     }
 
     /// The bytes it holds outside its slot: its children's ids, or an inline assembly
-    /// expression's box and strings.
+    /// expression's box and strings, or a wide integer's words.
     pub(crate) fn heap_bytes(&self) -> usize {
         match self {
             Const::InlineAsm(a) => std::mem::size_of::<InlineAsm>().saturating_add(a.heap_bytes()),
+            Const::Wide(words) => std::mem::size_of::<u64>().saturating_mul(words.len()),
             other => std::mem::size_of::<ConstId>().saturating_mul(other.children().len()),
         }
     }

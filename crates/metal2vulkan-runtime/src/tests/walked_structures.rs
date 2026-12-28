@@ -1,7 +1,7 @@
-//! Structures walked by pointers to their bytes, or to the one kind of number they hold, under a
-//! device cfg on every device of the cfg's kind: the walks no recording of Metal's can hold.
+//! Structures walked by pointers to their bytes, or to the one kind of number they hold, and unions,
+//! under a device cfg on every device of the cfg's kind: the reads no recording of Metal's can hold.
 //!
-//! Two kinds, kept apart here:
+//! The walks are of two kinds, kept apart here:
 //! - what Metal's language defines: any byte of an object, a constant table's included, read or
 //!   written through a `char` pointer to the object. Metal's own compiler gives other words for some
 //!   of these (seen on the M3 Max), so the program's own bytes are what each answer is held to;
@@ -109,22 +109,42 @@ fn a_constant_tables_bytes_are_read_past_its_first_array() {
 /// is the language's own; one that starts at a member and leaves it is our own answer.
 #[test]
 fn structures_walked_by_lot_hold_their_bytes() {
-    let path = fixtures_dir().join("shader_programs/walked_by_lot.words");
+    hold_their_words(
+        "walked_by_lot",
+        (20, 16),
+        &[7, 1, 0x10, 3, 0x8000_0001, 12, 0xFFFF, 5],
+    );
+}
+
+/// Kernels drawn by lot, by `scripts/drawn-programs/drawn_unions.py`: each sets unions of its own,
+/// writes their members, copies one to the other, and hashes the numbers of every member. The words
+/// are those of the script's model of the unions' bytes, all of them the language's own; Metal's
+/// compiler gives up on one of the kernels (seen on the M3 Max), so no recording holds them.
+#[test]
+fn unions_drawn_by_lot_hold_their_bytes() {
+    let given: Vec<u32> = (0..64).map(|n| 0x4100_0800 + n * 0x0001_0107).collect();
+    hold_their_words("drawn_unions", (12, 8), &given);
+}
+
+/// Each of the `kernels` kernels of `shader_programs/NAME`, at both settings, writes in `threads`
+/// threads, given `given`, the words `NAME.words` has for it.
+fn hold_their_words(name: &str, (kernels, threads): (usize, u32), given: &[u32]) {
+    let path = fixtures_dir().join(format!("shader_programs/{name}.words"));
     let text = std::fs::read_to_string(&path).expect("the words");
-    let kernels: Vec<(&str, Vec<u32>)> = (text.lines())
+    let of: Vec<(&str, Vec<u32>)> = (text.lines())
         .map(|line| {
             let mut parts = line.split(' ');
             let name = parts.next().expect("a kernel's name");
             (name, parts.map(|w| w.parse().expect("a word")).collect())
         })
         .collect();
-    assert_eq!(kernels.len(), 20, "the kernels");
-    let given = [7, 1, 0x10, 3, 0x8000_0001, 12, 0xFFFF, 5];
-    let libraries = libraries("walked_by_lot");
+    assert_eq!(of.len(), kernels, "the kernels");
+    let libraries = libraries(name);
     each_device(|name, _, device| {
         for library in &libraries {
-            for (kernel, want) in &kernels {
-                let held = written(&device, library, (kernel, [0, 1]), 16, &given, want.len());
+            for (kernel, want) in &of {
+                let kernel_at = (*kernel, [0, 1]);
+                let held = written(&device, library, kernel_at, threads, given, want.len());
                 assert_eq!(&held, want, "{name}: {}: {kernel}", library.0);
             }
         }

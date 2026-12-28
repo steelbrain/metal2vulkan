@@ -57,4 +57,5 @@ fn the_lavapipe_images_suite_passes() {
 fn the_kernels_drawn_by_lot_are_as_drawn() {
     python(&["scripts/drawn-programs/drawn_programs.py", "--check"]);
     python(&["scripts/drawn-programs/walked_structures.py", "--check"]);
+    python(&["scripts/drawn-programs/drawn_unions.py", "--check"]);
 }

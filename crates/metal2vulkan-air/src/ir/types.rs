@@ -27,6 +27,10 @@ pub enum Type {
     /// An integer of 1..=64 bits. Widths such as `i2`/`i40` exist in the corpus; lowering decides
     /// their support.
     Int(u8),
+    /// An integer of 65..=2^23 bits. LLVM's optimizer makes one of a union, or of a structure read
+    /// as another type, in a function's own memory. Canonicalization makes each the 32-bit words it
+    /// stands for (`canon::wide_integers`), so lowering meets none.
+    Wide(u32),
     /// `half`: IEEE binary16.
     Half,
     /// `bfloat`: the 16-bit brain floating-point format (8 exponent bits, 7 mantissa bits).
@@ -82,6 +86,9 @@ pub enum Type {
 }
 
 impl Type {
+    /// The widest integer LLVM has, in bits.
+    pub(crate) const WIDEST: u32 = 1 << 23;
+
     /// The width in bits of a floating-point type.
     pub fn float_bits(&self) -> Option<u32> {
         match self {
@@ -99,7 +106,7 @@ impl Type {
 
     /// Whether this may be a vector element.
     pub fn is_vector_element(&self) -> bool {
-        matches!(self, Type::Int(_) | Type::Ptr { .. }) || self.is_float()
+        matches!(self, Type::Int(_) | Type::Wide(_) | Type::Ptr { .. }) || self.is_float()
     }
 
     /// Whether values of this type have a size (and so may be stored, loaded, and passed).
@@ -107,6 +114,7 @@ impl Type {
         matches!(
             self,
             Type::Int(_)
+                | Type::Wide(_)
                 | Type::Half
                 | Type::BFloat
                 | Type::Float
@@ -135,6 +143,7 @@ impl Type {
             | Type::Label
             | Type::Metadata
             | Type::Int(_)
+            | Type::Wide(_)
             | Type::Half
             | Type::BFloat
             | Type::Float
@@ -250,7 +259,8 @@ impl TypeTable {
         self.intern(ty, meter)
     }
 
-    /// Intern `ty`, checking it is well formed: children exist, integer widths are 1..=64,
+    /// Intern `ty`, checking it is well formed: children exist, integer widths are 1..=64, or
+    /// 65..=2^23 of a [`Type::Wide`],
     /// vector elements are scalars, aggregate members are sized, and function signatures take
     /// and return value types. The table is capped at [`Limit::TypeCount`].
     pub fn intern(&mut self, ty: Type, meter: &mut Meter) -> Result<TypeId, Error> {
@@ -282,6 +292,7 @@ impl TypeTable {
         let child = |id: TypeId| self.types.get(id).ok_or_else(malformed_type);
         let ok = match ty {
             Type::Int(bits) => (1..=64).contains(bits),
+            Type::Wide(bits) => (65..=Type::WIDEST).contains(bits),
             Type::Vector { elem, len } => *len >= 1 && child(*elem)?.is_vector_element(),
             Type::Array { elem, .. } => child(*elem)?.is_sized(),
             Type::Struct { fields, .. } => {
@@ -394,10 +405,20 @@ impl TypeTable {
         }
     }
 
-    /// The integer width of `id` or of its vector element.
+    /// The integer width of `id` or of its vector element, of at most 64 bits.
     pub fn int_bits(&self, id: TypeId) -> Option<u8> {
         match self.get(self.scalar(id)) {
             Some(Type::Int(bits)) => Some(*bits),
+            _ => None,
+        }
+    }
+
+    /// The integer width of `id` or of its vector element, whether of a [`Type::Int`] or a
+    /// [`Type::Wide`].
+    pub(crate) fn any_int_bits(&self, id: TypeId) -> Option<u32> {
+        match self.get(self.scalar(id)) {
+            Some(Type::Int(bits)) => Some(u32::from(*bits)),
+            Some(Type::Wide(bits)) => Some(*bits),
             _ => None,
         }
     }

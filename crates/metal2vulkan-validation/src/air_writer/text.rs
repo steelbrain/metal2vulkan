@@ -483,6 +483,7 @@ impl Printer<'_, '_> {
         let types = self.m.types();
         Ok(match &k.value {
             Const::Int(v) => int_text(types.get(k.ty), *v)?,
+            Const::Wide(words) => wide_text(words),
             Const::Float(bits) => float_text(types.get(k.ty), *bits)?,
             Const::Null => match types.get(k.ty) {
                 Some(Type::Ptr { .. }) => "null".into(),
@@ -1114,6 +1115,17 @@ fn int_text(ty: Option<&Type>, v: u64) -> Result<String, WriteError> {
     }
     let shift = 64 - bits;
     Ok(((v << shift) as i64 >> shift).to_string())
+}
+
+/// An integer constant of more than 64 bits, its low word first, in LLVM's hexadecimal spelling of
+/// one without a sign.
+fn wide_text(words: &[u64]) -> String {
+    (words.iter().rev().enumerate())
+        .map(|(i, word)| match i {
+            0 => format!("u0x{word:X}"),
+            _ => format!("{word:016X}"),
+        })
+        .collect()
 }
 
 /// A floating-point constant from its bit pattern, as LLVM's hexadecimal spellings (a `float` is

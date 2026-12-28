@@ -18,12 +18,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 25] {
+pub fn all() -> [ShaderPrograms; 27] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 25] = [
+const CASES: [ShaderPrograms; 27] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -122,6 +122,16 @@ const CASES: [ShaderPrograms; 25] = [
     ShaderPrograms {
         name: "six-bytes-of-a-vector-of-three",
         rows: six_bytes,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "unions-of-a-functions-own",
+        rows: || own_unions("shader_programs/own_unions"),
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "unions-of-a-functions-own-without-optimization",
+        rows: || own_unions("shader_programs/own_unions_o0"),
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -251,7 +261,7 @@ fn walked_sampler_tables(fixture: &'static str) -> Vec<Row> {
     ]
 }
 
-/// The words that [`six_bytes`] reads, four a thread. Each is a plain number as a
+/// The words that [`six_bytes`] and [`own_unions`] read, four a thread. Each is a plain number as a
 /// `float`, and as the two `half`s of its 16 bits; its low bits differ from thread to thread.
 fn plain_words() -> Buffer {
     given(0, (0..32).map(|n| 0x4100_0800 + n * 0x0001_0107))
@@ -265,6 +275,18 @@ fn six_bytes() -> Vec<Row> {
             .buffers([plain_words(), answer(1, 8 * words, U32)])
     };
     vec![row("split", &["sb_split"], 3), row("join", &["sb_join"], 4)]
+}
+
+/// Unions whose members the compiler reads out of one integer of 96, 128 or 256 bits.
+fn own_unions(fixture: &'static str) -> Vec<Row> {
+    let row = |name, functions: &'static [&'static str], words: usize| {
+        Row::new(name, fixture, functions, 8).buffers([plain_words(), answer(1, 8 * words, U32)])
+    };
+    vec![
+        row("rows", &["ou_rows"], 10),
+        row("picked", &["ou_picked"], 7),
+        row("again", &["ou_again"], 4),
+    ]
 }
 
 /// The notice of a matrix product, whose sums a device adds in an order of its own; these are of

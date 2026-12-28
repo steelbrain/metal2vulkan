@@ -1595,7 +1595,7 @@ impl Planner<'_> {
                             .ok_or_else(|| invariant("a constant out of range"))?;
                         let parts: Box<[(ConstId, TypeId)]> = match &k.value {
                             Const::Null | Const::Undef | Const::Poison => Box::new([]),
-                            Const::Int(_) | Const::Float(_) => {
+                            Const::Int(_) | Const::Wide(_) | Const::Float(_) => {
                                 let n = self
                                     .layouts
                                     .store_size(ty)
@@ -1750,14 +1750,18 @@ impl Planner<'_> {
                 .ok_or_else(|| invariant("a constant out of range"))?;
             match &k.value {
                 Const::Null | Const::Undef | Const::Poison => {}
-                Const::Int(v) | Const::Float(v) => {
+                Const::Int(_) | Const::Wide(_) | Const::Float(_) => {
+                    let words = match &k.value {
+                        Const::Int(v) | Const::Float(v) => std::slice::from_ref(v),
+                        Const::Wide(words) => words,
+                        _ => &[],
+                    };
                     let n = self
                         .layouts
                         .store_size(ty)
                         .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
                     let n =
                         usize::try_from(n).map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
-                    let bytes = v.to_le_bytes();
                     let to = at
                         .checked_add(n)
                         .filter(|&to| to <= end)
@@ -1765,8 +1769,9 @@ impl Planner<'_> {
                     let dst = out
                         .get_mut(at..to)
                         .ok_or_else(|| invariant("a blob write out of range"))?;
-                    for (i, d) in dst.iter_mut().enumerate() {
-                        *d = bytes.get(i).copied().unwrap_or(0);
+                    let bytes = words.iter().flat_map(|word| word.to_le_bytes());
+                    for (d, byte) in dst.iter_mut().zip(bytes.chain(std::iter::repeat(0))) {
+                        *d = byte;
                     }
                 }
                 Const::Aggregate(elems) => {

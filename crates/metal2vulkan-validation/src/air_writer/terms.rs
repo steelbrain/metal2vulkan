@@ -507,6 +507,7 @@ impl<'m> Terms<'m> {
             Type::Label => "label".into(),
             Type::Metadata => "metadata".into(),
             Type::Int(w) => format!("i{w}"),
+            Type::Wide(w) => format!("i{w}"),
             Type::Half => "half".into(),
             Type::BFloat => "bfloat".into(),
             Type::Float => "float".into(),

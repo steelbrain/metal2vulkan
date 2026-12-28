@@ -237,10 +237,18 @@ fn record(
             let v = signed_vbr(s.op(B, code, 0)?) as u64;
             splat(consts, types, ty, Const::Int(v & mask(u32::from(bits))), m)
         }
-        // LLVM writes an integer of more than 64 bits as WIDE_INTEGER and every other as INTEGER;
-        // the type table refuses the wider types (`Feature::Type`), so a WIDE_INTEGER here is of a
-        // type of at most 64 bits, which LLVM never writes.
-        CST_WIDE_INTEGER => Err(bad()),
+        // LLVM writes an integer of a type of more than 64 bits as WIDE_INTEGER, its 64-bit words
+        // up to the last that is not zero, and every other as INTEGER.
+        CST_WIDE_INTEGER => {
+            let Some(&Type::Wide(bits)) = types.get(types.scalar(ty)) else {
+                return Err(bad());
+            };
+            let mut words = Vec::new();
+            m.reserve_exact(&mut words, s.ops().len())?;
+            words.extend(s.ops().iter().map(|&op| signed_vbr(op) as u64));
+            let value = Const::wide(words, bits).ok_or_else(bad)?;
+            splat(consts, types, ty, value, m)
+        }
         CST_FLOAT => {
             let width = types.float_bits(ty).ok_or_else(bad)?;
             let v = s.op(B, code, 0)?;

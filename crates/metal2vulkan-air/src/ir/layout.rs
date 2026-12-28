@@ -407,6 +407,7 @@ impl TypeLayouts {
             let get = |t: TypeId| layouts.get(t.index()).copied().flatten();
             let layout = match ty {
                 Type::Int(bits) => scalar(u64::from(*bits), dl.int_align(u32::from(*bits))),
+                Type::Wide(bits) => scalar(u64::from(*bits), dl.int_align(*bits)),
                 Type::Half | Type::BFloat | Type::Float | Type::Double => {
                     let bits = ty.float_bits().unwrap_or(32);
                     scalar(u64::from(bits), dl.float_align(bits))

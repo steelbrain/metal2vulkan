@@ -34,6 +34,8 @@ use crate::pipeline::testing::{
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
+mod wide_integers;
+
 /// The profiles: the M1 set plus one with 64-bit floats.
 const PROFILES: [&str; 3] = ["moltenvk-m3", "runtime-floor", "amd-780m-radv"];
 
