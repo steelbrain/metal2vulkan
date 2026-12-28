@@ -10145,6 +10145,11 @@ cache is answered compile-required on both.
   fill, a copy of a texture or a dispatch comes between; and where the pass renders a plane of a 3D
   texture, a memoryless texture, a YCbCr one, or in a stand-in. Metal encodes a pass for each such
   encoder too; what the runtime adds is Vulkan's barriers between them.
+- Between passes a barrier has the fragment stages alone wait where that is enough (Render encoders).
+  On an RX 550 (RADV, Mesa 26.3.2) the harness's `pass_chain`, 64 passes that each read the target of
+  the one before, takes 2 to 3% more GPU time so than behind a barrier of every stage, where shaders
+  may also write the targets; on an RX 7900 XTX (the same driver) the barrier of every stage takes
+  20% more.
 - On a device without the attachment feedback loop whose input attachment limits take fewer than 8
   (`floor::Capabilities::in_place_colors`), a fragment function's read of a color attachment past
   them, `[[color(7)]]` where they take 7, reads a copy of the attachment made before the draw: the
