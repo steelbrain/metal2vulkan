@@ -50,7 +50,8 @@
 //! - **Types.** A buffer's data type is `Struct` when its pointee is a struct (an atomic pointee is
 //!   a struct with one member `__s`), else the pointee's scalar, vector or matrix type; a packed
 //!   vector reports its unpacked type; `void` is data type `None` of size 0 and alignment 0 (4 in
-//!   `constant`). Every buffer states itself as a pointer. A texture array
+//!   `constant`), and a type AIR does not name `None` of the size and alignment it states, for
+//!   which Metal gives no answer. Every buffer states itself as a pointer. A texture array
 //!   argument (`array<texture2d<T>, N>`) has array length `N`; a `texture2d_array` has array
 //!   length 1.
 //! - **Argument buffers.** A member's argument index is its `[[id]]` (implicit ids count up in

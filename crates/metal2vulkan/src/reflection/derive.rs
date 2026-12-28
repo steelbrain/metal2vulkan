@@ -563,7 +563,7 @@ impl Cx<'_> {
     }
 
     /// A pointee's data type and, for a struct, its members (an argument buffer's when
-    /// `argument_buffer`).
+    /// `argument_buffer`). A type that is neither laid out nor named is `None`.
     fn pointee(
         &self,
         arg: u32,
@@ -575,9 +575,11 @@ impl Cx<'_> {
         match layout {
             Some(r) => Ok((DataType::Struct, reached.place(r, argument_buffer))),
             None => {
-                let name = self.type_name(arg, ty)?;
-                let dt =
-                    pointee_type(&name).ok_or_else(|| self.gap(Some(arg), ty.name.as_ref()))?;
+                let Some(name) = &ty.name else {
+                    return Ok((DataType::None, TypeDetail::Plain));
+                };
+                let dt = pointee_type(&name.to_string())
+                    .ok_or_else(|| self.gap(Some(arg), Some(name)))?;
                 Ok((dt, TypeDetail::Plain))
             }
         }

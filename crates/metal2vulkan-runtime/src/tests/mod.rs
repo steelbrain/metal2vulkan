@@ -380,6 +380,7 @@ mod unattached_colors;
 mod unfreed;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod unit_waits;
+mod unnamed_types;
 mod unrasterized_any_pass;
 mod unsubmitted;
 mod upload;

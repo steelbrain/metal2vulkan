@@ -683,6 +683,12 @@ for info in sampling.functions() {
   (module `reflection`). It is `None` for a metallib function whose library carries no reflection,
   where Metal answers nil. An argument whose Metal answer was not measured is
   `Unsupported(Feature::Reflection)`.
+- A buffer whose type AIR does not name, as Apple's OpenGL front end leaves them, answers
+  everything else that is stated of it: place, access, use, size, alignment and, where it has them,
+  a structure's members. Its data type is then `DataType::None`, as it is for `void`. Metal gives no
+  answer for such a function. A buffer that states no size either, and a texture or an attribute
+  whose type is not named, are `Unsupported(Feature::Reflection)`; the function translates, and a
+  pipeline is made of it, all the same.
 - A pipeline descriptor's `reflection(&budget)` answers what the `reflection:` out-parameter of
   Metal's creation call does.
 - A struct that points to its own type, or to one that leads back to it (a list, a tree), answers

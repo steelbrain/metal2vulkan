@@ -5,6 +5,7 @@
 
 mod encoder;
 mod self_pointing;
+mod unnamed;
 
 use std::collections::BTreeMap;
 
