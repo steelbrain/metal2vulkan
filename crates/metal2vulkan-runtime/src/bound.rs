@@ -80,6 +80,7 @@ use crate::memory::QUIET_NANOS;
 use ash::vk;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
 use metal2vulkan::pipeline::IN_PLACE_COLORS;
+use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 use std::sync::OnceLock;
@@ -645,59 +646,38 @@ impl Held {
 /// kept and this one does not, which Vulkan counts as used by this one once it binds the set, as
 /// set 0's bindings are not partially bound, so its destruction before this one retires would
 /// leave it invalid (section 6.1).
+///
+/// The room for the call's arrays is every binding's, and of it only what the call holds is ever
+/// written: most kernels bind a few buffers.
 fn write(core: &Core, (set, named): (vk::DescriptorSet, &AtomicU64), descriptors: &[Descriptor]) {
-    // The bindings this write gives `descriptors`, and of them those it names a buffer at.
-    let (mut places, mut uniforms, mut nulls) = (0, 0, 0);
-    for (place, &(buffer, _, _, uniform)) in descriptors.iter().enumerate() {
-        places |= 1u64 << place;
+    let mut infos = [const { MaybeUninit::uninit() }; KERNEL_BUFFER_BINDINGS as usize];
+    // The places of `descriptors` that hold a uniform buffer's, and those that name a buffer.
+    let (mut uniforms, mut names) = (0, 0);
+    for (place, (info, &(buffer, offset, range, uniform))) in
+        infos.iter_mut().zip(descriptors).enumerate()
+    {
+        info.write(
+            vk::DescriptorBufferInfo::default()
+                .buffer(buffer)
+                .offset(offset)
+                .range(range),
+        );
         uniforms |= u64::from(uniform) << place;
-        nulls |= u64::from(buffer == vk::Buffer::null()) << place;
+        names |= u64::from(buffer != vk::Buffer::null()) << place;
     }
+    // SAFETY: the loop wrote the first `descriptors.len()`, at most every one.
+    let infos = unsafe { infos[..descriptors.len()].assume_init_ref() };
+    // The bindings of `places`: the uniform buffers' come after every storage buffer's.
     let of = |places: u64| (places & !uniforms) | (places & uniforms) << KERNEL_BUFFER_BINDINGS;
-    let writing = of(places);
+    let writing = of((1 << descriptors.len()) - 1);
     let stale = named.load(Relaxed) & !writing;
-    named.store(of(places & !nulls), Relaxed);
-    // A `VkWriteDescriptorSet` for each run of bindings of one type: a set bit past a clear one,
-    // or a type's first binding.
-    let runs =
-        |of: u64| (of & !((of & !bindings(KERNEL_BUFFER_BINDINGS - 1, 1)) << 1)).count_ones();
-    // Room for what the write holds, and for a kernel of a few buffers no more made than that: the
-    // runs of `writing` are no more than its bindings.
-    let runs = match stale {
-        0 => 0,
-        _ => (runs(writing) + runs(stale)) as usize,
-    };
-    match descriptors.len().max(runs) {
-        0..=8 => write_runs::<8>(core, set, descriptors, (writing, stale)),
-        _ => write_runs::<{ 2 * KERNEL_BUFFER_BINDINGS as usize }>(
-            core,
-            set,
-            descriptors,
-            (writing, stale),
-        ),
-    }
-}
-
-/// [`write()`]'s call: `descriptors`, at most `N`, at the bindings `writing`, each at its place among
-/// its type's, and a null at each binding of `stale`, in at most `N` runs of bindings of one type.
-fn write_runs<const N: usize>(
-    core: &Core,
-    set: vk::DescriptorSet,
-    descriptors: &[Descriptor],
-    (writing, stale): (u64, u64),
-) {
-    let mut infos = [vk::DescriptorBufferInfo::default(); N];
-    for (info, &(buffer, offset, range, _)) in infos.iter_mut().zip(descriptors) {
-        *info = vk::DescriptorBufferInfo::default()
-            .buffer(buffer)
-            .offset(offset)
-            .range(range);
-    }
-    let mut writes = [vk::WriteDescriptorSet::default(); N];
+    named.store(of(names), Relaxed);
+    // A `VkWriteDescriptorSet` for each run of bindings of one type, each binding in one of them.
+    let mut writes = [const { MaybeUninit::uninit() }; 2 * KERNEL_BUFFER_BINDINGS as usize];
     let mut count = 0;
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     let mut recorded = Vec::new();
-    for (mut left, held) in [(writing, &infos[..]), (stale, &NULLS[..])] {
+    for (mut left, held) in [(writing, infos), (stale, &NULLS[..])] {
         while left != 0 {
             let binding = left.trailing_zeros();
             let (first, ty) = match binding < KERNEL_BUFFER_BINDINGS {
@@ -707,11 +687,13 @@ fn write_runs<const N: usize>(
             let place = binding - first;
             let run = ((left >> binding).trailing_ones()).min(KERNEL_BUFFER_BINDINGS - place);
             let held = &held[place as usize..][..run as usize];
-            writes[count] = vk::WriteDescriptorSet::default()
-                .dst_set(set)
-                .dst_binding(binding)
-                .descriptor_type(ty)
-                .buffer_info(held);
+            writes[count].write(
+                vk::WriteDescriptorSet::default()
+                    .dst_set(set)
+                    .dst_binding(binding)
+                    .descriptor_type(ty)
+                    .buffer_info(held),
+            );
             count += 1;
             left &= !bindings(binding, run);
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -722,11 +704,13 @@ fn write_runs<const N: usize>(
             }
         }
     }
+    // SAFETY: the loop wrote the first `count`.
+    let writes: &[vk::WriteDescriptorSet<'_>] = unsafe { writes[..count].assume_init_ref() };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     if let Some(calls) = core.buffer_sets.calls.get() {
         lock(calls).push((set, recorded));
     }
     // SAFETY: the set is the command buffer's, which no pending work names: its pool came back
     // from a retired command buffer or is new.
-    unsafe { core.device.update_descriptor_sets(&writes[..count], &[]) };
+    unsafe { core.device.update_descriptor_sets(writes, &[]) };
 }
