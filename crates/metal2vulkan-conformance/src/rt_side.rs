@@ -167,8 +167,9 @@ impl RtDevice {
             options.pipeline_cache_dir = cache.map(std::path::Path::to_path_buf);
             match rt::Device::new(&physical, options) {
                 Ok(device) => {
-                    let looped = (device.translator().profile().enabled().features)
-                        .contains(&VkFeature::AttachmentFeedbackLoopLayout);
+                    let features = &device.translator().profile().enabled().features;
+                    let looped = features.contains(&VkFeature::AttachmentFeedbackLoopLayout);
+                    let halves = features.contains(&VkFeature::ShaderFloat16);
                     let enabled: Vec<&std::ffi::CStr> = device
                         .extensions()
                         .iter()
@@ -185,6 +186,7 @@ impl RtDevice {
                     let form = runtime_form(looped, dma_bufs, modifiers);
                     let mut venue = venue(&instance, &physical, form);
                     venue.driver.push_str(layouts_form(unified));
+                    venue.driver.push_str(halves_form(halves));
                     for class in [rt::IndexClass::Texture, rt::IndexClass::Sampler] {
                         let range = class.range();
                         (device.grant_indices(class, range.start, range.end - range.start))
@@ -448,6 +450,16 @@ pub(crate) fn layouts_form(unified: bool) -> &'static str {
     match unified {
         true => "",
         false => ", without unified image layouts",
+    }
+}
+
+/// What a venue's description says last of the runtime's `half` there: where the device's creation did
+/// not enable `shaderFloat16`, a `half` is a 32-bit float rounded after each operation. It stands
+/// behind the driver, as [`layouts_form`]'s phrase does, and covers venues as that one does.
+pub(crate) fn halves_form(sixteen: bool) -> &'static str {
+    match sixteen {
+        true => "",
+        false => ", without 16-bit floats",
     }
 }
 

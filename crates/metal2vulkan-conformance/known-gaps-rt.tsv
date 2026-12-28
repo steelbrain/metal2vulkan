@@ -29,6 +29,10 @@
 # A runtime venue whose device creation did not enable VK_KHR_unified_image_layouts says so behind its
 # driver (`metal2vulkan-runtime on <driver>, without unified image layouts`): a row of an answer of that
 # device alone names `without unified image layouts`, and a row that names the driver covers both.
+# One whose device creation did not enable shaderFloat16 says so last, in the same way
+# (`..., without 16-bit floats`): lavapipe through devtools' gtx_10_icd, which answers as a GeForce GTX 10
+# card does. Its indirect commands are draws over their records, and it has neither a primitive restart
+# index, nor a fragment's stencil output, nor maximal reconvergence.
 #
 # The replay on KosmicKrisp (Mesa 26.3.1, Apple M3 Max) leaves out opencl-arguments-901-buffers-read: the
 # driver had not made its kernel in 60 seconds, where lavapipe takes 3. No row stands for it.

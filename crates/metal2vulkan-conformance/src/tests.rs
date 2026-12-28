@@ -4846,19 +4846,22 @@ fn a_venue_names_each_form_its_device_lacks() {
         covered(&row("metal2vulkan-runtime on llvmpipe")),
         [true, false, false, false]
     );
-    // The layouts stand behind the driver: a row of the driver's covers both, one of the absence
-    // the device without them alone.
-    let layouts = |unified| {
+    // The layouts and the halves stand behind the driver: a row of the driver's covers each, one of
+    // an absence the devices without it alone.
+    let behind = |unified, halves| {
         let mut venue = venue(true, true);
         (venue.driver).push_str(crate::rt_side::layouts_form(unified));
+        (venue.driver).push_str(crate::rt_side::halves_form(halves));
         venue
     };
     for (named, covers) in [
-        ("without unified image layouts", [false, true]),
-        ("metal2vulkan-runtime on llvmpipe", [true, true]),
+        ("without unified image layouts", [false, true, false, true]),
+        ("without 16-bit floats", [false, false, true, true]),
+        ("metal2vulkan-runtime on llvmpipe", [true; 4]),
     ] {
         let row = row(named);
-        let got = [true, false].map(|unified| row.covers_venue(&layouts(unified)));
+        let got = [(true, true), (false, true), (true, false), (false, false)]
+            .map(|(unified, halves)| row.covers_venue(&behind(unified, halves)));
         assert_eq!(got, covers, "{named}");
     }
 }
