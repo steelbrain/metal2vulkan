@@ -9,6 +9,9 @@
 //!   and one whose constant calls a routine on the way not taken.
 //! - `constants-converted-from-other-types`: floats made integers and halves, integers made floats,
 //!   within what the type holds and past it, and a comparison of two values below the normal ones.
+//! - `constants-of-sums-written-out`: sums that stop at the type's end, differences that stop at 0,
+//!   turned words and absolute values, each written out in plain arithmetic, of numbers and of
+//!   vectors: Metal's compiler makes one operation of each, and a kernel that reads them.
 //! - `constants-divided-by-zero`: quotients and remainders of vectors by a function constant that is
 //!   0, or that divides the least number by -1: a kernel that reads them only where the constant is
 //!   not 0, and one that reads the lanes other numbers divide. MSL states no fault for such a lane and
@@ -65,6 +68,7 @@ pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("constants-metal-makes-no-function-with", constants),
         Scene::new("constants-converted-from-other-types", converted),
+        Scene::new("constants-of-sums-written-out", summed),
         Scene::new("constants-divided-by-zero", divided),
         Scene::new("addresses-of-constants", addresses),
         Scene::new("buffers-compared-and-never-read", compared),
@@ -270,6 +274,26 @@ fn converted(b: &mut Bench<'_>) {
             let pipeline =
                 b.kernel_with("shader_programs/converted_constants", "cv_read", &constants)?;
             words(b, (pipeline, 3), &[], Element::U32)
+        });
+    }
+}
+
+fn summed(b: &mut Bench<'_>) {
+    for (name, x, y, z) in [
+        ("within", 1_000u32, 77u32, -5i32),
+        ("past-the-end", 4_000_000_000, 400_000_000, 1 << 30),
+        ("at-0", 0, u32::MAX, 0),
+        ("at-the-end", u32::MAX, 0, i32::MAX),
+    ] {
+        let constants = from_zero(vec![
+            (DataType::UInt, x.to_le_bytes().to_vec()),
+            (DataType::UInt, y.to_le_bytes().to_vec()),
+            (DataType::Int, z.to_le_bytes().to_vec()),
+        ]);
+        b.row(name, |b| {
+            let pipeline =
+                b.kernel_with("shader_programs/sums_in_constants", "sc_read", &constants)?;
+            words(b, (pipeline, 2), &[], Element::U32)
         });
     }
 }

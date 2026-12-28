@@ -78,6 +78,12 @@ fn sext(v: u64, bits: u8) -> i64 {
     ((v << shift) as i64) >> shift
 }
 
+/// `v`, or the nearest number that `bits` signed bits hold.
+fn held(v: i64, bits: u8) -> u64 {
+    let most = i64::MAX >> (64 - u32::from(bits));
+    v.clamp(-most - 1, most) as u64
+}
+
 /// The exact value of a stored floating-point bit pattern.
 fn float_value(ty: &Type, bits: u64) -> Option<f64> {
     Some(match ty {
@@ -339,7 +345,7 @@ impl Folder<'_> {
         self.mk_int(ty, r, m)
     }
 
-    /// `llvm.{s,u}{max,min}` over scalar integers.
+    /// `llvm.{s,u}{max,min}` and `llvm.{s,u}{add,sub}.sat` over scalar integers.
     pub fn int_minmax(
         &mut self,
         op: LlvmIntOp,
@@ -357,9 +363,67 @@ impl Folder<'_> {
             LlvmIntOp::UMin => x.min(y),
             LlvmIntOp::SMax => sx.max(sy) as u64,
             LlvmIntOp::SMin => sx.min(sy) as u64,
+            LlvmIntOp::UAddSat => x.saturating_add(y).min(mask(u32::from(w))),
+            LlvmIntOp::USubSat => x.saturating_sub(y),
+            LlvmIntOp::SAddSat => held(sx.saturating_add(sy), w),
+            LlvmIntOp::SSubSat => held(sx.saturating_sub(sy), w),
             _ => return Ok(None),
         };
         self.mk_int(ty, r, m)
+    }
+
+    /// `llvm.fshl(a, b, by)` or `llvm.fshr` of integer constants, scalars or each lane of a vector:
+    /// the high or the low half of `a:b` shifted by `by` modulo the width.
+    pub fn funnel(
+        &mut self,
+        op: LlvmIntOp,
+        ty: TypeId,
+        [a, b, by]: [ConstId; 3],
+        m: &mut Meter,
+    ) -> Result<Option<ConstId>, Error> {
+        let Some(&Type::Vector { elem, .. }) = self.types.get(ty) else {
+            let (Some(w), Some(a), Some(b), Some(by)) =
+                (self.int_bits(ty), self.int(a), self.int(b), self.int(by))
+            else {
+                return Ok(None);
+            };
+            let both = (u128::from(a) << w) | u128::from(b);
+            let r = match op {
+                LlvmIntOp::Fshl => (both << (by % u64::from(w))) >> w,
+                LlvmIntOp::Fshr => both >> (by % u64::from(w)),
+                _ => return Ok(None),
+            };
+            return self.mk_int(ty, r as u64, m);
+        };
+        self.transient(m, |f, m| {
+            let (Some(a), Some(b), Some(by)) =
+                (f.members(a, m)?, f.members(b, m)?, f.members(by, m)?)
+            else {
+                return Ok(None);
+            };
+            let mut out = Vec::with_capacity(a.len());
+            for ((a, b), by) in a.into_iter().zip(b).zip(by) {
+                match f.funnel(op, elem, [a, b, by], m)? {
+                    Some(c) => out.push(c),
+                    None => return Ok(None),
+                }
+            }
+            f.mk(ty, Const::Aggregate(out.into_boxed_slice()), m)
+                .map(Some)
+        })
+    }
+
+    /// `llvm.abs(x)` of a scalar integer constant: the least number's is itself.
+    pub fn int_abs(
+        &mut self,
+        ty: TypeId,
+        x: ConstId,
+        m: &mut Meter,
+    ) -> Result<Option<ConstId>, Error> {
+        let (Some(w), Some(x)) = (self.int_bits(ty), self.int(x)) else {
+            return Ok(None);
+        };
+        self.mk_int(ty, sext(x, w).unsigned_abs(), m)
     }
 
     /// `air.normalize_function_constant_predicate(x)`: 1 when `x` is a known non-zero integer, 0

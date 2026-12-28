@@ -51,6 +51,7 @@ mod shared_parts;
 mod short_arms;
 mod static_divisions;
 mod static_memory;
+mod static_sums;
 mod static_unknown;
 mod static_vectors;
 mod table_copies;

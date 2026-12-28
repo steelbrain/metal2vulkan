@@ -30,7 +30,9 @@
 //!   ([`Folder::float_to_int`]);
 //! - `select`, of vectors lane by lane too, element and member access, shuffles, GEPs with constant
 //!   indices, `alloca` of one object, non-volatile loads and stores, `llvm.memcpy`, `llvm.memmove`
-//!   and `llvm.memset` of a constant length, `llvm.{s,u}{max,min}` and `llvm.ctpop`, and the two
+//!   and `llvm.memset` of a constant length; what Metal's compiler makes of plain integer arithmetic,
+//!   of scalars and of each lane of a vector: `llvm.{s,u}{max,min}`, `llvm.{s,u}{add,sub}.sat`,
+//!   `llvm.fshl`, `llvm.fshr`, `llvm.abs`, `llvm.ctpop` and the byte and bit reversals; and the two
 //!   function-constant intrinsics (`air.normalize_function_constant_predicate` maps an undefined
 //!   operand to 0).
 //!
@@ -82,7 +84,7 @@ use crate::budget::Meter;
 use crate::error::{CanonError, DiagName, InputError, InputErrorKind, Location};
 use crate::error::{Error, Feature, Unsupported};
 use crate::intrinsics::{
-    AirIntrinsic, Convert, FunctionConstant, LlvmIntrinsic, NumKind, Rounding,
+    AirIntrinsic, Convert, FunctionConstant, LlvmIntOp, LlvmIntrinsic, NumKind, Rounding,
 };
 use crate::ir::gep;
 use crate::ir::inst::switch_dest;
@@ -695,16 +697,36 @@ impl<'a> Eval<'a> {
                     op: LlvmIntrinsic::Int { op, .. } | LlvmIntrinsic::NarrowInt { op, .. },
                     ..
                 } => match &call.args[..] {
+                    [a, b, by] => {
+                        let of = [val(*a)?, val(*b)?, val(*by)?];
+                        self.funnel(op, ty, of, &at, m)?
+                    }
                     [a, b] => {
                         let (a, b) = (val(*a)?, val(*b)?);
-                        self.pure2(a, b, &at, m, |f, x, y, m| f.int_minmax(op, ty, x, y, m))?
+                        self.pure2(a, b, &at, m, |f, x, y, m| {
+                            f.lanewise(ty, x, y, m, |f, t, x, y, m| f.int_minmax(op, t, x, y, m))
+                        })?
                     }
                     [x] => {
                         let x = val(*x)?;
-                        self.pure2(x, x, &at, m, |f, x, _, m| f.int_unary(op, ty, x, m))?
+                        self.pure2(x, x, &at, m, |f, x, _, m| {
+                            f.lanewise(ty, x, x, m, |f, t, x, _, m| f.int_unary(op, t, x, m))
+                        })?
                     }
                     _ => return Err(not_evaluable(at)),
                 },
+                Callee::Llvm {
+                    op: LlvmIntrinsic::Abs { .. },
+                    ..
+                } => {
+                    let x = match call.args.first() {
+                        Some(&x) => val(x)?,
+                        None => return Err(not_evaluable(at)),
+                    };
+                    self.pure2(x, x, &at, m, |f, x, _, m| {
+                        f.lanewise(ty, x, x, m, |f, t, x, _, m| f.int_abs(t, x, m))
+                    })?
+                }
                 // An integer or `bool` source, a scalar or each lane of a vector: to `bool` as
                 // `x != 0`, to another integer as C++ converts it; to a float rounded to nearest
                 // even.
@@ -1116,6 +1138,32 @@ impl<'a> Eval<'a> {
             }
             _ => Err(not_evaluable(at.clone())),
         }
+    }
+
+    /// `llvm.fshl` or `llvm.fshr` of type `ty` ([`Folder::funnel`]).
+    fn funnel(
+        &mut self,
+        op: LlvmIntOp,
+        ty: TypeId,
+        of: [SVal; 3],
+        at: &Location,
+        m: &mut Meter,
+    ) -> Result<SVal, Error> {
+        if let Some(t) = taint(&of) {
+            return Ok(t);
+        }
+        let mut read = Vec::with_capacity(of.len());
+        for v in of {
+            let SVal::C(c) = v else {
+                return Err(not_evaluable(at.clone()));
+            };
+            read.extend(self.folder.defined(c, m)?);
+        }
+        let folded = match read[..] {
+            [a, b, by] => self.folder.funnel(op, ty, [a, b, by], m)?,
+            _ => None,
+        };
+        Ok(folded.map_or_else(|| self.unevaluated(), SVal::C))
     }
 
     /// An integer quotient or remainder of type `ty`, each lane's own: one with no value (of a
