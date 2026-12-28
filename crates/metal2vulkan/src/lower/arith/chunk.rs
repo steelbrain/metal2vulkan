@@ -20,14 +20,13 @@
 //! - **Bitcasts** with a chunked side go through 32-bit words ([`bitcast`]): lanes of 8, 16, 32,
 //!   or 64 bits are packed low first into words and unpacked the same way (a narrow float lane
 //!   moves as its format bits, a 64-bit lane as a word pair), so no 64-bit integer is needed
-//!   for the move itself.
+//!   for the move itself. Six bytes, or three halves, are a word and the low half of another.
 //!
 //! - **`dot`** of chunked vectors sums each chunk's `OpDot` (a product for a one-lane chunk) in
 //!   `f32` and rounds a narrow result once; **`sincos`** of one takes each chunk's sine and
 //!   cosine, and its cosine is stored as one chunked leaf (`memory::leaf`).
 //!
-//! Not lowered (`NotImplemented`): bitcasts whose lanes are `i1` or of another width, or whose
-//! total is not a whole number of words.
+//! Not lowered (`NotImplemented`): bitcasts whose lanes are `i1` or of another width.
 
 use crate::air::intrinsics::{AirIntrinsic, MathFn};
 use crate::air::ir::{Call, Callee, CastOp, Inst, InstId, InstKind, TypeId as AirTypeId, Value};
@@ -458,16 +457,14 @@ pub fn sin_cos_words(s: Shape) -> u32 {
         .fold(16u32, u32::saturating_add)
 }
 
-/// Lanes a word bitcast moves: 8, 16, 32, or 64 bits of a non-`bool` type, whole words in all.
+/// Lanes a word bitcast moves: 8, 16, 32, or 64 bits of a non-`bool` type.
 fn word_movable(s: Shape) -> bool {
     let bits = Form {
         held: s.held,
         lanes: 1,
     }
     .bits();
-    matches!(bits, 8 | 16 | 32 | 64)
-        && !matches!(s.held, Held::Bool)
-        && (u32::from(bits) * u32::from(s.lanes)) % 32 == 0
+    matches!(bits, 8 | 16 | 32 | 64) && !matches!(s.held, Held::Bool)
 }
 
 /// An upper estimate of the SPIR-V words of a lane move over `n` lanes.
@@ -757,7 +754,8 @@ pub fn shuffle_fragment(
     fb.composite_construct(t, &members)
 }
 
-/// The 32-bit words of `v` (shape `s`), low lane first.
+/// The 32-bit words of `v` (shape `s`), low lane first; the last one holds the lanes left over in
+/// its low bits.
 fn words_of(fb: &mut FunctionBuilder<'_>, s: Shape, v: SValue) -> BResult<Vec<SValue>> {
     let lane = s.form().scalar_form();
     let u = narrow::u32_form(lane);
@@ -808,6 +806,7 @@ fn words_of(fb: &mut FunctionBuilder<'_>, s: Shape, v: SValue) -> BResult<Vec<SV
             }
         }
     }
+    words.extend(acc);
     Ok(words)
 }
 
@@ -868,8 +867,8 @@ fn from_words(fb: &mut FunctionBuilder<'_>, s: Shape, ws: &[SValue]) -> BResult<
     build(fb, s, &xs)
 }
 
-/// A bitcast with a chunked side, through 32-bit words (both sides move whole words of lanes
-/// of 8, 16, 32, or 64 bits, `word_movable`).
+/// A bitcast with a chunked side, through 32-bit words (the lanes of both sides are of 8, 16, 32,
+/// or 64 bits, `word_movable`).
 pub fn bitcast(fb: &mut FunctionBuilder<'_>, from: Shape, to: Shape, v: SValue) -> BResult<SValue> {
     let ws = words_of(fb, from, v)?;
     from_words(fb, to, &ws)

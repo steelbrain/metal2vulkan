@@ -570,6 +570,16 @@ fn kernels() -> Vec<Kernel> {
         ),
         0x0504_0302 ^ 3,
     ));
+    // Three 16-bit lanes and six bytes: a word, and the low half of another.
+    v.push(k(
+        "six_bytes_bitcast_both_ways",
+        format!(
+            "{}{}  %x = trunc i32 %a to i16\n  %ah = lshr i32 %a, 16\n  %y = trunc i32 %ah to i16\n  %z = trunc i32 %b to i16\n  %v0 = insertelement <3 x i16> undef, i16 %x, i32 0\n  %v1 = insertelement <3 x i16> %v0, i16 %y, i32 1\n  %v2 = insertelement <3 x i16> %v1, i16 %z, i32 2\n  %c = bitcast <3 x i16> %v2 to <6 x i8>\n  %s = shufflevector <6 x i8> %c, <6 x i8> poison, <6 x i32> <i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>\n  %h = bitcast <6 x i8> %s to <3 x half>\n  %w = bitcast <3 x half> %h to <3 x i16>\n  %l0 = extractelement <3 x i16> %w, i32 0\n  %l1 = extractelement <3 x i16> %w, i32 1\n  %l2 = extractelement <3 x i16> %w, i32 2\n  %e0 = zext i16 %l0 to i32\n  %e1 = zext i16 %l1 to i32\n  %e2 = zext i16 %l2 to i32\n  %m1 = shl i32 %e1, 8\n  %m2 = shl i32 %e2, 16\n  %n = xor i32 %e0, %m1\n  %r = xor i32 %n, %m2\n",
+            oi("a", 0x4433_2211),
+            oi("b", 0x6655)
+        ),
+        0x5566 ^ (0x3344 << 8) ^ (0x1122 << 16),
+    ));
     v.push(k(
         "chunked_half_lanes_bitcast_through_words",
         format!(

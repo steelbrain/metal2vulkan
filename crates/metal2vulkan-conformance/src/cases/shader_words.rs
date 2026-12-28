@@ -18,12 +18,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 24] {
+pub fn all() -> [ShaderPrograms; 25] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 24] = [
+const CASES: [ShaderPrograms; 25] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -117,6 +117,11 @@ const CASES: [ShaderPrograms; 24] = [
         // Row: none, core Metal
         name: "joins-a-path-leaves-empty",
         rows: joins_left_empty,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "six-bytes-of-a-vector-of-three",
+        rows: six_bytes,
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -244,6 +249,22 @@ fn walked_sampler_tables(fixture: &'static str) -> Vec<Row> {
         row("words", &["words"], &[0, 2, 6, 1, 2, 6, 1, 0], 3),
         row("bytes", &["bytes"], &bytes, 2),
     ]
+}
+
+/// The words that [`six_bytes`] reads, four a thread. Each is a plain number as a
+/// `float`, and as the two `half`s of its 16 bits; its low bits differ from thread to thread.
+fn plain_words() -> Buffer {
+    given(0, (0..32).map(|n| 0x4100_0800 + n * 0x0001_0107))
+}
+
+/// Six bytes, as three shorts, three halves and themselves: the compiler casts a vector of three to
+/// one of six, and one of six to three.
+fn six_bytes() -> Vec<Row> {
+    let row = |name, functions: &'static [&'static str], words: usize| {
+        Row::new(name, "shader_programs/six_bytes", functions, 8)
+            .buffers([plain_words(), answer(1, 8 * words, U32)])
+    };
+    vec![row("split", &["sb_split"], 3), row("join", &["sb_join"], 4)]
 }
 
 /// The notice of a matrix product, whose sums a device adds in an order of its own; these are of
