@@ -29,6 +29,8 @@ use super::{
 use crate::intrinsics::{AirIntrinsic, LlvmIntOp, LlvmIntrinsic, Math, MathFn, Sign};
 
 mod guard;
+#[cfg(test)]
+mod tests;
 
 pub use guard::Guards;
 
@@ -595,10 +597,10 @@ fn step<'a, R: Code<'a>>(cx: &R, at: InstId, v: Value) -> Option<u64> {
 }
 
 /// The bound of `next`, phi `at` plus the constant `by`, along the edge from `block` back to the
-/// phi's block, from the edge's own test of `next` or of the phi against a bounded value. `start`
-/// bounds what enters the loop, `first` is it where it is one constant, and `alone` says this is
-/// the loop's one step, which a signed or an equality test needs: only then does every turn before
-/// this one bound the phi.
+/// phi's block, from the edge's own test of `next` or of the phi, extended to a wider integer or
+/// not, against a bounded value. `start` bounds what enters the loop, `first` is it where it is one
+/// constant, and `alone` says this is the loop's one step, which a signed or an equality test
+/// needs: only then does every turn before this one bound the phi.
 fn stepped<'a, N: Numbers, R: Read<'a, N>>(
     cx: &mut R,
     n: &mut N,
@@ -626,16 +628,39 @@ fn stepped<'a, N: Numbers, R: Read<'a, N>>(
     let Some(InstKind::ICmp { pred, a, b }) = body.insts.get(c).map(|i| &i.kind) else {
         return Ok(None);
     };
-    let tested = |v: Value| v == next || v == Value::Inst(at);
-    let (pred, a, b) = match (tested(*a), tested(*b)) {
-        (true, false) => (*pred, *a, *b),
-        (false, true) => (swapped(*pred), *b, *a),
+    // A counter of 8 or 16 bits is compared as an `int`: either value may be extended first.
+    let tested = |v: Value| {
+        let (v, wider) = match v {
+            Value::Inst(i) if i != at => match body.insts.get(i).map(|i| &i.kind) {
+                Some(InstKind::Cast {
+                    op: op @ (CastOp::SExt | CastOp::ZExt),
+                    v,
+                }) => (*v, Some(*op)),
+                _ => (v, None),
+            },
+            _ => (v, None),
+        };
+        (v == next || v == Value::Inst(at)).then_some((v, wider))
+    };
+    let (pred, (a, wider), b) = match (tested(*a), tested(*b)) {
+        (Some(a), None) => (*pred, a, *b),
+        (None, Some(b)) => (swapped(*pred), b, *a),
         _ => return Ok(None),
     };
     let pred = if passes { pred } else { negated(pred) };
     let Some(limit) = value(cx, n, b, 0, depth)? else {
         return Ok(None);
     };
+    // Up to the greatest value the extension keeps, the wider compare says of the counter what one
+    // at its own width would.
+    let kept = match wider {
+        None => u64::MAX,
+        Some(CastOp::SExt) => (1u64 << (bits - 1)) - 1,
+        Some(_) => u64::MAX >> (64 - bits),
+    };
+    if N::cap(limit) > kept {
+        return Ok(None);
+    }
     // What the test bounds: `next`, or the phi, one step below it.
     let ahead = if a == next { 0 } else { by };
     let half = 1u64 << (bits - 1);
