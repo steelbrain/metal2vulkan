@@ -163,14 +163,14 @@ pub(super) fn values(format: PixelFormat, bytes: &[u8]) -> Vec<u8> {
                 }
             }
         }
-        P::R16Float | P::RG16Float | P::RGBA16Float => {
+        P::R16Float | P::RG16Float | P::RGBA16Float | P::RGBX16Float => {
             for half in bytes.as_chunks_mut::<2>().0 {
                 if u16::from_le_bytes(*half) & 0x7fff > 0x7c00 {
                     *half = 0x7e00_u16.to_le_bytes();
                 }
             }
         }
-        P::R32Float | P::RG32Float | P::RGBA32Float => {
+        P::R32Float | P::RG32Float | P::RGBA32Float | P::RGBX32Float => {
             for word in bytes.as_chunks_mut::<4>().0 {
                 if f32::from_le_bytes(*word).is_nan() {
                     *word = f32::NAN.to_le_bytes();
