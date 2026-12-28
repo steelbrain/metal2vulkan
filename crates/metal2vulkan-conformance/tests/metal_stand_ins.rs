@@ -25,7 +25,7 @@ use metal2vulkan_devtools::scratch::Owned;
 const TAGS: [&str; 5] = ["TYPE", "TESS", "CNST", "VATT", "VATY"];
 
 /// Run a stand-in as the Metal side does, with `llvm` as LLVM 14's directory.
-fn stand_in(tool: &str, llvm: &Path, input: &Path, output: &Path) {
+fn stand_in(tool: &str, llvm: &Path, input: &Path, output: &Path) -> Result<(), String> {
     let script = metal2vulkan_devtools::workspace_dir()
         .join("scripts/metal-stand-ins")
         .join(tool);
@@ -35,12 +35,10 @@ fn stand_in(tool: &str, llvm: &Path, input: &Path, output: &Path) {
         .args([input, "-o".as_ref(), output])
         .output()
         .unwrap_or_else(|error| panic!("{}: {error}", script.display()));
-    assert!(
-        ran.status.success(),
-        "{tool} {}: {}",
-        input.display(),
-        String::from_utf8_lossy(&ran.stderr)
-    );
+    if ran.status.success() {
+        return Ok(());
+    }
+    Err(format!("{tool}: {}", String::from_utf8_lossy(&ran.stderr)))
 }
 
 /// Apple's functions of each fixture, in its library's order: `NAME TYPE=.. CNST=..`.
@@ -117,20 +115,21 @@ fn written<'a>(
     }
 }
 
-/// Hold the library the stand-ins, on `llvm`, make of the fixture `name`'s text `form`.
-fn holds(name: &str, form: &str, llvm: &Path, apple: &[String]) {
+/// Hold the library the stand-ins, on `llvm`, make of the fixture `name`'s text `form`, or say what
+/// is wrong with it.
+fn holds(name: &str, form: &str, llvm: &Path, apple: &[String]) -> Result<(), String> {
     let scratch = Owned::made("metal-stand-ins").expect("a scratch directory");
     let text = metal2vulkan_devtools::fixtures_dir().join(format!("reflection/{name}.{form}"));
     let (air, output) = (
         scratch.path().join("in.air"),
         scratch.path().join("out.metallib"),
     );
-    stand_in("metal-as", llvm, &text, &air);
-    stand_in("metallib", llvm, &air, &output);
+    stand_in("metal-as", llvm, &text, &air)?;
+    stand_in("metallib", llvm, &air, &output)?;
     let bytes = std::fs::read(&output).expect("the library");
-    let Library::Metallib(read) = container::parse(&bytes).expect("a library our reader takes")
-    else {
-        panic!("{name}: no metallib")
+    let read = match container::parse(&bytes) {
+        Ok(Library::Metallib(read)) => read,
+        other => return Err(format!("no metallib our reader takes: {other:?}")),
     };
     let tags = tags(&bytes);
     let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
@@ -141,47 +140,51 @@ fn holds(name: &str, form: &str, llvm: &Path, apple: &[String]) {
             format!("{}{}", function.name, kept.collect::<String>())
         })
         .collect();
-    assert_eq!(
-        ours, apple,
-        "{name}: this library's functions, then Apple's"
-    );
+    if ours != apple {
+        return Err(format!("lists {ours:#?}\nwhere Apple's lists {apple:#?}"));
+    }
     for function in &read.functions {
-        assert_eq!(
-            (function.air_version, function.language_version),
-            ((2, 8), (4, 0))
-        );
+        let wrong = |why: String| format!("{}: {why}", function.name);
+        let versions = (function.air_version, function.language_version);
+        if versions != ((2, 8), (4, 0)) {
+            return Err(wrong(format!("its versions are {versions:?}")));
+        }
         // One entry point of the stage the library states, and the constants its AIR declares. A
         // visible function is no entry point.
         let mut meter = Meter::new(&Budget::standard());
-        let mut air = metal2vulkan_air::decode(function.bitcode, &mut meter).expect("its bitcode");
-        if function.stage == container::FunctionStage::Visible {
-            assert!(air.abi.entries.is_empty(), "{name}: {}", function.name);
-        } else {
+        let mut air = metal2vulkan_air::decode(function.bitcode, &mut meter)
+            .map_err(|error| wrong(format!("its bitcode: {error:?}")))?;
+        if function.stage != container::FunctionStage::Visible {
             (air.abi)
                 .check_container(&air.module, function, &mut meter)
-                .unwrap_or_else(|error| panic!("{name}: {}: {error}", function.name));
+                .map_err(|error| wrong(format!("{error:?}")))?;
+        } else if !air.abi.entries.is_empty() {
+            return Err(wrong("its module has an entry point".to_owned()));
         }
     }
     let functions: Vec<MtlbFunction<'_>> = (read.functions.iter().zip(&tags))
         .map(|(function, tags)| written(function, tags))
         .collect();
-    assert!(
-        metallib(&functions) == bytes,
-        "{name}: the two writers' bytes differ"
-    );
+    if metallib(&functions) != bytes {
+        return Err("the two writers' bytes differ".to_owned());
+    }
+    Ok(())
 }
 
 /// Hold every fixture Apple's tags are listed for that has a text of the module.
 fn hold_all(form: &str, llvm: &Path) {
-    let mut held = 0;
+    let (mut functions, mut wrong) = (0, Vec::new());
     for (name, apple) in apples() {
         // One of them is Metal source alone.
         if name != "function_types" {
-            holds(&name, form, llvm, &apple);
-            held += 1;
+            functions += apple.len();
+            wrong.extend(
+                (holds(&name, form, llvm, &apple).err()).map(|why| format!("{name}: {why}")),
+            );
         }
     }
-    assert!(held >= 20, "{held} fixtures");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+    assert_eq!(functions, 74, "functions held");
 }
 
 /// The directory of the host's LLVM, beside whose `llvm-as` the other two programs the stand-ins run

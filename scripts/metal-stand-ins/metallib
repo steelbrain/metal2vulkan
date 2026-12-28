@@ -116,12 +116,14 @@ def alone(text, module, stage, name):
         llvm("opt", "-S", "-passes=internalize,globaldce", f"-internalize-public-api-list={name}", full, "-o", small)
         with open(small) as file:
             text = target + "\n" + file.read()
-        # Constants only the removed functions read leave empty nodes behind.
+        # A global that only the removed functions use leaves `null` where a node of the module's own
+        # lists (its constants, samplers and visible function references) named it.
         kept = Module(text)
-        used = [ref for ref in kept.named.get("air.function_constants", [])
-                if symbol(kept.node(ref)[0])]
-        text = re.sub(r"^!air\.function_constants = .*$",
-                      f"!air.function_constants = !{{{', '.join(used)}}}" if used else "", text, flags=re.M)
+        for listed, refs in kept.named.items():
+            used = [ref for ref in refs if "null" not in kept.node(ref)]
+            if listed.startswith("air.") and listed[4:] not in TYPE and used != refs:
+                line = f"!{listed} = !{{{', '.join(used)}}}" if used else ""
+                text = re.sub(f"^!{re.escape(listed)} = .*$", lambda _: line, text, flags=re.M)
         with open(small, "w") as file:
             file.write(text)
         llvm("llvm-as", small, "-o", scratch + "/small.air")
