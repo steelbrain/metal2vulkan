@@ -131,6 +131,25 @@ Where a `loses` row of the known gaps names the case and the device (below), an 
 or two words of a look is printed as `lost colour write`, counted, and does not fail the command. More than
 one such answer in ten (than two of fewer than thirty) does.
 
+## What does another Metal answer?
+
+```sh
+conformance check                             # this Mac's default Metal device
+conformance check --device "Radeon" CASE      # the one device whose name or class holds the word
+```
+
+`check` runs the cases on this Mac's own Metal and compares them with the recordings: how another
+chip, another macOS release or another Metal driver answers. Where two drivers offer one card under
+one name, their classes tell them apart. Each case prints `checking CASE` on the standard error
+stream before its first call and `checked CASE VERDICT` on the standard output once it answered,
+with the differences below it. It writes no recording and reads no ledger, and it exits 0 only
+where every case is compliant. The recordings are an M3 Max's, so where another device's own
+arithmetic answers otherwise the case reads `divergent`: a difference to look at and not yet a bug.
+A case that record mode must not run on Metal is `skipped`.
+
+A driver whose private methods have other argument types than Apple's can end a debug build in
+objc2's own check of a message's types; `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false` leaves it out.
+
 ## Does it answer the same with its work cut?
 
 The runtime may be asked for the same work in other pieces than a case makes: a consumer goes on with
