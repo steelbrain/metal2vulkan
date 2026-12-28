@@ -50,6 +50,10 @@ const SPIRV_VAL_RELAXATIONS: [(VkFeature, &str); 4] = [
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceProfile {
     fields: ProfileFields,
+    /// [`DeviceProfile::quantize_to_f16_unusable`]. Beside the fields and not among them: the
+    /// fingerprint of a profile where it is false is that of its fields alone, which stored
+    /// observations name.
+    quantize_to_f16_unusable: bool,
     /// [`DeviceProfile::fingerprint`], derived once here, where the fields are fixed.
     ///
     /// Deriving it renders every field of the profile -- a format table alone is tens of
@@ -63,13 +67,15 @@ pub struct DeviceProfile {
 }
 
 impl DeviceProfile {
-    /// The profile of `fields`, with its fingerprint derived (the only way to build one): the
+    /// The profile of `fields`, whose device's `OpQuantizeToF16` is unusable where
+    /// `quantize_to_f16_unusable`, with its fingerprint derived (the only way to build one): the
     /// fingerprint is a function of the fields, so holding them together is what keeps it true of
     /// them. A test's edit goes through `edit`, which only the crate's tests build.
-    pub(crate) fn of(fields: ProfileFields) -> DeviceProfile {
-        let fingerprint = fingerprint_of(&fields);
+    pub(crate) fn of(fields: ProfileFields, quantize_to_f16_unusable: bool) -> DeviceProfile {
+        let fingerprint = fingerprint_of(&fields, quantize_to_f16_unusable);
         DeviceProfile {
             fields,
+            quantize_to_f16_unusable,
             fingerprint,
         }
     }
@@ -80,7 +86,7 @@ impl DeviceProfile {
     #[cfg(test)]
     pub(crate) fn edit<T>(&mut self, change: impl FnOnce(&mut ProfileFields) -> T) -> T {
         let answer = change(&mut self.fields);
-        self.fingerprint = fingerprint_of(&self.fields);
+        self.fingerprint = fingerprint_of(&self.fields, self.quantize_to_f16_unusable);
         answer
     }
 
@@ -88,6 +94,13 @@ impl DeviceProfile {
     /// [`DeviceProfile::fingerprint`] and read its facts through the accessors.
     pub(crate) fn fields(&self) -> &ProfileFields {
         &self.fields
+    }
+
+    /// Whether the device's `OpQuantizeToF16` is unusable, as its description says
+    /// ([`DeviceDescription::quantize_to_f16_unusable`](crate::device::DeviceDescription::quantize_to_f16_unusable)):
+    /// no module compiled for the profile holds one.
+    pub(crate) fn quantize_to_f16_unusable(&self) -> bool {
+        self.quantize_to_f16_unusable
     }
 
     /// What the consumer enabled on the device, as the capability vocabulary
@@ -399,9 +412,10 @@ impl DeviceProfile {
     /// A SHA-256 over **every** field.
     ///
     /// The encoding is the derived `Debug` rendering of the profile's fields under a versioned
-    /// domain tag: it is total by construction (a new field is hashed without further code) and
-    /// unambiguous for these types (no free-form strings). Formatting changes across toolchains
-    /// can only change fingerprints, which costs cache misses, never a false hit.
+    /// domain tag, and past it a second tag where `OpQuantizeToF16` is stated unusable: it
+    /// is total by construction (a new field is hashed without further code) and unambiguous for
+    /// these types (no free-form strings). Formatting changes across toolchains can only change
+    /// fingerprints, which costs cache misses, never a false hit.
     ///
     /// Read here, not derived: the profile derived it when it was built, because rendering a
     /// profile with a format table is tens of kilobytes of `Debug` and every stage's compile
@@ -437,10 +451,11 @@ pub(crate) fn fingerprints_derived() -> u64 {
     FINGERPRINTS_DERIVED.with(std::cell::Cell::get)
 }
 
-/// The fingerprint of `fields` ([`DeviceProfile::fingerprint`]): the rendering streams into the
+/// The fingerprint of `fields`, and of `quantize_to_f16_unusable` where it is true
+/// ([`DeviceProfile::fingerprint`]): the rendering streams into the
 /// hash, because a materialized rendering of a profile with a format table is tens of kilobytes
 /// that no input-scaled ledger charge accounts for.
-fn fingerprint_of(fields: &ProfileFields) -> Hash256 {
+fn fingerprint_of(fields: &ProfileFields, quantize_to_f16_unusable: bool) -> Hash256 {
     use sha2::{Digest, Sha256};
     use std::fmt::Write as _;
     struct Hashing(Sha256);
@@ -456,6 +471,9 @@ fn fingerprint_of(fields: &ProfileFields) -> Hash256 {
     // `Hashing` never fails, and `Debug` of these plain-data types only fails when the
     // writer does.
     let _ = write!(h, "{:?}", fields);
+    if quantize_to_f16_unusable {
+        h.0.update(b"\0quantize-to-f16-unusable");
+    }
     h.0.finalize().into()
 }
 

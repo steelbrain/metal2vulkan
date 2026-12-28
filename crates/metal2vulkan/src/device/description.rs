@@ -57,6 +57,15 @@ pub struct DeviceDescription {
     /// `maxBufferLength` and the runtime's heap sizes read them from the `Device`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub allocation: AllocationLimits,
+    /// The device's `OpQuantizeToF16` is unusable: a module that holds one may end the process in
+    /// the driver's compiler. No Vulkan query says so, so [`DeviceDescription::query`] and
+    /// [`DeviceDescription::from_khronos_json`] leave it false, and a consumer that knows its
+    /// driver to have the fault sets it (the runtime does by its driver-bug table). No module
+    /// compiled for the device then holds the instruction: without `shaderFloat16` a `half` is
+    /// rounded by integer arithmetic, to Metal's value, and with it no module holds one anyway.
+    /// It is part of the profile's fingerprint where it is true alone.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub quantize_to_f16_unusable: bool,
 }
 
 /// A device's allocation sizes, [`DeviceDescription::allocation`]: device facts that size
@@ -102,6 +111,7 @@ impl DeviceDescription {
             formats: FormatSupport::default(),
             khr_format_feature_flags2: false,
             allocation: AllocationLimits::default(),
+            quantize_to_f16_unusable: false,
         }
     }
 

@@ -163,6 +163,7 @@ fn half_rounding_is_the_devices_on_every_profile() {
             QuantizeForm::Controlled => None,
             QuantizeForm::Converted => Some(PrecisionNote::NativeHalfConversion),
             QuantizeForm::Device => Some(PrecisionNote::NativeHalfQuantize),
+            QuantizeForm::Integer => panic!("{stem}: no committed profile states the fault"),
         };
         assert_eq!(note, want, "{stem}");
         match note {
@@ -294,6 +295,137 @@ fn a_half_below_the_smallest_normal_takes_the_devices_quantize() {
         );
     }
     assert!(devices > 0, "a profile without shaderFloat16");
+}
+
+/// Where the description says the device's `OpQuantizeToF16` is unusable, no module holds one: on
+/// every committed profile without `shaderFloat16` the kernels round by integer arithmetic
+/// (`QuantizeForm::Integer`) and record `NativeNanEncoding` and no `NativeHalfQuantize`, each
+/// passes L3, and a `half` below the smallest normal one is Metal's denormal, with its sign. The
+/// profile has a fingerprint of its own, so no artifact of the other form is taken for it; where
+/// the description says nothing, the fingerprint is that of the fields alone. With `shaderFloat16`
+/// the fact changes no module.
+#[test]
+fn an_unusable_quantize_is_in_no_module() {
+    use crate::device::Device;
+    let bc = bitcode();
+    let denormal = 3.0 * 2f32.powi(-24);
+    let normal = 2f32.powi(-14);
+    let mut integers = 0;
+    for stem in ["nvidia-pascal-linux", "runtime-floor", "lavapipe"] {
+        let stated = description(stem).expect("description");
+        assert!(!stated.quantize_to_f16_unusable, "{stem}");
+        let mut unusable = stated.clone();
+        unusable.quantize_to_f16_unusable = true;
+        let [plain, faulty] = [stated, unusable]
+            .map(|d| Device::from_queries(d).expect("a device").profile().clone());
+        assert_eq!(plain.fields(), faulty.fields(), "{stem}");
+        assert_ne!(plain.fingerprint(), faulty.fingerprint(), "{stem}");
+        let sixteen = quantize_form(&plain).sixteen();
+        let form = match sixteen {
+            true => quantize_form(&plain),
+            false => QuantizeForm::Integer,
+        };
+        assert_eq!(quantize_form(&faulty), form, "{stem}");
+        for (name, _) in &KERNELS {
+            let what = format!("{name} on {stem}");
+            let a = compile(&bc, name, &faulty).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            link_and_validate(&a, &faulty).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert_eq!(rounding(&a.module.words).quantizes, 0, "{what}");
+            let quantize = PrecisionNote::NativeHalfQuantize;
+            assert!(!a.precision.contains(&quantize), "{what}");
+            let nan = PrecisionNote::NativeNanEncoding;
+            assert!(sixteen || a.precision.contains(&nan), "{what}");
+            let b = compile(&bc, name, &plain).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            assert_eq!(
+                a.module.words == b.module.words,
+                sixteen,
+                "{what}: the text"
+            );
+            assert_eq!(rounding(&b.module.words).quantizes > 0, !sixteen, "{what}");
+        }
+        if sixteen {
+            continue;
+        }
+        integers += 1;
+        let run = |name: &str, x: [f32; 2]| interpret(&bc, name, &faulty, x).to_bits();
+        for s in [1.0f32, -1.0] {
+            let want = (s * denormal).to_bits();
+            assert_eq!(run("half_narrow", [s * denormal, 0.0]), want, "{stem}");
+            let sum = run("half_sum", [s * (normal + denormal), s * -normal]);
+            assert_eq!(sum, want, "{stem}: a sum");
+            let zero = run("half_narrow", [s * 2f32.powi(-26), 0.0]);
+            assert_eq!(zero, (s * 0.0).to_bits(), "{stem}: a zero's sign");
+        }
+    }
+    assert_eq!(integers, 2, "the profiles without shaderFloat16");
+}
+
+/// The census holds the integer rounding's words: of a kernel of 48 `half` operations, each
+/// rounded, its estimates are together no fewer than the module's words, on a scalar and on a
+/// vector, and
+/// `narrow::BY_INTEGERS` counts the roundings; without that entry they are fewer. The same kernel
+/// by the quantize has no such entry.
+#[test]
+fn the_census_holds_the_integer_roundings() {
+    use crate::device::Device;
+    use crate::lower::arith::narrow::BY_INTEGERS;
+    let mut kernels = Vec::new();
+    for lanes in [1usize, 4] {
+        let ty = |t: &str| match lanes {
+            1 => t.to_owned(),
+            n => format!("<{n} x {t}>"),
+        };
+        let (h, f) = (ty("half"), ty("float"));
+        let mut body = match lanes {
+            1 => String::from("  %h0 = fptrunc float %a to half\n"),
+            _ => format!(
+                "  %i0 = insertelement {f} zeroinitializer, float %a, i32 0\n  %i1 = insertelement {f} %i0, float %b, i32 3\n  %h0 = fptrunc {f} %i1 to {h}\n"
+            ),
+        };
+        for i in 0..48 {
+            let op = ["fadd", "fmul"][i % 2];
+            body.push_str(&format!("  %h{} = {op} {h} %h{i}, %h0\n", i + 1));
+        }
+        body.push_str(&match lanes {
+            1 => String::from("  %r = fpext half %h48 to float\n"),
+            _ => format!("  %e = extractelement {h} %h48, i32 3\n  %r = fpext half %e to float\n"),
+        });
+        kernels.push((["halves", "halves4"][lanes / 4], body));
+    }
+    let kernels: Vec<(&str, &str)> = kernels.iter().map(|(n, b)| (*n, b.as_str())).collect();
+    let bc = llvm_assemble_text(&module_of(&kernels));
+    let plain = description("nvidia-pascal-linux").expect("description");
+    let mut unusable = plain.clone();
+    unusable.quantize_to_f16_unusable = true;
+    for (description, integer) in [(plain, false), (unusable, true)] {
+        let device = Device::from_queries(description).expect("a device");
+        for (name, _) in &kernels {
+            let a =
+                compile(&bc, name, device.profile()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            let words = a.module.words.len() as u64;
+            let estimate: u64 = a.strategies.entries.values().map(|u| u.words).sum();
+            let own = a
+                .strategies
+                .entries
+                .get(BY_INTEGERS)
+                .map(|u| (u.uses, u.words));
+            assert_eq!(
+                own.map(|o| o.0),
+                integer.then_some(49),
+                "{name}: the roundings"
+            );
+            let own = own.map_or(0, |o| o.1);
+            println!("{name}: {words} words, estimated {estimate}, {own} of them the integers'");
+            assert!(
+                estimate >= words,
+                "{name}: {words} words, estimated {estimate}"
+            );
+            assert!(
+                !integer || estimate - own < words,
+                "{name}: {words}, {estimate}, {own}"
+            );
+        }
+    }
 }
 
 /// The decode kernels, over one buffer of words: the two `half`s of word 0, the loop's count in
@@ -1276,7 +1408,7 @@ fn a_half_read_from_memory_is_the_devices_widening_on_every_profile() {
         let nan = a.precision.contains(&PrecisionNote::NativeNanEncoding);
         let conversion = a.precision.contains(&PrecisionNote::NativeHalfConversion);
         match form {
-            QuantizeForm::Device => {
+            QuantizeForm::Device | QuantizeForm::Integer => {
                 assert_eq!((r.widenings, r.unpacks), (0, 1), "{what}: {r:?}");
                 assert!(nan && conversion, "{what}: {:?}", a.precision);
             }
@@ -1316,7 +1448,7 @@ fn a_half_read_from_memory_is_the_devices_widening_on_every_profile() {
         // A 16-bit unit read is that unit read as a `half` where the module widens by the device,
         // with no zero extension to a word between (`narrow::from_word_halves`).
         let unit_halves = match form {
-            QuantizeForm::Device => 0,
+            QuantizeForm::Device | QuantizeForm::Integer => 0,
             QuantizeForm::Controlled | QuantizeForm::Converted => r.unit_loads,
         };
         assert_eq!(r.unit_halves, unit_halves, "{what}: {r:?}");

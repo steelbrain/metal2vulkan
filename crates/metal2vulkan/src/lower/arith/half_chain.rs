@@ -3,13 +3,13 @@
 //!
 //! Without `shaderFloat16` a module computes a `half` `+ - *` in `float` on its operands held
 //! widened and rounds the result by the device's `OpQuantizeToF16` ([`super::narrow::round`],
-//! `PrecisionNote::NativeHalfQuantize`). [`plan`]
+//! `PrecisionNote::NativeHalfQuantize`), or by integer arithmetic where that is unusable. [`plan`]
 //! marks each addition, subtraction and product on `half` whose flags hold `contract` and
 //! `reassoc` and whose result is read, and only by such operations: selection computes it in
 //! `float` and leaves it unrounded ([`super::ArithPlan::held_at_float`]). A chain of them rounds
 //! where a value leaves it, at the first operation that reads it otherwise (a store, an output, a
 //! conversion, a comparison, a call, a phi, a vector move, or an operation without both flags),
-//! one quantize at each exit instead of one per operation. Every value outside the chain is a
+//! one rounding at each exit instead of one per operation. Every value outside the chain is a
 //! `half` held widened, as everywhere else. A marked operation's users note
 //! `PrecisionNote::FastMathRewrites`, which records the difference: the roundings the chain skips,
 //! and a value inside it past `half`'s range staying finite.
@@ -22,13 +22,12 @@ use crate::air::ir::{BinOp as AirBin, FastMath, InstId, InstKind, Type, Value};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::lower::select::SelectCx;
-use crate::spirv::builder::QuantizeForm;
 
 /// The `half` additions, subtractions and products of `cx`'s body held at `float` precision: on a
 /// profile without `shaderFloat16`, each whose flags hold
 /// `contract` and `reassoc` and whose every use is such an operation; none elsewhere.
 pub fn plan(cx: &SelectCx<'_>, m: &mut Meter) -> Result<BTreeSet<InstId>, Error> {
-    if super::narrow::quantize_form(cx.profile) != QuantizeForm::Device {
+    if super::narrow::quantize_form(cx.profile).sixteen() {
         return Ok(BTreeSet::new());
     }
     let n = cx.body.insts.len();

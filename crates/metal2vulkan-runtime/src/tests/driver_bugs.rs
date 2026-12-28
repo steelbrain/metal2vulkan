@@ -46,6 +46,10 @@ const MESA_KOSMICKRISP: vk::DriverId = vk::DriverId::from_raw(28);
 /// there, measured at 580.196.07), and at 615.71.09, the first version measured right, where it ends.
 const NVIDIA_COMPRESSED: std::ops::Range<u32> = nvidia(580, 178, 4)..nvidia(615, 71, 9);
 
+/// NVIDIA's `driverVersion` at 581.29, the first version the quantize row's fault was not met at,
+/// where the row ends.
+const NVIDIA_581_29: u32 = nvidia(581, 29, 0);
+
 /// ARM Mali's proprietary driver v1.r49p1 (`0x0c401000`), where the shader tile-image colour read
 /// corruption was measured on a Mali-G720 MC7.
 const ARM_MALI_R49P1: u32 = 0x0c40_1000;
@@ -57,24 +61,40 @@ const NVIDIA_580: u32 = nvidia(580, 0, 0);
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
 /// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
 /// every version; the opaque surface compression row on NVIDIA's in [`NVIDIA_COMPRESSED`] and the
-/// alias compression row from [`NVIDIA_580`] on; the multisample stencil and format copy rows and
-/// the plane resolve row on Intel's for Windows from [`INTEL_101_2140`] on, and the wrong pages row
-/// in [`INTEL_LEGACY`] alone; the raster-order writes row on Qualcomm's and the indirect patch
-/// instances row on KosmicKrisp, each at every version, and the input attachment reads row on
-/// Qualcomm's from [`QUALCOMM_512_800_64`] and the drawless resolve row from
-/// [`QUALCOMM_512_842_3`]; the layered input reads row on lavapipe at every version; and the shader
-/// tile-image colour read row on ARM's proprietary driver at every version.
+/// alias compression row from [`NVIDIA_580`] on, and the quantize row below [`NVIDIA_581_29`]; the
+/// multisample stencil and format copy rows and the plane resolve row on Intel's for Windows from
+/// [`INTEL_101_2140`] on, and the wrong pages row in [`INTEL_LEGACY`] alone; the raster-order
+/// writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each at every
+/// version, and the input attachment reads row on Qualcomm's from [`QUALCOMM_512_800_64`] and the
+/// drawless resolve row from [`QUALCOMM_512_842_3`]; the layered input reads row on lavapipe at
+/// every version; and the shader tile-image colour read row on ARM's proprietary driver at every
+/// version.
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     match driver {
+        vk::DriverId::NVIDIA_PROPRIETARY
+            if NVIDIA_COMPRESSED.contains(&version) && version < NVIDIA_581_29 =>
+        {
+            &[
+                DriverBug::CaptureReplay,
+                DriverBug::OpaqueSurfaceCompression,
+                DriverBug::AliasCompression,
+                DriverBug::QuantizeToF16,
+            ]
+        }
         vk::DriverId::NVIDIA_PROPRIETARY if NVIDIA_COMPRESSED.contains(&version) => &[
             DriverBug::CaptureReplay,
             DriverBug::OpaqueSurfaceCompression,
             DriverBug::AliasCompression,
         ],
-        vk::DriverId::NVIDIA_PROPRIETARY if version >= NVIDIA_580 => {
+        vk::DriverId::NVIDIA_PROPRIETARY if version >= NVIDIA_581_29 => {
             &[DriverBug::CaptureReplay, DriverBug::AliasCompression]
         }
-        vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
+        vk::DriverId::NVIDIA_PROPRIETARY if version >= NVIDIA_580 => &[
+            DriverBug::CaptureReplay,
+            DriverBug::AliasCompression,
+            DriverBug::QuantizeToF16,
+        ],
+        vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay, DriverBug::QuantizeToF16],
         vk::DriverId::INTEL_PROPRIETARY_WINDOWS => {
             match (version >= INTEL_101_2140, INTEL_LEGACY.contains(&version)) {
                 (false, false) => &[DriverBug::CaptureReplay],
@@ -143,6 +163,9 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// 620.85.02 or past them, the first and the last of which read right, nor below 580.178.04; and
 /// to no other driver ID. The alias compression row applies to it from 580.0 on, at 620.85.02,
 /// where its fault was reported, among them, at no version before, and to no other driver ID.
+/// The quantize row applies to it at 528.24 and 536.25, where the fault was reported, and at every
+/// version below 581.29, and not at 581.29, where a card without `shaderFloat16` ran the same guest
+/// system, or past it; and to no other driver ID.
 /// The shader tile-image colour read row applies to ARM's proprietary driver at v1.r49p1
 /// (`0x0c401000`), where cross-format tile reads corrupted output, and at every version below and
 /// past it, and not to PanVK's ID, which drives the same GPUs.
@@ -160,6 +183,8 @@ fn each_row_applies_to_its_own_driver_alone() {
         MESA_26_3_2,
         MESA_26_3_2 + 1,
         vk::make_api_version(0, 27, 0, 0),
+        nvidia(528, 24, 0),
+        nvidia(536, 25, 0),
         nvidia(579, 255, 0),
         NVIDIA_580 - 1,
         NVIDIA_580,
@@ -169,6 +194,8 @@ fn each_row_applies_to_its_own_driver_alone() {
         nvidia(580, 196, 7),
         nvidia(580, 196, 7) + 1,
         nvidia(581, 0, 0),
+        NVIDIA_581_29 - 1,
+        NVIDIA_581_29,
         NVIDIA_COMPRESSED.end - 1,
         NVIDIA_COMPRESSED.end,
         nvidia(620, 70, 6),

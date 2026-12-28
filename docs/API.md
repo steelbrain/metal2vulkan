@@ -72,6 +72,13 @@ driver's identity. Three ways to get one:
   device's version, to chain the create info.
 - Build one field by field.
 
+No Vulkan query states a driver's faults. One the translator can keep clear of is a field for the
+consumer that knows its driver to have it: `quantize_to_f16_unusable`, false unless set, says that
+a module holding `OpQuantizeToF16` may end the process in the driver's compiler (reported of
+NVIDIA's 528.24 and 536.25 on a Tesla P4, [issue
+154](https://github.com/steelbrain/metal2vulkan/issues/154)). A device without `shaderFloat16` then
+rounds a `half` by integer arithmetic. The runtime sets it by its driver-bug table.
+
 ```rust
 let description = DeviceDescription::from_khronos_json(&json, None)?;
 let device = Device::from_queries(description)?;
@@ -624,7 +631,8 @@ println!("  Metal properties: {:?}", device.metal_properties());
 - `metal_properties()`: the answers to the guest's device queries (thread execution width,
   threadgroup limits, argument-buffer and read-write texture tiers, ...).
 - `profile().fingerprint()`: a hash of every profile field. Every cache key
-  includes it, so an artifact never serves another device. Facts that follow the machine's memory
+  includes it, so an artifact never serves another device; `quantize_to_f16_unusable` moves it where
+  it is true. Facts that follow the machine's memory
   (`DeviceDescription::allocation`: `maxMemoryAllocationSize`, `maxBufferSize`) are not profile
   fields, so two machines that differ only there share artifacts.
 - `profile().spirv_validation()`: the `spirv-val` environments and relaxations every module for
@@ -650,7 +658,8 @@ operand `fmin`, `fmax`, `min3`, `max3`, `clamp` and `saturate` pick beside a NaN
 zeros, a `half` read from its bits, which is the device's widening on every device (a NaN's
 bits, and a denormal on a device that may flush 16-bit ones), and a `half` rounded from a value
 below the smallest normal `half` on a device without `shaderFloat16` (its `OpQuantizeToF16`'s
-zero) are the device's, each recorded as a precision note.
+zero; Metal's value where the description says that instruction is unusable) are the device's, each
+recorded as a precision note.
 
 ## 2. A library
 
@@ -3801,7 +3810,10 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
 - `metal2vulkan-degrade-native-half-quantize` (precision). `PrecisionNote::NativeHalfQuantize`:
   Native half rounding (a quantize): the module rounds a `half` result it computes in `float` (a
   `half` operation's, a function's, a conversion from `float`'s, a texel's) by the device's
-  `OpQuantizeToF16` alone, on every device without `shaderFloat16`, its quantize measured or not: a
+  `OpQuantizeToF16` alone, on every device without `shaderFloat16`, its quantize measured or not,
+  but one whose description says the instruction is unusable
+  (`DeviceDescription::quantize_to_f16_unusable`), which rounds by integer arithmetic to Metal's
+  value and records `native-nan-encoding` alone: a
   value below the smallest normal `half` may round to a zero where Metal answers the half denormal
   (or `2^-14`, from just below it). Where the rounding's input is a zero or too small for a normal
   `half`, the result may be either zero, so a negative zero may come out positive, as the SPIR-V
@@ -3831,7 +3843,9 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   containment check and the choice among a pointer's candidate buffers too), on every device,
   since the encode is
   the device's narrowing (its conversion with `shaderFloat16`, `PackHalf2x16` without): a NaN's
-  bits the device's, where Metal keeps a `half` NaN's sign and payload. And wherever the entry
+  bits the device's, where Metal keeps a `half` NaN's sign and payload. And wherever a `half` is
+  rounded by integer arithmetic (`DeviceDescription::quantize_to_f16_unusable`): a NaN keeps its
+  `float` bits, where Metal widens the `half` NaN to `0x7fc00000`. And wherever the entry
   reaches a `float` constant whose bits are a signalling NaN (every exponent bit set, the quiet bit
   clear, a nonzero payload), whether the program wrote it or Metal's compiler left it deciding an
   `fadd`, `fsub`, `fmul`, `fdiv` or fused multiply-add whose other operands only the run knows:

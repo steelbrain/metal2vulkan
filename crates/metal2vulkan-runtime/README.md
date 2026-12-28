@@ -12180,6 +12180,16 @@ The others, but unified image layouts, are one feature each:
 | `dualSrcBlend` | `VkPhysicalDeviceFeatures` | a fragment's second output for colour attachment 0, either Metal's `[[color(0), index(1)]]` for `Source1` factors or an output the translator adds for `ARGB8Unorm`, `BGR10_XR` or `BGRA10_XR`. Without it, a blend requiring that added output on either linear XR format runs in the fragment function (Known gaps of textures). Other states that require a second output are refused (Known gaps of render pipeline states) |
 | `wideLines` | `VkPhysicalDeviceFeatures` | lines at the encoder's line width (`set_line_width`), at most the widest of `lineWidthRange`, as dynamic state of the pipelines that draw lines; without it every line draws 1 pixel wide (Render encoders) |
 
+On a device without `shaderFloat16` the translator rounds a `half` by the device's
+`OpQuantizeToF16`. NVIDIA's driver below 581.29 is one of the driver-bug row
+`floor::DriverBug::QuantizeToF16` (`src/driver_bugs.rs`): there the translator rounds it by integer
+arithmetic, to Metal's value, and no module holds the instruction, as making a pipeline with it
+ended the process in the driver's compiler on a Tesla P4 at 528.24 and 536.25, on Windows
+([issue 154](https://github.com/steelbrain/metal2vulkan/issues/154), by a user's report). A GTX 1070
+Max-Q at 581.29 made a guest desktop's pipelines with it. No version between was seen, nor any below
+528.24, and the row holds them all. Its cards with `shaderFloat16` hold the instruction in no
+module.
+
 `sparseBinding` (`VkPhysicalDeviceFeatures`) chooses no form: device creation enables it only
 where the device offers imports over several dma-bufs (`Device::import_dma_bufs`, Imported
 blocks), and only the imports of dma-bufs make a sparse buffer. Elsewhere that call refuses.

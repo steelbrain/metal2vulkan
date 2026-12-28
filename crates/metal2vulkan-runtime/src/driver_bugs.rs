@@ -394,6 +394,26 @@ const ROWS: &[Row] = rows! {
         versions: 0x9100_0000..,
         repro: "crates/metal2vulkan-devtools/examples/alias_compression_repro.rs",
     },
+    // NVIDIA's driver: making a render pipeline whose fragment shader holds `OpQuantizeToF16` ends
+    // the process with a corrupted heap (0xc0000374) in the driver's library. Reported by a user,
+    // not reproduced by us: on a Tesla P4 at 528.24 and 536.25, on Windows. With the instruction
+    // alone replaced, by an integer rounding in three runs of three or by its operand, the
+    // pipeline is made; with one of seven other kinds replaced it is not. The modules pass
+    // `spirv-val`, and the instruction needs no capability and breaks no rule of Vulkan's. Without
+    // `shaderFloat16`, as on that card, the translator rounds a `half` by it. The row ends at
+    // 581.29, the first version shown right, not a version known to hold a fix: a GTX 1070 Max-Q
+    // ran the same guest system's desktop there, on Windows, by another user's reports
+    // (https://github.com/steelbrain/reims-vgpu/issues/260), with modules that held the
+    // instruction; that the same pipeline was among them is inferred. No version between 536.25 and
+    // 581.29 was seen, nor one below 528.24, which the row holds too: a version missed ends the
+    // process, and one too many costs a few integer instructions for each rounding.
+    DriverBug {
+        bug: DriverBug::QuantizeToF16,
+        driver: vk::DriverId::NVIDIA_PROPRIETARY,
+        versions: 0..0x9147_4000,
+        repro: "https://github.com/steelbrain/metal2vulkan/issues/154",
+        dies: "each_row_applies_to_its_own_driver_alone",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

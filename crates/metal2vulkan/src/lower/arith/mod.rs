@@ -740,7 +740,7 @@ pub struct ArithPlan {
     /// widening under the float controls that make it Metal's, else that conversion as it is
     /// where the profile has `shaderFloat16` (noted `NativeHalfConversion`), else the device's
     /// `OpQuantizeToF16` alone (noted `NativeHalfQuantize` on every such profile: a result below
-    /// the smallest normal half may be a zero).
+    /// the smallest normal half may be a zero), or integer arithmetic where that is unusable.
     pub quantize: QuantizeForm,
     /// Whether the function reads the sign of a `half`: its bits as an integer, as `signbit` and
     /// Metal's compiler do, or as `copysign`'s ([`ArithPlan::reads_half`]). Each rounding by the

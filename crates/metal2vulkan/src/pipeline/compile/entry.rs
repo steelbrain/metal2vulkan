@@ -187,7 +187,8 @@ impl DeviceProfile {
             let widest = crate::lower::simd::WidestPin::Weighed;
             plan_one(&r, self, widest, &mut m).map(|planned| EntryPlan {
                 stage: planned.plan.stage,
-                strategies: census(&planned.plan).entries,
+                // Nothing is emitted, so no rounding is counted.
+                strategies: census(&planned.plan, (0, 0)).entries,
             })
         });
         (planned, CompileReport::of(&m))

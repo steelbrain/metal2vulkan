@@ -3261,6 +3261,7 @@ fn lower_bounded<K>(
             merged,
             fence_words,
             held,
+            integer_halves,
             ..
         },
         entry_weight,
@@ -3295,7 +3296,8 @@ fn lower_bounded<K>(
     // emitted without in-place reads proved them (`stage_bound::emit`).
     let own_pixel_textures = own_pixel.unwrap_or_default();
     // A `half` rounded through `OpQuantizeToF16` (`QuantizeForm::Device`): the module records the
-    // native note on every profile, a result below the smallest normal half the device's.
+    // native note on every profile, a result below the smallest normal half the device's. One
+    // rounded by integer arithmetic (`QuantizeForm::Integer`) is Metal's, but for a NaN's bits.
     let mut precision = plan.precision.clone();
     let quantize = plan.families.arith.quantize;
     // Whether the device's 16-bit float controls make its conversions Metal's
@@ -3316,7 +3318,7 @@ fn lower_bounded<K>(
     // without them, and a driver's compiler may fold the pair into the value it started from or
     // fuse the `float` operation computing the value into the narrowing and round its exact result
     // once. The module records the native note on every device, a static note of the rounding.
-    let sixteen = quantize != crate::spirv::builder::QuantizeForm::Device;
+    let sixteen = quantize.sixteen();
     let converts = sixteen && halves.rounds;
     // A `half` so rounded, computed by the device's 16-bit arithmetic, or read from its bits or
     // encoded to them by the device's conversion: the entry declares the 16-bit float controls the
@@ -3360,7 +3362,11 @@ fn lower_bounded<K>(
     // conversion, computes `half` on the device's 16-bit instructions, or widens a `half` by the
     // device where that is not controlled to be Metal's, records each kind, and requires no fact.
     let native_half = [
-        (widens, PrecisionNote::NativeNanEncoding),
+        // The integer rounding hands a NaN on with its `float` bits.
+        (
+            widens || integer_halves.0 > 0,
+            PrecisionNote::NativeNanEncoding,
+        ),
         (device_quantize, PrecisionNote::NativeHalfQuantize),
         (
             converts || native_widening || half_arithmetic,
@@ -3497,7 +3503,7 @@ fn lower_bounded<K>(
         facts: plan.facts.clone(),
         subgroup: plan.subgroup,
         precision,
-        strategies: census(&plan),
+        strategies: census(&plan, integer_halves),
         stats,
         requirements,
         profile: p.fingerprint(),
@@ -3536,9 +3542,15 @@ fn kept_reflection(
     }
 }
 
-fn census(plan: &Plan) -> StrategyCensus {
+/// The census of `plan`'s strategies, and of the module's roundings to `half` by integer arithmetic
+/// (`Emitted::integer_halves`) where it holds any, with their words past the plan's estimates.
+fn census(plan: &Plan, integer_halves: (u32, u64)) -> StrategyCensus {
     let mut c = StrategyCensus::default();
-    for (name, (uses, words)) in plan.census() {
+    let integer = (integer_halves.0 > 0).then(|| {
+        let name = crate::lower::arith::narrow::BY_INTEGERS.to_owned();
+        (name, integer_halves)
+    });
+    for (name, (uses, words)) in plan.census().into_iter().chain(integer) {
         c.entries.insert(name, StrategyUse { uses, words });
     }
     c

@@ -419,10 +419,11 @@ fn a_half_encode_is_the_devices_narrowing_in_every_form() {
     let half_nan = |b: u64| b >> 16 == 0 && is_nan(half(), b);
     for q in [
         QuantizeForm::Device,
+        QuantizeForm::Integer,
         QuantizeForm::Converted,
         QuantizeForm::Controlled,
     ] {
-        let float16 = q != QuantizeForm::Device;
+        let float16 = q.sixteen();
         for lanes in 1u8..=4 {
             let cases = lanes_of(u32::from(lanes));
             let cases = &cases;
@@ -1393,6 +1394,79 @@ fn device_half_rounding_is_the_quantize_alone() {
         assert!(!arm, "{what}: a denormal arm");
         // The interpreter's quantize keeps a NaN a NaN, its bits the device's.
         check_module(&what, m, &[input], lanes, cs, &want, &exact_ok(lanes));
+    }
+}
+
+/// In `QuantizeForm::Integer` a `half` rounding holds no `OpQuantizeToF16` and is Metal's
+/// conversion of a `float` to `half` ([`metal_half`]) of every one of [`metal_half_operands`], the
+/// `half` denormals, the sign of a zero and the infinity from 65520 up among them, on scalars and
+/// vectors; and the value in between, before its bits are taken, is that `half` widened, a NaN's
+/// bits its own. `narrow::round_texel` is the same rounding there, with no test of its own for a
+/// NaN.
+#[test]
+fn integer_half_rounding_is_metals() {
+    use crate::spirv::builder::QuantizeForm;
+    let xs = metal_half_operands();
+    let v = vec(half(), 4);
+    let scalars: Vec<Case> = xs
+        .iter()
+        .step_by(3)
+        .map(|b| vec![vec![u64::from(*b)]])
+        .collect();
+    let vectors: Vec<Case> = xs
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| vec![c.iter().map(|b| u64::from(*b)).collect()])
+        .collect();
+    let bits = |c: &Case| Some(c[0].iter().map(|b| metal_half(*b)).collect::<Vec<u64>>());
+    let widened = |c: &Case| {
+        let of = |b: &u64| match f32::from_bits(*b as u32).is_nan() {
+            true => *b,
+            false => u64::from(f32_of_half_bits(metal_half(*b) as u32)),
+        };
+        Some(c[0].iter().map(of).collect::<Vec<u64>>())
+    };
+    for (lanes, input, cases) in [
+        (half(), float(32), &scalars),
+        (v, vec(float(32), 4), &vectors),
+    ] {
+        for texel in [false, true] {
+            let round = |fb: &mut FunctionBuilder<'_>, x: &[Value]| {
+                fb.module().set_quantize_form(QuantizeForm::Integer);
+                match texel {
+                    true => crate::lower::arith::narrow::round_texel(fb, lanes, x[0]),
+                    false => crate::lower::arith::narrow::round(fb, lanes, x[0]),
+                }
+            };
+            let what = format!("integer round on {lanes:?}, texel: {texel}");
+            for (out, want) in [
+                (lanes, &bits as &dyn Fn(&Case) -> Option<Vec<u64>>),
+                (input, &widened),
+            ] {
+                let m = kernel_with(&[input], out, &round, true, false)
+                    .unwrap_or_else(|e| panic!("{what}: build: {e:?}"));
+                assert!(!halves(&m).quantizes, "{what}: OpQuantizeToF16");
+                let selects = (m.blocks().iter().flat_map(|b| &b.insts))
+                    .filter(|n| matches!(n.inst, Inst::Select { .. }))
+                    .count();
+                assert_eq!(selects, 2, "{what}: the selects");
+                assert_valid(m.clone(), &wide_profile());
+                let same = exact_ok(out);
+                check_module(
+                    &what,
+                    m,
+                    &[input],
+                    out,
+                    cases,
+                    want,
+                    &|g, w| match out == input {
+                        true => g == w,
+                        false => same(g, w),
+                    },
+                );
+            }
+        }
     }
 }
 
@@ -2452,10 +2526,11 @@ fn a_half_decode_is_the_devices_widening_in_every_form() {
     };
     for q in [
         QuantizeForm::Device,
+        QuantizeForm::Integer,
         QuantizeForm::Converted,
         QuantizeForm::Controlled,
     ] {
-        let float16 = q != QuantizeForm::Device;
+        let float16 = q.sixteen();
         for lanes in 1u8..=4 {
             let cases = lanes_of(u32::from(lanes));
             let cases = &cases;

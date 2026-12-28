@@ -175,6 +175,9 @@ pub struct ModuleBuilder {
     /// Whether a `half` rounded by the device's `OpQuantizeToF16` takes the sign of the value
     /// rounded ([`ModuleBuilder::half_signs`]).
     half_signs: bool,
+    /// The roundings to `half` by integer arithmetic emitted, and their words past the estimate
+    /// of a rounding ([`ModuleBuilder::integer_halves`]).
+    integer_halves: (u32, u64),
     /// Whether the module computes `half` on the device's 16-bit instructions
     /// ([`ModuleBuilder::sixteen_bit_half`]).
     sixteen_bit_half: bool,
@@ -183,10 +186,12 @@ pub struct ModuleBuilder {
 /// How the lowering rounds an `f32` to `half` (`lower::arith::narrow`): the device's own
 /// rounding. Lowering takes it from the profile's `shaderFloat16` and float-controls properties
 /// (`ArithPlan::quantize`). `Controlled` gives Metal's conversion to `half` (to nearest even on the
-/// half grid, half denormals kept, infinity from 65520 up) by the Vulkan spec; `Device` and
+/// half grid, half denormals kept, infinity from 65520 up) by the Vulkan spec, and `Integer` by its
+/// arithmetic; `Device` and
 /// `Converted` are within `PrecisionNote::NativeHalfQuantize`'s or `NativeHalfConversion`'s bound.
 /// It also chooses how a `half` is widened from its bits (`narrow::from_bits`): `OpFConvert` of
-/// the bits read as a 16-bit float in `Converted` and `Controlled`, `UnpackHalf2x16` in `Device`.
+/// the bits read as a 16-bit float in `Converted` and `Controlled` ([`QuantizeForm::sixteen`]),
+/// `UnpackHalf2x16` in `Device` and `Integer`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum QuantizeForm {
     /// The device's `OpQuantizeToF16` alone, on a profile without `shaderFloat16`: a result
@@ -203,6 +208,17 @@ pub enum QuantizeForm {
     /// makes such a conversion correctly rounded to nearest even with denormals, signed zeros,
     /// infinities and NaNs kept, and forbids removing it (`narrow::controlled_modes`).
     Controlled,
+    /// No quantize: integer arithmetic on the bits of the `f32`, on a profile without
+    /// `shaderFloat16` whose device's `OpQuantizeToF16` is unusable
+    /// (`DeviceDescription::quantize_to_f16_unusable`): Metal's `half(float)` of every value.
+    Integer,
+}
+
+impl QuantizeForm {
+    /// Whether the module can hold a 16-bit float: its profile has `shaderFloat16`.
+    pub fn sixteen(self) -> bool {
+        matches!(self, QuantizeForm::Converted | QuantizeForm::Controlled)
+    }
 }
 
 /// A 16-bit float format the lowering holds widened in `f32`, whose bits it may note.
@@ -298,6 +314,19 @@ impl ModuleBuilder {
     /// rounded ([`ModuleBuilder::set_half_signs`]).
     pub fn half_signs(&self) -> bool {
         self.half_signs
+    }
+
+    /// Count one rounding to `half` by integer arithmetic ([`QuantizeForm::Integer`]), which takes
+    /// up to `past` words more than the estimate of a rounding the plan's census holds.
+    pub fn count_integer_half(&mut self, past: u32) {
+        self.integer_halves.0 = self.integer_halves.0.saturating_add(1);
+        self.integer_halves.1 = self.integer_halves.1.saturating_add(u64::from(past));
+    }
+
+    /// The roundings [`ModuleBuilder::count_integer_half`] counted, and their words past the
+    /// plan's estimates.
+    pub fn integer_halves(&self) -> (u32, u64) {
+        self.integer_halves
     }
 
     /// Set whether the module computes `half` on the device's 16-bit instructions

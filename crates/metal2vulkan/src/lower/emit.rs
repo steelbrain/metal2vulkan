@@ -1624,6 +1624,9 @@ pub struct Emitted {
     /// The ledger bytes charged for the module as its builder grew: they go when serialization
     /// consumes it.
     pub held: usize,
+    /// The module's roundings to `half` by integer arithmetic, and their words past the plan's
+    /// estimates (`ModuleBuilder::integer_halves`).
+    pub integer_halves: (u32, u64),
 }
 
 /// Structurize and emit `e` under `plan` into a finalized module with P9 applied.
@@ -1753,6 +1756,7 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
         mb.subgroup(plan.subgroup);
         // The lowering's offers outlive the builder; charged until weighed.
         let offers = mb.offers().to_vec();
+        let integer_halves = mb.integer_halves();
         let module = mb.finalize()?;
         m.charge(std::mem::size_of_val(offers.as_slice()))?;
         let emitted = Emitted {
@@ -1761,6 +1765,7 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
             fence_words,
             block_lines,
             held: held.charged(),
+            integer_halves,
         };
         Ok((emitted, offers))
     })();

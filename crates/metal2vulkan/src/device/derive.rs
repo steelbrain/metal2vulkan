@@ -60,9 +60,10 @@ impl Device {
     /// `shaderInt64`, which the identity domains need (`Unsupported{IdentityDomains}`).
     ///
     /// No identity decides anything: the description's `driver_id`, `driver_version`,
-    /// `vendor_id`, `device_id` and `device_name` are not read. The rasterizer splits clipped
-    /// coverage and the tessellator orders triangles as the device does (each module records its
-    /// static note, `PrecisionNote::ClippedCoverageSplit` and
+    /// `vendor_id`, `device_id` and `device_name` are not read; a fault the consumer knows its
+    /// driver to have it states as one ([`DeviceDescription::quantize_to_f16_unusable`]). The
+    /// rasterizer splits clipped coverage and the tessellator orders triangles as the device does
+    /// (each module records its static note, `PrecisionNote::ClippedCoverageSplit` and
     /// `PrecisionNote::TessellationTriangleOrder`), `InterpolateAtOffset` reads from the pixel's center as GLSL.std.450 states, and a thread's
     /// Function storage is the 16 KiB floor. Every stage output is 32-bit: a `half` color output
     /// reaches the device widened to `float`, whatever `storageInputOutput16` says.
@@ -88,7 +89,7 @@ impl Device {
         }
         crate::device::enables::check_invariants(&desc)?;
         identity_domains(&desc)?;
-        let profile = DeviceProfile::of(derive_fields(&desc));
+        let profile = DeviceProfile::of(derive_fields(&desc), desc.quantize_to_f16_unusable);
         let metal = MetalDeviceProperties::derive(&profile, &desc.allocation);
         Ok(Device(Arc::new(DeviceInner {
             fingerprint: profile.fingerprint(),

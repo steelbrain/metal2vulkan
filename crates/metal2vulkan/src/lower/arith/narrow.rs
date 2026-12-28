@@ -18,9 +18,11 @@
 //! `PrecisionNote::NativeHalfConversion`; without it, the
 //! device's `OpQuantizeToF16` alone ([`QuantizeForm::Device`]), whose result below the smallest
 //! normal half may be a zero, recording `PrecisionNote::NativeHalfQuantize` on every such profile
-//! ([`HalfUse::quantizes`]); a texel's `half` takes [`round`] and keeps the NaN the device decoded
-//! ([`round_texel`]) unless the profile leaves NaN bits to the device under native half rounding
-//! or the float controls; `bfloat` rounds through an
+//! ([`HalfUse::quantizes`]), or, where that instruction is unusable on the device
+//! (`DeviceDescription::quantize_to_f16_unusable`), integer arithmetic on the `f32` bits, which is
+//! Metal's rounding ([`QuantizeForm::Integer`], [`by_integers`]); a texel's `half` takes [`round`]
+//! and keeps the NaN the device decoded ([`round_texel`]) unless the profile leaves NaN bits to the
+//! device under native half rounding or the float controls; `bfloat` rounds through an
 //! exact integer round-to-nearest-even of the `f32` bits. Where the profile has `shaderFloat16`
 //! ([`half_in_16_bits`]) a `half` `+ - *` is the device's 16-bit instruction between exact
 //! conversions instead, kept apart, with no rounding here (`ops::f16_binary`): Metal's `half`
@@ -90,8 +92,14 @@ fn bin(fb: &mut FunctionBuilder<'_>, op: BinOp, a: Value, b: Value) -> BResult<V
     fb.binary(op, a, b)
 }
 
+/// The census name of a module's roundings to `half` by integer arithmetic ([`by_integers`]): their
+/// uses, and their words past [`round_words`]'s estimates, which the strategies that round hold.
+pub const BY_INTEGERS: &str = "arith.half.by_integers";
+
 /// An upper estimate of the SPIR-V words of one [`round`] on form `f`, where the module's
-/// [`QuantizeForm`] is not at hand: [`round_words_in`] of [`QuantizeForm::Device`], the largest.
+/// [`QuantizeForm`] is not at hand: [`round_words_in`] of [`QuantizeForm::Device`], the largest
+/// but [`QuantizeForm::Integer`]'s, whose words past it the census holds as an entry of their own
+/// ([`BY_INTEGERS`]).
 pub fn round_words(f: Form) -> u32 {
     round_words_in(QuantizeForm::Device, f)
 }
@@ -99,7 +107,8 @@ pub fn round_words(f: Form) -> u32 {
 /// An upper estimate of the SPIR-V words of one [`round`] on form `f` in quantize form `q`: for
 /// `half`, the device's quantize with the sign of its operand or its conversion and widening, at
 /// most six instructions with their types, constant and decorations, within the bound of 64 words
-/// and 4 per lane, in every form; a dozen instructions for `bfloat`.
+/// and 4 per lane, in every form but [`QuantizeForm::Integer`], whose twenty-one instructions and
+/// eleven constants (a vector's carry their lanes) take more; a dozen instructions for `bfloat`.
 pub fn round_words_in(q: QuantizeForm, f: Form) -> u32 {
     let lanes = u32::from(f.lanes);
     match (f.float_fmt(), q) {
@@ -107,6 +116,7 @@ pub fn round_words_in(q: QuantizeForm, f: Form) -> u32 {
             Some(FloatFmt::Half),
             QuantizeForm::Device | QuantizeForm::Converted | QuantizeForm::Controlled,
         ) => 64 + 4 * lanes,
+        (Some(FloatFmt::Half), QuantizeForm::Integer) => 192 + 12 * lanes,
         (Some(FloatFmt::BFloat), _) => 96,
         _ => 0,
     }
@@ -125,6 +135,7 @@ pub fn round_words_in(q: QuantizeForm, f: Form) -> u32 {
 /// the sign of `x` ([`with_sign`]), so the sign holds through every step from a value to its reader.
 /// [`QuantizeForm::Converted`]: [`converted`]'s alone, the device's conversion.
 /// [`QuantizeForm::Controlled`]: [`converted`]'s alone, Metal's value by the Vulkan spec.
+/// [`QuantizeForm::Integer`]: [`by_integers`]'s, Metal's value but for a NaN's bits.
 pub fn round(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
     match f.held {
         Held::Float(FloatFmt::Half) => {
@@ -138,6 +149,7 @@ pub fn round(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> 
                         false => Ok(y),
                     }
                 }
+                QuantizeForm::Integer => by_integers(fb, wide, x),
             }
         }
         Held::Float(FloatFmt::BFloat) => {
@@ -150,6 +162,60 @@ pub fn round(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> 
         }
         _ => Ok(x),
     }
+}
+
+/// `x` (`f32` lanes of form `wide`) rounded to the nearest `half`, ties to even, by integer
+/// arithmetic on its bits: Metal's `half(float)` of every `f32` but for a NaN's bits, with no
+/// `OpQuantizeToF16` ([`QuantizeForm::Integer`]); the module counts it ([`BY_INTEGERS`]). A NaN
+/// keeps its own bits, so one stored narrows to a NaN of its sign and payload, and one widened is
+/// not Metal's `0x7fc00000`: the module records `PrecisionNote::NativeNanEncoding`. The sign is
+/// taken off and put back, so a zero keeps it.
+///
+/// From the smallest normal `half` up, a `half` keeps the top 11 of the 24 significand bits, so
+/// adding `0xFFF` plus the lowest kept bit and clearing the 13 bits below it rounds once, to
+/// nearest even; a carry out of the fraction raises the exponent, as it must. From 65520 up the
+/// answer is the infinity, and a NaN's bits are their own, each the larger of the two as integers.
+/// Below the smallest normal `half`, the `half`s are the multiples of `2^-24`: the value times
+/// `2^24`, exact, is rounded to a whole number by `RoundEven` and scaled back, exact too. A device
+/// may flush an `f32` denormal to a zero there, which is what each rounds to.
+fn by_integers(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Value> {
+    let half = wide.with(Held::Float(FloatFmt::Half));
+    let past = round_words_in(QuantizeForm::Integer, half).saturating_sub(round_words(half));
+    fb.module().count_integer_half(past);
+    let u = u32_form(wide);
+    let (ut, ft) = (ty(fb, u)?, ty(fb, wide)?);
+    let b = fb.convert(ConvOp::Bitcast, x, ut)?;
+    let abs = splat(fb, u, 0x7FFF_FFFF)?;
+    let mag = bin(fb, BinOp::BitwiseAnd, b, abs)?;
+    let sign = bin(fb, BinOp::BitwiseXor, b, mag)?;
+    let k13 = splat(fb, u, 13)?;
+    let one = splat(fb, u, 1)?;
+    let lsb = bin(fb, BinOp::ShiftRightLogical, mag, k13)?;
+    let lsb = bin(fb, BinOp::BitwiseAnd, lsb, one)?;
+    let half_ulp = splat(fb, u, 0xFFF)?;
+    let r = bin(fb, BinOp::IAdd, mag, half_ulp)?;
+    let r = bin(fb, BinOp::IAdd, r, lsb)?;
+    let keep = splat(fb, u, 0xFFFF_E000)?;
+    let normal = bin(fb, BinOp::BitwiseAnd, r, keep)?;
+    // Below the smallest normal half, 2^-14: the nearest multiple of 2^-24.
+    let m = fb.convert(ConvOp::Bitcast, mag, ft)?;
+    let up = fsplat(fb, wide, f64::from(1u32 << 24))?;
+    let steps = fb.binary(BinOp::FMul, m, up)?;
+    let steps = fb.glsl(GlslOp::RoundEven, &[steps])?;
+    let down = fsplat(fb, wide, 1.0 / f64::from(1u32 << 24))?;
+    let d = fb.binary(BinOp::FMul, steps, down)?;
+    let denormal = fb.convert(ConvOp::Bitcast, d, ut)?;
+    let least = splat(fb, u, 0x3880_0000)?;
+    let small = bin(fb, BinOp::ULessThan, mag, least)?;
+    let r = fb.select(small, denormal, normal)?;
+    // From 65520 up: the infinity, or the NaN itself.
+    let inf = splat(fb, u, 0x7F80_0000)?;
+    let past = fb.glsl(GlslOp::UMax, &[mag, inf])?;
+    let first = splat(fb, u, 0x477F_F000)?;
+    let large = bin(fb, BinOp::UGreaterThanEqual, mag, first)?;
+    let r = fb.select(large, past, r)?;
+    let r = bin(fb, BinOp::BitwiseOr, r, sign)?;
+    fb.convert(ConvOp::Bitcast, r, ft)
 }
 
 /// `y` with its sign bit set where that of `x` is: `y` is `x` rounded, so its sign is that of `x`
@@ -170,8 +236,9 @@ fn with_sign(fb: &mut FunctionBuilder<'_>, wide: Form, y: Value, x: Value) -> BR
 /// to 16 bits and back under the float controls that make it Metal's by the Vulkan spec where the
 /// profile computes under them ([`half_controls`]) ([`QuantizeForm::Controlled`]), else that
 /// conversion as it is where the profile has `shaderFloat16` ([`QuantizeForm::Converted`]), else
-/// the device's `OpQuantizeToF16` ([`QuantizeForm::Device`]). A driver's compiler may fold the
-/// controlled pair (NVIDIA's does): no query tells which, so the pair takes
+/// the device's `OpQuantizeToF16` ([`QuantizeForm::Device`]), or integer arithmetic where the
+/// description says that instruction is unusable ([`QuantizeForm::Integer`]). A driver's compiler
+/// may fold the controlled pair (NVIDIA's does): no query tells which, so the pair takes
 /// `PrecisionNote::NativeHalfConversion` on every device, whose bound is a result not rounded at
 /// all.
 pub fn quantize_form(p: &DeviceProfile) -> QuantizeForm {
@@ -180,6 +247,8 @@ pub fn quantize_form(p: &DeviceProfile) -> QuantizeForm {
         QuantizeForm::Controlled
     } else if float16 {
         QuantizeForm::Converted
+    } else if p.quantize_to_f16_unusable() {
+        QuantizeForm::Integer
     } else {
         QuantizeForm::Device
     }
@@ -189,12 +258,12 @@ pub fn quantize_form(p: &DeviceProfile) -> QuantizeForm {
 /// `NativeHalfConversion` for [`QuantizeForm::Converted`], `NativeHalfQuantize` for
 /// [`QuantizeForm::Device`] (a quantize's result below the smallest normal half is the device's on
 /// every profile, which no measurement covers). `None` for the float controls' conversion, Metal's
-/// by the Vulkan spec.
+/// by the Vulkan spec, and for [`QuantizeForm::Integer`]'s arithmetic, which computes Metal's.
 pub fn native_rounding(form: QuantizeForm) -> Option<PrecisionNote> {
     match form {
         QuantizeForm::Converted => Some(PrecisionNote::NativeHalfConversion),
         QuantizeForm::Device => Some(PrecisionNote::NativeHalfQuantize),
-        QuantizeForm::Controlled => None,
+        QuantizeForm::Controlled | QuantizeForm::Integer => None,
     }
 }
 
@@ -354,7 +423,14 @@ pub fn round_texel_words(f: Form) -> u32 {
 pub fn round_texel(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
     let native = fb.module().native_half();
     match f.held {
-        Held::Float(FloatFmt::Half) if native || fb.module().native_half_nans() => round(fb, f, x),
+        // The integer rounding keeps every NaN's bits.
+        Held::Float(FloatFmt::Half)
+            if native
+                || fb.module().native_half_nans()
+                || fb.module().quantize_form() == QuantizeForm::Integer =>
+        {
+            round(fb, f, x)
+        }
         Held::Float(FloatFmt::Half) => {
             let r = round(fb, f, x)?;
             let u = u32_form(f);
@@ -840,8 +916,8 @@ fn vector_lanes(fb: &mut FunctionBuilder<'_>, v: Value) -> BResult<Option<u8>> {
 
 /// The format bits of narrow value `x` of form `f`, where no known bits stand: a `bfloat`'s its
 /// `f32` bits moved down, exact; a `half`'s the device's narrowing of the value, its conversion to
-/// a 16-bit float where the module can hold one (every [`QuantizeForm`] but
-/// [`QuantizeForm::Device`], [`converted_bits`]), else `GLSL.std.450 PackHalf2x16`
+/// a 16-bit float where the module can hold one ([`QuantizeForm::sixteen`],
+/// [`converted_bits`]), else `GLSL.std.450 PackHalf2x16`
 /// ([`packed_bits`]).
 fn encode(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
     match (f.held, fb.module().quantize_form()) {
@@ -852,7 +928,7 @@ fn encode(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
             let k16 = splat(fb, u, 16)?;
             bin(fb, BinOp::ShiftRightLogical, b, k16)
         }
-        (_, QuantizeForm::Device) => packed_bits(fb, f, x),
+        (_, QuantizeForm::Device | QuantizeForm::Integer) => packed_bits(fb, f, x),
         (_, QuantizeForm::Converted | QuantizeForm::Controlled) => converted_bits(fb, f, x),
     }
 }
@@ -1026,8 +1102,8 @@ fn materialize(fb: &mut FunctionBuilder<'_>, f: Form, lanes: &[u64]) -> BResult<
 /// lane; the bits above them are ignored, so a load need not clear them.
 ///
 /// A `half` is the device's widening of its bits on every profile: wherever the module can hold a
-/// 16-bit float (every [`QuantizeForm`] but [`QuantizeForm::Device`]) the bits read as one and
-/// converted ([`device_from_bits`]), and in [`QuantizeForm::Device`], which only a profile without
+/// 16-bit float ([`QuantizeForm::sixteen`]) the bits read as one and
+/// converted ([`device_from_bits`]), and in the other forms, which only a profile without
 /// `shaderFloat16` takes, `GLSL.std.450 UnpackHalf2x16` of each lane's word
 /// ([`unpacked_from_bits`]), which needs no 16-bit type. A `bfloat` is its bits moved up, exact
 /// for every bit pattern.
@@ -1037,7 +1113,9 @@ fn materialize(fb: &mut FunctionBuilder<'_>, f: Form, lanes: &[u64]) -> BResult<
 /// keeps its bits whatever the widening made of them.
 pub fn from_bits(fb: &mut FunctionBuilder<'_>, f: Form, h: Value) -> BResult<Value> {
     let x = match (f.held, fb.module().quantize_form()) {
-        (Held::Float(FloatFmt::Half), QuantizeForm::Device) => unpacked_from_bits(fb, f, h)?,
+        (Held::Float(FloatFmt::Half), QuantizeForm::Device | QuantizeForm::Integer) => {
+            unpacked_from_bits(fb, f, h)?
+        }
         (Held::Float(FloatFmt::Half), QuantizeForm::Converted | QuantizeForm::Controlled) => {
             device_from_bits(fb, f, h)?
         }
@@ -1134,7 +1212,7 @@ pub fn from_word_halves(
         return from_bits(fb, f, h);
     };
     let x = match fb.module().quantize_form() {
-        QuantizeForm::Device => unpacked_words(fb, f, words, first)?,
+        QuantizeForm::Device | QuantizeForm::Integer => unpacked_words(fb, f, words, first)?,
         QuantizeForm::Converted | QuantizeForm::Controlled => converted_words(fb, f, words, first)?,
     };
     fb.note_bits(NarrowFmt::Half, x, h, every_lane(f.lanes), true);

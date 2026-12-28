@@ -651,10 +651,10 @@ fn identity_differences(
 }
 
 /// `description`'s capability members as JSON: everything but its identity, its sets (features
-/// and extensions), and its format table, which are compared typed, and the workarounds measured
-/// on the device (`DeviceDescription::measured`, the runtime's view check's cost facts), which
-/// are no capability: as the driver's measured deviations (`KEPT`'s note), they follow the
-/// device they were measured on.
+/// and extensions), and its format table, which are compared typed, and the driver's fault
+/// (`DeviceDescription::quantize_to_f16_unusable`), which is no capability: as the driver's
+/// measured deviations (`KEPT`'s note), it follows the device, whose driver the runtime reads it
+/// from.
 fn capability_members(description: &DeviceDescription) -> Value {
     let mut value = serde_json::to_value(description).expect("a description serializes");
     if let Some(object) = value.as_object_mut() {
@@ -668,7 +668,7 @@ fn capability_members(description: &DeviceDescription) -> Value {
             "extensions",
             "features",
             "formats",
-            "measured",
+            "quantize_to_f16_unusable",
         ] {
             object.remove(key);
         }
