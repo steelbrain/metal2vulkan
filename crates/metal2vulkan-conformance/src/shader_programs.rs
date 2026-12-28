@@ -22,6 +22,7 @@ use crate::case::{
     made, Abort, ArgumentSlot, Case, Failure, Handle, Input, Linking, MetalSource, SamplerSpec,
     Side, StageInput,
 };
+use crate::cases::textures_written_by_lot::stored;
 use crate::compute_pass::{
     ComputePass, ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE,
 };
@@ -415,6 +416,8 @@ pub enum Image {
     StackedLevels,
     /// `R32Uint` of 8 by 8 by 8 and four levels, read and written.
     DeepLevels,
+    /// A texture of `cases::textures_written_by_lot`'s table, read and written.
+    Stored(u32),
     /// `R32Uint` of this type, its size alone asked: 16 by 8 by 4, a cube's faces 16 by 16, a
     /// texture buffer 32 texels, of two levels, and of 3 slices or 2 cubes; half as wide where
     /// `narrow`. Its usage is shader writes, and shader reads where `read`.
@@ -457,7 +460,9 @@ impl Image {
             Image::Stacked => u32s((0..16).chain([u32::MAX; 16])),
             Image::StackedSigned => u32s((0..16).chain([1 << 31; 16])),
             Image::Line => u32s(100..132),
-            Image::FlatLevels | Image::StackedLevels | Image::DeepLevels => Vec::new(),
+            Image::FlatLevels | Image::StackedLevels | Image::DeepLevels | Image::Stored(_) => {
+                Vec::new()
+            }
             Image::Sized { .. } => vec![0; 128],
         }
     }
@@ -557,6 +562,7 @@ impl Image {
             Image::StackedLevels => {
                 side.texture(&levels(TextureType::Type2DArray, [8, 8, 1], 2, 2))
             }
+            Image::Stored(at) => stored(side, at),
             Image::DeepLevels => side.texture(&levels(TextureType::Type3D, [8, 8, 8], 4, 1)),
             Image::Sized { of, read, narrow } => {
                 let used = match read {
