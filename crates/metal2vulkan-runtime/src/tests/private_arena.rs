@@ -100,9 +100,9 @@ pub(crate) mod on_device {
     use crate::tests::draw::on_device::{first_words, write};
     use crate::{
         AllocationId, AllocationInfo, BlockMappings, Buffer, CommandBuffer, CommandQueue,
-        ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, DispatchType,
-        FunctionDescriptor, IndirectCommandBufferDescriptor, IndirectCommandType, Library,
-        MemoryClass, Resource, ResourceUsage, StageSource,
+        ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, Dispatch,
+        DispatchType, FunctionDescriptor, IndirectCommandBufferDescriptor, IndirectCommandType,
+        Library, MemoryClass, Resource, ResourceUsage, StageSource,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
     use std::sync::atomic::AtomicBool;
@@ -455,6 +455,108 @@ entry:
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             });
         }
+    }
+
+    /// The rounds are in the pipelines of the dispatches that need them alone: a program that only
+    /// dispatches `arena` directly makes one `VkPipeline`, and its first indirect dispatch one
+    /// more, the key of which `prepare_dispatch` makes ahead, so the dispatch waits for none. A
+    /// state for commands that declares its threadgroup size makes its commands' with its own in
+    /// `finish_pipeline`, so their first execution waits for none.
+    #[test]
+    fn every_device_makes_an_arena_kernel_s_rounds_where_the_gpu_counts_alone() {
+        const N: u32 = 7176;
+        const SIZE: [u32; 3] = [THREADS, 1, 1];
+        let threads = (GROUPS * THREADS) as usize;
+        let library = Library::from_air(&llvm_assemble_text(&module(N))).expect("the library");
+        let want: Vec<u32> = (0..threads as u32).map(|gid| reference(N, gid)).collect();
+        each_device(|name, _, device| {
+            let counters = device.counters();
+            let waits = || {
+                let metrics = counters.metrics();
+                metrics.first_use_own_waits + metrics.first_use_unfinished_waits
+            };
+            let arena = state(name, &device, &library, "arena");
+            let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");
+            let buffer = |at: u64| {
+                (device.new_buffer(block.id, 4096 * at, 4096, Some(0))).expect("a buffer")
+            };
+            let (out, counts) = (buffer(0), buffer(1));
+            write(&counts, &[GROUPS, 1, 1].map(u32::to_le_bytes).concat());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let run = |what: &str, encode: &dyn Fn(&mut crate::ComputeCommandEncoder)| {
+                write(&out, &[0xee; 4096]);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encode(&mut encoder);
+                encoder.end_encoding();
+                ran(what, &command_buffer);
+                assert_eq!(first_words(&out, threads), want, "{name}: {what}");
+            };
+            let before = counters.gauges().kernel_variants;
+            for turn in 0..2 {
+                run(&format!("direct {turn}"), &|encoder| {
+                    encoder.set_compute_pipeline_state(&arena).expect("a state");
+                    encoder.set_buffer(Some(&out), 0, 0).expect("out");
+                    (encoder.dispatch_threadgroups([GROUPS, 1, 1], SIZE)).expect("a dispatch");
+                });
+            }
+            let made = || counters.gauges().kernel_variants - before;
+            assert_eq!(made(), 1, "{name}: direct dispatches make one pipeline");
+            let key =
+                |dispatch| (arena.dispatch_variant(dispatch, SIZE, &[], [1, 1])).expect("a key");
+            let direct = key(Dispatch::Threadgroups([GROUPS, 1, 1]));
+            assert!(direct.1, "{name}: the direct dispatch's pipeline is made");
+            let indirect = key(Dispatch::Indirect);
+            assert_ne!(
+                direct.0, indirect.0,
+                "{name}: an indirect dispatch's is another"
+            );
+            assert!(!indirect.1, "{name}: which no direct one makes");
+            (arena.prepare_dispatch(Dispatch::Indirect, SIZE, &[], [1, 1])).expect("made ahead");
+            assert_eq!(made(), 2, "{name}: made ahead");
+            let waited = waits();
+            run("indirect", &|encoder| {
+                encoder.set_compute_pipeline_state(&arena).expect("a state");
+                encoder.set_buffer(Some(&out), 0, 0).expect("out");
+                (encoder.dispatch_threadgroups_with_indirect_buffer(&counts, 0, SIZE))
+                    .expect("a dispatch");
+            });
+            assert_eq!(
+                waits() - waited,
+                0,
+                "{name}: the indirect dispatch waits for none"
+            );
+            assert_eq!(made(), 2, "{name}: and makes none");
+            let mut d = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(library.function("arena").expect("the kernel")),
+            ));
+            d.support_indirect_command_buffers = true;
+            d.required_threads_per_threadgroup = Some(SIZE);
+            let for_commands = device
+                .new_compute_pipeline_state(&d, crate::tests::no_constexpr_samplers)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            for_commands.finish_pipeline().expect("finished");
+            let mut d = IndirectCommandBufferDescriptor::new();
+            d.command_types = IndirectCommandType::CONCURRENT_DISPATCH;
+            d.max_kernel_buffer_bind_count = 1;
+            let commands = (device.new_indirect_command_buffer(&d, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let command = commands.indirect_compute_command(0).expect("a command");
+            (command.set_compute_pipeline_state(&for_commands)).expect("a state");
+            (command.set_kernel_buffer(Some(&out), 0, 0)).expect("out");
+            (command.concurrent_dispatch_threadgroups([GROUPS, 1, 1], SIZE)).expect("a command");
+            let waited = waits();
+            run("a command", &|encoder| {
+                (encoder.use_resource(Resource::Buffer(&out), ResourceUsage::WRITE))
+                    .expect("a declaration");
+                (encoder.execute_commands_in_buffer(&commands, 0..1)).expect("an execution");
+            });
+            assert_eq!(waits() - waited, 0, "{name}: the command waits for none");
+            println!("{name}: one pipeline for direct dispatches, one for the counted ones");
+            drop((arena, for_commands, command, commands, out, counts));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
     }
 
     /// Commands of an indirect command buffer run `arena`, and the kernel made of it that reads its

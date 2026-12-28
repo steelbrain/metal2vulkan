@@ -543,6 +543,8 @@ pub(crate) struct Last {
     local: [u32; 3],
     /// It is the module's words twin (`pipeline::Twins`).
     words: bool,
+    /// It runs its threadgroups in rounds (`pipeline::Constant::CountedGroups`).
+    counted: bool,
     pipeline: vk::Pipeline,
 }
 
@@ -2006,19 +2008,25 @@ impl ComputeCommandEncoder {
             table.texture(slot).is_some_and(|t| t.held_as_words())
         });
         let words = run.twin(direct.is_some());
+        let counted = direct.is_none() && kernel.interface.private_arena.is_some();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if words {
             core.counters.ran_twin();
         }
         let vk_pipeline = match self.last {
             Some(last)
-                if (last.content, last.module, last.local, last.words)
-                    == (inner.id, module, local, words) =>
+                if (
+                    last.content,
+                    last.module,
+                    last.local,
+                    last.words,
+                    last.counted,
+                ) == (inner.id, module, local, words, counted) =>
             {
                 last.pipeline
             }
             _ => {
-                let key = (inner.id, module.keyed(), local);
+                let key = (inner.id, module.keyed(), local, counted);
                 let twins = match kernel.bare_in_cells(key, limits.max_shared_memory) {
                     Some(twins) => twins,
                     None => {
@@ -2028,7 +2036,7 @@ impl ComputeCommandEncoder {
                             local,
                             (inner.static_length(), limits.max_shared_memory),
                         )?;
-                        let variant = inner.dispatch_key(module, local, lengths);
+                        let variant = inner.dispatch_key(module, local, lengths, counted);
                         // A variant past the kernel's cells is held by the command buffer from
                         // its first dispatch, so no make evicts it while the command buffer is
                         // not retired.
@@ -2056,6 +2064,7 @@ impl ComputeCommandEncoder {
             module,
             local,
             words,
+            counted,
             pipeline: vk_pipeline,
         });
         let interface = &kernel.interface;

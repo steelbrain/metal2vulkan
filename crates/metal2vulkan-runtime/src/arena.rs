@@ -11,6 +11,9 @@
 //!   runtime never reads, is one dispatch of as many workgroups as [`COUNTED_BYTES`] of slots
 //!   hold ([`counted`]): the kernel reads the counts at the address the dispatch pushes
 //!   (`PushField::GroupCountsAddress`), and its workgroups share the threadgroups out in rounds.
+//!   The rounds are a loop around the whole kernel, which costs a heavy one's compile and its
+//!   registers, so they are in the `VkPipeline`s of such dispatches alone
+//!   (`crate::pipeline::Constant::CountedGroups`).
 //! - **Memory.** A Private block of the pool, never zeroed: Metal's private memory is undefined
 //!   until the thread writes it. The device keeps a weak reference to the last block it took; each
 //!   command buffer that dispatches into a block keeps it until it retires, so the block goes back

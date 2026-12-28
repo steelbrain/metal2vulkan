@@ -852,7 +852,7 @@ codec_enum! {
         ObjectLocalSize(f0), ObjectFlatLocalSize, ObjectMultiRegion,
         DeepThreadgroup,
         WorkgroupSize(f0), TexelBufferWords { stage, handles },
-        TextureRows { stage }, PointClass, PolygonPoints,
+        TextureRows { stage }, PointClass, PolygonPoints, CountedGroups,
     }
     PushField {
         DispatchRegion,

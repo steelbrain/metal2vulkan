@@ -220,6 +220,7 @@ entry:
                     crate::encoder::Module::Whole,
                     threadgroup,
                     crate::encoder::Lengths::zeros(0),
+                    false,
                 );
                 let words = (whole.driver_words(&variant))
                     .unwrap_or_else(|error| panic!("{name}: {threadgroup:?}: {error}"));

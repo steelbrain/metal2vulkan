@@ -179,8 +179,10 @@
 //! The body reads its threadgroup's position and the counts where another kernel reads
 //! `WorkgroupId` and `NumWorkgroups`, in variables the wrapper writes. What a new threadgroup finds
 //! as Metal starts it, a round after the first finds so too: its threadgroup memory zeroed again and
-//! its thread-local variables at their initializers. Any other dispatch names no counts, and its
-//! workgroups are Metal's threadgroups, one round each.
+//! its thread-local variables at their initializers. Any other dispatch's workgroups are Metal's
+//! threadgroups, one round each. `SpecKey::CountedGroups` says which of the two a pipeline runs:
+//! where it is false the rounds start, step and end at constants, 0 by 1 to 1, so a driver compiles
+//! the body with no loop around it, which a heavy body's registers and compile time depend on.
 //!
 //! **Facts.** A flattened kernel depends on `LocalSizeConstraint{multiple}` (the tier's subgroup
 //! size), and a kernel's partial-threadgroups variant that runs its grid in tiles on `GridTiles`.
@@ -804,7 +806,7 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     let Some(kernel) = decl.families.dispatch.kernel.as_ref() else {
         return Ok(body);
     };
-    let (Some(launched), Some(at), Some(groups)) =
+    let (Some((launched, counted)), Some(at), Some(groups)) =
         (kernel.launched, kernel.workgroup_id, kernel.num_workgroups)
     else {
         return Ok(body);
@@ -813,8 +815,7 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     let void = mb.ty(Type::Void)?;
     let mut fb = mb.function(void)?;
     let address = cx.push_field(&mut fb, PushField::GroupCountsAddress)?;
-    let none = fb.u64_value(0)?;
-    let counted = fb.binary(BinOp::INotEqual, address, none)?;
+    let counted = fb.module().const_value(counted)?;
     let workgroup = kernel.load(&mut fb, Some(launched[0]))?;
     let workgroups = kernel.load(&mut fb, Some(launched[1]))?;
     let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
@@ -829,7 +830,7 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     let held = fb.module().global_value(groups)?;
     fb.store(held, counts, MemAccess::default())?;
     // The rounds: from the workgroup's index by the dispatch's workgroups to Metal's threadgroups,
-    // or, where the dispatch names no counts, the one round of its own.
+    // or, in a pipeline of dispatches the consumer counts, the one round of its own.
     let [zero, one] = [fb.u32_value(0)?, fb.u32_value(1)?];
     let [cx_, cy, cz] = [0, 1, 2].map(|axis| fb.composite_extract(counts, &[axis]));
     let (width, height, depth) = (cx_?, cy?, cz?);
@@ -964,8 +965,9 @@ pub struct KernelDecl {
     /// variables its wrapper writes them to ([`wrap_entry`]).
     workgroup_id: Option<GlobalId>,
     num_workgroups: Option<GlobalId>,
-    /// `WorkgroupId` and `NumWorkgroups` of a kernel that runs in rounds.
-    launched: Option<[GlobalId; 2]>,
+    /// `WorkgroupId` and `NumWorkgroups` of a kernel that runs in rounds, and its
+    /// `SpecKey::CountedGroups`.
+    launched: Option<([GlobalId; 2], ConstId)>,
     subgroup_id: Option<GlobalId>,
     /// `SubgroupSize`, declared only where the stage pins no size ([`Self::pinned_subgroup_size`]).
     subgroup_size: Option<GlobalId>,
@@ -1283,8 +1285,10 @@ impl KernelDecl {
         // A private arena's kernel needs both ([`Needs::of`]).
         let (launched, workgroup_id, num_workgroups) = match (workgroup_id, num_workgroups) {
             (Some(at), Some(groups)) if dp.private_arena => {
+                let b = mb.ty(Type::Bool)?;
+                let counted = mb.spec(SpecKey::CountedGroups, b, ConstBits(0))?;
                 let mut held = || var_of_the_wrapper(mb, uvec3);
-                (Some([at, groups]), Some(held()?), Some(held()?))
+                (Some(([at, groups], counted)), Some(held()?), Some(held()?))
             }
             (at, groups) => (None, at, groups),
         };
@@ -1348,7 +1352,7 @@ impl KernelDecl {
         slot_bytes: u32,
     ) -> BResult<SValue> {
         let (at, groups) = match self.launched {
-            Some([at, groups]) => (Some(at), Some(groups)),
+            Some(([at, groups], _)) => (Some(at), Some(groups)),
             None => (self.workgroup_id, self.num_workgroups),
         };
         let wg = self.load(fb, at)?;

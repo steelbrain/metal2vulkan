@@ -6263,6 +6263,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   each with its threadgroup memory at zero and its thread-local variables at their initializers.
   The 256 MiB bounds the memory a dispatch takes before any count is known, the same on every
   device. A larger grid runs in more rounds, and their time against a longer block is not measured.
+  The rounds are a loop around the whole kernel, so they are in a `VkPipeline` of their own
+  (`SpecKey::CountedGroups`), and a direct dispatch's has none. Known gap: the first indirect
+  dispatch of such a kernel at a threadgroup size makes that second pipeline, and the thread that
+  encodes it waits as long as the driver's compile of the kernel takes (`first_use_own_waits`),
+  unless the consumer called `ComputePipelineState::prepare_dispatch` with the indirect dispatch
+  before. Metal compiles it with the state. The commands of an indirect command buffer always run
+  in rounds, on their state's content for commands, whose pipeline at a declared threadgroup size
+  the state's `finish_pipeline` makes with its own.
 - The program-scope constants of a function of any stage, where they are 4 KiB or more together,
   those that hold the addresses of others which the function loads, with the others, and
   a constant that one pointer may name where it may also hold an address loaded from memory, are not

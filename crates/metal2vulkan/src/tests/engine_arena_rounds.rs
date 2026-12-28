@@ -15,11 +15,13 @@ use super::engine_word_phases::identity_profiles;
 use super::identity_harness;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::region_bytes;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble_text, typed_module_with, HEADER,
+    compile, link_and_validate, llvm_assemble_text, spirv_insts, typed_module_with, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
+use crate::spirv::specialize::specialize;
+use crate::spv::Op;
 
 /// The private array's words, and the arena's slot of an invocation in bytes.
 const WORDS: u32 = 4112;
@@ -30,6 +32,8 @@ const OUT: u32 = 7;
 /// The addresses of the arena and of the buffer the counts lie 4 bytes into.
 const ARENA: u64 = 0x5_0000_0000;
 const COUNTS: u64 = 0x6_0000_0000;
+/// An address no memory is at, which a pipeline of dispatches the consumer counts never reads.
+const NOWHERE: u64 = 0x7_0000_0000;
 
 fn kernel() -> String {
     let store = |k: u32, value: &str| {
@@ -196,12 +200,14 @@ fn an_indirect_dispatch_runs_its_counts_threadgroups_in_rounds_of_the_arena_s_wo
                     PushField::DispatchRegion => Some(region.to_vec()),
                     PushField::PrivateArenaAddress => Some(ARENA.to_le_bytes().to_vec()),
                     PushField::GroupCountsAddress => {
-                        let at = launched.map_or(0, |_| COUNTS + 4);
+                        let at = launched.map_or(NOWHERE, |_| COUNTS + 4);
                         Some(at.to_le_bytes().to_vec())
                     }
                     _ => None,
                 }),
-                spec: BTreeMap::from(crate::pipeline::threadgroup_constants([THREADS, 1, 1])),
+                spec: (crate::pipeline::threadgroup_constants([THREADS, 1, 1]).into_iter())
+                    .chain([(SpecKey::CountedGroups, u64::from(launched.is_some()))])
+                    .collect(),
             };
             let res = identity_harness::bind_plan(&plan, res, &BTreeMap::new());
             for order in [Order::Forward, Order::Reverse] {
@@ -221,6 +227,74 @@ fn an_indirect_dispatch_runs_its_counts_threadgroups_in_rounds_of_the_arena_s_wo
                 }
             }
         }
+    }
+    assert!(checked > 0, "no identity profile");
+}
+
+/// The words a driver is handed for a direct dispatch hold no loop of rounds it has to run: with
+/// `SpecKey::CountedGroups` false, the default, the entry's rounds start, step and end at
+/// constants, 0 by 1 to 1, so a driver that folds them compiles the kernel with no loop around it.
+/// With it true they end at the counts. On every identity profile.
+#[test]
+fn a_direct_dispatch_s_words_end_their_rounds_at_the_constant_one() {
+    let bc = llvm_assemble_text(&kernel());
+    let mut checked = 0;
+    for (stem, p) in identity_profiles() {
+        let artifact = compile(&bc, "rounds", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let (table, words) =
+            link_and_validate(&artifact, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let counted = *(table.spec.get(&SpecKey::CountedGroups))
+            .unwrap_or_else(|| panic!("{stem}: the kernel declares no CountedGroups"));
+        for (values, direct) in [
+            (vec![], true),
+            (vec![(counted, 0)], true),
+            (vec![(counted, 1)], false),
+        ] {
+            let words = specialize(&words, &values).unwrap_or_else(|e| panic!("{stem}: {e}"));
+            let insts = spirv_insts(&words);
+            let is = |inst: &[u32], op: Op| inst[0] & 0xFFFF == op as u32;
+            let by_id = |op: Op, id: u32| {
+                (insts.iter()).find(|inst| is(inst, op) && inst.get(2) == Some(&id))
+            };
+            let entry = (insts.iter())
+                .find(|inst| is(inst, Op::EntryPoint))
+                .expect("an entry point")[2];
+            let body: Vec<&[u32]> = (insts.iter())
+                .skip_while(|inst| !(is(inst, Op::Function) && inst[2] == entry))
+                .take_while(|inst| !is(inst, Op::FunctionEnd))
+                .copied()
+                .collect();
+            // The selects between a round of the counts and the one round of the dispatch.
+            let selects: Vec<&[u32]> = (body.iter())
+                .filter(|inst| is(inst, Op::Select))
+                .filter(|inst| {
+                    by_id(Op::ConstantFalse, inst[3]).is_some()
+                        || by_id(Op::ConstantTrue, inst[3]).is_some()
+                })
+                .copied()
+                .collect();
+            let limits: Vec<u32> = (body.iter())
+                .filter(|inst| is(inst, Op::UGreaterThanEqual))
+                .filter_map(|inst| selects.iter().find(|select| select[2] == inst[4]))
+                .map(|select| {
+                    let taken = by_id(Op::ConstantTrue, select[3]).is_some();
+                    select[if taken { 4 } else { 5 }]
+                })
+                .collect();
+            let [limit] = limits[..] else {
+                panic!(
+                    "{stem}: {values:?}: {} rounds end at a select on a constant",
+                    limits.len()
+                );
+            };
+            let end = by_id(Op::Constant, limit).map(|inst| inst[3]);
+            assert_eq!(
+                end,
+                direct.then_some(1),
+                "{stem}: {values:?}: the rounds' end"
+            );
+        }
+        checked += 1;
     }
     assert!(checked > 0, "no identity profile");
 }

@@ -10932,6 +10932,7 @@ variant	metal2vulkan::pipeline::SlotInterface::Buffer	Buffer(BufferSlot)
 variant	metal2vulkan::pipeline::SlotInterface::Sampler	Sampler(SamplerSlot)
 variant	metal2vulkan::pipeline::SlotInterface::Texture	Texture(TextureSlot)
 variant	metal2vulkan::pipeline::SpecKey::AmplificationCount	AmplificationCount
+variant	metal2vulkan::pipeline::SpecKey::CountedGroups	CountedGroups
 variant	metal2vulkan::pipeline::SpecKey::DeepThreadgroup	DeepThreadgroup
 variant	metal2vulkan::pipeline::SpecKey::FlatLocalSize	FlatLocalSize
 variant	metal2vulkan::pipeline::SpecKey::ImageblockHeight	ImageblockHeight
