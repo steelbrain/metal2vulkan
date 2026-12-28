@@ -1352,6 +1352,30 @@ impl RtSide<'_> {
                 object,
                 mesh,
             } => (encoder.draw_mesh_threadgroups(*groups, *object, *mesh)).map_err(of_rt),
+            RenderStep::DrawObjectThreads {
+                threads,
+                object,
+                mesh,
+            } => (encoder.draw_mesh_threads(*threads, *object, *mesh)).map_err(of_rt),
+            RenderStep::DrawObjectThreadgroupsIndirect {
+                buffer: held,
+                offset,
+                object,
+                mesh,
+            } => (encoder.draw_mesh_threadgroups_indirect(buffer(*held)?, *offset, *object, *mesh))
+                .map_err(of_rt),
+            RenderStep::ObjectBytes { bytes, index } => {
+                encoder.set_object_bytes(bytes, *index).map_err(of_rt)
+            }
+            RenderStep::MeshBytes { bytes, index } => {
+                encoder.set_mesh_bytes(bytes, *index).map_err(of_rt)
+            }
+            RenderStep::ObjectBufferOffset { offset, index } => {
+                (encoder.set_object_buffer_offset(*offset, *index)).map_err(of_rt)
+            }
+            RenderStep::MeshBufferOffset { offset, index } => {
+                (encoder.set_mesh_buffer_offset(*offset, *index)).map_err(of_rt)
+            }
             RenderStep::ObjectBuffer {
                 buffer: held,
                 offset,

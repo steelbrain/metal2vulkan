@@ -259,6 +259,7 @@ pub mod mesh_point_sizes;
 pub mod mesh_primitives;
 pub mod mesh_resources;
 pub mod mesh_simd_groups;
+pub mod meshes_by_lot;
 pub mod metadata_answers;
 pub mod metadata_draws;
 pub mod multisample_reads;
@@ -565,6 +566,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(binary_archives::all()),
         boxed(bindings_by_lot::all()),
         boxed(command_edits_by_lot::all()),
+        boxed(meshes_by_lot::all()),
         boxed(dynamic_libraries::all()),
         boxed(compute_pipeline_descriptors::all()),
         boxed(tile_pipeline_descriptors::all()),

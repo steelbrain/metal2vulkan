@@ -2639,6 +2639,28 @@ pub enum RenderStep {
         length: u32,
         index: u32,
     } => "setObjectThreadgroupMemoryLength",
+    /// `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`.
+    DrawObjectThreads {
+        threads: [u32; 3],
+        object: [u32; 3],
+        mesh: [u32; 3],
+    } => "drawMeshThreads",
+    /// `drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:
+    /// threadsPerMeshThreadgroup:`.
+    DrawObjectThreadgroupsIndirect {
+        buffer: Handle,
+        offset: u64,
+        object: [u32; 3],
+        mesh: [u32; 3],
+    } => "drawMeshThreadgroupsWithIndirectBuffer",
+    /// `setObjectBytes:length:atIndex:`.
+    ObjectBytes { bytes: Vec<u8>, index: u32 } => "setObjectBytes",
+    /// `setMeshBytes:length:atIndex:`.
+    MeshBytes { bytes: Vec<u8>, index: u32 } => "setMeshBytes",
+    /// `setObjectBufferOffset:atIndex:`.
+    ObjectBufferOffset { offset: u64, index: u32 } => "setObjectBufferOffset",
+    /// `setMeshBufferOffset:atIndex:`.
+    MeshBufferOffset { offset: u64, index: u32 } => "setMeshBufferOffset",
     /// `setObjectBuffer:offset:atIndex:`.
     ObjectBuffer {
         buffer: Handle,

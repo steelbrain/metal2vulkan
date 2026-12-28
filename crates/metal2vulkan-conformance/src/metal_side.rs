@@ -12546,6 +12546,61 @@ impl MetalSide {
                     size(*object),
                     size(*mesh),
                 ),
+            RenderStep::DrawObjectThreads {
+                threads,
+                object,
+                mesh,
+            } => encoder.drawMeshThreads_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(
+                size(*threads),
+                size(*object),
+                size(*mesh),
+            ),
+            RenderStep::DrawObjectThreadgroupsIndirect {
+                buffer,
+                offset,
+                object,
+                mesh,
+            } => {
+                let buffer = self.held(*buffer)?;
+                // SAFETY: the buffer holds three 32-bit counts at the offset, which the case
+                // wrote before the pass.
+                unsafe {
+                    encoder.drawMeshThreadgroupsWithIndirectBuffer_indirectBufferOffset_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(
+                        buffer,
+                        *offset as usize,
+                        size(*object),
+                        size(*mesh),
+                    );
+                }
+            }
+            RenderStep::ObjectBytes { bytes, index } => {
+                let pointer =
+                    std::ptr::NonNull::new(bytes.as_ptr().cast::<std::ffi::c_void>().cast_mut())
+                        .ok_or_else(|| Failure::named("NoBytes", "an empty inline binding"))?;
+                // SAFETY: `bytes` lives for the call, which copies them.
+                unsafe {
+                    encoder.setObjectBytes_length_atIndex(pointer, bytes.len(), *index as usize)
+                };
+            }
+            RenderStep::ObjectBufferOffset { offset, index } => {
+                // SAFETY: the index holds a buffer an earlier step bound, and the offset leaves
+                // the function's binding inside it.
+                unsafe { encoder.setObjectBufferOffset_atIndex(*offset as usize, *index as usize) };
+            }
+            RenderStep::MeshBytes { bytes, index } => {
+                let pointer =
+                    std::ptr::NonNull::new(bytes.as_ptr().cast::<std::ffi::c_void>().cast_mut())
+                        .ok_or_else(|| Failure::named("NoBytes", "an empty inline binding"))?;
+                // SAFETY: `bytes` lives for the call, which copies them.
+                unsafe {
+                    encoder.setMeshBytes_length_atIndex(pointer, bytes.len(), *index as usize)
+                };
+            }
+            RenderStep::MeshBufferOffset { offset, index } => {
+                // SAFETY: the index holds a buffer an earlier step bound, and the offset leaves
+                // the function's binding inside it.
+                unsafe { encoder.setMeshBufferOffset_atIndex(*offset as usize, *index as usize) };
+            }
             RenderStep::ObjectBuffer {
                 buffer,
                 offset,

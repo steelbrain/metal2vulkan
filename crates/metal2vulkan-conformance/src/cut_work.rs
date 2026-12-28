@@ -316,6 +316,8 @@ fn draws(step: &RenderStep) -> bool {
             | RenderStep::DrawIndexedPatchesIndirect { .. }
             | RenderStep::DrawMeshThreadgroups { .. }
             | RenderStep::DrawObjectThreadgroups { .. }
+            | RenderStep::DrawObjectThreads { .. }
+            | RenderStep::DrawObjectThreadgroupsIndirect { .. }
             | RenderStep::ExecuteCommands { .. }
             | RenderStep::ExecuteCommandsOfRange { .. }
     )
