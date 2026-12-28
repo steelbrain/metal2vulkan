@@ -682,6 +682,17 @@ impl<'a> RtSide<'a> {
         let _ = wait;
     }
 
+    /// Whether a cut from here on would part an execution of indirect commands from a later change of
+    /// them on the GPU, which `asked` answers where a test has the side's work cut
+    /// (`crate::cut_work`): it is then kept whole while the pieces wait.
+    fn parts_a_change(&self, asked: impl FnOnce() -> bool) {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(cuts) = &self.cuts {
+            cuts.parts_a_change(asked());
+        }
+        let _ = asked;
+    }
+
     /// How many command buffers the case's work was cut into so far, but for those it commits itself.
     fn pieces_so_far(&self) -> usize {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

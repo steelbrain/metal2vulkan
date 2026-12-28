@@ -6,7 +6,9 @@
 //! `pass_kept_whole` lets it be: once ahead of each draw, behind the last state call before it, and
 //! once ahead of every step of the pass and of its end. The command buffer that held the pass so
 //! far is committed at once, but where the host writes what the draws read behind the encoded pass
-//! and ahead of the commit. The answers are compared with the same recordings, and with the same
+//! and ahead of the commit. Where the pieces wait so, no pass is cut between an execution of indirect
+//! commands and a later change of them on the GPU: the runtime refuses the change while a command
+//! buffer not committed yet executes them, as it does of any program's. The answers are compared with the same recordings, and with the same
 //! ledger of known gaps, as the whole passes'.
 //!
 //! In the same way a program's command buffer of several encoders is what its encoders are, each in
@@ -86,6 +88,9 @@ struct Made {
     behind: Option<usize>,
     /// Whether the next wait for the case's own commit.
     waits: bool,
+    /// Whether a cut here would part an execution of indirect commands from a later change of them on
+    /// the GPU.
+    parts_a_change: bool,
 }
 
 impl Made {
@@ -99,6 +104,9 @@ impl Made {
     /// the command buffers it makes itself.
     fn passes_by(&self) -> Option<&'static str> {
         const OFTEN: &str = "the case is cut often enough";
+        if self.waits && self.parts_a_change {
+            return Some("the GPU changes commands that a piece not committed yet would execute");
+        }
         let places = self.cuts + self.kept.get(OFTEN).copied().unwrap_or(0);
         let completes = self.behind.unwrap_or(self.committed).min(self.committed);
         if self.cuts >= ENOUGH && !places.is_multiple_of(16) {
@@ -162,6 +170,7 @@ impl Cuts {
                 committed: 0,
                 behind: None,
                 waits: false,
+                parts_a_change: false,
             }),
         }
     }
@@ -249,6 +258,12 @@ impl Cuts {
     /// the case has them wait, or the way has all of them.
     pub(crate) fn wait(&self, wait: bool) {
         self.made().waits = wait || self.ahead.pieces_wait();
+    }
+
+    /// Whether a cut from here on, until this is called again, parts an execution of indirect commands
+    /// from a later change of them on the GPU.
+    pub(crate) fn parts_a_change(&self, parts: bool) {
+        self.made().parts_a_change = parts;
     }
 
     /// Ahead of the case's own commit: commits the pieces that waited for it. Those of the cuts from
