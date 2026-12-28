@@ -40,10 +40,10 @@ pub const LEDGER_FLOOR: (u64, u64) = (7, 10);
 pub const PIPELINE_CREATION_CEILING: Duration = Duration::from_secs(5);
 
 /// A `vkCreate*Pipelines` call of `what` that took `created` (a [`CreationClock`]'s reading, or a
-/// time the runtime reports for its own makings, `Execution::pipeline_creation`, which is their
-/// wall time), held to `bound`: a case's own (`AuthoredCase::creation_bound`, above the ceiling),
-/// or [`PIPELINE_CREATION_CEILING`] where it declares none. Past it is an error, a failing result
-/// like a translation over 20 s, never an observation.
+/// time the runtime reports for its own makings, held to such a clock:
+/// [`CreationClock::within`]), held to `bound`: a case's own (`AuthoredCase::creation_bound`,
+/// above the ceiling), or [`PIPELINE_CREATION_CEILING`] where it declares none. Past it is an
+/// error, a failing result like a translation over 20 s, never an observation.
 pub fn creation_within(what: &str, created: Duration, bound: Duration) -> Result<(), String> {
     if created > bound {
         let of = match bound == PIPELINE_CREATION_CEILING {
@@ -113,6 +113,15 @@ impl CreationClock {
             (Some(before), Some(after)) => wall.saturating_sub(after.saturating_sub(before)),
             _ => wall,
         }
+    }
+
+    /// `reported`, the wall time the runtime counted for the creations it made for this thread
+    /// since [`CreationClock::start`] (`Metrics::pipeline_creation_nanos`), or this clock's
+    /// reading where that is shorter. The runtime's count holds the thread's waits for a CPU; the
+    /// reading holds none of them and all the rest of the calls that made the pipelines. So what
+    /// this gives is never less than the creations' time on a CPU and blocked.
+    pub fn within(&self, reported: Duration) -> Duration {
+        reported.min(self.read())
     }
 }
 
@@ -433,7 +442,8 @@ mod tests {
     /// leaves out the time it waits for a CPU: a thread that sleeps reads its sleep; a thread that
     /// shares one CPU with a spinning thread (both pinned to it) while it spins for 100 ms of its
     /// own CPU time reads no less than that CPU time and well under its wall time, which holds the
-    /// other thread's turns. Linux counts the wait (`/proc/thread-self/schedstat`).
+    /// other thread's turns; and it holds a wall time reported for that span to the same
+    /// ([`CreationClock::within`]). Linux counts the wait (`/proc/thread-self/schedstat`).
     ///
     /// The spinner's turns also fall at every point of [`READINGS`] clocks of 50 us of the
     /// thread's CPU time each, some between an end's instant and its count of the wait; none reads
@@ -491,7 +501,7 @@ mod tests {
             }
             thread_cpu() - cpu_before
         };
-        let (spent, wall, read, under) = std::thread::scope(|scope| {
+        let (spent, wall, read, held, under) = std::thread::scope(|scope| {
             scope.spawn(|| {
                 pin(cpu);
                 while !stop.load(Ordering::Relaxed) {
@@ -505,6 +515,8 @@ mod tests {
             let spent = spin(Duration::from_millis(100));
             let read = clock.read();
             let wall = started.elapsed();
+            // What a runtime that made pipelines all that time reports, and one that made none.
+            let held = [wall, Duration::ZERO].map(|reported| clock.within(reported));
             let under: Vec<(Duration, Duration)> = (0..READINGS)
                 .filter_map(|_| {
                     let clock = CreationClock::start();
@@ -514,7 +526,7 @@ mod tests {
                 })
                 .collect();
             stop.store(true, Ordering::Relaxed);
-            (spent, wall, read, under)
+            (spent, wall, read, held, under)
         });
         // SAFETY: `before` is the thread's own earlier set, of its own size.
         let restored =
@@ -523,6 +535,10 @@ mod tests {
         assert!(
             read + Duration::from_millis(1) >= spent && read * 4 <= wall * 3,
             "the clock read {read:?} of {wall:?} for {spent:?} of the thread's CPU"
+        );
+        assert!(
+            held[0] >= read && held[0] * 4 <= wall * 3 && held[1].is_zero(),
+            "of {wall:?} reported it holds {held:?}, where the clock read {read:?}"
         );
         assert!(
             under.is_empty(),

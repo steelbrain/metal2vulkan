@@ -46,6 +46,7 @@
 
 use super::runtime_restriction::{self, Layered};
 use super::{runtime_bounds, runtime_textures};
+use crate::budgets::CreationClock;
 use crate::candidate::device_facts::{ActiveTool, RECORDED_LAYERS};
 use crate::candidate::engine::argument_buffers::{self, FieldKey};
 use crate::candidate::engine::guards::{self, GuardReach, MIN_GUARD};
@@ -576,6 +577,7 @@ fn run(
         .map(|(&index, &length)| (index, length))
         .collect();
     let before = device.counters().metrics().pipeline_creation_nanos;
+    let clock = CreationClock::start();
     let state = made_within(|numbered| {
         device.new_compute_pipeline_state(&descriptor, |samplers| numbered(samplers))
     })?;
@@ -592,7 +594,7 @@ fn run(
         .saturating_sub(before);
     crate::budgets::creation_within(
         "the case's pipelines",
-        Duration::from_nanos(created),
+        clock.within(Duration::from_nanos(created)),
         case.creation_bound,
     )
     .map_err(ExecutorError::Failed)?;
