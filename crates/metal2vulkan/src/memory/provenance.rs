@@ -61,10 +61,12 @@ use crate::memory::handles::HANDLE_BYTES;
 use crate::memory::union_find::UnionFind;
 
 mod cells;
+mod folds;
 mod objects;
 
 pub use cells::CellFacts;
 use cells::{Cells, Slot, SlotGroups};
+use folds::{Sum, Term};
 use objects::is_object;
 
 // ---- Roots and root sets ----
@@ -317,6 +319,9 @@ pub struct PtrFact {
     /// its index is known to carry ([`low_zeros`]). It is never widened: it only falls, and has
     /// five values.
     pub align: u8,
+    /// The offsets as a sum, where the analysis folds cells ([`cells`], **Folded cells**);
+    /// [`Sum::NONE`] in every other analysis.
+    sum: Sum,
 }
 
 impl PtrFact {
@@ -325,6 +330,7 @@ impl PtrFact {
         range: OffsetRange::Empty,
         shape: Shape::Empty,
         align: ALIGN_LOG_CAP,
+        sum: Sum::NONE,
     };
 
     fn at(roots: RootSetId, offset: i64) -> PtrFact {
@@ -336,6 +342,7 @@ impl PtrFact {
             },
             shape: Shape::Exact(offset),
             align: twos(i128::from(offset)),
+            sum: Sum::exact(offset),
         }
     }
 
@@ -345,6 +352,7 @@ impl PtrFact {
             range: OffsetRange::Top,
             shape: Shape::Top,
             align: 0,
+            sum: Sum::ANY,
         }
     }
 
@@ -355,6 +363,7 @@ impl PtrFact {
             range: self.range.join(o.range),
             shape: self.shape.join(o.shape),
             align: self.align.min(o.align),
+            sum: self.sum.join(o.sum),
         })
     }
 }
@@ -1678,12 +1687,80 @@ impl<'a> Cx<'a> {
     /// The current fact of pointer operand `v` (bottom for one not yet computed).
     fn get(&mut self, v: Value, m: &mut Meter) -> Result<PtrFact, Error> {
         match v {
-            Value::Const(c) => self.const_fact(c, m),
+            Value::Const(c) => {
+                let f = self.const_fact(c, m)?;
+                Ok(self.summed(f))
+            }
             _ => Ok(self
                 .ptr_index(v)
                 .and_then(|i| self.facts.get(i).copied())
                 .unwrap_or(PtrFact::BOTTOM)),
         }
+    }
+
+    /// Fact `f` as this analysis holds it: with its offsets' sum only where cells fold. Null's
+    /// offset is no place in any object.
+    fn summed(&self, f: PtrFact) -> PtrFact {
+        let sum = match self.cells.fine && self.sets.get(f.roots) != [Root::Null] {
+            true => f.sum,
+            false => Sum::NONE,
+        };
+        PtrFact { sum, ..f }
+    }
+
+    /// The offsets of `getelementptr src_ty, base, idx..`, instruction `id`, over a base at `base`.
+    /// A run-time index that lies in its array in every run, or that lowering holds to it
+    /// ([`Provenance::held_geps`]), adds at most that array's length less one of its step; any
+    /// other any number.
+    fn gep_sum(
+        &self,
+        (id, inside): (InstId, bool),
+        base: Sum,
+        src_ty: TypeId,
+        idx: &[Value],
+    ) -> Sum {
+        let known = indices_of(&self.indices, id);
+        let direct = self.array_geps.binary_search_by_key(&id, |(g, _)| *g);
+        let held = known.named && direct.is_ok();
+        let mut sum = base;
+        let mut met = 0u32;
+        for step in self.e.module.gep_steps(self.layouts, src_ty, idx) {
+            let (index, konst, elem, over) = match step {
+                None => return Sum::ANY,
+                Some(Step::Field(offset)) => {
+                    sum = sum.moved(i64::try_from(offset).ok());
+                    continue;
+                }
+                Some(Step::Elements {
+                    index,
+                    konst,
+                    elem,
+                    over,
+                }) => (index, konst, elem, over),
+            };
+            let Some(scale) = self.layouts.alloc_size(elem) else {
+                return Sum::ANY;
+            };
+            if let Some(k) = konst {
+                let by = i64::try_from(scale).ok().and_then(|s| k.checked_mul(s));
+                sum = sum.moved(by);
+                continue;
+            }
+            let most = match over {
+                Over::Array(len) => len.checked_sub(1),
+                _ => None,
+            };
+            let bounded = known.inside || (known.lined && met > 0) || held;
+            met += 1;
+            sum = match most.filter(|_| bounded) {
+                Some(most) => sum.added(scale, Some(most)),
+                None => {
+                    let term = Term::of(self.e, index, scale, inside);
+                    sum.moved(term.konst).added(term.step, None)
+                }
+            };
+        }
+        sum
     }
 
     /// The fact of a pointer constant, computed once. The constant graph is acyclic with
@@ -1789,7 +1866,8 @@ impl<'a> Cx<'a> {
         if base == PtrFact::BOTTOM {
             return Ok(PtrFact::BOTTOM);
         }
-        let range = match (base.range, delta, strides.is_empty()) {
+        let fixed = strides.is_empty();
+        let range = match (base.range, delta, fixed) {
             (OffsetRange::Empty, _, _) => OffsetRange::Empty,
             (OffsetRange::Span { lo, hi }, Some(d), true) => {
                 match (lo.checked_add(d), hi.checked_add(d)) {
@@ -1822,11 +1900,17 @@ impl<'a> Cx<'a> {
             (Shape::Top, _, _) => Shape::Top,
         };
         let align = base.align.min(gep_twos(self.e, self.layouts, src_ty, idx));
+        // A run-time index's part is the transfer's to say ([`Cx::gep_sum`]).
+        let sum = match fixed {
+            true => base.sum.moved(delta),
+            false => Sum::ANY,
+        };
         Ok(PtrFact {
             roots: base.roots,
             range,
             shape,
             align,
+            sum,
         })
     }
 
@@ -1980,11 +2064,15 @@ impl<'a> Cx<'a> {
                 src_ty,
                 base,
                 indices,
-                ..
+                inbounds,
             } => {
                 let b = self.get(*base, m)?;
                 let f = self.gep(b, *src_ty, indices)?;
-                self.array_bound(id, b, f, *src_ty, indices)?
+                let mut f = self.array_bound(id, b, f, *src_ty, indices)?;
+                if self.cells.fine && f != PtrFact::BOTTOM {
+                    f.sum = self.gep_sum((id, *inbounds), b.sum, *src_ty, indices);
+                }
+                f
             }
             InstKind::Phi { incoming, .. } => {
                 let mut f = PtrFact::BOTTOM;
@@ -2177,6 +2265,7 @@ impl<'a> Cx<'a> {
     }
 
     fn join(&mut self, a: PtrFact, b: PtrFact, m: &mut Meter) -> Result<PtrFact, Error> {
+        let (a, b) = (self.summed(a), self.summed(b));
         a.join(b, &mut self.sets, m)
     }
 }
@@ -2787,7 +2876,8 @@ fn round(
     }
 
     // The fixpoint, in rounds: every alloca forwards until the verification of a round's facts
-    // opens it or makes it a pool; a second failed verification opens every alloca.
+    // opens it or makes it a pool; a second failed verification opens every alloca (a fourth, where
+    // cells fold).
     let flow = Flow {
         start: &start,
         users: &users,
@@ -2803,10 +2893,16 @@ fn round(
         let verdict = cells::verify(&mut cx, body, m)?;
         if verdict.holds() {
             m.release(verdict.bytes());
+            // A pointer that only a forwarding cell can hold and none does: once more, with the
+            // cells whose elements repeat folded (`cells`, **Folded cells**).
+            if cells::loses(&mut cx, m)? && cells::fold(&mut cx, body, m)? {
+                failures = 0;
+                continue;
+            }
             break;
         }
         failures += 1;
-        if failures >= 2 {
+        if failures >= cx.cells.rounds() {
             cx.cells.facts.all_open = true;
         } else {
             for &a in &verdict.open {
@@ -2815,6 +2911,9 @@ fn round(
                 if cx.cells.facts.pooled.remove(&a) {
                     m.release(map_entry_bytes::<InstId, ()>());
                 }
+            }
+            for a in &verdict.unfolded {
+                cx.cells.unfold(*a, m);
             }
             for &a in &verdict.pooled {
                 m.charge(map_entry_bytes::<InstId, ()>())?;
@@ -2978,8 +3077,9 @@ fn fixpoint(
         let v = Value::Arg(crate::air::ir::ArgIdx::new(i as u32));
         if let Some(p) = cx.ptr_index(v) {
             let s = cx.sets.single(Root::Param(i as u32), m).map_err(bare)?;
+            let of = cx.summed(PtrFact::at(s, 0));
             if let Some(f) = cx.facts.get_mut(p) {
-                *f = PtrFact::at(s, 0);
+                *f = of;
             }
         }
     }
@@ -3031,7 +3131,8 @@ fn fixpoint(
                 .insts
                 .get(id)
                 .ok_or_else(|| bare(invariant("an instruction out of range")))?;
-            let mut new = cx.transfer(id, inst, m).map_err(|err| (err, Some(id)))?;
+            let new = cx.transfer(id, inst, m).map_err(|err| (err, Some(id)))?;
+            let mut new = cx.summed(new);
             let old = cx.facts.get(i).copied().unwrap_or(PtrFact::BOTTOM);
             // Monotone: never lose what an earlier visit found.
             new = cx.join(old, new, m).map_err(bare)?;
@@ -3040,7 +3141,8 @@ fn fixpoint(
             }
             // Only the offsets widen, so only their changes count: the alignment falls at most
             // `ALIGN_LOG_CAP` times on its own.
-            let moved = new.range != old.range || new.shape != old.shape;
+            let further = new.sum != old.sum && old.sum != Sum::NONE;
+            let moved = new.range != old.range || new.shape != old.shape || further;
             let changes = cx
                 .changes
                 .get(i)
@@ -3054,6 +3156,7 @@ fn fixpoint(
                 if new.shape != Shape::Empty {
                     new.shape = Shape::Top;
                 }
+                new.sum = new.sum.widened();
             }
             if let Some(c) = cx.changes.get_mut(i) {
                 *c = changes;
@@ -3384,11 +3487,10 @@ impl Walk<'_, '_> {
         }
         m.charge(map_entry_bytes::<InstId, ()>())?;
         self.cx.cells.facts.accesses.insert(id);
-        let slot = Slot::of(f.range);
         let cells = cells::allocas(roots);
         grow(&mut self.slots, cells.len(), m)?;
         for a in cells {
-            self.slots.push((a, slot, v, id));
+            self.slots.push((a, self.cx.cells.place(a, f), v, id));
         }
         Ok(true)
     }
@@ -3487,10 +3589,10 @@ impl Walk<'_, '_> {
                 let Some(&(dst, src, len)) = self.cx.cells.copies.get(i) else {
                     break;
                 };
-                let Some(ends) = self.cx.copy_endpoints(dst, src, m)? else {
+                let Ok(len) = i64::try_from(len) else {
                     continue;
                 };
-                let Ok(len) = i64::try_from(len) else {
+                let Some(ends) = self.cx.copy_endpoints(dst, src, len, m)? else {
                     continue;
                 };
                 let mut moved: Vec<(InstId, Slot, Value, InstId)> = Vec::new();
@@ -3498,18 +3600,27 @@ impl Walk<'_, '_> {
                 let collected = (|| {
                     for &(a, slot, v, access) in &self.slots {
                         m.tick(1)?;
-                        if !ends.src.contains(&a) {
+                        let Some(from) = ends.src.iter().find(|s| s.cell == a) else {
                             continue;
-                        }
-                        let to = match slot {
-                            Slot::Any => Slot::Any,
-                            Slot::At(o) => match ends.image(o, len) {
-                                Some(t) => Slot::At(t),
-                                None => continue,
-                            },
                         };
-                        for &b in &ends.dst {
-                            push_working(&mut moved, (b, to, v, access), &mut moved_bytes, m)?;
+                        for b in &ends.dst {
+                            let mut to = |t: Slot, m: &mut Meter| {
+                                push_working(
+                                    &mut moved,
+                                    (b.cell, t, v, access),
+                                    &mut moved_bytes,
+                                    m,
+                                )
+                            };
+                            match slot {
+                                Slot::Any => to(Slot::Any, m)?,
+                                Slot::At(o) => {
+                                    for x in from.held(o, len) {
+                                        m.tick(1)?;
+                                        to(b.slot(x), m)?;
+                                    }
+                                }
+                            }
                         }
                     }
                     Ok::<(), Error>(())

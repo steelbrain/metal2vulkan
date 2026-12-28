@@ -15,6 +15,7 @@ use crate::air::ir::{Body, CastOp, InstId, InstKind, Value};
 use crate::air::Entry;
 use crate::budget::Meter;
 use crate::error::{invariant, Error};
+use crate::memory::alloca::gcd;
 use crate::memory::provenance::gep_displacement;
 
 use super::{heap_handle, map_entry_bytes, push_working, MemoryPlan, OffsetRange, Repr, Root};
@@ -58,14 +59,6 @@ impl Closeness {
 /// The work units of a walk of `n` steps.
 pub(super) fn units(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
-}
-
-/// The greatest common divisor, 0 of two zeros.
-fn gcd(mut a: u64, mut b: u64) -> u64 {
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    a
 }
 
 impl Place {

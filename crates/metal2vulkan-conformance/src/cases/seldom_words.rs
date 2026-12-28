@@ -7,6 +7,9 @@
 //! - `writes-behind-a-discard`: a fragment function that discards every other pixel and then writes a
 //!   buffer, a texture and an atomic counter.
 //! - `high-halves-of-wide-products`: `mulhi` of 64-bit integers of each sign, one and two at a time.
+//! - `pointers-in-arrays-of-structs`: kernels that put pointers into threadgroup memory, and
+//!   pointers to objects of the thread, beside numbers into the elements of arrays in thread
+//!   memory, at places the run knows, move the elements whole and read through what they hold.
 //!
 //! # Why this family is safe
 //!
@@ -29,6 +32,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("words-behind-volatile-pointers", volatile),
         Scene::new("writes-behind-a-discard", discarded),
         Scene::new("high-halves-of-wide-products", products),
+        // Row: none, core Metal
+        Scene::new("pointers-in-arrays-of-structs", in_arrays),
     ]
 }
 
@@ -227,4 +232,34 @@ fn products(b: &mut Bench<'_>) {
         b.shows("signed, unsigned, vectors", read, Element::U64, 4);
         Ok(())
     });
+}
+
+fn in_arrays(b: &mut Bench<'_>) {
+    /// The words of threadgroup memory each thread has.
+    const OWN: u32 = 32;
+    for name in [
+        "oa_kinds",
+        "oa_places",
+        "oa_stack",
+        "oa_packs",
+        "oa_wide",
+        "oa_moved",
+        "oa_rows",
+    ] {
+        b.row(name, |b| {
+            let given: Vec<u32> = (0..32u32)
+                .map(|i| (i + 1).wrapping_mul(0x9e37_79b1).rotate_left(i))
+                .collect();
+            let (out, given) = (b.zeroed(4 * THREADS as usize)?, b.words(&given)?);
+            let kernel = b.kernel("shader_programs/object_arrays", name)?;
+            let memory = ComputeStep::ThreadgroupMemory {
+                length: 4 * OWN * THREADS,
+                index: 0,
+            };
+            dispatched(b, kernel, &[out, given], vec![memory])?;
+            let words = b.read(out, 4 * THREADS as usize)?;
+            b.shows("words", words, Element::U32, THREADS);
+            Ok(())
+        });
+    }
 }

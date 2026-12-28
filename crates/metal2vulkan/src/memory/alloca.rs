@@ -788,6 +788,14 @@ pub fn declare_parts(
     Ok(ids)
 }
 
+/// The greatest common divisor, 0 of two zeros.
+pub(crate) fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
 /// The most dynamic indices an offset shape keeps: one per nested array level a typed access
 /// indexes dynamically.
 pub const MAX_DYNAMIC: usize = 4;

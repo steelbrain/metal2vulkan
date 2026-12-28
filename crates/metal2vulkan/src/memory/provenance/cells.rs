@@ -60,6 +60,20 @@
 //! unknown offset, or null ([`Cx::spilled`]): no other object's address was ever data, so Metal
 //! defines no pointer to one. In a function that spills none it stays `Dynamic`.
 //!
+//! **Folded cells**. An array of structures indexed at run time, whose elements hold a number beside
+//! a pointer, or pointers to different objects, has undisciplined slots: the offset of an access is
+//! unknown, so its data meets its pointers. Where that leaves a thread or threadgroup pointer in an
+//! open cell, which no lowering stores ([`loses`]), the analysis runs once more, with each cell
+//! that holds arrays of pointers or of structures that hold them read as one element of each, all
+//! its elements lain over one another ([`fold`], [`super::folds`]). A slot is then a place in that
+//! element, and a data access covers the places of its bytes, on from the element's start past its
+//! end. Accesses that meet in memory meet as places, so the discipline above over places keeps
+//! pointers from data as it does over offsets, and no layout is taken on trust: an access of another
+//! type, a copy of part of an element, a step that is no whole number of elements, or bytes at an
+//! offset not known at all make the cell undisciplined. It then folds no more, and is read as in
+//! the first analysis. A folded cell's load reads the pointers stored at its slot in any element.
+//! An analysis that folds runs at most five rounds.
+//!
 //! **Slot copies**. A `memcpy` or `memmove` of a translation-time constant length between two
 //! pointers into forwarding cells at constant offsets moves each source pointer slot that lies
 //! wholly inside the copied bytes to the destination slot at the same distance from the copy's
@@ -104,6 +118,7 @@
 //! zero bytes as it would into any private memory.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use crate::air::intrinsics::LlvmIntrinsic;
 use crate::air::ir::{
@@ -113,6 +128,7 @@ use crate::budget::{tree_bytes, Meter};
 use crate::error::Error;
 use crate::memory::union_find::UnionFind;
 
+use super::folds::Folds;
 use super::{grow, map_entry_bytes, push_working, Cx, Extent, OffsetRange, PtrFact, Root};
 
 /// Where a pointer access into a cell lands.
@@ -133,22 +149,62 @@ impl Slot {
 /// The endpoints of a copy between forwarding cells ([`Cx::copy_endpoints`]).
 #[derive(Clone)]
 pub(crate) struct CopyEnds {
-    /// The source cells and the source pointer's offset in them.
-    pub(crate) src: Vec<InstId>,
-    pub(crate) s: i64,
-    /// The destination cells and the destination pointer's offset in them.
-    pub(crate) dst: Vec<InstId>,
-    pub(crate) d: i64,
+    /// Where the copied bytes start in each source cell.
+    pub(crate) src: Vec<End>,
+    /// Where they start in each destination cell.
+    pub(crate) dst: Vec<End>,
 }
 
-impl CopyEnds {
-    /// Where a pointer slot at source offset `o` lands in a destination cell when `len` bytes
-    /// are copied: `None` unless the slot's eight bytes lie wholly inside the copied bytes.
-    pub(crate) fn image(&self, o: i64, len: i64) -> Option<i64> {
-        let end = self.s.checked_add(len)?;
-        (o >= self.s && o.checked_add(POINTER_BYTES)? <= end)
-            .then(|| o.checked_sub(self.s)?.checked_add(self.d))
-            .flatten()
+/// Where a copy's bytes start in one cell.
+#[derive(Clone)]
+pub(crate) struct End {
+    pub(crate) cell: InstId,
+    /// The offset; in a folded cell, that of the same bytes in the first element where the copy's
+    /// element is not known.
+    pub(crate) at: i64,
+    /// The cell's arrays, where it folds.
+    pub(crate) folds: Option<Rc<Folds>>,
+}
+
+impl End {
+    /// The slot `x` bytes past the copy's start.
+    pub(crate) fn slot(&self, x: i64) -> Slot {
+        let at = self.at.saturating_add(x);
+        Slot::At(self.folds.as_ref().map_or(at, |f| f.byte(at)))
+    }
+
+    /// How far past the start of the `len` copied bytes the pointers of slot `o` lie that are
+    /// wholly inside them, in order: at most one in a cell that does not fold, one an element in a
+    /// folded one.
+    pub(crate) fn held(&self, o: i64, len: i64) -> impl Iterator<Item = i64> + '_ {
+        let past = o.saturating_sub(self.at);
+        let apart = self.folds.as_ref().map_or(0, |f| f.apart(o));
+        let first = match apart {
+            0 => past,
+            _ => past.rem_euclid(apart),
+        };
+        let more = move |x: &i64| x.checked_add(apart).filter(|_| apart > 0);
+        std::iter::successors(Some(first), more)
+            .take_while(move |x| x.checked_add(POINTER_BYTES).is_some_and(|end| end <= len))
+            .filter(move |x| *x >= 0 && self.slot(*x) == Slot::At(o))
+    }
+
+    /// Whether the place `x` bytes past the copy's start lies inside a pointer of slot `o`.
+    fn cuts(&self, o: i64, x: i64) -> bool {
+        (1..POINTER_BYTES).any(|back| self.slot(x.saturating_sub(back)) == Slot::At(o))
+    }
+}
+
+/// The bytes `[lo, hi)` as a cell holds them: their places in one that folds
+/// ([`Folds::bytes`]).
+fn places(folds: Option<&Rc<Folds>>, lo: i64, hi: i64) -> Vec<(i64, i64)> {
+    match folds {
+        Some(f) if lo < hi => {
+            let mut out = Vec::new();
+            f.bytes(lo, hi, &mut out);
+            out
+        }
+        _ => vec![(lo, hi)],
     }
 }
 
@@ -334,6 +390,10 @@ pub(crate) struct Cells {
     pub(crate) settled: bool,
     /// Ledger bytes of `contents`, `readers`, and `zeros`.
     bytes: usize,
+    /// Whether this analysis folds cells (module doc, **Folded cells**).
+    pub(crate) fine: bool,
+    /// The arrays of each cell that folds.
+    folds: BTreeMap<InstId, Rc<Folds>>,
 }
 
 impl Cells {
@@ -348,6 +408,75 @@ impl Cells {
         self.settled = false;
     }
 
+    /// The failed verifications after which every alloca opens.
+    pub(crate) fn rounds(&self) -> u32 {
+        if self.fine {
+            4
+        } else {
+            2
+        }
+    }
+
+    /// The arrays of cell `a`, where it folds.
+    fn folds(&self, a: InstId) -> Option<&Rc<Folds>> {
+        self.folds.get(&a)
+    }
+
+    /// Cell `a` folds no more.
+    pub(crate) fn unfold(&mut self, a: InstId, m: &mut Meter) {
+        if let Some(f) = self.folds.remove(&a) {
+            m.release(map_entry_bytes::<InstId, Rc<Folds>>().saturating_add(f.retained_bytes()));
+        }
+    }
+
+    /// The slot of cell `a` that a pointer with fact `f` addresses: its offset, or in a folded
+    /// cell the place of its eight bytes.
+    pub(crate) fn place(&self, a: InstId, f: PtrFact) -> Slot {
+        let Some(folds) = self.folds(a) else {
+            return Slot::of(f.range);
+        };
+        let Some((at, 0)) = folds.place(f.sum, POINTER_BYTES) else {
+            return Slot::Any;
+        };
+        // One that lies over an element's end has no one place.
+        match places(Some(folds), at, at.saturating_add(POINTER_BYTES))[..] {
+            [(lo, _)] => Slot::At(lo),
+            _ => Slot::Any,
+        }
+    }
+
+    /// Where a copy of `len` bytes through a pointer with fact `f` starts in cell `a`, when that is
+    /// one place.
+    fn end(&self, a: InstId, f: PtrFact, len: i64) -> Option<End> {
+        let folds = self.folds(a);
+        let at = match folds {
+            Some(folds) => match folds.place(f.sum, len)? {
+                (at, 0) => at,
+                _ => return None,
+            },
+            None => f.range.exact()?,
+        };
+        Some(End {
+            cell: a,
+            at,
+            folds: folds.cloned(),
+        })
+    }
+
+    /// The bytes of cell `a` that an access of `len` bytes (`None`: not known) through a pointer with
+    /// fact `f` may touch.
+    fn extent(&self, a: InstId, f: PtrFact, len: Option<u64>) -> Extent {
+        let Some(folds) = self.folds(a) else {
+            return Extent::of(f.range, len.map(super::Reach::at));
+        };
+        let known = || {
+            let len = i64::try_from(len?).ok()?;
+            let (at, past) = folds.place(f.sum, len)?;
+            Some((at, at.checked_add(past)?.checked_add(len)?))
+        };
+        known().map_or(Extent::Unknown, |(lo, hi)| Extent::Span { lo, hi })
+    }
+
     /// Whether some load or `inttoptr` may read a pointer data carries.
     fn reads_leaks(&self) -> bool {
         !self.facts.pooled.is_empty() || !(self.spills.is_empty() || self.made.is_empty())
@@ -355,11 +484,14 @@ impl Cells {
 
     /// Add the zero bytes `[lo, hi)` to cell `a`; whether they are new.
     fn add_zeros(&mut self, a: InstId, lo: i64, hi: i64, m: &mut Meter) -> Result<bool, Error> {
-        if lo >= hi || self.zeros.contains(&(a, lo, hi)) {
-            return Ok(false);
+        let mut grew = false;
+        for (lo, hi) in places(self.folds(a), lo, hi) {
+            if lo < hi && !self.zeros.contains(&(a, lo, hi)) {
+                self.charge(ZERO_BYTES, m)?;
+                grew |= self.zeros.insert((a, lo, hi));
+            }
         }
-        self.charge(ZERO_BYTES, m)?;
-        Ok(self.zeros.insert((a, lo, hi)))
+        Ok(grew)
     }
 
     /// Whether a pointer load at `slot` of cell `a` may read its zero bytes: some meet the slot's
@@ -404,10 +536,10 @@ impl Cx<'_> {
             return Ok(None);
         }
         let cells = allocas(roots);
-        let slot = Slot::of(f.range);
         let mut out = PtrFact::BOTTOM;
         let mut zeroed = false;
         for a in cells {
+            let slot = self.cells.place(a, f);
             if self.cells.readers.insert((a, me)) {
                 self.cells.charge(READER_BYTES, m)?;
             }
@@ -477,13 +609,12 @@ impl Cx<'_> {
                 continue;
             }
             let cells = allocas(roots);
-            let slot = Slot::of(pf.range);
             for a in cells {
                 // A pool keeps its pointers whatever their slots.
                 let slot = if self.cells.facts.pooled.contains(&a) {
                     Slot::Any
                 } else {
-                    slot
+                    self.cells.place(a, pf)
                 };
                 if self.hold(a, slot, vf, m)? {
                     grew.push(a);
@@ -496,10 +627,7 @@ impl Cx<'_> {
                 break;
             };
             let pf = self.get(ptr, m)?;
-            let Some((cells, lo, hi)) = self.zero_bytes(pf, len) else {
-                continue;
-            };
-            for a in cells {
+            for (a, lo, hi) in self.zero_bytes(pf, len).unwrap_or_default() {
                 if self.cells.add_zeros(a, lo, hi, m)? {
                     grew.push(a);
                 }
@@ -536,46 +664,46 @@ impl Cx<'_> {
         }))
     }
 
-    /// The cells a zero fill of `len` bytes through a pointer with fact `pf` writes, and its bytes
-    /// in them, when the pointer addresses only forwarding cells at a translation-time constant
-    /// offset; `None` otherwise (the fill is then a data access of its bytes, [`verify`]).
-    fn zero_bytes(&self, pf: PtrFact, len: u64) -> Option<(Vec<InstId>, i64, i64)> {
-        let Slot::At(lo) = Slot::of(pf.range) else {
-            return None;
-        };
-        let hi = lo.checked_add(i64::try_from(len).ok()?)?;
+    /// The cells a zero fill of `len` bytes through a pointer with fact `pf` writes, each with its
+    /// bytes there, when the pointer addresses only forwarding cells at one place in each; `None`
+    /// otherwise (the fill is then a data access of its bytes, [`verify`]).
+    fn zero_bytes(&self, pf: PtrFact, len: u64) -> Option<Vec<(InstId, i64, i64)>> {
+        let len = i64::try_from(len).ok()?;
         let roots = self.sets.get(pf.roots);
-        (pf != PtrFact::BOTTOM && self.cells.facts.forwards(roots))
-            .then(|| (allocas(roots), lo, hi))
+        if pf == PtrFact::BOTTOM || !self.cells.facts.forwards(roots) {
+            return None;
+        }
+        let bytes = |a: InstId| {
+            let end = self.cells.end(a, pf, len)?;
+            Some((a, end.at, end.at.checked_add(len)?))
+        };
+        allocas(roots).into_iter().map(bytes).collect()
     }
 
-    /// The cells and exact offsets of a slot copy's endpoints: `(source cells, source offset,
-    /// destination cells, destination offset)` when both pointers address only forwarding cells
-    /// at translation-time constant offsets; `None` otherwise (the copy is then a data access of
-    /// its bytes, [`verify`]).
+    /// The cells of a slot copy's endpoints and where its bytes start in each, when both pointers
+    /// address only forwarding cells, at one place in each; `None` otherwise (the copy is then a
+    /// data access of its bytes, [`verify`]).
     pub(super) fn copy_endpoints(
         &mut self,
         dst: Value,
         src: Value,
+        len: i64,
         m: &mut Meter,
     ) -> Result<Option<CopyEnds>, Error> {
         let (df, sf) = (self.get(dst, m)?, self.get(src, m)?);
         if df == PtrFact::BOTTOM || sf == PtrFact::BOTTOM {
             return Ok(None);
         }
-        let (Slot::At(d), Slot::At(s)) = (Slot::of(df.range), Slot::of(sf.range)) else {
-            return Ok(None);
-        };
         let (droots, sroots) = (self.sets.get(df.roots), self.sets.get(sf.roots));
         if !self.cells.facts.forwards(droots) || !self.cells.facts.forwards(sroots) {
             return Ok(None);
         }
-        Ok(Some(CopyEnds {
-            src: allocas(sroots),
-            s,
-            dst: allocas(droots),
-            d,
-        }))
+        let ends = |roots: &[Root], f: PtrFact| {
+            let cells = allocas(roots).into_iter();
+            cells.map(|a| self.cells.end(a, f, len)).collect()
+        };
+        let (dst, src): (Option<Vec<End>>, _) = (ends(droots, df), ends(sroots, sf));
+        Ok(dst.zip(src).map(|(dst, src)| CopyEnds { src, dst }))
     }
 
     /// Carry the pointers a slot copy moves: the contents of each source slot that lies wholly
@@ -592,40 +720,40 @@ impl Cx<'_> {
                 let Some(&(dst, src, len)) = self.cells.copies.get(i) else {
                     break;
                 };
-                let Some(ends) = self.copy_endpoints(dst, src, m)? else {
-                    continue;
-                };
                 let Ok(len) = i64::try_from(len) else {
                     continue;
                 };
-                let mut moved: Vec<(Slot, PtrFact)> = Vec::new();
-                let mut zeros: Vec<(i64, i64)> = Vec::new();
-                let mut moved_bytes = 0usize;
-                let result = self.move_contents(&ends, len, &mut moved, &mut moved_bytes, m);
-                let result = result
-                    .and_then(|()| self.move_zeros(&ends, len, &mut zeros, &mut moved_bytes, m));
-                let result = result.and_then(|()| {
-                    for &b in &ends.dst {
+                let Some(ends) = self.copy_endpoints(dst, src, len, m)? else {
+                    continue;
+                };
+                for b in &ends.dst {
+                    let mut moved: Vec<(Slot, PtrFact)> = Vec::new();
+                    let mut zeros: Vec<(i64, i64)> = Vec::new();
+                    let mut bytes = 0usize;
+                    let mut add = || {
+                        self.move_contents(&ends.src, b, len, &mut moved, &mut bytes, m)?;
+                        self.move_zeros(&ends.src, len, &mut zeros, &mut bytes, m)?;
+                        let mut grown = false;
                         for &(slot, x) in &moved {
-                            if self.hold(b, slot, x, m)? {
-                                grow(grew, 1, m)?;
-                                grew.push(b);
-                                changed = true;
-                            }
+                            grown |= self.hold(b.cell, slot, x, m)?;
                         }
                         for &(lo, hi) in &zeros {
                             m.tick(1)?;
-                            if self.cells.add_zeros(b, lo, hi, m)? {
-                                grow(grew, 1, m)?;
-                                grew.push(b);
-                                changed = true;
+                            let (lo, hi) = (b.at.checked_add(lo), b.at.checked_add(hi));
+                            if let (Some(lo), Some(hi)) = (lo, hi) {
+                                grown |= self.cells.add_zeros(b.cell, lo, hi, m)?;
                             }
                         }
-                    }
-                    Ok(())
-                });
-                m.release(moved_bytes);
-                result?;
+                        if grown {
+                            grow(grew, 1, m)?;
+                            grew.push(b.cell);
+                        }
+                        Ok::<bool, Error>(grown)
+                    };
+                    let grown = add();
+                    m.release(bytes);
+                    changed |= grown?;
+                }
             }
             if !changed {
                 return Ok(());
@@ -638,6 +766,7 @@ impl Cx<'_> {
         if f == PtrFact::BOTTOM {
             return Ok(());
         }
+        let f = self.summed(f);
         self.cells.leaked = Some(match self.cells.leaked {
             Some(l) => self.join(l, f, m)?,
             None => f,
@@ -711,54 +840,57 @@ impl Cx<'_> {
             .copied()
     }
 
-    /// The contents a slot copy moves, each at its destination slot, into `moved` (a working
-    /// vector whose charges `bytes` counts).
+    /// The contents a slot copy of `len` bytes from `src` moves, each at its slot of `to`, into
+    /// `moved` (a working vector whose charges `bytes` counts).
     fn move_contents(
         &self,
-        ends: &CopyEnds,
+        src: &[End],
+        to: &End,
         len: i64,
         moved: &mut Vec<(Slot, PtrFact)>,
         bytes: &mut usize,
         m: &mut Meter,
     ) -> Result<(), Error> {
-        for &a in &ends.src {
-            let all = (a, Slot::At(i64::MIN))..=(a, Slot::Any);
+        for from in src {
+            let all = (from.cell, Slot::At(i64::MIN))..=(from.cell, Slot::Any);
             for (&(_, slot), x) in self.cells.contents.range(all) {
                 m.tick(1)?;
-                let to = match slot {
-                    Slot::Any => Slot::Any,
-                    Slot::At(o) => match ends.image(o, len) {
-                        Some(t) => Slot::At(t),
-                        None => continue,
-                    },
+                let Slot::At(o) = slot else {
+                    push_working(moved, (Slot::Any, *x), bytes, m)?;
+                    continue;
                 };
-                push_working(moved, (to, *x), bytes, m)?;
+                for past in from.held(o, len) {
+                    m.tick(1)?;
+                    push_working(moved, (to.slot(past), *x), bytes, m)?;
+                }
             }
         }
         Ok(())
     }
 
-    /// The zero bytes a slot copy moves, each at its destination offsets, into `zeros` (a working
-    /// vector whose charges `bytes` counts): each source zero range clipped to the copied bytes.
+    /// The zero bytes a slot copy of `len` bytes from `src` moves, each past the copy's start, into
+    /// `zeros` (a working vector whose charges `bytes` counts): each source zero range clipped to
+    /// the copied bytes. A folded cell's may be of any element, so every byte counts as zero.
     fn move_zeros(
         &self,
-        ends: &CopyEnds,
+        src: &[End],
         len: i64,
         zeros: &mut Vec<(i64, i64)>,
         bytes: &mut usize,
         m: &mut Meter,
     ) -> Result<(), Error> {
-        let (Some(end), Some(shift)) = (ends.s.checked_add(len), ends.d.checked_sub(ends.s)) else {
-            return Ok(());
-        };
-        for &a in &ends.src {
-            let all = (a, i64::MIN, i64::MIN)..=(a, i64::MAX, i64::MAX);
+        for from in src {
+            let all = (from.cell, i64::MIN, i64::MIN)..=(from.cell, i64::MAX, i64::MAX);
             for &(_, lo, hi) in self.cells.zeros.range(all) {
                 m.tick(1)?;
-                let (lo, hi) = (lo.max(ends.s), hi.min(end));
-                if let (true, Some(lo), Some(hi)) =
-                    (lo < hi, lo.checked_add(shift), hi.checked_add(shift))
-                {
+                let (lo, hi) = match from.folds {
+                    Some(_) => (0, len),
+                    None => (
+                        lo.saturating_sub(from.at).max(0),
+                        hi.saturating_sub(from.at).min(len),
+                    ),
+                };
+                if lo < hi {
                     push_working(zeros, (lo, hi), bytes, m)?;
                 }
             }
@@ -790,6 +922,8 @@ impl Cx<'_> {
 /// What the verification learns about one alloca.
 #[derive(Default)]
 struct Use {
+    /// The cell's arrays, where it folds: its slots and its bytes are places.
+    folds: Option<Rc<Folds>>,
     /// Exact pointer slots, with the pointer type accessed there.
     slots: BTreeMap<i64, TypeId>,
     /// The pointer type of a pointer access at an unknown offset.
@@ -810,6 +944,7 @@ struct Use {
 
 /// What is learnt about alloca `a`, charged when it is its first.
 fn use_of<'u>(
+    cx: &Cx<'_>,
     uses: &'u mut BTreeMap<InstId, Use>,
     a: InstId,
     m: &mut Meter,
@@ -817,7 +952,62 @@ fn use_of<'u>(
     if !uses.contains_key(&a) {
         m.charge(map_entry_bytes::<InstId, Use>())?;
     }
-    Ok(uses.entry(a).or_default())
+    Ok(uses.entry(a).or_insert_with(|| Use {
+        folds: cx.cells.folds(a).cloned(),
+        ..Use::default()
+    }))
+}
+
+/// Whether some thread or threadgroup pointer is stored into an alloca that does not forward it:
+/// memory holds no such pointer, so its store is refused (`lower::access`).
+pub(super) fn loses(cx: &mut Cx<'_>, m: &mut Meter) -> Result<bool, Error> {
+    // The first stores are those of pointers' bits, which are data where no cell forwards them.
+    for i in cx.cells.bit_stores.len()..cx.cells.stores.len() {
+        m.tick(1)?;
+        let Some(&(val, ptr)) = cx.cells.stores.get(i) else {
+            break;
+        };
+        let arena = [AddrSpace::Thread, AddrSpace::Threadgroup];
+        if !(cx.space_of_value(val)).is_some_and(|s| arena.contains(&s)) {
+            continue;
+        }
+        let f = cx.get(ptr, m)?;
+        let roots = cx.sets.get(f.roots);
+        let cell = roots.iter().any(|r| matches!(r, Root::Alloca(_)));
+        if cell && !cx.cells.facts.forwards(roots) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Start the analysis over with the cells folded whose elements repeat (module doc, **Folded
+/// cells**); `false`, and nothing changed, where none does or it has been done.
+pub(super) fn fold(cx: &mut Cx<'_>, body: &Body, m: &mut Meter) -> Result<bool, Error> {
+    if cx.cells.fine {
+        return Ok(false);
+    }
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let InstKind::Alloca { ty, count, .. } = &inst.kind else {
+            continue;
+        };
+        if let Some(folds) = Folds::of(cx, *ty, cx.const_index(*count), m)? {
+            m.charge(map_entry_bytes::<InstId, Rc<Folds>>())?;
+            m.charge(folds.retained_bytes())?;
+            cx.cells.folds.insert(id, Rc::new(folds));
+        }
+    }
+    if cx.cells.folds.is_empty() {
+        return Ok(false);
+    }
+    cx.cells.fine = true;
+    let facts = &mut cx.cells.facts;
+    m.release((facts.open.len() + facts.pooled.len()) * map_entry_bytes::<InstId, ()>());
+    facts.open.clear();
+    facts.pooled.clear();
+    facts.all_open = false;
+    Ok(true)
 }
 
 /// List in [`Cells`] the pointer accesses forwarding reads: the stores, loads, copies and zero
@@ -974,7 +1164,7 @@ fn bit_copy_ends(cx: &mut Cx<'_>, body: &Body, m: &mut Meter) -> Result<BitCopie
         };
         m.charge(map_entry_bytes::<InstId, InstId>())?;
         stores.insert(store, load);
-        let end = cx.copy_endpoints(dst, src, m)?;
+        let end = cx.copy_endpoints(dst, src, POINTER_BYTES, m)?;
         if !ends.contains_key(&load) {
             m.charge(map_entry_bytes::<InstId, Vec<CopyEnds>>())?;
             charged += map_entry_bytes::<InstId, Vec<CopyEnds>>();
@@ -1227,7 +1417,7 @@ impl Round {
                     }
                     if let Some(copy) = slot_copy(cx, call, m)? {
                         for c in copy.0.src.iter().chain(&copy.0.dst) {
-                            use_of(uses, *c, m)?;
+                            use_of(cx, uses, c.cell, m)?;
                         }
                         push_working(&mut self.copies, copy, &mut self.grown, m)?;
                         continue;
@@ -1247,7 +1437,7 @@ impl Round {
             if let Some(ends) = copy_ends.get(&id) {
                 for e in ends {
                     for c in e.src.iter().chain(&e.dst) {
-                        use_of(uses, *c, m)?;
+                        use_of(cx, uses, c.cell, m)?;
                     }
                     push_working(
                         &mut self.copies,
@@ -1369,6 +1559,12 @@ impl Round {
             if !pooled && disciplined(u, m)? {
                 continue;
             }
+            // Folded, its accesses meet: the next round reads it as a cell that does not fold.
+            if u.folds.is_some() {
+                grow(&mut out.unfolded, 1, m)?;
+                out.unfolded.push(*a);
+                continue;
+            }
             // A cell reached only through its accesses whose slots are not disciplined forwards
             // as a pool when every pointer it holds is an arena pointer of the thread space; a
             // pool that this round's facts show reached otherwise, or holding another pointer,
@@ -1393,17 +1589,19 @@ pub(super) struct Verdict {
     pub(super) open: Vec<InstId>,
     /// The allocas that forward as pools from the next round.
     pub(super) pooled: Vec<InstId>,
+    /// The cells that fold no more from the next round.
+    pub(super) unfolded: Vec<InstId>,
 }
 
 impl Verdict {
-    /// The round's facts stand: nothing opens and no pool is new.
+    /// The round's facts stand: nothing opens, no pool is new and every fold holds.
     pub(super) fn holds(&self) -> bool {
-        self.open.is_empty() && self.pooled.is_empty()
+        self.open.is_empty() && self.pooled.is_empty() && self.unfolded.is_empty()
     }
 
-    /// The ledger bytes the two lists hold.
+    /// The ledger bytes the lists hold.
     pub(super) fn bytes(&self) -> usize {
-        (self.open.capacity() + self.pooled.capacity())
+        (self.open.capacity() + self.pooled.capacity() + self.unfolded.capacity())
             .saturating_mul(std::mem::size_of::<InstId>())
     }
 }
@@ -1687,7 +1885,7 @@ fn slot_copy(
     let Ok(len) = i64::try_from(len) else {
         return Ok(None);
     };
-    Ok(cx.copy_endpoints(dst, src, m)?.map(|ends| (ends, len)))
+    Ok((cx.copy_endpoints(dst, src, len, m)?).map(|ends| (ends, len)))
 }
 
 /// Settle the slot copies. A copy moves each source pointer slot that lies wholly inside its bytes
@@ -1715,18 +1913,26 @@ fn settle_copies(
             m.tick(1)?;
             let mut moved: Vec<(i64, TypeId)> = Vec::new();
             let mut moved_bytes = 0usize;
-            for a in &ends.src {
-                let Some(u) = uses.get(a) else { continue };
-                for (&o, &ty) in &u.slots {
-                    m.tick(1)?;
-                    if let Some(t) = ends.image(o, *len) {
-                        push_working(&mut moved, (t, ty), &mut moved_bytes, m)?;
-                    }
-                }
-            }
             let placed = (|| {
-                for b in &ends.dst {
-                    let Some(u) = uses.get_mut(b) else { continue };
+                for to in &ends.dst {
+                    moved.clear();
+                    for from in &ends.src {
+                        let Some(u) = uses.get(&from.cell) else {
+                            continue;
+                        };
+                        for (&o, &ty) in &u.slots {
+                            m.tick(1)?;
+                            for past in from.held(o, *len) {
+                                m.tick(1)?;
+                                if let Slot::At(t) = to.slot(past) {
+                                    push_working(&mut moved, (t, ty), &mut moved_bytes, m)?;
+                                }
+                            }
+                        }
+                    }
+                    let Some(u) = uses.get_mut(&to.cell) else {
+                        continue;
+                    };
                     for &(t, ty) in &moved {
                         m.tick(1)?;
                         match u.slots.get(&t) {
@@ -1784,7 +1990,7 @@ impl Kept {
             push_working(&mut self.data, data, &mut self.charged, m)?;
         }
         for (ends, _) in copies {
-            for c in ends.src.iter().chain(&ends.dst) {
+            for End { cell: c, .. } in ends.src.iter().chain(&ends.dst) {
                 m.tick(1)?;
                 if self.cells.contains_key(c) {
                     continue;
@@ -1808,7 +2014,7 @@ impl Kept {
                         break;
                     }
                     m.tick(1)?;
-                    broken = self.cells.get(c) == Some(&false);
+                    broken = self.cells.get(&c.cell) == Some(&false);
                 }
                 if !broken {
                     continue;
@@ -1819,22 +2025,22 @@ impl Kept {
                         changed = true;
                     }
                 }
-                for (cells, at) in [(&ends.src, ends.s), (&ends.dst, ends.d)] {
+                for End { cell, at, .. } in ends.src.iter().chain(&ends.dst) {
                     let hi = at.saturating_add(*len);
-                    for c in cells {
-                        m.tick(1)?;
-                        let Some(u) = uses.get_mut(c) else { continue };
-                        if !note_range(u, (at, hi), m)? {
-                            continue;
-                        }
-                        // One more data access leaves a disciplined cell disciplined when it
-                        // keeps clear of every pointer slot, and of a wild access, which no data
-                        // may meet ([`disciplined`]).
-                        if let Some(k) = self.cells.get_mut(c) {
-                            if *k && (u.wild.is_some() || !clear_of_slots(u, at, hi)) {
-                                *k = false;
-                                changed = true;
-                            }
+                    m.tick(1)?;
+                    let Some(u) = uses.get_mut(cell) else {
+                        continue;
+                    };
+                    if !note_range(u, (*at, hi), m)? {
+                        continue;
+                    }
+                    // One more data access leaves a disciplined cell disciplined when it keeps
+                    // clear of every pointer slot, and of a wild access, which no data may meet
+                    // ([`disciplined`]).
+                    if let Some(k) = self.cells.get_mut(cell) {
+                        if *k && (u.wild.is_some() || !clear_of_slots(u, *at, hi)) {
+                            *k = false;
+                            changed = true;
                         }
                     }
                 }
@@ -1856,42 +2062,42 @@ fn copy_disciplined(
 ) -> Result<bool, Error> {
     for c in ends.src.iter().chain(&ends.dst) {
         m.tick(1)?;
-        if uses.get(c).is_none_or(|u| u.wild.is_some()) {
+        let Some(u) = uses.get(&c.cell).filter(|u| u.wild.is_none()) else {
             return Ok(false);
-        }
-    }
-    // No slot straddles either end of the copied bytes.
-    let sides = [(&ends.src, ends.s), (&ends.dst, ends.d)];
-    for (cells, at) in sides {
-        let hi = at.saturating_add(len);
-        for c in cells {
-            let Some(u) = uses.get(c) else {
+        };
+        // No slot straddles either end of the copied bytes.
+        for &o in u.slots.keys() {
+            m.tick(1)?;
+            if c.cuts(o, 0) || c.cuts(o, len) {
                 return Ok(false);
-            };
-            for &o in u.slots.keys() {
-                m.tick(1)?;
-                let end = o.saturating_add(POINTER_BYTES);
-                if !(end <= at || o >= hi || (o >= at && end <= hi)) {
-                    return Ok(false);
-                }
             }
         }
     }
     // Every destination slot inside the copied bytes is a slot of every source cell.
-    let hi = ends.d.saturating_add(len);
-    for b in &ends.dst {
-        let Some(u) = uses.get(b) else {
+    for to in &ends.dst {
+        let Some(u) = uses.get(&to.cell) else {
             return Ok(false);
         };
-        for (&q, &ty) in u.slots.range(ends.d..hi) {
+        // A cell that does not fold has the slots between the copy's ends alone to read.
+        let inside = match to.folds {
+            Some(_) => u.slots.range(..),
+            None => u.slots.range(to.at..to.at.saturating_add(len)),
+        };
+        for (&q, &ty) in inside {
             m.tick(1)?;
-            let Some(pre) = q.checked_sub(ends.d).and_then(|x| x.checked_add(ends.s)) else {
-                return Ok(false);
-            };
-            for a in &ends.src {
+            for from in &ends.src {
                 m.tick(1)?;
-                if uses.get(a).and_then(|a| a.slots.get(&pre)) != Some(&ty) {
+                let Some(held) = uses.get(&from.cell) else {
                     return Ok(false);
+                };
+                for past in to.held(q, len) {
+                    m.tick(1)?;
+                    let Slot::At(pre) = from.slot(past) else {
+                        return Ok(false);
+                    };
+                    if held.slots.get(&pre) != Some(&ty) {
+                        return Ok(false);
+                    }
                 }
             }
         }
@@ -1977,24 +2183,29 @@ fn fills_cover_slots(u: &Use, m: &mut Meter) -> Result<bool, Error> {
 /// Whether data bytes `[lo, hi)` keep clear of every pointer slot of `u`: the slot nearest below
 /// their end does.
 fn clear_of_slots(u: &Use, lo: i64, hi: i64) -> bool {
-    u.slots
-        .range(..hi)
-        .next_back()
-        .is_none_or(|(&o, _)| o.saturating_add(POINTER_BYTES) <= lo)
+    places(u.folds.as_ref(), lo, hi)
+        .into_iter()
+        .all(|(lo, hi)| {
+            (u.slots.range(..hi).next_back())
+                .is_none_or(|(&o, _)| o.saturating_add(POINTER_BYTES) <= lo)
+        })
 }
 
 /// Add data bytes `[lo, hi)` to `u`'s data accesses, charging a new entry to the ledger; whether
 /// they were new.
-fn note_range(u: &mut Use, range: (i64, i64), m: &mut Meter) -> Result<bool, Error> {
-    if u.data.contains(&range) {
-        return Ok(false);
+fn note_range(u: &mut Use, (lo, hi): (i64, i64), m: &mut Meter) -> Result<bool, Error> {
+    let mut new = false;
+    for range in places(u.folds.as_ref(), lo, hi) {
+        if !u.data.contains(&range) {
+            m.charge(tree_bytes(1, std::mem::size_of::<(i64, i64)>()))?;
+            new |= u.data.insert(range);
+        }
     }
-    m.charge(tree_bytes(1, std::mem::size_of::<(i64, i64)>()))?;
-    Ok(u.data.insert(range))
+    Ok(new)
 }
 
 /// The store size of a pointer (the AIR datalayout's `p:64`).
-const POINTER_BYTES: i64 = 8;
+pub(super) const POINTER_BYTES: i64 = 8;
 
 /// Record an access of type `ty` through `ptr`.
 fn note_access(
@@ -2019,7 +2230,7 @@ fn note_access(
     let lost = pointer && !cx.cells.facts.forwards(&roots);
     for r in roots {
         let Root::Alloca(a) = r else { continue };
-        let u = use_of(uses, a, m)?;
+        let u = use_of(cx, uses, a, m)?;
         if lost {
             u.open = true;
         } else if pointer {
@@ -2027,7 +2238,7 @@ fn note_access(
                 u.open = true;
                 continue;
             }
-            match Slot::of(f.range) {
+            match cx.cells.place(a, f) {
                 Slot::At(o) => {
                     if !u.slots.contains_key(&o) {
                         m.charge(map_entry_bytes::<i64, TypeId>())?;
@@ -2046,8 +2257,7 @@ fn note_access(
         } else if cx.e.module.types().holds_pointer(ty) {
             u.open = true;
         } else {
-            let reach = size.map(super::Reach::at);
-            match Extent::of(f.range, reach) {
+            match cx.cells.extent(a, f, size) {
                 Extent::Empty => {}
                 Extent::Span { lo, hi } => {
                     note_range(u, (lo, hi), m)?;
@@ -2097,14 +2307,16 @@ fn note_zeros(
         return Ok(false);
     };
     let f = cx.get(ptr, m)?;
-    let Some((cells, lo, hi)) = cx.zero_bytes(f, len) else {
+    let Some(filled) = cx.zero_bytes(f, len) else {
         return Ok(false);
     };
-    for a in cells {
-        let u = use_of(uses, a, m)?;
-        if !u.zero.contains(&(lo, hi)) {
-            m.charge(tree_bytes(1, std::mem::size_of::<(i64, i64)>()))?;
-            u.zero.insert((lo, hi));
+    for (a, lo, hi) in filled {
+        let u = use_of(cx, uses, a, m)?;
+        for range in places(u.folds.as_ref(), lo, hi) {
+            if !u.zero.contains(&range) {
+                m.charge(tree_bytes(1, std::mem::size_of::<(i64, i64)>()))?;
+                u.zero.insert(range);
+            }
         }
     }
     Ok(true)
@@ -2151,8 +2363,8 @@ fn note_data(
     }
     for r in roots {
         let Root::Alloca(a) = r else { continue };
-        let u = use_of(uses, a, m)?;
-        match Extent::of(f.range, len.map(super::Reach::at)) {
+        let u = use_of(cx, uses, a, m)?;
+        match cx.cells.extent(a, f, len) {
             Extent::Empty => {}
             Extent::Span { lo, hi } => {
                 note_range(u, (lo, hi), m)?;
@@ -2176,7 +2388,7 @@ fn open_roots(
     let f = cx.get(v, m)?;
     for r in cx.sets.get(f.roots).to_vec() {
         if let Root::Alloca(a) = r {
-            use_of(uses, a, m)?.open = true;
+            use_of(cx, uses, a, m)?.open = true;
         }
     }
     Ok(())
@@ -2203,11 +2415,14 @@ mod tests {
             cell.data.insert((8 + 4 * i, 12 + 4 * i));
         }
         let mut uses = BTreeMap::from([(x, cell), (y, Use::default())]);
+        let end = |cell| End {
+            cell,
+            at: 0,
+            folds: None,
+        };
         let copy = CopyEnds {
-            src: vec![x],
-            s: 0,
-            dst: vec![y],
-            d: 0,
+            src: vec![end(x)],
+            dst: vec![end(y)],
         };
         let copies = vec![(copy, 8); copies];
         let mut m = meter();
@@ -2259,11 +2474,14 @@ mod tests {
             ..Use::default()
         };
         let mut uses = BTreeMap::from([(x, cell), (y, wild)]);
+        let end = |cell, at| End {
+            cell,
+            at,
+            folds: None,
+        };
         let copy = CopyEnds {
-            src: vec![x],
-            s: 16,
-            dst: vec![y],
-            d: 0,
+            src: vec![end(x, 16)],
+            dst: vec![end(y, 0)],
         };
         let copies = vec![(copy, 8); 32];
         let mut m = meter();
