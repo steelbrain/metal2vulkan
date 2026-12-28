@@ -2630,8 +2630,9 @@ category, and says what makes an operation carry the note and what may differ. E
   simdgroup operation that answers over every lane of the branch's block when Metal's backend
   speculates the arms (a quad shuffle, broadcast or vote, a simdgroup shuffle, `simd_is_first`),
   where no measurement says whether Metal speculates them: an arm of an instruction, size or shape
-  no probe covers. The branch keeps the AIR's lanes, so that operation may answer over the lanes
-  that take the arm where Metal's answers over the block's. A branch Metal was measured to
+  no probe covers, or a loop of a literal trip count that a `break` leaves, which Metal writes out
+  and speculates in part. The branch keeps the AIR's lanes, so that operation may answer over the
+  lanes that take the arm where Metal's answers over the block's. A branch Metal was measured to
   speculate is speculated, and one it was measured to keep is kept, with no note.
 - `metal2vulkan-degrade-device-sample-level` (precision). `PrecisionNote::DeviceSampleLevel`: A
   raw extended-range texture's (a padded 10-bit plane's) fragment sample at an

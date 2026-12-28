@@ -144,6 +144,8 @@ impl Decoded {
         });
         Ok(FnAttrs {
             convergent: self.convergent,
+            noinline: self.enums.contains(EnumAttrs::NO_INLINE),
+            optnone: self.enums.contains(EnumAttrs::OPT_NONE),
             memory,
             strings: boxed(&self.strings, m)?,
         })

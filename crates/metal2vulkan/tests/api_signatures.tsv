@@ -8,8 +8,10 @@
 assoc-const	metal2vulkan-air::bitcode::EnumAttrs::MAX_KIND	pub const MAX_KIND: u32
 assoc-const	metal2vulkan-air::bitcode::EnumAttrs::MUST_PROGRESS	pub const MUST_PROGRESS: u32
 assoc-const	metal2vulkan-air::bitcode::EnumAttrs::NO_FREE	pub const NO_FREE: u32
+assoc-const	metal2vulkan-air::bitcode::EnumAttrs::NO_INLINE	pub const NO_INLINE: u32
 assoc-const	metal2vulkan-air::bitcode::EnumAttrs::NO_SYNC	pub const NO_SYNC: u32
 assoc-const	metal2vulkan-air::bitcode::EnumAttrs::NO_UNWIND	pub const NO_UNWIND: u32
+assoc-const	metal2vulkan-air::bitcode::EnumAttrs::OPT_NONE	pub const OPT_NONE: u32
 assoc-const	metal2vulkan-air::bitcode::EnumAttrs::SPECULATABLE	pub const SPECULATABLE: u32
 assoc-const	metal2vulkan-air::bitcode::EnumAttrs::WILL_RETURN	pub const WILL_RETURN: u32
 assoc-const	metal2vulkan-air::intrinsics::GlobalVar::ALL	pub const ALL: [(GlobalVar, &'static str, bool); 18]
@@ -175,8 +177,10 @@ assoc-const	metal2vulkan::vk::ComponentMapping::IDENTITY	pub const IDENTITY: Com
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::MAX_KIND	127
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::MUST_PROGRESS	70
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::NO_FREE	62
+assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::NO_INLINE	14
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::NO_SYNC	63
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::NO_UNWIND	18
+assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::OPT_NONE	37
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::SPECULATABLE	53
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::WILL_RETURN	61
 assoc-const-value	metal2vulkan-air::intrinsics::GlobalVar::ALL	[(GlobalVar::ThreadPositionInGrid, "get_global_id", true), (GlobalVar::ThreadPositionInThreadgroup, "get_local_id", true), (GlobalVar::ThreadgroupPositionInGrid, "get_group_id", true), (GlobalVar::ThreadsPerThreadgroup, "get_local_size", true), (GlobalVar::ThreadsPerGrid, "get_global_size", true), (GlobalVar::ThreadgroupsPerGrid, "get_num_groups", true), (GlobalVar::DispatchThreadsPerThreadgroup, "get_dispatch_threads_per_threadgroup", true), (GlobalVar::ThreadIndexInThreadgroup, "get_local_linear_id", false), (GlobalVar::ThreadIndexInSimdgroup, "get_thread_index_in_simdgroup", false), (GlobalVar::SimdgroupIndexInThreadgroup, "get_simdgroup_index_in_threadgroup", false), (GlobalVar::SimdgroupsPerThreadgroup, "get_simdgroups_per_threadgroup", false), (GlobalVar::DispatchSimdgroupsPerThreadgroup, "get_dispatch_simdgroups_per_threadgroup", false), (GlobalVar::DispatchQuadgroupsPerThreadgroup, "get_dispatch_quadgroups_per_threadgroup", false), (GlobalVar::ThreadIndexInQuadgroup, "get_thread_index_in_quadgroup", false), (GlobalVar::QuadgroupIndexInThreadgroup, "get_quadgroup_index_in_threadgroup", false), (GlobalVar::QuadgroupsPerThreadgroup, "get_quadgroups_per_threadgroup", false), (GlobalVar::StageInGridOrigin, "get_stage_in_grid_origin", true), (GlobalVar::StageInGridSize, "get_stage_in_grid_size", true)]
@@ -1253,6 +1257,8 @@ field	metal2vulkan-air::ir::DataLayout.stack_align_bits	pub stack_align_bits: Op
 field	metal2vulkan-air::ir::DataLayout.vectors	pub vectors: BTreeMap<u32, AlignSpec>
 field	metal2vulkan-air::ir::FnAttrs.convergent	pub convergent: bool
 field	metal2vulkan-air::ir::FnAttrs.memory	pub memory: Option<MemoryEffects>
+field	metal2vulkan-air::ir::FnAttrs.noinline	pub noinline: bool
+field	metal2vulkan-air::ir::FnAttrs.optnone	pub optnone: bool
 field	metal2vulkan-air::ir::FnAttrs.strings	pub strings: Box<[(Sym, Sym)]>
 field	metal2vulkan-air::ir::Function.align	pub align: Option<Align>
 field	metal2vulkan-air::ir::Function.attrs	pub attrs: FnAttrs

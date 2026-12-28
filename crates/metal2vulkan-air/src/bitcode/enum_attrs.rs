@@ -15,13 +15,18 @@ use crate::ir::{FuncId, InstId};
 
 /// The enum attributes of one position that the IR does not interpret, as a set of LLVM attribute
 /// kind codes (`AttributeKindCodes`): every enum-form kind except the ones decoded into named
-/// fields (`convergent`, the memory spellings, `noalias`, `nocapture`, `byval`, `sret`).
+/// fields alone (`convergent`, the memory spellings, `noalias`, `nocapture`, `byval`, `sret`).
+/// `noinline` and `optnone` are in both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct EnumAttrs([u64; 2]);
 
 impl EnumAttrs {
     /// The largest kind code a set holds (LLVM's table ends at 109).
     pub const MAX_KIND: u32 = 127;
+    /// `noinline`.
+    pub const NO_INLINE: u32 = 14;
+    /// `optnone`.
+    pub const OPT_NONE: u32 = 37;
     /// `nounwind`.
     pub const NO_UNWIND: u32 = 18;
     /// `speculatable`.

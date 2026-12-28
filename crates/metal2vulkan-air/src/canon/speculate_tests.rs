@@ -1,7 +1,7 @@
 //! The branches Metal's backend speculates, over bodies built with the typed test builder: the
 //! shapes measured on the M3 Max (macOS 27.0.1), and what `expand` makes of them.
 
-use super::speculate::{decisions, expand, Decision};
+use super::speculate::{decisions, expand, Decision, Of};
 use super::tests::air_call;
 use crate::budget::tests::meter;
 use crate::budget::{Budget, Meter};
@@ -9,8 +9,8 @@ use crate::error::{Error, Limit};
 use crate::graph::{Cfg, DomTree};
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::{
-    AddrSpace, BinOp, BlockId, Body, Const, ConstTable, FastMath, InstId, InstKind, IntPredicate,
-    Param, Type, TypeId, TypeTable, Value,
+    AddrSpace, Arena, BinOp, BlockId, Body, Const, ConstTable, FastMath, FuncId, Function, InstId,
+    InstKind, IntPredicate, Param, Type, TypeId, TypeTable, Value,
 };
 
 /// The types a body uses.
@@ -39,13 +39,22 @@ impl Built {
         params
     }
 
+    fn of<'a>(&'a self, params: &'a [Param], funcs: &'a Arena<FuncId, Function>) -> Of<'a> {
+        Of {
+            param_tys: &self.param_tys,
+            params,
+            attrs: None,
+            funcs,
+        }
+    }
+
     fn decisions(&self) -> Vec<Decision> {
         let mut m = meter();
-        let params = self.params();
+        let (params, funcs) = (self.params(), Arena::default());
         decisions(
             &self.body,
             (&self.types, &self.consts),
-            (&self.param_tys, &params),
+            self.of(&params, &funcs),
             &mut m,
         )
         .unwrap()
@@ -64,13 +73,14 @@ impl Built {
     }
 
     fn expanded_under(self, m: &mut Meter) -> Result<(Body, bool), Error> {
-        let params = self.params();
-        expand(
-            self.body,
-            (&self.types, &self.consts),
-            (&self.param_tys, &params),
-            m,
-        )
+        let (params, funcs) = (self.params(), Arena::default());
+        let of = Of {
+            param_tys: &self.param_tys,
+            params: &params,
+            attrs: None,
+            funcs: &funcs,
+        };
+        expand(self.body, (&self.types, &self.consts), of, m)
     }
 }
 
@@ -732,4 +742,118 @@ fn only_an_unmeasured_branch_of_a_group_operation_is_reported() {
         assert_eq!(b.decisions(), [decision], "{what}");
         assert!(!b.expanded_noting().1, "{what}: reported");
     }
+}
+
+/// An arm beside an empty one, as unoptimized code writes `c ? f(x) : 7777`: one instruction more
+/// than an arm alone, and unknown up to the 29 that are not.
+#[test]
+fn an_arm_beside_an_empty_one_takes_one_instruction_more() {
+    let of = |n: usize| {
+        diamond(
+            move |f, t| {
+                let x = chain(f, t, n - 3);
+                first(f, t, x)
+            },
+            |f, t| f.module().const_int(t.i32t, 7777),
+        )
+    };
+    assert_eq!(of(26).decisions(), [Decision::Speculated]);
+    assert_eq!(of(27).decisions(), [Decision::Unknown]);
+    assert_eq!(of(28).decisions(), [Decision::Unknown]);
+    assert_eq!(of(29).decisions(), [Decision::Kept]);
+}
+
+/// `r = 1; if (a) { r = arm(0); if (b) r = arm(1); } out[t] = r;`, both branches' other ways going to
+/// the one block that ends them all.
+fn nested(arm: impl Fn(&mut FunctionBuilder<'_>, &Types, usize) -> Value) -> Built {
+    built(|f, t| {
+        let entry = BlockId::new(0);
+        let outer = f.block();
+        let inner = f.block();
+        let join = f.block();
+        let c = skips(f, t);
+        let three = f.module().const_int(t.i32t, 3);
+        let zero = f.module().const_int(t.i32t, 0);
+        let q = f.bin(BinOp::And, f.arg(0), three);
+        let d = f.push(t.i1, InstKind::icmp(IntPredicate::Eq, q, zero));
+        f.cond_br(c, join, outer);
+        f.switch_to(outer);
+        let v = arm(f, t, 0);
+        f.cond_br(d, join, inner);
+        f.switch_to(inner);
+        let w = arm(f, t, 1);
+        f.br(join);
+        f.switch_to(join);
+        let one = f.module().const_int(t.i32t, 1);
+        let r = phi(f, t, &[(one, entry), (v, outer), (w, inner)]);
+        store_out(f, t, r);
+        f.ret(None);
+    })
+}
+
+/// Branches that end in one block all together: Metal speculates the inner one, then the outer one
+/// with it.
+#[test]
+fn branches_that_end_in_one_block_fold_from_the_inside() {
+    let (body, noted) = nested(|f, t, _| first(f, t, f.arg(0))).expanded_noting();
+    assert!(!noted);
+    assert_eq!(conditional_branches(&body), 0);
+    assert_eq!(phis_and_selects(&body), (0, 2));
+    assert_defined_at_uses(&body);
+    // The inner branch alone, where the outer one's arm holds what is never speculated.
+    let kept = nested(|f, t, n| match n {
+        0 => quad_sum(f, t, f.arg(0)),
+        _ => first(f, t, f.arg(0)),
+    });
+    let (body, noted) = kept.expanded_noting();
+    assert!(!noted);
+    assert_eq!(conditional_branches(&body), 1);
+    assert_eq!(phis_and_selects(&body), (1, 1));
+    assert_defined_at_uses(&body);
+}
+
+/// Past the 13 instructions such arms were measured with together, theirs is unknown: the outer branch
+/// stays as it is, and the entry says so.
+#[test]
+fn longer_branches_that_end_in_one_block_are_noted() {
+    let (body, noted) = nested(|f, t, _| {
+        let x = chain(f, t, 5);
+        first(f, t, x)
+    })
+    .expanded_noting();
+    assert!(noted);
+    assert_eq!(phis_and_selects(&body), (1, 1));
+    assert_eq!(conditional_branches(&body), 1);
+    assert_defined_at_uses(&body);
+}
+
+/// Two arms that end where a third way does: no measurement.
+#[test]
+fn two_arms_that_end_where_another_way_does_are_noted() {
+    let b = built(|f, t| {
+        let entry = BlockId::new(0);
+        let outer = f.block();
+        let [a, b] = [f.block(), f.block()];
+        let join = f.block();
+        let c = skips(f, t);
+        let zero = f.module().const_int(t.i32t, 0);
+        let d = f.push(t.i1, InstKind::icmp(IntPredicate::Eq, f.arg(0), zero));
+        f.cond_br(c, join, outer);
+        f.switch_to(outer);
+        f.cond_br(d, a, b);
+        f.switch_to(a);
+        let v = first(f, t, f.arg(0));
+        f.br(join);
+        f.switch_to(b);
+        let w = chain(f, t, 0);
+        f.br(join);
+        f.switch_to(join);
+        let r = phi(f, t, &[(zero, entry), (v, a), (w, b)]);
+        store_out(f, t, r);
+        f.ret(None);
+    });
+    let (body, noted) = b.expanded_noting();
+    assert!(noted);
+    assert_eq!(conditional_branches(&body), 2);
+    assert_eq!(phis_and_selects(&body), (1, 0));
 }

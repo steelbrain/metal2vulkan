@@ -48,6 +48,7 @@ mod promoted_fields;
 mod sampler_tables;
 mod shared_calls;
 mod shared_parts;
+mod short_arms;
 mod static_divisions;
 mod static_memory;
 mod static_unknown;

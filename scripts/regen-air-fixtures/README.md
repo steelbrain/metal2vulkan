@@ -47,7 +47,9 @@ asks a defined question (under `nnan` or `ninf` such an operand or result is poi
 optimization unless it has the line `// metal-optimize: off`, which passes `-O0` and
 `-Xclang -disable-O0-optnone` to both compiles: every local of the source is then an `alloca`, each
 read and write of one is a load or a store, and no function is marked `optnone`, so what compiles
-the module may still optimize it. No other value is accepted. It compiles without debug info unless it
+the module may still optimize it. `// metal-optimize: none` passes `-O0` alone, which marks them
+`optnone` as `metal -O0` does, and `// metal-optimize: size` passes `-Os`. No other value is accepted.
+It compiles without debug info unless it
 has the line `// metal-debug-info: full`, which passes `-g` to both compiles: the module then
 describes the source's functions, types and locals, with calls to LLVM's debug markers
 (`llvm.dbg.*`) whose operands are metadata. Debug info records three host paths, and flags that go

@@ -13,6 +13,10 @@ use super::inst::{no_heap, Align};
 pub struct FnAttrs {
     /// `convergent`: a call must not be made control-dependent on more values than it already is.
     pub convergent: bool,
+    /// `noinline`: the function is not inlined into its callers.
+    pub noinline: bool,
+    /// `optnone`: the compiler was told not to optimize the function (`metal -O0`).
+    pub optnone: bool,
     /// `memory(...)`, or the older `readnone`/`readonly`/`writeonly` spelled as memory effects.
     pub memory: Option<MemoryEffects>,
     /// String attributes as `(key, value)`; `value` is empty for key-only attributes.
@@ -25,10 +29,14 @@ impl FnAttrs {
     pub fn heap_bytes(&self) -> usize {
         let FnAttrs {
             convergent,
+            noinline,
+            optnone,
             memory,
             strings,
         } = self;
         no_heap(convergent)
+            .saturating_add(no_heap(noinline))
+            .saturating_add(no_heap(optnone))
             .saturating_add(no_heap(memory))
             .saturating_add(std::mem::size_of_val::<[(Sym, Sym)]>(strings))
     }

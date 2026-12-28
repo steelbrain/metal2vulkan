@@ -673,9 +673,10 @@ pub enum PrecisionNote {
     /// triangulation and the order of blending within a patch may differ.
     TessellationTriangleOrder,
     /// A branch whose arms hold a quad or simdgroup operation that would answer over the branch's
-    /// whole block if Metal's compiler speculated the arms, in a shape no measurement covers. The
-    /// branch keeps the AIR's lanes, so that operation may answer over the lanes that take the arm
-    /// where Metal's answers over the block's.
+    /// whole block if Metal's compiler speculated the arms, in a shape no measurement covers (a loop
+    /// of a literal trip count that a `break` leaves is one). The branch keeps the AIR's lanes, so
+    /// that operation may answer over the lanes that take the arm where Metal's answers over the
+    /// block's.
     UnmeasuredGroupSpeculation,
     /// An extended-range texture's fragment sample at an implicit level or with explicit gradients,
     /// whose texels the shader reads: it takes Vulkan's level of detail and then Metal's level

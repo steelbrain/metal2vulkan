@@ -255,12 +255,15 @@ directive_flags() {
   # An optional `// metal-optimize: off` line compiles without optimization (a fixture whose locals
   # stay in thread memory, each read and written where the source does): `-O0`, whose functions the
   # compiler otherwise marks `optnone`, which no compiler of the module that follows would optimize
-  # either. No other value is accepted.
+  # either. `none` is `-O0` with those marks, as `metal -O0` writes a library, and `size` `-Os`.
+  # No other value is accepted.
   optimize="$(sed -n 's|^// metal-optimize: *\([A-Za-z0-9.-]*\) *$|\1|p' "$source" | head -n 1)"
   case "$optimize" in
     "") ;;
     off) flags+=("-O0" "-Xclang" "-disable-O0-optnone") ;;
-    *) echo "$name.metal: metal-optimize must be off, not $optimize" >&2; exit 1 ;;
+    none) flags+=("-O0") ;;
+    size) flags+=("-Os") ;;
+    *) echo "$name.metal: metal-optimize must be off, none or size, not $optimize" >&2; exit 1 ;;
   esac
   # An optional `// metal-debug-info: full` line compiles with full debug info (`-g`: a fixture of
   # the debug markers and metadata a module that describes its locals carries). Debug info records
