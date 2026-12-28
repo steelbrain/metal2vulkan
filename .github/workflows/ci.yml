@@ -330,6 +330,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
+          if [ -n "${M2V_CONFORMANCE_CASES+set}" ]; then echo "M2V_CONFORMANCE_CASES leaves cases out: this step runs them all"; exit 1; fi
           out=target/cpu-icd
           keep=$(python3 -c 'import sys; sys.path.insert(0, "scripts/matrix"); import results; print(results.KEEP)')
           scripts/lavapipe-image/lavapipe-image nextest "$out/cpu-icd.tar.zst" "$out/device-tests" --no-fail-fast --success-output final --failure-output final 2>&1 | awk "$keep" | tee "$out/kept"

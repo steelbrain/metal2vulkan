@@ -13,7 +13,7 @@
 //! dma-buf into a sparse buffer, or whose host makes none, is skipped by name.
 
 use crate::case::{Answer, Failure};
-use crate::cut_work::{cases_of, differs, PARTS, VENUE};
+use crate::cut_work::{cases_of, differs, named, PARTS, VENUE};
 use crate::known_gaps;
 use crate::replay::replay;
 use crate::rt_side::{RtDevice, RtSide};
@@ -311,7 +311,7 @@ fn replayed_moved(part: usize) {
     }
     println!("part {part}: {all} blocks moved");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_ne!(all, 0, "nothing was moved");
+    assert!(all != 0 || named().is_some(), "nothing was moved");
 }
 
 /// A test of each part of the cases.

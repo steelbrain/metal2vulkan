@@ -8,7 +8,7 @@
 //! ledger of known gaps. The second lowers nothing the first kept: a run that read nothing from the
 //! directory fails.
 
-use crate::cut_work::{cases_of, differs, PARTS, VENUE};
+use crate::cut_work::{cases_of, differs, named, PARTS, VENUE};
 use crate::known_gaps;
 use crate::replay::replay;
 use crate::rt_side::{RtDevice, RtSide};
@@ -42,7 +42,10 @@ fn twice(name: &str, part: usize) {
     if let Some(directory) = std::env::var_os(DIRECTORY) {
         let (read, wrong) = replayed_over(Path::new(&directory), part);
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-        assert_ne!(read, 0, "nothing came from the directory");
+        assert!(
+            read != 0 || named().is_some(),
+            "nothing came from the directory"
+        );
         return;
     }
     let directory = std::env::temp_dir().join(format!("m2v-second-{}-{part}", std::process::id()));

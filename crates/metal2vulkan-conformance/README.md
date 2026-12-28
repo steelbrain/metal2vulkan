@@ -207,6 +207,10 @@ RUSTFLAGS='--cfg m2v_cpu_icd' cargo nextest run -p metal2vulkan-conformance --al
 A test names each case it cut and how often, and each it kept whole and why (`KeptWhole`). One that
 cut nothing, moved nothing, or read nothing from the directory fails.
 
+A new case is replayed so ahead of all: `M2V_CONFORMANCE_CASES=NAME,NAME` has these tests replay those
+cases alone, in every way. A name no case has fails them, and CI's step refuses to run with it set: such
+a run says nothing of the other cases.
+
 CI runs the way ahead of each draw, on lavapipe. The others are run by hand or in a full round, on
 lavapipe and on real cards (`--cfg m2v_gpu`).
 

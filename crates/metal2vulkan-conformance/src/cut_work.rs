@@ -23,7 +23,8 @@
 //! are: what it asks is which of its own command buffers did what.
 //!
 //! The cases are spread over [`PARTS`] tests a way, each with a device of its own. A test names, on
-//! its output, each case it cut with how often, and each it kept whole with why.
+//! its output, each case it cut with how often, and each it kept whole with why. Where [`CASES`]
+//! names cases, these tests, `moved_blocks`' and `second_process`' replay those alone.
 
 use crate::case::{Answer, Case, Failure};
 use crate::device::Venues;
@@ -341,8 +342,24 @@ fn draws(step: &RenderStep) -> bool {
 /// How many tests a way the cases are spread over.
 pub(crate) const PARTS: usize = 8;
 
-/// Every [`PARTS`]th case from the place `part` on, with its place of all, but for each that `ledger`
-/// keeps off `device`, whose driver ends the process in it ([`known_gaps::ending`]).
+/// Names, comma-separated, the cases these tests replay alone: new ones, ahead of a run of them all.
+const CASES: &str = "M2V_CONFORMANCE_CASES";
+
+/// The cases that [`CASES`] names; `None` where all are replayed.
+pub(crate) fn named() -> Option<Vec<String>> {
+    let named = std::env::var(CASES).ok()?;
+    let named = Vec::from_iter(named.split(',').map(str::to_owned));
+    let all = crate::cases::all();
+    for name in &named {
+        let known = all.iter().any(|case| case.name() == name);
+        assert!(known, "{CASES} names no case: {name:?}");
+    }
+    Some(named)
+}
+
+/// Every [`PARTS`]th case from the place `part` on, with its place of all, of those that [`CASES`]
+/// names where it does, but for each that `ledger` keeps off `device`, whose driver ends the process
+/// in it ([`known_gaps::ending`]).
 pub(crate) fn cases_of<'a>(
     part: usize,
     ledger: &'a [KnownGap],
@@ -355,11 +372,21 @@ pub(crate) fn cases_of<'a>(
         }
         row.is_some()
     };
+    let named = named();
+    let asked = move |case: &dyn Case| {
+        named.as_ref().is_none_or(|named| {
+            let asked = named.iter().any(|name| name == case.name());
+            if asked {
+                println!("{CASES} names {}", case.name());
+            }
+            asked
+        })
+    };
     let cases = crate::cases::all().into_iter().enumerate();
     cases
         .skip(part)
         .step_by(PARTS)
-        .filter(move |(_, case)| !kept_off(case.as_ref()))
+        .filter(move |(_, case)| asked(case.as_ref()) && !kept_off(case.as_ref()))
 }
 
 /// What the replay of one case came to.
@@ -489,6 +516,9 @@ fn replayed_cut(ahead: Ahead, part: usize) {
     } = all;
     println!("{cuts} cuts in all, {elsewhere} lists elsewhere");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    if named().is_some() {
+        return;
+    }
     assert_ne!(cuts, 0, "nothing was cut");
     assert_eq!(
         elsewhere > 0,
