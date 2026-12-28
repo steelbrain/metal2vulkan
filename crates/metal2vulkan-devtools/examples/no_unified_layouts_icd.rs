@@ -25,7 +25,12 @@ mod shim {
     use std::ffi::CStr;
 
     /// The device extension the shim's devices do not list.
-    pub(crate) const HIDDEN: [&CStr; 1] = [c"VK_KHR_unified_image_layouts"];
+    const HIDDEN: [&CStr; 1] = [c"VK_KHR_unified_image_layouts"];
+
+    /// Whether the shim's devices do not list the extension `name`.
+    pub(crate) fn hidden(name: &CStr) -> bool {
+        HIDDEN.contains(&name)
+    }
 
     pub(crate) use crate::hide::wrapped;
 }

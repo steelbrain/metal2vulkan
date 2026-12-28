@@ -25,10 +25,15 @@ mod shim {
     use std::ffi::CStr;
 
     /// The device extensions the shim's devices do not list.
-    pub(crate) const HIDDEN: [&CStr; 2] = [
+    const HIDDEN: [&CStr; 2] = [
         ash::ext::attachment_feedback_loop_layout::NAME,
         ash::ext::image_drm_format_modifier::NAME,
     ];
+
+    /// Whether the shim's devices do not list the extension `name`.
+    pub(crate) fn hidden(name: &CStr) -> bool {
+        HIDDEN.contains(&name)
+    }
 
     pub(crate) use crate::hide::wrapped;
 }
