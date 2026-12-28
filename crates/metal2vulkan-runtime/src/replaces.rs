@@ -8,6 +8,7 @@
 //! orders one before another; and nothing the upload records, nor any command buffer committed
 //! after them, comes between a copy's call and its copy.
 
+use crate::blit::{copied, written};
 use crate::counters::{home_moves, Metric};
 use crate::device::Core;
 use ash::vk;
@@ -23,6 +24,8 @@ pub(crate) struct Replace {
     pub(crate) region: vk::BufferImageCopy,
     pub(crate) away: vk::ImageMemoryBarrier2<'static>,
     pub(crate) back: vk::ImageMemoryBarrier2<'static>,
+    /// How many levels the image has.
+    pub(crate) levels: u32,
 }
 
 /// What one copy command names: its regions' buffer, their image and the layout it is in.
@@ -42,6 +45,8 @@ pub(crate) struct Replaces {
     /// The moves of each level and layer they write, once, and `back` the same ones' home.
     away: Vec<vk::ImageMemoryBarrier2<'static>>,
     back: Vec<vk::ImageMemoryBarrier2<'static>>,
+    /// How many levels the image of each of `back` has.
+    levels: Vec<u32>,
 }
 
 impl Replaces {
@@ -60,6 +65,7 @@ impl Replaces {
             region,
             away,
             back,
+            levels,
         } = replace;
         let moved = |kept: &vk::ImageMemoryBarrier2<'_>| {
             let (kept_range, range) = (&kept.subresource_range, &away.subresource_range);
@@ -70,6 +76,7 @@ impl Replaces {
         if !self.away.iter().any(moved) {
             self.away.push(away);
             self.back.push(back);
+            self.levels.push(levels);
         }
         self.names.push(names);
         self.regions.push(region);
@@ -91,14 +98,17 @@ impl Replaces {
             return;
         }
         let device = &core.device;
-        let barrier = |moves: &[vk::ImageMemoryBarrier2<'static>]| {
-            let dependency = vk::DependencyInfo::default().image_memory_barriers(moves);
+        let memory = [copied()];
+        let barrier = |moves: &[vk::ImageMemoryBarrier2<'static>], beside: usize| {
+            let dependency = vk::DependencyInfo::default()
+                .memory_barriers(&memory[..beside])
+                .image_memory_barriers(moves);
             // SAFETY: the caller's contract.
             unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
             core.counters.count(Metric::UploadBarriers);
             core.counters.count_by(Metric::HomeMoves, home_moves(moves));
         };
-        barrier(&self.away);
+        barrier(&self.away, 0);
         let mut at = 0;
         for run in self.names.chunk_by(|a, b| a == b) {
             let (names, regions) = (run[0], &self.regions[at..at + run.len()]);
@@ -115,11 +125,13 @@ impl Replaces {
                 )
             };
         }
-        barrier(&self.back);
+        let (back, enough) = written(&self.back, |at| self.levels[at]);
+        barrier(back.as_slice(), usize::from(!enough));
         self.names.clear();
         self.regions.clear();
         self.away.clear();
         self.back.clear();
+        self.levels.clear();
     }
 }
 

@@ -65,6 +65,8 @@ mod deep_threadgroups;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod depth_copies;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod depth_levels;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod depth_planes;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod depth_stencil_copy;

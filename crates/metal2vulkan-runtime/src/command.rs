@@ -3167,7 +3167,7 @@ impl Building {
             unsafe { buffer.copy_back(&core.device, command, 0, buffer.length()) };
         }
         // SAFETY: the command buffer records outside any render pass; no image moves.
-        unsafe { crate::blit::close(&core, self, command, &[], false) };
+        unsafe { crate::blit::close(&core, self, command, &[], None) };
         command
     }
 

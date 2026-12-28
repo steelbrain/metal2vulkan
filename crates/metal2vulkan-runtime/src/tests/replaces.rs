@@ -50,6 +50,7 @@ fn copy(image: u64, [level, layer]: [u32; 2], at: [i32; 3], size: [u32; 3]) -> R
             ..Default::default()
         },
         away: moved,
+        levels: 1,
         back: moved,
     }
 }

@@ -9415,9 +9415,14 @@ cache is answered compile-required on both.
   resource's too: a draw whose functions write memory, an execution of an indirect command buffer,
   visibility results, a texture placed in a heap, over a buffer, of a surface or of an import, one
   rendered in a stand-in or an image of floats, a resolve into a buffer's bytes, resolves recorded
-  with no rendering, a pass with no attachment, and more than 12 images since the last barrier. The
-  barrier that ends each `VkCommandBuffer` names the images the same way. It is a global one where
-  the buffer wrote Shared memory, signals an event, presents, or leaves nothing to name. The Khronos
+  with no rendering, a pass with no attachment, and more than 12 images since the last barrier. An
+  image barrier of a depth or stencil texture names the level after the last one written too, and a
+  write of the last of its several levels has a global one: on a Radeon 780M (RADV, Mesa 26.3.2) a
+  barrier that named the first level of a `Depth32Float` texture's mip tail alone left every later
+  read what the level held before the write. A copy into a texture ends the same way. A colour's
+  barrier names what was written alone, which that GPU reads right in twelve formats. The barrier
+  that ends each `VkCommandBuffer` names the images the same way. It is a global one where the
+  buffer wrote Shared memory, signals an event, presents, or leaves nothing to name. The Khronos
   validation layer's silence in a recorded play is no proof of these barriers: over a whole play on
   a Radeon 780M (RADV, Mesa 26.3.2), with layer 1.4.363's synchronization checks asked for, a build
   that left out the barrier before every pass drew no message either. The runtime's own tests hold

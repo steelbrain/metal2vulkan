@@ -2045,7 +2045,10 @@ impl InlineBarriers {
         self.spilled = Some(vec);
     }
 
-    fn extend(&mut self, iter: impl IntoIterator<Item = vk::ImageMemoryBarrier2<'static>>) {
+    pub(crate) fn extend(
+        &mut self,
+        iter: impl IntoIterator<Item = vk::ImageMemoryBarrier2<'static>>,
+    ) {
         for item in iter {
             self.push(item);
         }
@@ -2572,17 +2575,22 @@ fn rendered(building: &mut Building, pass: &Pass, wrote: bool) {
 
 /// [`rendered`]'s note of one attachment.
 fn rendered_into(unordered: &mut Unordered, t: &Target) {
-    match t.stand_in.is_some() || t.ycbcr.is_some() || !t.texture.memory_alone() {
-        true => unordered.memory(),
-        false => unordered.image(t.attachment.image, t.range()),
+    let own = t.stand_in.is_none() && t.ycbcr.is_none();
+    match t.texture.levels_alone().filter(|_| own) {
+        Some(levels) => unordered.image(t.attachment.image, t.range(), levels),
+        None => unordered.memory(),
     }
 }
 
 /// [`rendered`]'s note of one resolve.
 fn resolved_into(unordered: &mut Unordered, r: &Resolve) {
-    match r.stand_in.is_some() || r.copy.is_some() || !r.texture.memory_alone() {
-        true => unordered.memory(),
-        false => unordered.image(r.attachment.image, crate::pass::range(&r.attachment)),
+    let own = r.stand_in.is_none() && r.copy.is_none();
+    match r.texture.levels_alone().filter(|_| own) {
+        Some(levels) => {
+            let range = crate::pass::range(&r.attachment);
+            unordered.image(r.attachment.image, range, levels);
+        }
+        None => unordered.memory(),
     }
 }
 

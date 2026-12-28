@@ -13,6 +13,16 @@
 //! kept only where nothing else reaches its bytes (`TextureObject::memory_alone`); every other
 //! write is of memory.
 //!
+//! What was written is kept to the level, and of a depth or stencil image with several levels the
+//! barrier names the level after it too ([`name_next_levels`]). By Vulkan's rules the level written
+//! is enough. But on a Radeon 780M (RADV, Mesa 26.3.2) a barrier of the first level of a
+//! `D32_SFLOAT` image's mip tail alone leaves every later read the bytes from before the write: by
+//! its source the driver takes that level for one its caches agree on, one too many
+//! (`radv_image_get_first_mip_pipe_misaligned`), and looks at the last level a barrier names, so
+//! one more is right. Behind an image's last level, which a small image's tail may begin at, there
+//! is none, and that write is ordered as one of memory. A colour keeps to what was written: levels
+//! of twelve colour formats read right behind such a barrier on that GPU (job 192203).
+//!
 //! The barrier before a rendering has a lighter form where memory was not written: its later side is
 //! the fragment stages alone, so the rendering's vertex work runs beside the fragments of the
 //! passes before it. The images it names then wait: a stage before the fragments, a kernel or a
@@ -131,17 +141,20 @@ impl Early {
     }
 }
 
+/// A range of an image that was written, and how many levels the image has.
+type Written = (vk::Image, vk::ImageSubresourceRange, u32);
+
 /// The writes no barrier made available yet: none, those of renderings to the images it holds, or
 /// any write of memory.
 #[derive(Default)]
 pub(crate) struct Unordered {
     memory: bool,
     /// The first `len` are held.
-    images: [(vk::Image, vk::ImageSubresourceRange); INLINE_BARRIERS],
+    images: [Written; INLINE_BARRIERS],
     len: usize,
     /// The images whose writes the fragment stages of later commands wait for and no other stage
     /// does, the first `waiting_len`.
-    waiting: [(vk::Image, vk::ImageSubresourceRange); INLINE_BARRIERS],
+    waiting: [Written; INLINE_BARRIERS],
     waiting_len: usize,
     /// A stage before the fragments may read what one of those waits for: an earlier rendering's
     /// writes, or a move of an image to a layout a shader reads it in ([`readable`]).
@@ -181,9 +194,9 @@ impl Unordered {
     /// (`crate::render_encoder::checked`).
     #[cfg(m2v_draws_checked)]
     pub(crate) fn standing(&self) -> Standing {
-        let images = |held: &[(vk::Image, vk::ImageSubresourceRange)]| {
+        let images = |held: &[Written]| {
             (held.iter())
-                .map(|&(image, r)| {
+                .map(|&(image, r, _)| {
                     let (levels, layers) = (r.level_count, r.layer_count);
                     let first = [r.aspect_mask.as_raw(), r.base_mip_level, levels];
                     (
@@ -278,7 +291,7 @@ impl Unordered {
     fn wrote(&self, image: vk::Image) -> bool {
         self.images[..self.len]
             .iter()
-            .any(|(held, _)| *held == image)
+            .any(|(held, ..)| *held == image)
     }
 
     /// Whether a rendering into `images`, each an image whose memory nothing else reaches, may run
@@ -304,7 +317,7 @@ impl Unordered {
     /// what earlier commands wrote there is ordered before the fragment stages already.
     pub(crate) fn may_load(&self, image: vk::Image, range: &vk::ImageSubresourceRange) -> bool {
         !self.memory
-            && !(self.images[..self.len].iter()).any(|(i, r)| *i == image && meets(r, range))
+            && !(self.images[..self.len].iter()).any(|(i, r, _)| *i == image && meets(r, range))
     }
 
     /// Whether every earlier command runs before every later one already, every write visible to
@@ -341,16 +354,24 @@ impl Unordered {
         self.len > 0
     }
 
-    /// A rendering wrote `range` of `image`, whose memory nothing else reaches. One more image than
-    /// it holds counts as memory.
-    pub(crate) fn image(&mut self, image: vk::Image, range: vk::ImageSubresourceRange) {
+    /// A rendering wrote `range` of `image`, which has `levels` levels and whose memory nothing
+    /// else reaches. One more image than it holds counts as memory.
+    pub(crate) fn image(
+        &mut self,
+        image: vk::Image,
+        range: vk::ImageSubresourceRange,
+        levels: u32,
+    ) {
         let held = &self.images[..self.len];
-        if held.iter().any(|(i, r)| *i == image && covers(r, &range)) {
+        if held
+            .iter()
+            .any(|(i, r, _)| *i == image && covers(r, &range))
+        {
             return;
         }
         match self.images.get_mut(self.len) {
             Some(slot) => {
-                *slot = (image, range);
+                *slot = (image, range, levels);
                 self.len += 1;
                 self.asked = Default::default();
             }
@@ -364,22 +385,27 @@ impl Unordered {
     /// layout values are ignored", vkspec 1.4.366, `VkImageMemoryBarrier2`, of two equal layouts),
     /// and the moves, each after renderings' writes alone where it named every write; one between
     /// equal layouts of an image not held is left out. None at all where nothing is held and
-    /// nothing moves. False, and `named` is no use, where they are not enough: memory was written,
-    /// or a move takes a part of what a rendering wrote of its image. A move that takes an image
-    /// held is the only barrier of it, so it names every earlier write (`MEMORY_WRITE`, after every
-    /// command) even from the undefined layout.
+    /// nothing moves. Each of a depth or stencil names the level after the last written too
+    /// ([`name_next_levels`]). False, and `named` is no use, where they are not enough: memory was
+    /// written, or the last of such an image's several levels, or a move takes a part of what a
+    /// rendering wrote of its image. A move that takes an image held is the only barrier of it, so
+    /// it names every earlier write (`MEMORY_WRITE`, after every command) even from the undefined
+    /// layout.
     pub(crate) fn barriers(
         &self,
         moves: &[vk::ImageMemoryBarrier2<'static>],
         named: &mut InlineBarriers,
     ) -> bool {
-        self.naming(&self.waiting[..self.waiting_len], moves, named)
+        let waiting = &self.waiting[..self.waiting_len];
+        let wrote = self.images[..self.len].iter().chain(waiting);
+        self.naming(waiting, moves, named) && name_next_levels(named, wrote.copied())
     }
 
-    /// [`barriers`](Self::barriers), of the images held and `waiting`.
+    /// [`barriers`](Self::barriers), of the images held and `waiting`, each of what was written
+    /// alone.
     fn naming(
         &self,
-        waiting: &[(vk::Image, vk::ImageSubresourceRange)],
+        waiting: &[Written],
         moves: &[vk::ImageMemoryBarrier2<'static>],
         named: &mut InlineBarriers,
     ) -> bool {
@@ -387,10 +413,13 @@ impl Unordered {
             return false;
         }
         let images = &self.images[..self.len];
-        let held = |image| images.iter().chain(waiting).any(|(i, _)| *i == image);
-        let waiting = (waiting.iter())
-            .filter(|(image, range)| !images.iter().any(|(i, r)| i == image && covers(r, range)));
-        for (image, range) in images.iter().chain(waiting) {
+        let held = |image| images.iter().chain(waiting).any(|(i, ..)| *i == image);
+        let waiting = (waiting.iter()).filter(|(image, range, _)| {
+            !images
+                .iter()
+                .any(|(i, r, _)| i == image && covers(r, range))
+        });
+        for (image, range, _) in images.iter().chain(waiting) {
             if moves.is_empty() {
                 named.push(rendered(*image, *range));
                 continue;
@@ -434,17 +463,26 @@ impl Unordered {
         if !self.naming(&[], moves, named) {
             return false;
         }
-        for barrier in named.as_mut_slice() {
+        let wrote = &self.images[..self.len];
+        for barrier in named.as_slice() {
             let (image, range) = (barrier.image, barrier.subresource_range);
             let waiting = &self.waiting[..self.waiting_len];
-            if !(waiting.iter()).any(|(i, r)| *i == image && covers(r, &range)) {
+            if !(waiting.iter()).any(|(i, r, _)| *i == image && covers(r, &range)) {
                 let Some(slot) = self.waiting.get_mut(self.waiting_len) else {
                     self.waiting_len = waited;
                     return false;
                 };
-                *slot = (image, range);
+                // The level after one a move takes is named here for good.
+                let levels = (wrote.iter()).find(|(i, r, _)| *i == image && covers(r, &range));
+                *slot = (image, range, levels.map_or(1, |(.., levels)| *levels));
                 self.waiting_len += 1;
             }
+        }
+        if !name_next_levels(named, wrote.iter().copied()) {
+            self.waiting_len = waited;
+            return false;
+        }
+        for barrier in named.as_mut_slice() {
             barrier.dst_stage_mask = FRAGMENT_STAGES;
             barrier.dst_access_mask = FRAGMENT_ACCESSES;
         }
@@ -453,6 +491,65 @@ impl Unordered {
         self.reads_ordered();
         true
     }
+}
+
+/// Has `named`, the image barriers of one command, name the level after the last one of each range
+/// of `wrote` with it where the range is of depths or stencils in an image of several levels, as
+/// the module docs say why: in the range's own barrier where that moves nothing, else in one of its
+/// own with the same scopes, which moves nothing. False where all memory has to be named beside
+/// them: the range ends at the image's last level, where a driver may begin its mip tail, or
+/// another of `named` changes the layout of the level after it.
+pub(crate) fn name_next_levels(
+    named: &mut InlineBarriers,
+    wrote: impl Iterator<Item = Written>,
+) -> bool {
+    let packed = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
+    let wrote = wrote.filter(|(_, r, levels)| *levels > 1 && r.aspect_mask.intersects(packed));
+    for (image, range, levels) in wrote {
+        let end = range.base_mip_level.saturating_add(range.level_count);
+        if end >= levels {
+            return false;
+        }
+        let next = vk::ImageSubresourceRange {
+            base_mip_level: end,
+            level_count: 1,
+            ..range
+        };
+        let still = |b: &vk::ImageMemoryBarrier2| b.old_layout == b.new_layout;
+        let barriers = named.as_mut_slice();
+        let of = |b: &vk::ImageMemoryBarrier2| {
+            b.image == image
+                && b.src_access_mask.intersects(IMAGE_WRITES)
+                && covers(&b.subresource_range, &range)
+        };
+        let Some(at) = barriers.iter().position(of) else {
+            return false;
+        };
+        let own = barriers[at].subresource_range;
+        if covers(&own, &next) {
+            continue;
+        }
+        let moves = |b: &vk::ImageMemoryBarrier2| {
+            b.image == image && !still(b) && meets(&b.subresource_range, &next)
+        };
+        if barriers.iter().any(moves) {
+            return false;
+        }
+        let barrier = &mut barriers[at];
+        // Only its own level and layers are known to change no layout in another barrier.
+        if still(barrier) && covers(&range, &own) {
+            barrier.subresource_range.level_count += 1;
+            continue;
+        }
+        let general = vk::ImageLayout::GENERAL;
+        let beside = layout_barrier(image, next, general, general)
+            .src_stage_mask(barrier.src_stage_mask)
+            .src_access_mask(barrier.src_access_mask)
+            .dst_stage_mask(barrier.dst_stage_mask)
+            .dst_access_mask(barrier.dst_access_mask);
+        named.push(beside);
+    }
+    true
 }
 
 /// The barrier of a rendering's writes to `range` of `image`, which moves nothing, before an image's
