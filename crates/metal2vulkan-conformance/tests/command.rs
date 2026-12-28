@@ -18,6 +18,23 @@ fn refusal(words: &[&str], set: Option<&str>) -> String {
 }
 
 #[test]
+fn record_refuses_other_tools_than_apple_s() {
+    let words = ["record", "no-such-case"];
+    assert!(refusal(&words, None).contains("the suite holds no case"));
+    for name in [
+        "METAL2VULKAN_METAL_AS",
+        "METAL2VULKAN_METALLIB",
+        "METAL2VULKAN_METAL",
+    ] {
+        let why = refusal(&words, Some(name));
+        assert!(why.contains("/a/stand-in") && why.contains(name), "{why}");
+        // A check runs with them.
+        let why = refusal(&["check", "no-such-case"], Some(name));
+        assert!(why.contains("the suite holds no case"), "{why}");
+    }
+}
+
+#[test]
 fn check_refuses_what_it_would_not_do() {
     let no_case = "no-such-case";
     for words in [

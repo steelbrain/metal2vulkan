@@ -15,7 +15,9 @@ import tempfile
 
 LLVM = os.environ.get("LLVM14_BIN") or sys.exit("metallib: LLVM14_BIN names no directory of LLVM 14's programs")
 
-TYPE = {"vertex": 0, "fragment": 1, "kernel": 2, "visible": 4, "intersection": 6, "mesh": 7, "object": 8}
+# Each stage's TYPE, in the order Apple's linker lists the functions of a module by stage; where an
+# intersection function goes among them isn't known.
+TYPE = {"kernel": 2, "vertex": 0, "fragment": 1, "mesh": 7, "object": 8, "visible": 4, "intersection": 6}
 SCALARS = {"float": 3, "half": 16, "int": 29, "uint": 33, "short": 37, "ushort": 41, "char": 45,
            "uchar": 49, "bool": 53, "long": 81, "ulong": 85, "bfloat": 121}
 

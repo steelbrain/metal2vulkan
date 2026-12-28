@@ -163,6 +163,9 @@ fn command() -> Result<bool, String> {
             "{verb} runs each case once on Metal: it takes no --cpu, --gpu, --runs, --alone or --built"
         ));
     }
+    if verb == "record" {
+        metal2vulkan_conformance::metal_tools::apples_own()?;
+    }
     let venues = on.unwrap_or(Venues::Gpu);
     if verb == "vary" {
         let [table, number] = &names[..] else {

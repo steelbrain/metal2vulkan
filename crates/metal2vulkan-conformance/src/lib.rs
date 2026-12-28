@@ -91,6 +91,7 @@ pub mod managed_naming;
 pub mod measured;
 pub mod memory_probes;
 pub mod mesh_descriptors;
+pub mod metal_tools;
 pub mod opencl_arguments;
 pub mod order_probes;
 pub mod pass_descriptors;

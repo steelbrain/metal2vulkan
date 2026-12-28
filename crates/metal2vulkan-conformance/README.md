@@ -165,8 +165,8 @@ check of a message's types, which a build with `CARGO_PROFILE_DEV_DEBUG_ASSERTIO
 
 The Metal side runs `metal-as`, `metallib` and `metal` through `xcrun`. `METAL2VULKAN_METAL_AS`,
 `METAL2VULKAN_METALLIB` and `METAL2VULKAN_METAL` each name a program to run in its place, and
-`scripts/metal-stand-ins` holds the first two for a Mac with the Command Line Tools alone. They run
-the `llvm-as`, `llvm-dis` and `opt` of LLVM 14, whose bitcode AIR is:
+`scripts/metal-stand-ins` holds the first two, for a Mac without Xcode. They are scripts over the
+`llvm-as`, `llvm-dis` and `opt` of LLVM 14, whose bitcode AIR is, and `metallib` needs Python 3:
 
 ```sh
 export LLVM14_BIN=/path/to/llvm-14/bin
@@ -176,7 +176,10 @@ conformance check
 ```
 
 There is none for `metal`, so a case that links a dynamic library or compiles Metal source with it
-answers a `MetalToolFailed` error there. A recording is taken with Apple's own tools.
+answers a `MetalToolFailed` error there. `record` refuses while one of the three is set: a recording
+is taken with Apple's own tools. `tests/metal_stand_ins.rs` compares the function tags `metallib`
+writes for the reflection fixtures with those Apple's linker wrote, on the host's LLVM, and on LLVM 14
+where `LLVM14_BIN` is set; it runs no Metal.
 
 ## Does it answer the same with its work cut?
 

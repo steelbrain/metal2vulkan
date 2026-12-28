@@ -70,6 +70,7 @@ use crate::mesh_descriptors::{
     DescriptorLimits as MeshDescriptorLimits, DescriptorSpec as MeshDescriptorSpec,
     MeshDescriptorFacts, SuppliedLists as MeshSuppliedLists, AWAY as MESH_AWAY,
 };
+use crate::metal_tools::xcrun;
 use crate::pass_descriptors::{
     AttachmentFacts, Indices, Numbers, PassDescriptorFacts, PassSpec, Reads, Row, Shape,
     ASSIGNED_COLOR, DEPTH_AT, MUTATED_AFTER, READ_COLORS as PASS_COLORS, STENCIL_AT, SWEPT_COLOR,
@@ -129,7 +130,6 @@ use metal2vulkan::metal::{
     ArgumentBuffersTier, BindingAccess, BindingType, DataType, FunctionOptions, FunctionType,
     PatchType, PixelFormat, ReadWriteTextureTier, RenderStages,
 };
-use metal2vulkan_devtools::tools::tool_path_override;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{AnyThread, ClassType};
@@ -2765,31 +2765,6 @@ fn replace(
         );
     }
     Ok(())
-}
-
-/// Run `xcrun tool args`, or the program `METAL2VULKAN_<TOOL>` names in its place
-/// ([`tool_path_override`]), answering why it could not.
-fn xcrun(tool: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
-    let mut command = match tool_path_override(tool) {
-        Some(program) => std::process::Command::new(program),
-        None => {
-            let mut command = std::process::Command::new("/usr/bin/xcrun");
-            command.arg(tool);
-            command
-        }
-    };
-    let output = command
-        .args(args)
-        .output()
-        .map_err(|error| format!("xcrun {tool}: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    Err(format!(
-        "xcrun {tool} failed: {}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    ))
 }
 
 impl MetalSide {
