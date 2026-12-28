@@ -453,19 +453,18 @@ fn a_step_that_may_wrap_is_no_whole_number_of_elements() {
     }
 }
 
-/// A pointer that is null in every run, and a pointer read through it. The pointer loaded there is no
-/// known one, so the kernel is refused, and no word takes its place. The branch asks the thread's
-/// number, so the refusal is the load's and not a compare's.
+/// A pointer that is null in every run, and what is read through it behind a test no run passes: the
+/// load is one no run reaches, and the pointer it would give is null too.
 #[test]
-fn a_pointer_read_through_null_alone_is_refused() {
+fn a_pointer_read_through_null_alone_is_one_no_run_reads() {
     let through = |other: &str| {
         reached(&format!(
             "  %cell = alloca ptr, align 8\n  %low = trunc i32 %t to i1\n  \
              br i1 %low, label %one, label %two\none:\n  \
              store ptr null, ptr %cell, align 8\n  br label %both\ntwo:\n  \
              store ptr {other}, ptr %cell, align 8\n  br label %both\nboth:\n  \
-             %e = load ptr, ptr %cell, align 8\n  \
-             br i1 %low, label %end, label %some\nsome:\n  \
+             %e = load ptr, ptr %cell, align 8\n  %set = icmp ne ptr %e, null\n  \
+             br i1 %set, label %some, label %end\nsome:\n  \
              %mp = getelementptr inbounds %E, ptr %e, i64 0, i32 1\n  \
              %m = load ptr addrspace(3), ptr %mp, align 8\n  \
              %first = getelementptr inbounds [32 x i32], ptr addrspace(3) @g, i64 0, i64 1\n  \
@@ -478,7 +477,9 @@ fn a_pointer_read_through_null_alone_is_refused() {
     for (stem, got) in answers(&through("%n1"), "reached", &given()) {
         assert_eq!(got, want, "{stem}");
     }
-    refused(&through("null"), "reached");
+    for (stem, got) in answers(&through("null"), "reached", &given()) {
+        assert_eq!(got, vec![4; THREADS as usize], "{stem}");
+    }
 }
 
 /// Which bytes an access covers: a load of an element's number and the bytes beside it keeps clear

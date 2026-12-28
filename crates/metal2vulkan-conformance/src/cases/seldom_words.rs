@@ -12,6 +12,9 @@
 //!   memory, at places the run knows, move the elements whole and read through what they hold.
 //! - `pointers-at-chosen-places`: kernels that read or store such a pointer at one of two places the
 //!   run chooses, which lie at different offsets of different objects of the thread.
+//! - `null-pointers-without-optimization`: functions that are handed an object of the thread or none
+//!   and compare the pointer with null, called with none alone, with both, and with a pointer the run
+//!   may have stored an object's address into, in a library built without optimization.
 //!
 //! # Why this family is safe
 //!
@@ -38,6 +41,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("pointers-in-arrays-of-structs", in_arrays),
         // Row: none, core Metal
         Scene::new("pointers-at-chosen-places", at_chosen_places),
+        // Row: none, core Metal
+        Scene::new("null-pointers-without-optimization", null_alone),
     ]
 }
 
@@ -254,6 +259,11 @@ fn in_arrays(b: &mut Bench<'_>) {
 fn at_chosen_places(b: &mut Bench<'_>) {
     let kernels = ["cp_put", "cp_elements", "cp_walk", "cp_maybe"];
     own_objects(b, "shader_programs/chosen_places", &kernels);
+}
+
+fn null_alone(b: &mut Bench<'_>) {
+    let kernels = ["na_alone", "na_both", "na_hidden", "na_members"];
+    own_objects(b, "shader_programs/null_alone_o0", &kernels);
 }
 
 /// A row for each of `kernels`, over 32 words given and 32 of threadgroup memory for each thread.

@@ -2959,7 +2959,7 @@ fn round(
             m.release(verdict.bytes());
             // A pointer that only a forwarding cell can hold and none does: once more, with the
             // cells whose elements repeat folded (`cells`, **The second analysis**).
-            if cells::loses(&mut cx, m)? && cells::fold(&mut cx, body, m)? {
+            if cells::loses(&mut cx, body, m)? && cells::fold(&mut cx, body, m)? {
                 failures = 0;
                 continue;
             }

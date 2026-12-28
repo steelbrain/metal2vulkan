@@ -65,8 +65,9 @@
 //! alloca apart ([`super::folds::Sums`]), folded where the alloca holds arrays (below). A pointer
 //! that is one object's member or another's, at another offset in each, so has a slot in both. A
 //! load through a pointer that is null alone reads nothing yet, as the pointer may be one not known
-//! to be more; where it stays null alone the load reads any pointer, as in the first analysis
-//! ([`Cells::nowhere`]).
+//! to be more; where it stays null alone no run reaches the load, and a thread or threadgroup
+//! pointer it reads is null ([`Cells::nowhere`]). In the first analysis it reads any pointer, which
+//! is refused, so such a load brings the second about too.
 //!
 //! **Folded cells**. An array of structures indexed at run time, whose elements hold a number beside
 //! a pointer, or pointers to different objects, has undisciplined slots: the offset of an access is
@@ -536,6 +537,12 @@ impl Cells {
 }
 
 impl Cx<'_> {
+    /// Whether `v` is a pointer to thread or threadgroup memory, which no memory holds.
+    fn in_arena(&self, v: Value) -> bool {
+        let space = self.space_of_value(v);
+        matches!(space, Some(AddrSpace::Thread | AddrSpace::Threadgroup))
+    }
+
     /// The slot of cell `a` that a pointer with fact `f` addresses ([`Cells::place`]).
     pub(super) fn place(&self, a: InstId, f: PtrFact) -> Slot {
         self.cells.place(a, f.range, self.sum_in(a, f))
@@ -549,8 +556,8 @@ impl Cx<'_> {
 
     /// The fact of the pointer that load `at` (pointer index `me`) reads through a pointer with
     /// fact `f`, when `f` addresses only forwarding cells: the join of the pointers stored at the
-    /// slots it reads; none yet while `f` is null alone. `None` for any other load, one through a
-    /// pointer that stays null alone among them: it reads any pointer, as in the first analysis.
+    /// slots it reads; none yet while `f` is null alone, and null where it stays so. `None` for any
+    /// other load.
     pub(super) fn cell_load(
         &mut self,
         at: InstId,
@@ -559,8 +566,14 @@ impl Cx<'_> {
         m: &mut Meter,
     ) -> Result<Option<PtrFact>, Error> {
         let roots = self.sets.get(f.roots);
-        if self.cells.nowhere(roots) && !self.cells.settled {
-            return Ok(Some(PtrFact::BOTTOM));
+        if self.cells.nowhere(roots) {
+            if !self.cells.settled {
+                return Ok(Some(PtrFact::BOTTOM));
+            }
+            if self.in_arena(Value::Inst(at)) {
+                let s = self.sets.single(Root::Null, m)?;
+                return Ok(Some(PtrFact::at(s, 0)));
+            }
         }
         if !self.cells.facts.forwards(roots) {
             return Ok(None);
@@ -990,17 +1003,29 @@ fn use_of<'u>(
     }))
 }
 
-/// Whether some thread or threadgroup pointer is stored into an alloca that does not forward it:
-/// memory holds no such pointer, so its store is refused (`lower::access`).
-pub(super) fn loses(cx: &mut Cx<'_>, m: &mut Meter) -> Result<bool, Error> {
+/// Whether some thread or threadgroup pointer is stored into an alloca that does not forward it, or
+/// loaded through a pointer that is null alone: memory holds no such pointer, so its store and its
+/// load are refused (`lower::access`).
+pub(super) fn loses(cx: &mut Cx<'_>, body: &Body, m: &mut Meter) -> Result<bool, Error> {
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let InstKind::Load { ptr, .. } = &inst.kind else {
+            continue;
+        };
+        if cx.in_arena(Value::Inst(id)) && cx.in_arena(*ptr) {
+            let f = cx.get(*ptr, m)?;
+            if cx.sets.get(f.roots) == [Root::Null] {
+                return Ok(true);
+            }
+        }
+    }
     // The first stores are those of pointers' bits, which are data where no cell forwards them.
     for i in cx.cells.bit_stores.len()..cx.cells.stores.len() {
         m.tick(1)?;
         let Some(&(val, ptr)) = cx.cells.stores.get(i) else {
             break;
         };
-        let arena = [AddrSpace::Thread, AddrSpace::Threadgroup];
-        if !(cx.space_of_value(val)).is_some_and(|s| arena.contains(&s)) {
+        if !cx.in_arena(val) {
             continue;
         }
         let f = cx.get(ptr, m)?;

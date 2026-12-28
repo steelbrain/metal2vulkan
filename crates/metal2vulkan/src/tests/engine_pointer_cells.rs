@@ -628,6 +628,153 @@ fn a_possibly_null_arena_pointer_compares_by_offset() {
     }
 }
 
+/// Pointers read back from cells that only null is stored into, compared with null and with each
+/// other: equal, whatever the memory they are of keeps for null.
+#[test]
+fn a_pointer_that_is_always_null_compares_as_null() {
+    let cells = "entry:
+  %s = alloca ptr, align 8
+  %r = alloca ptr, align 8
+  store ptr null, ptr %r, align 8
+  %odd = trunc i32 %t to i1
+  br i1 %odd, label %a, label %b
+a:
+  store ptr null, ptr %s, align 8
+  br label %c
+b:
+  store ptr null, ptr %s, align 8
+  br label %c
+c:
+  %p = load ptr, ptr %s, align 8
+  %q = load ptr, ptr %r, align 8
+";
+    for (name, compare, want, counts) in [
+        ("none_is_null", "eq ptr %p, null", 1, (2, 1)),
+        ("none_is_set", "ne ptr %p, null", 0, (2, 1)),
+        ("null_below_none", "ult ptr null, %p", 0, (2, 1)),
+        ("none_beside_none", "uge ptr %p, %q", 1, (3, 2)),
+    ] {
+        let body = format!("{cells}  %n = icmp {compare}\n{STORE_FLAG}");
+        let bc = assemble(&kernel(name, 1, "", &body));
+        for (stem, bufs) in run_everywhere(&bc, name, &[vec![7; THREADS as usize]], counts) {
+            assert_eq!(bufs[0], vec![want; THREADS as usize], "{stem} {name}");
+        }
+    }
+}
+
+/// A cell null is stored into, and an object's address by one store that does not name the cell:
+/// through a pointer chosen in the run, by a function the kernel calls, and through a pointer read
+/// back from an array at a place the run knows. The pointer read from it is null in some runs only,
+/// so the compare is no constant. The function that calls itself runs once: a pipeline's call stack
+/// holds one activation unless its descriptor says more.
+#[test]
+fn a_store_that_names_no_cell_keeps_its_pointer_from_being_null() {
+    let set = "define internal void @set(ptr %to, ptr %what, i1 %c) noinline {
+entry:
+  br i1 %c, label %a, label %b
+a:
+  store ptr %what, ptr %to, align 8
+  br label %b
+b:
+  ret void
+}
+";
+    let down = "define internal void @down(ptr %to, ptr %what, i1 %c, i32 %n) {
+entry:
+  %last = icmp ult i32 %n, 2
+  br i1 %last, label %a, label %again
+again:
+  %m = sub i32 %n, 2
+  call void @down(ptr %to, ptr %what, i1 %c, i32 %m)
+  ret void
+a:
+  br i1 %c, label %put, label %b
+put:
+  store ptr %what, ptr %to, align 8
+  br label %b
+b:
+  ret void
+}
+";
+    for (name, types, hidden) in [
+        (
+            "chosen",
+            "",
+            "  %to = select i1 %odd, ptr %s, ptr %r\n  store ptr %x, ptr %to, align 8\n",
+        ),
+        ("called", set, "  call void @set(ptr %s, ptr %x, i1 %odd)\n"),
+        (
+            "recursive",
+            down,
+            "  call void @down(ptr %s, ptr %x, i1 %odd, i32 %t)\n",
+        ),
+        (
+            "listed",
+            "",
+            "  %l0 = getelementptr inbounds [2 x ptr], ptr %l, i64 0, i64 0
+  store ptr %r, ptr %l0, align 8
+  %l1 = getelementptr inbounds [2 x ptr], ptr %l, i64 0, i64 1
+  store ptr %s, ptr %l1, align 8
+  %k = zext i1 %odd to i64
+  %lk = getelementptr inbounds [2 x ptr], ptr %l, i64 0, i64 %k
+  %to = load ptr, ptr %lk, align 8
+  store ptr %x, ptr %to, align 8
+",
+        ),
+    ] {
+        let body = format!(
+            "entry:
+  %x = alloca [4 x i32], align 4
+  %s = alloca ptr, align 8
+  %r = alloca ptr, align 8
+  %l = alloca [2 x ptr], align 8
+  store ptr null, ptr %s, align 8
+  store ptr null, ptr %r, align 8
+  %odd = trunc i32 %t to i1
+{hidden}  %p = load ptr, ptr %s, align 8
+  %n = icmp ne ptr %p, null
+{STORE_FLAG}"
+        );
+        let bc = assemble(&kernel(name, 1, types, &body));
+        let every = name != "recursive";
+        let want: Vec<u32> = (0..THREADS)
+            .map(|t| u32::from(t % 2 == 1 && (every || t < 2)))
+            .collect();
+        for stem in PROFILES {
+            let p = profile(stem).expect("profile");
+            let (plan, m) = typed_module(&bc, name, &p).expect("module");
+            assert_eq!(
+                count(&plan, "access.private.null_compare"),
+                0,
+                "{stem} {name}"
+            );
+            let res = resources(&plan, &[vec![7; THREADS as usize]]);
+            for out in run_both(&m, &res) {
+                assert_eq!(out, want, "{stem} {name}");
+            }
+        }
+    }
+}
+
+/// Null moved by eight bytes, and a pointer read from bytes data wrote, have null for their only
+/// object and are not null: their compare with null is refused, never a constant.
+#[test]
+fn a_moved_null_and_a_pointer_of_data_do_not_compare_as_null() {
+    let read = "  %p = load ptr, ptr %s, align 8\n";
+    let moved = format!(
+        "entry:\n  %s = alloca ptr, align 8\n  store ptr null, ptr %s, align 8\n{read}  \
+         %q = getelementptr i8, ptr %p, i64 8\n  %n = icmp ne ptr %q, null\n{STORE_FLAG}"
+    );
+    let control = moved.replace("i64 8", "i64 0");
+    refused_unlike("moved_null", "", &moved, &control);
+    let data = format!(
+        "entry:\n  %s = alloca i64, align 8\n  %w = zext i32 %t to i64\n  \
+         store i64 %w, ptr %s, align 8\n{read}  %n = icmp ne ptr %p, null\n{STORE_FLAG}"
+    );
+    let control = data.replace("i64 %w, ptr", "ptr null, ptr");
+    refused_unlike("data_as_pointer", "", &data, &control);
+}
+
 /// A signed compare with null depends on the address's sign, which the arena offset does not carry:
 /// refused. The unsigned compare folds.
 #[test]
