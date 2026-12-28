@@ -10,9 +10,10 @@
 //!   the offset.
 //! - An out-of-range dynamic index, from a buffer (past the end, and -1), on a load of a constant
 //!   object reaches its level's last element. On a typed alloca the access is checked: the load
-//!   reads zero and the store is dropped. The neighbouring object is untouched, and an in-range
-//!   index on each kind reads every element as stored. A threadgroup object some access indexes
-//!   dynamically is flat, its one level its leaves (`memory::plan::FlatShared`).
+//!   reads zero and the store is dropped. An index past an array of a structure reaches the word of
+//!   the structure it names. The neighbouring object is untouched, and an in-range index on each
+//!   kind reads every element as stored. A threadgroup object some access indexes dynamically is
+//!   flat, its one level its leaves (`memory::plan::FlatShared`).
 //! - The tiled matrix product of a kernel's two `float[16][16]` threadgroup tiles, every access
 //!   lined up, answers the CPU's fused multiply-adds in the kernel's order bit for bit.
 
@@ -373,40 +374,38 @@ entry:
 /// The authored case of the public fixture `ob2_sized_array` ("loads and stores past a
 /// thread-local array"): eight threads, each with its own `Frame { before[4], array[4], after[8] }`,
 /// store `0xC0000000 | t` to `array[s]` and then load `array[l]`, `l` and `s` the case's signed
-/// indices (`idx[t]` and `idx[8 + t]`), several past the array on either side. The array's words
-/// after the store are Metal's: a store inside the array writes its element, and one past it
-/// changes none of the array's words (Metal's lands past them). A load inside the array reads its
-/// element; one past it reads zero, the value the case's checker allows there. No word before or
-/// past the array changes, and each thread's last word is `0xF0000000 | t`.
+/// indices (`idx[t]` and `idx[8 + t]`), several past the array on either side and all in the
+/// `Frame`. As in Metal's memory a store writes the word its index names, the array's element or a
+/// word of `before` or `after`, and a load reads it. Each thread's words out are the load, the
+/// array's four, the bits the store changed before the array and those it changed past it, and
+/// `0xF0000000 | t`.
 #[test]
-fn a_store_past_a_thread_local_array_changes_none_of_its_words() {
+fn a_store_past_a_thread_local_array_reaches_the_word_it_names() {
     let path = metal2vulkan_devtools::engine_dir().join("ob2_sized_array.ll");
     let bc = llvm_assemble(&path);
     let loads: [i32; 8] = [0, 1, 2, 3, 4, 11, -1, -4];
     let stores: [i32; 8] = [2, 3, 4, 11, -1, -4, 7, 0];
     let idx: Vec<u32> = loads.iter().chain(&stores).map(|&i| i as u32).collect();
-    let inside = |i: i32| usize::try_from(i).ok().filter(|&i| i < 4);
+    let first: Vec<u32> = [(0xB000_0000, 4), (0xA000_0000, 4), (0xD000_0000, 8)]
+        .into_iter()
+        .flat_map(|(tag, words)| (0..words).map(move |k| tag | k))
+        .collect();
     let mut want = Vec::new();
     for t in 0..8u32 {
-        let mut array: Vec<u32> = (0..4).map(|k| 0xA000_0000 | k).collect();
-        if let Some(s) = inside(stores[t as usize]) {
-            array[s] = 0xC000_0000 | t;
-        }
-        let loaded = inside(loads[t as usize]).map_or(0, |l| array[l]);
-        want.push(loaded);
-        want.extend(&array);
-        want.extend([0, 0, 0xF000_0000 | t]);
+        let word = |i: i32| usize::try_from(4 + i).expect("a word of the frame");
+        let mut frame = first.clone();
+        frame[word(stores[t as usize])] = 0xC000_0000 | t;
+        let changed = |at: std::ops::Range<usize>| {
+            (frame[at.clone()].iter().zip(&first[at])).fold(0, |all, (now, was)| all | (now ^ was))
+        };
+        want.push(frame[word(loads[t as usize])]);
+        want.extend(&frame[4..8]);
+        want.extend([changed(0..4), changed(8..16), 0xF000_0000 | t]);
     }
     for stem in ["amd-780m-radv", "lavapipe", "moltenvk-m3", "runtime-floor"] {
         let prof = profile(stem).expect("profile");
         check_l3(&bc, "ob2_sized_array", &prof, stem);
         let (plan, m) = typed_module(&bc, "ob2_sized_array", &prof).expect("module");
-        assert!(
-            typed_accesses(&plan)
-                .iter()
-                .any(|(op, a)| *op == "store" && a.checked()),
-            "{stem}: the store into the array is checked"
-        );
         let res = resources(&plan, (8, 1), &[idx.clone(), vec![0xABAB_ABAB; 64]]);
         assert_eq!(run_both(&m, &res, 1), want, "{stem}");
     }

@@ -39,8 +39,8 @@ const ANYWHERE: Place = Place {
 pub(super) enum Closeness {
     /// An index the run decides is any multiple of its step.
     Steps,
-    /// One over an array its own type names stays inside it (MSL leaves another undefined), and
-    /// gives one place for each element.
+    /// One that stays in the array its own type names (`provenance::Indices::named`) gives one place
+    /// for each element.
     Elements,
 }
 
@@ -171,6 +171,7 @@ fn elements_of(
                 indices,
                 ..
             }) => {
+                let named = mp.indices(id).named;
                 let mut ahead = vec![ahead];
                 for step in e.module.gep_steps(&mp.layouts, *src_ty, indices) {
                     let by = match step {
@@ -179,7 +180,7 @@ fn elements_of(
                             konst, elem, over, ..
                         }) => match (mp.layouts.alloc_size(elem), konst, over) {
                             (Some(size), Some(k), _) => (size, k..k.saturating_add(1)),
-                            (Some(size), None, Over::Array(len)) => {
+                            (Some(size), None, Over::Array(len)) if named => {
                                 (size, 0..i64::try_from(len).unwrap_or(i64::MAX))
                             }
                             _ => return Ok(None),

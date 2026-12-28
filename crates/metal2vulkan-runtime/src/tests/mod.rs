@@ -392,6 +392,8 @@ mod view;
 mod view_loop_reads;
 mod viewports;
 mod visibility;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod walked_structures;
 mod wg_lattice;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod whole_copy_in;

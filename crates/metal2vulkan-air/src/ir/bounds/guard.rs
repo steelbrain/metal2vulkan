@@ -8,12 +8,12 @@
 
 use std::collections::BTreeMap;
 
-use crate::air::ir::{BinOp, BlockId, InstId, InstKind, IntPredicate, Value};
-use crate::lower::emit::EmitCx;
-use crate::spirv::builder::ModuleBuilder;
-use crate::spirv::error::BResult;
+use crate::ir::{BinOp, BlockId, InstId, InstKind, IntPredicate, Value};
 
-use super::{both, int_bits, literal, negated, operand_ty, positive, swapped, value, Extent};
+use super::{
+    both, int_bits, literal, negated, operand_ty, positive, swapped, value, Bound, Code, Numbers,
+    Read,
+};
 
 /// The most blocks one way up is followed.
 const WAY: usize = 16;
@@ -24,26 +24,26 @@ type Fact = (IntPredicate, Value, Value);
 /// The one edge a block is entered by: the block it leaves, and the condition it takes with the
 /// side it is.
 #[derive(Clone, Copy, Debug)]
-struct Entry {
+struct Way {
     from: BlockId,
     test: Option<(Value, bool)>,
 }
 
 /// The entries of a function's blocks.
 #[derive(Debug)]
-pub(crate) struct Guards {
+pub struct Guards {
     /// Each block by its first instruction.
     blocks: BTreeMap<InstId, BlockId>,
     /// The blocks one edge enters, with it.
-    entries: BTreeMap<BlockId, Entry>,
+    entries: BTreeMap<BlockId, Way>,
 }
 
 impl Guards {
-    fn of(cx: &EmitCx<'_>) -> Guards {
+    fn of<'a, R: Code<'a>>(cx: &R) -> Guards {
         let (mut blocks, mut entries) = (BTreeMap::new(), BTreeMap::new());
-        for (b, block) in cx.body.blocks.iter() {
+        for (b, block) in cx.body().blocks.iter() {
             blocks.insert(block.start, b);
-            let Some(last) = block.last().and_then(|i| cx.body.insts.get(i)) else {
+            let Some(last) = block.last().and_then(|i| cx.body().insts.get(i)) else {
                 continue;
             };
             for (side, to) in last.kind.successors().enumerate() {
@@ -54,7 +54,7 @@ impl Guards {
                 entries
                     .entry(to)
                     .and_modify(|e| *e = None)
-                    .or_insert(Some(Entry { from: b, test }));
+                    .or_insert(Some(Way { from: b, test }));
             }
         }
         let entries = (entries.into_iter())
@@ -69,7 +69,7 @@ impl Guards {
     }
 
     /// The compares that held in every run that reaches `at`.
-    fn facts(&self, cx: &EmitCx<'_>, at: BlockId) -> Vec<Fact> {
+    fn facts<'a, R: Code<'a>>(&self, cx: &R, at: BlockId) -> Vec<Fact> {
         let (mut facts, mut at) = (Vec::new(), at);
         for _ in 0..WAY {
             let Some(entry) = self.entries.get(&at) else {
@@ -85,11 +85,11 @@ impl Guards {
 }
 
 /// The compares `c` being `side` says held: `c`'s own, or each of a conjunction's.
-fn held(cx: &EmitCx<'_>, c: Value, side: bool, facts: &mut Vec<Fact>) {
+fn held<'a, R: Code<'a>>(cx: &R, c: Value, side: bool, facts: &mut Vec<Fact>) {
     let mut open = vec![c];
     while let Some(c) = open.pop() {
         let Value::Inst(i) = c else { continue };
-        match cx.body.insts.get(i).map(|i| &i.kind) {
+        match cx.body().insts.get(i).map(|i| &i.kind) {
             Some(InstKind::ICmp { pred, a, b }) => {
                 facts.push((if side { *pred } else { negated(*pred) }, *a, *b));
             }
@@ -104,12 +104,12 @@ fn held(cx: &EmitCx<'_>, c: Value, side: bool, facts: &mut Vec<Fact>) {
 }
 
 /// The compares that held where instruction `i` runs.
-fn facts_at(cx: &mut EmitCx<'_>, i: InstId) -> Vec<Fact> {
-    if cx.extents.guards.is_none() {
+fn facts_at<'a, R: Code<'a>>(cx: &mut R, i: InstId) -> Vec<Fact> {
+    if cx.guards().is_none() {
         let guards = Guards::of(cx);
-        cx.extents.guards = Some(guards);
+        *cx.guards_mut() = Some(guards);
     }
-    let Some(guards) = &cx.extents.guards else {
+    let Some(guards) = cx.guards() else {
         return Vec::new();
     };
     match guards.block(i) {
@@ -120,14 +120,14 @@ fn facts_at(cx: &mut EmitCx<'_>, i: InstId) -> Vec<Fact> {
 
 /// The bound `e` of integer `v` where instruction `i` reads it: the least of `e` and what each
 /// compare that held there leaves `v`.
-pub(super) fn read(
-    cx: &mut EmitCx<'_>,
-    mb: &mut ModuleBuilder,
+pub(super) fn read<'a, N: Numbers, R: Read<'a, N>>(
+    cx: &mut R,
+    n: &mut N,
     v: Value,
-    e: Option<Extent>,
+    e: Option<N::Most>,
     i: InstId,
     depth: u32,
-) -> BResult<Option<Extent>> {
+) -> Bound<N> {
     use IntPredicate as P;
     if !matches!(v, Value::Inst(_) | Value::Arg(_)) {
         return Ok(e);
@@ -143,23 +143,23 @@ pub(super) fn read(
         if !(signed || matches!(pred, P::Ult | P::Ule | P::Eq)) {
             continue;
         }
-        let Some(limit) = value(cx, mb, other, 0, depth)? else {
+        let Some(limit) = value(cx, n, other, 0, depth)? else {
             continue;
         };
         // A signed test is the unsigned one where neither value is negative.
         let ty = operand_ty(cx, v).or_else(|| operand_ty(cx, other));
-        let not_negative = |e: Extent| {
+        let not_negative = |e: N::Most| {
             ty.and_then(|ty| int_bits(cx, ty))
-                .is_some_and(|bits| positive(e, bits))
+                .is_some_and(|bits| positive::<N>(e, bits))
         };
         if signed && !(not_negative(limit) && e.is_some_and(not_negative)) {
             continue;
         }
         let most = match pred {
-            P::Ult | P::Slt => limit.below(),
+            P::Ult | P::Slt => N::below(limit),
             _ => Some(limit),
         };
-        e = both(mb, e, most)?;
+        e = both(n, e, most)?;
     }
     Ok(e)
 }
@@ -167,8 +167,8 @@ pub(super) fn read(
 /// Whether `a` is at least `b`, integers read as unsigned, in every run in which
 /// instruction `i` runs: a compare of the two held, or one of `a` with a constant no less than
 /// the constant `b`.
-pub(super) fn at_least(
-    cx: &mut EmitCx<'_>,
+pub(super) fn at_least<'a, R: Code<'a>>(
+    cx: &mut R,
     a: Value,
     (b, least): (Option<Value>, Option<u64>),
     i: InstId,

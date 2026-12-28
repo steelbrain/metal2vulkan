@@ -7,6 +7,7 @@
 
 pub mod attrs;
 // The IR builder: synthetic modules for tests and tooling.
+pub mod bounds;
 pub mod build;
 pub mod cfg;
 pub mod constant;

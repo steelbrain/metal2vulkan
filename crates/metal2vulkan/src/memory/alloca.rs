@@ -25,8 +25,11 @@
 //!
 //! **Clamps**: an access never leaves its object. By construction, not a
 //! pass. An index within its level is used as is, so an in-range access is the access Metal makes.
-//! An index past its level's length (a negative or wrapped one is a huge unsigned one) is
-//! undefined in Metal, whose own answer is whatever its memory holds at the address:
+//! An index past its level's length (a negative or wrapped one is a huge unsigned one) that still
+//! lies in the object reaches the byte its offset names, as in Metal's memory: the memory plan types
+//! an object only where no access may carry such an index into another member
+//! ([`TypedPath::alone`], `memory::provenance`), as a walk of a structure's bytes does. One past
+//! the object is undefined in Metal, whose own answer is whatever its memory holds at the address:
 //!
 //! - in a thread's own object (an alloca) the access is checked, every dynamic level's `idx < len`:
 //!   a load past a level reads zero, and a store past one is dropped, so it changes no element of
@@ -870,6 +873,11 @@ pub enum Step {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TypedPath {
     pub steps: Vec<Step>,
+    /// Whether the dynamic levels hold every byte of the object that some member holds: down to
+    /// the last of them no struct has another member, and no array is indexed by a constant past
+    /// another element. An offset past a level is then past the object, or in the level that
+    /// encloses it, whose index the offset recovers.
+    pub alone: bool,
 }
 
 impl TypedPath {
@@ -917,6 +925,18 @@ fn step(
         }
         _ => None,
     }
+}
+
+/// Whether at most one member of `ty` has bytes.
+fn only(e: &Entry, layouts: &TypeLayouts, ty: AirTypeId) -> Option<bool> {
+    Some(match e.module.types().get(ty)? {
+        Type::Struct { fields, .. } => {
+            let held = |f: &&AirTypeId| layouts.alloc_size(**f) != Some(0);
+            fields.iter().filter(held).count() <= 1
+        }
+        Type::Array { len, .. } => *len <= 1,
+        _ => false,
+    })
 }
 
 /// The constant indices from `ty` at `off` down to the first subobject `stop` accepts (its type
@@ -1051,10 +1071,11 @@ fn path_to<R>(
         first * size
     };
     let (mut ty, mut off) = (obj, base % size);
+    let mut alone = count == 1 || matches!(steps.as_slice(), [Step::Dyn(_)]);
     for _ in 0..=MAX_DEPTH {
         let Some(&stride) = pending.peek() else {
             let r = walk(e, layouts, ty, off, stop, &mut steps)?;
-            return Some((TypedPath { steps }, r));
+            return Some((TypedPath { steps, alone }, r));
         };
         if let Some(Type::Array { elem, len }) = e.module.types().get(ty) {
             let es = layouts.alloc_size(*elem).filter(|&s| s > 0)?;
@@ -1072,6 +1093,7 @@ fn path_to<R>(
                 continue;
             }
         }
+        alone &= only(e, layouts, ty)?;
         let (t, o, i, at) = step(e, layouts, ty, off)?;
         steps.push(Step::Const(i));
         start = start.checked_add(at)?;

@@ -18,12 +18,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 19] {
+pub fn all() -> [ShaderPrograms; 21] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 19] = [
+const CASES: [ShaderPrograms; 21] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -72,6 +72,21 @@ const CASES: [ShaderPrograms; 19] = [
     ShaderPrograms {
         name: "lanes-of-packed-vectors-without-optimization",
         rows: || packed_lanes("shader_programs/packed_lanes_o0"),
+        allowances: Vec::new,
+    },
+    // Row: none, core Metal
+    ShaderPrograms {
+        name: "structures-walked-by-their-bytes",
+        rows: || {
+            const LEFT: [&str; 4] = ["shorts", "halves", "words", "table"];
+            walked_bytes("shader_programs/walked_bytes", &LEFT)
+        },
+        allowances: Vec::new,
+    },
+    // Row: none, core Metal
+    ShaderPrograms {
+        name: "structures-walked-by-their-bytes-without-optimization",
+        rows: || walked_bytes("shader_programs/walked_bytes_o0", &["flags", "table"]),
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -140,6 +155,38 @@ fn packed_lanes(fixture: &'static str) -> Vec<Row> {
             .buffers([answer(0, 4 * RECORD, U32), values()]),
         Row::new("own", fixture, &["pl_own"], 16).buffers([answer(0, 16 * RECORD, U32), values()]),
     ]
+}
+
+/// Structures read and written through pointers to their bytes, or to the one kind of number they
+/// hold, past the member each pointer starts at: a function's own, a constant table and threadgroup
+/// memory. The first eight words are where each thread starts; the rest are the row's own places, each
+/// a byte that a member holds.
+///
+/// Without the rows of `left`, for which Metal's own compiler (seen on the M3 Max) gives other words
+/// than the bytes that lie there: `flags` and `table`, which the language defines, and `shorts`,
+/// `halves` and `words`, which it does not. A device test of the runtime holds ours of all five
+/// (`walked_structures`).
+fn walked_bytes(fixture: &'static str, left: &[&str]) -> Vec<Row> {
+    let row = |name, functions: &'static [&'static str], places: [u32; 4], words: usize| {
+        let starts = [3, 0, 7, 19, 2, 11, 40, 5];
+        Row::new(name, fixture, functions, 8).buffers([
+            answer(0, 8 * words, U32),
+            given(1, starts.into_iter().chain(places)),
+        ])
+    };
+    let mut rows = vec![
+        row("chars", &["chars"], [16, 2, 18, 33], 16),
+        row("shorts", &["shorts"], [1, 0, 0, 0], 11),
+        row("halves", &["halves"], [1, 0, 0, 0], 7),
+        row("words", &["words"], [1, 0, 0, 0], 9),
+        row("flags", &["flags"], [4, 0, 0, 0], 8),
+        row("inner", &["inner"], [8, 5, 13, 0], 11),
+        row("member", &["member"], [5, 0, 1, 0], 12),
+        row("table", &["table"], [1, 5, 9, 0], 6),
+        row("shared", &["shared"], [0, 33, 20, 0], 9).threadgroup_memory(384),
+    ];
+    rows.retain(|row| !left.contains(&row.name.as_str()));
+    rows
 }
 
 /// The notice of a matrix product, whose sums a device adds in an order of its own; these are of

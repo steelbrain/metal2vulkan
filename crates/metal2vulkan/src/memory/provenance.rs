@@ -14,17 +14,19 @@
 //! **Array fields.** A run-time index makes an offset unknown, but for one shape. A thread-space
 //! `getelementptr` whose first index is a constant, each of whose run-time indices steps over the
 //! elements of an array its own type path names, and whose every use is the address of a load or
-//! store, is a GEP into an array field ([`array_geps`]). The Metal Shading Language leaves an
-//! index past an array undefined, so over a base whose roots are stack allocations at constant
-//! offsets its offsets are its constant displacement plus at most `(len − 1) · stride` for each
-//! run-time index ([`Cx::array_bound`]): the access stays inside the array, apart from the
-//! struct's other fields. Lowering holds every run to that: in the private arena an access
-//! through such a GEP whose index is past its array goes to the sink, a zero load or no store
-//! (`lower::access::local`), and a typed object's access never leaves its levels
-//! (`memory::alloca`). A flattened offset (a run-time pointer index), a
-//! run-time vector lane, an address that more arithmetic offsets or that is merged or stored, a
-//! base that may be null, and memory outside the thread space keep unknown offsets. A run-time
-//! index at a struct level has no IR form.
+//! store, is a GEP into an array field ([`array_geps`]). Its type path does not say where it lies:
+//! a program may walk a structure's bytes through a `char` pointer, and LLVM writes that walk as an
+//! index into the array of chars the structure starts with, past that array's end. So its offset
+//! is unknown too, unless of each run-time index the IR keeps it below its array's length in every
+//! run, or the array holds pointers, through which no program walks other members
+//! ([`Indices::named`]). Then, over a base whose roots are stack allocations at constant offsets,
+//! its offsets are its constant displacement plus at most `(len − 1) · stride` for each run-time
+//! index ([`Cx::array_bound`]): the access stays inside the array, apart from the struct's other
+//! fields. Lowering holds every run of an array of pointers to that: an access whose index is past
+//! the array goes to the private arena's sink, a zero load or no store (`lower::access::local`). A
+//! flattened offset (a run-time pointer index), a run-time vector lane, an address that more
+//! arithmetic offsets or that is merged or stored, a base that may be null, and memory outside the
+//! thread space keep unknown offsets. A run-time index at a struct level has no IR form.
 //!
 //! A buffer table (an `array_ref` of buffers passed as a thread pointer) is read one element
 //! pointer at a time; each element is its own static root ([`Root::BufferElement`]), bound to its
@@ -41,6 +43,7 @@ use crate::air::abi::{AbiHandle, AbiInt, Member, MemberKind, ParamBinding, Param
 use crate::air::intrinsics::{
     AirIntrinsic, HandleKind, LlvmIntrinsic, Operand, ResultField, Signature,
 };
+use crate::air::ir::bounds::Bounds;
 use crate::air::ir::gep::{Over, Step};
 use crate::air::ir::{
     AddrSpace, BlockId, Body, Callee, CastOp, Const, ConstExpr, ConstId, GlobalId, Inst, InstId,
@@ -53,7 +56,7 @@ use crate::error::{
     Unsupported,
 };
 use crate::memory::abi_index::AbiIndex;
-use crate::memory::alloca::{self, Strides};
+use crate::memory::alloca::{self, Strides, TypedPath};
 use crate::memory::handles::HANDLE_BYTES;
 use crate::memory::union_find::UnionFind;
 
@@ -644,8 +647,11 @@ pub struct Provenance {
     pub cells: CellFacts,
     /// The entry's bindings and layouts, indexed once.
     pub abi: AbiIndex,
-    /// The GEPs into array fields, sorted, each with its extent ([`array_geps`]).
-    pub array_geps: Vec<(InstId, i64)>,
+    /// The GEPs into array fields ([`array_geps`]) that [`Indices::named`] holds of and
+    /// [`Indices::inside`] doesn't, sorted: lowering holds their indices to their arrays.
+    pub held_geps: Vec<InstId>,
+    /// What each GEP's run-time indices are known to be, sorted ([`indices_of`]).
+    pub indices: Vec<(InstId, Indices)>,
 }
 
 /// Make room for `need` more elements of `v`, charging the ledger for any growth before it is
@@ -899,11 +905,96 @@ fn array_extent(e: &Entry, layouts: &TypeLayouts, src_ty: TypeId, idx: &[Value])
     extent
 }
 
+/// Where the run-time indices of a `getelementptr` outside device memory lead, as far as its own type
+/// path and the values say. No other index says it: LLVM writes a walk of a structure's bytes as an
+/// index into the array of chars the structure starts with, past that array's end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Indices {
+    /// Each is one of the elements of an array the type path names, in every run
+    /// (`access::extent`).
+    pub inside: bool,
+    /// There are several, and that holds of each but the first.
+    pub lined: bool,
+    /// Each is that, or steps over an array of pointers, or of what holds them. No program walks
+    /// other members through such an element, so past the array is undefined, as the Metal Shading
+    /// Language leaves it.
+    pub named: bool,
+}
+
+/// The [`Indices`] of each GEP that some of them hold of, sorted.
+fn indices(
+    e: &Entry,
+    layouts: &TypeLayouts,
+    body: &Body,
+    m: &mut Meter,
+) -> Result<Vec<(InstId, Indices)>, Error> {
+    let mut out = Vec::new();
+    let mut bounds = Bounds::new(e.module.types(), e.module.consts(), body);
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let InstKind::Gep {
+            src_ty,
+            indices: idx,
+            ..
+        } = &inst.kind
+        else {
+            continue;
+        };
+        if let Some(Type::Ptr {
+            space: AddrSpace::Device,
+        }) = e.module.types().get(inst.ty)
+        {
+            continue;
+        }
+        let path = array_extent(e, layouts, *src_ty, idx).is_some();
+        let mut at = Indices {
+            inside: path,
+            lined: true,
+            named: path,
+        };
+        let mut met = 0u32;
+        for step in e.module.gep_steps(layouts, *src_ty, idx) {
+            let Some(Step::Elements {
+                index,
+                konst: None,
+                elem,
+                over,
+            }) = step
+            else {
+                continue;
+            };
+            m.tick(1)?;
+            let inside = match over {
+                Over::Array(len) => bounds.below(index, id, len),
+                _ => false,
+            };
+            at.inside &= inside;
+            at.lined &= inside || met == 0;
+            at.named &= inside || e.module.types().holds_pointer(elem);
+            met += 1;
+        }
+        at.lined &= met > 1;
+        if at != Indices::default() {
+            grow(&mut out, 1, m)?;
+            out.push((id, at));
+        }
+    }
+    Ok(out)
+}
+
+/// The entry of `id` in `of`, or none of it.
+pub fn indices_of(of: &[(InstId, Indices)], id: InstId) -> Indices {
+    let at = of.binary_search_by_key(&id, |(g, _)| *g);
+    at.ok()
+        .and_then(|k| of.get(k))
+        .map_or_else(Indices::default, |(_, i)| *i)
+}
+
 /// The GEPs into array fields, sorted, each with its extent ([`array_extent`]): a thread-space
 /// `getelementptr` whose run-time indices each step over an array its own type path names, and
 /// whose every use is the address of a load or store (no further address arithmetic, merge or
-/// escape of the element's address). MSL leaves an index past an array undefined, so such an
-/// access stays inside its array; provenance bounds its offsets there ([`Cx::array_bound`]).
+/// escape of the element's address). Provenance bounds the offsets of those of them whose
+/// indices name elements of their arrays ([`Cx::array_bound`]).
 fn array_geps(
     e: &Entry,
     layouts: &TypeLayouts,
@@ -1227,6 +1318,8 @@ struct Cx<'a> {
     abi: AbiIndex,
     /// The GEPs into array fields ([`array_geps`]), with each one's extent, sorted.
     array_geps: Vec<(InstId, i64)>,
+    /// What each GEP's run-time indices are known to be ([`indices`]), sorted.
+    indices: Vec<(InstId, Indices)>,
 }
 
 impl Cx<'_> {
@@ -1738,11 +1831,11 @@ impl<'a> Cx<'a> {
     }
 
     /// The fact of GEP `id` into an array field ([`array_geps`]) over `base` whose roots are
-    /// stack allocations only: its offsets are its constant displacement plus at most the array
-    /// field's bytes past its first element; `f`, the unbounded fact, for any other GEP. Lowering
-    /// sends such a GEP's private-arena access to the sink where a run-time index is past its array
-    /// (`lower::access::local`), and a typed object's access never leaves its levels
-    /// (`memory::alloca`), so no run reaches past the field.
+    /// stack allocations only, where its indices name elements of their arrays
+    /// ([`Indices::named`]): its offsets are its constant displacement plus at most the array
+    /// field's bytes past its first element; `f`, the unbounded fact, for any other GEP. Where an
+    /// index may be past its array lowering sends the access to the sink ([`Provenance::held_geps`]),
+    /// so no run reaches past the field.
     fn array_bound(
         &self,
         id: InstId,
@@ -1759,6 +1852,9 @@ impl<'a> Cx<'a> {
         if roots.is_empty() || !roots.iter().all(|r| matches!(r, Root::Alloca(_))) {
             return Ok(f);
         }
+        if !indices_of(&self.indices, id).named {
+            return Ok(f);
+        }
         let OffsetRange::Span { lo, hi } = base.range else {
             return Ok(f);
         };
@@ -1773,6 +1869,20 @@ impl<'a> Cx<'a> {
             _ => OffsetRange::Top,
         };
         Ok(PtrFact { range, ..f })
+    }
+
+    /// [`Provenance::held_geps`].
+    fn held_geps(&self, m: &mut Meter) -> Result<Vec<InstId>, Error> {
+        let mut out = Vec::new();
+        for &(id, _) in &self.array_geps {
+            m.tick(1)?;
+            let at = indices_of(&self.indices, id);
+            if at.named && !at.inside {
+                grow(&mut out, 1, m)?;
+                out.push(id);
+            }
+        }
+        Ok(out)
     }
 
     /// The fact of a pointer loaded through device or constant pointer `ptr` of fact `f` when `f`'s
@@ -2071,10 +2181,10 @@ impl<'a> Cx<'a> {
     }
 }
 
-/// Whether an access of type `a` at offset shape `shape` into an object of type `obj` (an array
-/// of the allocated type) is a typed access chain: an exact subobject, or one dynamic element index
-/// over each of the array levels whose element sizes are the strides (`alloca::path`, which the
-/// access family lowers with).
+/// The access chain of an access of type `a` at offset shape `shape` into an object of type `obj`
+/// (an array of the allocated type), where one names it: an exact subobject, or one dynamic element
+/// index over each of the array levels whose element sizes are the strides (`alloca::path`, which
+/// the access family lowers with).
 fn typed_access(
     e: &Entry,
     layouts: &TypeLayouts,
@@ -2082,10 +2192,8 @@ fn typed_access(
     count: u64,
     shape: Shape,
     a: TypeId,
-) -> bool {
-    shape
-        .known()
-        .is_some_and(|s| alloca::path(e, layouts, obj, count, s, a).is_some())
+) -> Option<TypedPath> {
+    alloca::path(e, layouts, obj, count, shape.known()?, a)
 }
 
 /// The handle class of the parameter entry binding `b` binds when it is an array of resource
@@ -2529,6 +2637,7 @@ fn round(
         words_of_threadgroup: Vec::new(),
         abi: AbiIndex::of(e, m)?,
         array_geps: array_geps(e, layouts, body, m)?,
+        indices: indices(e, layouts, body, m)?,
     };
     cx.cells.heap = heap;
     for &t in &param_tys {
@@ -2826,6 +2935,7 @@ fn classify(
     let mut facts = Vec::new();
     m.reserve_exact(&mut facts, n)?;
     facts.extend(cx.ptr_values.iter().copied().zip(cx.facts.iter().copied()));
+    let held_geps = cx.held_geps(m)?;
     Ok(Provenance {
         values,
         sets: cx.sets,
@@ -2835,7 +2945,8 @@ fn classify(
         uses,
         cells: cx.cells.facts,
         abi: cx.abi,
-        array_geps: cx.array_geps,
+        held_geps,
+        indices: cx.indices,
     })
 }
 
@@ -3120,8 +3231,10 @@ impl Walk<'_, '_> {
             }
             let typed = single
                 && match (plain, r) {
-                    (Some(a), Root::Alloca(al)) => self.alloca_typed(al, fact.shape, a),
-                    (Some(a), Root::Global(g)) => self.global_typed(g, fact.shape, a),
+                    (Some(a), Root::Alloca(al)) => {
+                        self.alloca_typed(al, (ptr, fact.shape), a, m)?
+                    }
+                    (Some(a), Root::Global(g)) => self.global_typed(g, (ptr, fact.shape), a, m)?,
                     _ => false,
                 };
             let u = root_use(self.uses, r, m)?;
@@ -3143,7 +3256,15 @@ impl Walk<'_, '_> {
         Ok(())
     }
 
-    fn alloca_typed(&self, al: InstId, shape: Shape, a: TypeId) -> bool {
+    /// Whether an access of type `a` through `ptr`, at `shape` in alloca `al`, is one a typed object
+    /// makes.
+    fn alloca_typed(
+        &mut self,
+        al: InstId,
+        (ptr, shape): (Value, Shape),
+        a: TypeId,
+        m: &mut Meter,
+    ) -> Result<bool, Error> {
         let e = self.cx.e;
         let Some(InstKind::Alloca { ty, count, .. }) = e
             .module
@@ -3152,29 +3273,99 @@ impl Walk<'_, '_> {
             .and_then(|b| b.insts.get(al))
             .map(|i| &i.kind)
         else {
-            return false;
+            return Ok(false);
         };
         let Some(count) = self
             .cx
             .const_index(*count)
             .and_then(|c| u64::try_from(c).ok())
         else {
-            return false;
+            return Ok(false);
         };
         // An access of a simdgroup matrix's held elements is typed too: the plan holds such an
         // alloca typed only when its matrices hold fragments (`memory::fragment`).
-        typed_access(e, self.cx.layouts, *ty, count, shape, a)
-            || shape.known().is_some_and(|s| {
-                alloca::fragment_path(e, self.cx.layouts, *ty, count, s, a).is_some()
-            })
+        let path = typed_access(e, self.cx.layouts, *ty, count, shape, a).or_else(|| {
+            let shape = shape.known()?;
+            alloca::fragment_path(e, self.cx.layouts, *ty, count, shape, a).map(|(path, ..)| path)
+        });
+        self.stays(ptr, path, m)
     }
 
-    fn global_typed(&self, g: GlobalId, shape: Shape, a: TypeId) -> bool {
+    /// [`alloca_typed`](Self::alloca_typed) of constant global `g`.
+    fn global_typed(
+        &mut self,
+        g: GlobalId,
+        (ptr, shape): (Value, Shape),
+        a: TypeId,
+        m: &mut Meter,
+    ) -> Result<bool, Error> {
         let e = self.cx.e;
         let Some(global) = e.module.global(g) else {
-            return false;
+            return Ok(false);
         };
-        typed_access(e, self.cx.layouts, global.value_ty, 1, shape, a)
+        let path = typed_access(e, self.cx.layouts, global.value_ty, 1, shape, a);
+        self.stays(ptr, path, m)
+    }
+
+    /// Whether an access through `ptr` stays on `path` wherever in its object it lies: the path's
+    /// arrays hold all of the object, or each index of the `getelementptr`s from the last constant
+    /// offset to `ptr` is one of the elements of a level of its own ([`Indices::inside`]). Any other
+    /// access may reach another member, as a walk of a structure's bytes does.
+    fn stays(&mut self, ptr: Value, path: Option<TypedPath>, m: &mut Meter) -> Result<bool, Error> {
+        let Some(path) = path else { return Ok(false) };
+        if path.alone || path.dynamic().next().is_none() {
+            return Ok(true);
+        }
+        let e = self.cx.e;
+        let Some(body) = e.module.func(e.func).and_then(|f| f.body.as_ref()) else {
+            return Ok(false);
+        };
+        let mut levels: Vec<alloca::DynLevel> = path.dynamic().collect();
+        let mut at = ptr;
+        for _ in 0..=alloca::MAX_DYNAMIC {
+            m.tick(1)?;
+            if matches!(self.cx.get(at, m)?.shape, Shape::Exact(_)) {
+                return Ok(true);
+            }
+            let Value::Inst(i) = at else { return Ok(false) };
+            at = match body.insts.get(i).map(|i| &i.kind) {
+                Some(InstKind::Gep {
+                    base,
+                    src_ty,
+                    indices,
+                    ..
+                }) => {
+                    let (_, strides) = gep_displacement(e, self.cx.layouts, *src_ty, indices)?;
+                    let inside = indices_of(&self.cx.indices, i).inside;
+                    if !strides.is_empty() && !inside {
+                        return Ok(false);
+                    }
+                    for step in e.module.gep_steps(self.cx.layouts, *src_ty, indices) {
+                        let Some(Step::Elements {
+                            konst: None,
+                            elem,
+                            over: Over::Array(len),
+                            ..
+                        }) = step
+                        else {
+                            continue;
+                        };
+                        let stride = self.cx.layouts.alloc_size(elem);
+                        let level = levels.iter().position(|d| {
+                            Some(u64::from(d.stride)) == stride && u64::from(d.len) == len
+                        });
+                        let Some(level) = level else {
+                            return Ok(false);
+                        };
+                        levels.swap_remove(level);
+                    }
+                    *base
+                }
+                Some(InstKind::Cast { v, .. } | InstKind::Freeze(v)) => *v,
+                _ => return Ok(false),
+            };
+        }
+        Ok(false)
     }
 
     /// Record `v` as the pointer that instruction `id` stores or loads through `ptr` when `ptr`

@@ -4788,17 +4788,16 @@ named states the rule in full.
 
 **Thread memory**
 
-- **An index past the end of an array field of a local struct does not reach its neighbouring
-  fields; undefined in MSL.** Where a function indexes an array of its own thread-space variable
-  (a field of a struct, or the whole variable) at an index only the run knows, through a
-  `getelementptr` whose run-time index steps over that array's elements and whose address is
-  only loaded from or stored to, the translator takes the access to stay inside the array, as the
-  Metal Shading Language leaves an index past an array's end undefined. So a struct that holds
-  such an array beside pointers or texture and sampler handles keeps them apart from it, and is
-  translated where it was refused. A read past the end reads zero and a write is dropped, in the
-  private arena as in a variable of its own, as an access past a private array is: the access
-  reaches no word, the array's own or another's. Metal's own access past the end reaches whatever
-  bytes follow the array: a neighbouring field or another variable.
+- **An index past the end of a local array of pointers or handles reads null and writes nothing;
+  undefined in MSL.** Where a function indexes such an array of its own thread-space variable (a
+  field of a struct, or the whole variable) at an index only the run knows, through a
+  `getelementptr` whose run-time index steps over that array's elements and whose address is only
+  loaded from or stored to, the translator takes the access to stay inside the array, as the Metal
+  Shading Language leaves an index past an array's end undefined, and so keeps the array apart from
+  the struct's other fields. Metal's own access past the end reaches whatever bytes follow the
+  array. An index into an array of data may lead past it, as a walk of a structure's bytes through a
+  `char` pointer does: it reaches the field its offset names, as in Metal's memory, a pointer's or
+  a handle's own bytes among them.
 
 **Threadgroup memory**
 
