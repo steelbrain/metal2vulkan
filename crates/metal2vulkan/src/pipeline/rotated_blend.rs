@@ -424,6 +424,71 @@ fn solve(
     Ok(Some((RotatedBlend::Synthesized(state, lanes), turned)))
 }
 
+/// The primary RGBX output copies green to X, so a blend that needs source alpha reads it
+/// from a second output. Destination alpha is one. The fourth lane follows the green blend
+/// equation rather than the separate alpha equation.
+pub(crate) fn x_channel_blend(
+    a: &ColorAttachmentDescriptor,
+    p: &DeviceProfile,
+) -> Result<Option<RotatedBlend>, Error> {
+    use crate::metal::state::blend_factor;
+    use crate::metal::{ColorWriteMask as M, PixelFormat};
+    use BlendFactor as F;
+
+    let a = a.specialized();
+    if !a.blending_enabled
+        || !a
+            .write_mask
+            .intersects(M::RED | M::GREEN | M::BLUE | M::UNSPECIALIZED)
+    {
+        return Ok(None);
+    }
+    let op = blend_op(a.rgb_blend_operation)?;
+    let factorless = matches!(
+        a.rgb_blend_operation,
+        BlendOperation::Min | BlendOperation::Max
+    );
+    let factor = |f| {
+        let mapped = match f {
+            _ if factorless => F::One,
+            F::SourceAlpha => F::Source1Alpha,
+            F::OneMinusSourceAlpha => F::OneMinusSource1Alpha,
+            F::DestinationAlpha => F::One,
+            F::OneMinusDestinationAlpha => F::Zero,
+            F::SourceAlphaSaturated if a.pixel_format == PixelFormat::RGBX8Unorm => F::Zero,
+            F::SourceAlphaSaturated
+            | F::BlendColor
+            | F::OneMinusBlendColor
+            | F::Source1Color
+            | F::OneMinusSource1Color
+            | F::Source1Alpha
+            | F::OneMinusSource1Alpha => {
+                return Err(Unsupported::format_use(FormatCause::XChannelBlend).into());
+            }
+            _ => f,
+        };
+        Ok::<_, Error>((
+            blend_factor(mapped, p)?,
+            blend_factor(alpha_factor(mapped), p)?,
+        ))
+    };
+    let (src_color, src_alpha) = factor(a.source_rgb_blend_factor)?;
+    let (dst_color, dst_alpha) = factor(a.destination_rgb_blend_factor)?;
+    let state = BlendState {
+        src_color,
+        dst_color,
+        color_op: op,
+        src_alpha,
+        dst_alpha,
+        alpha_op: op,
+    };
+    Ok(Some(if state.reads_second_output() {
+        RotatedBlend::Synthesized(state, [FactorLane::Output(3); 4])
+    } else {
+        RotatedBlend::Direct(state)
+    }))
+}
+
 /// Vulkan's blend of attachment `a` on an `R8_UNORM` image holding Metal's alpha in red
 /// (`metal::format::alpha_in_red`, `A8Unorm`), whose fragment output the function writes rotated
 /// (the red of each output, of either dual-source index, Metal's alpha): `None` without blending,

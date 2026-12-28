@@ -302,6 +302,10 @@ pub struct PlannedOutput {
     /// too, not Metal's blue, so alpha to coverage reads Metal's alpha (the image keeps only its
     /// red).
     pub alpha_red: bool,
+    /// A fragment function's color output, of either dual-source index, to an attachment held
+    /// in its RGBA twin (`ColorForm::XChannel`): its fourth channel is its green one, so the store
+    /// writes X as the bits of the green field, as Metal's does.
+    pub x_channel: bool,
     /// A fragment function's first output to color 0, whose alpha Metal's alpha to one replaces
     /// before the function converts, rotates or blends it (`LoweringInputs::opaque_color`).
     pub opaque: bool,
@@ -2275,6 +2279,12 @@ fn output_part(
         },
         None => part,
     };
+    // An RGBX attachment (`ColorForm::XChannel`): the store writes X as the bits of the green
+    // field they store, so the image's fourth channel takes the green one's, after conversion.
+    let part = match o.x_channel {
+        true => fb.vector_shuffle(part, part, &[0, 1, 2, 1])?,
+        false => part,
+    };
     // Metal's red, green, blue and alpha, held as the image's green, blue, alpha and red; an
     // image holding Metal's alpha in red takes that alpha in its alpha lane as well. Under alpha to
     // one the image's red takes one, and that alpha lane the function's alpha, which alpha to
@@ -2319,6 +2329,13 @@ fn rotated_second(
     first: SValue,
 ) -> BResult<SValue> {
     use crate::pipeline::lower_inputs::FactorLane;
+    if s.lanes == [FactorLane::Output(3); 4] {
+        let form = s.link.form;
+        if form.lanes == 3 {
+            return ops::splat(fb, Form { lanes: 4, ..form }, one_bits(form));
+        }
+        return fb.vector_shuffle(first, first, &[3; 4]);
+    }
     // `(0, 1, 0, 0)`, whose first two lanes the shuffle below reads as 4 and 5.
     let zero = ops::splat(fb, s.link.form, 0)?;
     let ones = ops::splat(fb, s.link.form, one_bits(s.link.form))?;

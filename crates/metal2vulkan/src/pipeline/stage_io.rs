@@ -498,18 +498,25 @@ impl StageIo {
     /// 32-bit components, to a [`ColorForm::Unorm`] one four 32-bit `float` components, and to a
     /// [`ColorForm::Word`] one the word's, one unsigned 32-bit component.
     pub(crate) fn declared_type(&self, v: &IoVariable) -> IoType {
-        let IoRole::Color {
-            attachment,
-            index: 0,
-        } = v.role
-        else {
+        let IoRole::Color { attachment, index } = v.role else {
             return v.ty;
         };
+        // An RGBX attachment Metal renders into (`ColorForm::XChannel`) whose Metal output has
+        // three components (`float3`, `half3`) is declared with four, its fourth its green one.
+        if matches!(self.held(attachment).form, ColorForm::XChannel) && v.ty.components == 3 {
+            return IoType {
+                components: 4,
+                ..v.ty
+            };
+        }
+        if index != 0 {
+            return v.ty;
+        }
         let (numeric, components) = match self.held(attachment).form {
             ColorForm::Word(_) => (IoNumeric::Uint, 1),
             ColorForm::Unorm(_) => (IoNumeric::Float, 4),
             ColorForm::Raw(e) => (IoNumeric::Uint, e.form.raw_components() as u8),
-            ColorForm::Own | ColorForm::Rotated { .. } => return v.ty,
+            ColorForm::Own | ColorForm::Rotated { .. } | ColorForm::XChannel => return v.ty,
         };
         IoType {
             numeric,

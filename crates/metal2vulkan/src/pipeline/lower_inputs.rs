@@ -905,6 +905,10 @@ pub enum ColorForm {
         /// or not blended.
         inexact: bool,
     },
+    /// An RGBX attachment takes a three- or four-component floating-point output. The primary
+    /// output copies green to X. A blend that needs source alpha gets it separately through
+    /// `HeldColor::factors`.
+    XChannel,
 }
 
 impl HeldColor {

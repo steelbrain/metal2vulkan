@@ -49,6 +49,51 @@ fn compiled_for(
     out
 }
 
+#[test]
+fn rgbx_source_over_keeps_source_alpha_separate_from_green() {
+    use crate::metal::{BlendFactor as F, ColorWriteMask as M};
+    use crate::pipeline::descriptor::ColorAttachmentDescriptor;
+    use crate::pipeline::lower_inputs::FactorLane;
+    use vk::{BlendFactor as B, ColorComponentFlags as C};
+
+    let p = profile("lavapipe").expect("profile");
+    let va = artifact(iface(Stage::Vertex, vec![], vec![]), None);
+    let f4 = io_ty(IoNumeric::Float, 4);
+    let mut a = ColorAttachmentDescriptor::new(PixelFormat::RGBX8Unorm);
+    a.blending_enabled = true;
+    a.source_rgb_blend_factor = F::SourceAlpha;
+    a.destination_rgb_blend_factor = F::OneMinusSourceAlpha;
+    for mask in [M::ALL, M::GREEN, M::ALPHA] {
+        a.write_mask = mask;
+        let mut r = RenderLinkInputs::new();
+        r.color_attachments[0] = Some(a);
+        let inputs = crate::pipeline::testing::fragment_inputs(&r, &p);
+        let mut io = stage_io(vec![], vec![color(0, 0, f4)]);
+        let factors = inputs.held(0).factors;
+        if factors.is_some() {
+            io.outputs.push(color(0, 1, f4));
+        }
+        let fa = io_stage(Stage::Fragment, io);
+        let l = link(&[&va, &fa], &LinkInputs::Render(Box::new(r)), &p).expect("RGBX");
+        let state = l.graphics.unwrap().color_attachments[0].unwrap();
+        if mask == M::ALPHA {
+            assert!(state.write_mask.is_empty() && state.blend.is_none());
+            assert!(factors.is_none());
+            continue;
+        }
+        assert_eq!(factors.unwrap()[3], FactorLane::Output(3));
+        let b = state.blend.unwrap();
+        assert_eq!(
+            (b.src_color, b.dst_color),
+            (B::SRC1_ALPHA, B::ONE_MINUS_SRC1_ALPHA)
+        );
+        assert_eq!((b.src_alpha, b.dst_alpha), (b.src_color, b.dst_color));
+        if mask == M::GREEN {
+            assert_eq!(state.write_mask, C::G | C::A);
+        }
+    }
+}
+
 /// A blend of one and zero, added, of an attachment whose format converts the fragment function's
 /// output (its color writes name a rule), or that the function rounds, takes no Vulkan blend, since
 /// Metal's blend stores the output as written, nor the format's blend support (lavapipe blends no

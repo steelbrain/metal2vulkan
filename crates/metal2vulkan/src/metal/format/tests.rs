@@ -528,7 +528,7 @@ fn selection_on_every_committed_profile_is_sound() {
                             set.iter().all(|&u| profile.supports_format(m.format, u)),
                             "{stem} {pf:?} {set:?}"
                         );
-                        assert!(set.iter().all(|&u| m.emulation.admits(u)));
+                        assert!(set.iter().all(|&u| m.emulation.admits(pf, u)));
                         assert!(candidates.iter().any(|c| c.format == m.format
                             && c.components == m.components
                             && c.emulation == m.emulation));
@@ -571,7 +571,7 @@ fn selection_on_every_committed_profile_is_sound() {
                             Needs::NotImplemented => assert!(
                                 candidates.iter().all(|c| !set
                                     .iter()
-                                    .all(|&u| c.emulation.admits(u) && planes_admit(pf, u))),
+                                    .all(|&u| c.emulation.admits(pf, u) && planes_admit(pf, u))),
                                 "{stem} {pf:?} {set:?}"
                             ),
                             other => panic!("{stem} {pf:?} {set:?}: {other:?}"),
@@ -1635,7 +1635,11 @@ fn bfloat_formats_are_held_raw() {
             (FormatUsage::UniformTexelBuffer, false),
             (FormatUsage::StorageTexelBuffer, false),
         ] {
-            assert_eq!(FormatEmulation::Bfloat.admits(u), admitted, "{pf:?} {u:?}");
+            assert_eq!(
+                FormatEmulation::Bfloat.admits(pf, u),
+                admitted,
+                "{pf:?} {u:?}"
+            );
         }
         // Every device holds a color attachment of it in the raw format, and blends none.
         for (stem, device) in committed_devices() {
@@ -1709,16 +1713,18 @@ fn rgbx_formats_are_held_in_their_rgba_twins() {
             [S::IDENTITY, S::IDENTITY, S::IDENTITY, S::ONE],
             "{pf:?}"
         );
+        let renders = matches!(pf, P::RGBX8Unorm | P::RGBX16Float | P::RGBX32Float);
+        assert_eq!(x_channel_renders(pf), renders, "{pf:?}");
         for (u, admitted) in [
             (FormatUsage::SampledImage, true),
             (FormatUsage::SampledImageFilterLinear, true),
             (FormatUsage::StorageImage, true),
-            (FormatUsage::ColorAttachment, false),
-            (FormatUsage::ColorAttachmentBlend, false),
+            (FormatUsage::ColorAttachment, renders),
+            (FormatUsage::ColorAttachmentBlend, renders),
             (FormatUsage::UniformTexelBuffer, false),
             (FormatUsage::StorageTexelBuffer, false),
         ] {
-            assert_eq!(c.emulation.admits(u), admitted, "{pf:?} {u:?}");
+            assert_eq!(c.emulation.admits(pf, u), admitted, "{pf:?} {u:?}");
         }
     }
     // A storage choice is the twin's, converting the texels; the sRGB format's through the
@@ -1785,12 +1791,28 @@ fn rgbx_formats_are_held_in_their_rgba_twins() {
         ),
         Err(Unsupported::not_implemented(Feature::Format).into())
     );
-    // Not yet a color attachment.
+    // A colour attachment (or blend) of the RGBX formats Metal renders into maps to the RGBA
+    // twin's format where the device renders it; another RGBX format's stays refused.
+    let color = SAMPLED
+        | vk::FormatFeatureFlags::COLOR_ATTACHMENT
+        | vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND;
+    let renders = device(floor_with(&[(F::R8G8B8A8_UNORM, color)]));
+    for usage in [
+        FormatUsage::ColorAttachment,
+        FormatUsage::ColorAttachmentBlend,
+    ] {
+        let mapping = vk_format(P::RGBX8Unorm, &usages(&[usage]), renders.profile())
+            .unwrap_or_else(|e| panic!("{usage:?}: {e:?}"));
+        assert_eq!(
+            (mapping.format, mapping.emulation),
+            (F::R8G8B8A8_UNORM, FormatEmulation::XChannel)
+        );
+    }
     assert_eq!(
         vk_format(
-            P::RGBX8Unorm,
+            P::RGBX8Snorm,
             &usages(&[FormatUsage::ColorAttachment]),
-            typed.profile()
+            renders.profile()
         ),
         Err(Unsupported::not_implemented(Feature::Format).into())
     );
