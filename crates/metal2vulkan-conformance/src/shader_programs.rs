@@ -22,6 +22,7 @@ use crate::case::{
     made, Abort, ArgumentSlot, Case, Failure, Handle, Input, Linking, MetalSource, SamplerSpec,
     Side, StageInput,
 };
+use crate::cases::textures_by_lot::textured;
 use crate::cases::textures_written_by_lot::stored;
 use crate::compute_pass::{
     ComputePass, ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE,
@@ -426,6 +427,8 @@ pub enum Image {
     StackedLevels,
     /// `R32Uint` of 8 by 8 by 8 and four levels, read and written.
     DeepLevels,
+    /// A texture of `cases::textures_by_lot`'s table, read.
+    Lot(u32),
     /// A texture of `cases::textures_written_by_lot`'s table, read and written.
     Stored(u32),
     /// `R32Uint` of this type, its size alone asked: 16 by 8 by 4, a cube's faces 16 by 16, a
@@ -438,8 +441,8 @@ pub enum Image {
     },
 }
 
-/// The `half` bits of integer `v` of 1 to 1024.
-fn half_bits(v: u32) -> u16 {
+/// The `half` bits of integer `v` of 1 to 2047.
+pub fn half_bits(v: u32) -> u16 {
     let exponent = v.ilog2();
     (((exponent + 15) << 10) | ((v - (1 << exponent)) << (10 - exponent))) as u16
 }
@@ -449,7 +452,7 @@ impl Image {
     fn written(self) -> bool {
         !matches!(
             self,
-            Image::Colour(_) | Image::Square | Image::Depth | Image::Words(_)
+            Image::Colour(_) | Image::Square | Image::Depth | Image::Words(_) | Image::Lot(_)
         )
     }
 
@@ -474,9 +477,11 @@ impl Image {
             Image::Stacked => u32s((0..16).chain([u32::MAX; 16])),
             Image::StackedSigned => u32s((0..16).chain([1 << 31; 16])),
             Image::Line => u32s(100..132),
-            Image::FlatLevels | Image::StackedLevels | Image::DeepLevels | Image::Stored(_) => {
-                Vec::new()
-            }
+            Image::FlatLevels
+            | Image::StackedLevels
+            | Image::DeepLevels
+            | Image::Lot(_)
+            | Image::Stored(_) => Vec::new(),
             Image::Sized { .. } => vec![0; 128],
         }
     }
@@ -580,6 +585,7 @@ impl Image {
             Image::StackedLevels => {
                 side.texture(&levels(TextureType::Type2DArray, [8, 8, 1], 2, 2))
             }
+            Image::Lot(at) => textured(at, |request| side.texture(request)),
             Image::Stored(at) => stored(side, at),
             Image::DeepLevels => side.texture(&levels(TextureType::Type3D, [8, 8, 8], 4, 1)),
             Image::Sized { of, read, narrow } => {

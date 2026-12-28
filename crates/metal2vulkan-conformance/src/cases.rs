@@ -450,6 +450,7 @@ pub mod texture_uses;
 pub mod texture_view_casts;
 pub mod texture_views;
 pub mod textures;
+pub mod textures_by_lot;
 pub mod textures_not_made;
 pub mod textures_written_by_lot;
 pub mod threadgroup_start;
@@ -860,6 +861,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(shader_handles::all()),
         boxed(shader_words::all()),
         boxed(short_arms::all()),
+        boxed(textures_by_lot::all()),
         boxed(textures_written_by_lot::all()),
         boxed(threads_by_lot::all()),
         boxed(functions_by_lot::all()),
