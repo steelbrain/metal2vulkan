@@ -143,6 +143,37 @@ fn discard_forms_follow_the_d6_matrix() {
     }
 }
 
+/// A module of Apple's OpenGL front end states its own language, `OpenGL GLSL` 1.0.0
+/// (`metadata/open_gl_language`). Each of its functions compiles on every profile to the module it
+/// has where it states MSL 2.2 instead, and passes L3. A discard ends the invocation where nothing
+/// after it can tell, and keeps a helper where a derivative follows, as at MSL 2.2.
+#[test]
+fn a_glsl_module_compiles_and_discards_as_msl_before_2_3_does() {
+    let path = metal2vulkan_devtools::fixtures_dir().join("metadata/open_gl_language.ll");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    let glsl = "!{!\"OpenGL GLSL\", i32 1, i32 0, i32 0}";
+    assert_eq!(text.matches(glsl).count(), 1);
+    let metal = text.replace(glsl, "!{!\"Metal\", i32 2, i32 2, i32 0}");
+    let [glsl, metal] = [&text, &metal].map(|t| llvm_assemble_text(t));
+    for (stem, p) in &discard_profiles() {
+        let helper = if p.fields().fragment.demote_to_helper {
+            DiscardForm::Demote
+        } else {
+            DiscardForm::Predicate
+        };
+        check_form(&glsl, "gl_cutout", stem, p, DiscardForm::Terminate);
+        check_form(&glsl, "gl_cutout_edge", stem, p, helper);
+        for entry in ["gl_vertex", "gl_cutout", "gl_cutout_edge", "gl_transform"] {
+            let [a, b] = [&glsl, &metal].map(|bc| {
+                compile(bc, entry, p).unwrap_or_else(|e| panic!("{entry} on {stem}: {e}"))
+            });
+            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{entry} on {stem}: L3: {e}"));
+            assert_eq!(a.module.words, b.module.words, "{entry} on {stem}");
+            assert_eq!(a.precision, b.precision, "{entry} on {stem}");
+        }
+    }
+}
+
 /// Whether profile `p` runs quad operations in the fragment stage, which a whole-quad exit
 /// needs.
 fn fragment_quads(p: &DeviceProfile) -> bool {

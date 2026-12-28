@@ -146,10 +146,12 @@ pub(super) fn decode(
                 let key = "air.language_version";
                 let read = |id| {
                     let mut n = Ops::node(m, id, site.clone())?;
-                    if n.string(Some(key))? != b"Metal" {
-                        return Err(site.err(AbiError::BadValue, Some(key)));
-                    }
-                    version(n, key).map(LanguageVersion)
+                    let language = match n.string(Some(key))? {
+                        b"Metal" => LanguageVersion::Metal,
+                        b"OpenGL GLSL" => LanguageVersion::OpenGl,
+                        _ => return Err(site.err(AbiError::BadValue, Some(key))),
+                    };
+                    version(n, key).map(language)
                 };
                 abi.language = Some(stated(ops, &site, key, cx.meter, read)?);
             }

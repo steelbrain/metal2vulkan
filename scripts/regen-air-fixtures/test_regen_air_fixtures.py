@@ -322,6 +322,43 @@ class RegenAirFixturesTests(unittest.TestCase):
                 self.assertIn(message, result.stderr)
                 self.assertEqual(self.committed(), {})
 
+    def test_a_language_reaches_both_companions_and_the_check(self):
+        (self.fixtures / "gl.metal").write_text(
+            "// air-language: OpenGL GLSL 1.0.0\n"
+            '!9 = !{!"Metal", i32 4, i32 0, i32 0}\n'
+            '!10 = !{i32 2, i32 8, i32 0}\n')
+        result = self.run_script([self.pinned])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files = self.committed()
+        for suffix in (".ll", ".air.ll"):
+            with self.subTest(file="gl" + suffix):
+                body = files["gl" + suffix].splitlines()
+                self.assertIn('!9 = !{!"OpenGL GLSL", i32 1, i32 0, i32 0}', body)
+                self.assertIn('!10 = !{i32 2, i32 8, i32 0}', body)
+                self.assertFalse(any('!"Metal"' in line for line in body), body)
+        check = self.run_script([self.pinned], "--check")
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertEqual(self.committed(), files)
+
+    def test_a_language_needs_a_name_a_version_and_one_node_of_metal_s(self):
+        node = '!9 = !{!"Metal", i32 4, i32 0, i32 0}\n'
+        for text, message in (
+            ("// air-language: OpenGL GLSL\n" + node,
+             "gl.metal: air-language needs one name and dotted version, not: OpenGL GLSL"),
+            ("// air-language: 1.0.0\n" + node,
+             "gl.metal: air-language needs one name and dotted version, not: 1.0.0"),
+            ("// air-language: OpenGL GLSL 1.0.0\n",
+             "gl.metal: air-language: 0 nodes state Metal's version, not one"),
+            ("// air-language: OpenGL GLSL 1.0.0\n" + node + node,
+             "gl.metal: air-language: 2 nodes state Metal's version, not one"),
+        ):
+            with self.subTest(text=text):
+                (self.fixtures / "gl.metal").write_text(text)
+                result = self.run_script([self.pinned])
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(self.committed(), {})
+
     def test_a_fast_math_value_other_than_off_is_refused(self):
         (self.fixtures / "kernel.metal").write_text("// metal-fast-math: on\nkernel\n")
         for args in ((), ("--check",)):

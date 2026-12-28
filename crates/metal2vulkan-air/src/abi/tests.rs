@@ -3452,7 +3452,7 @@ fn module_level_metadata_decodes() {
     );
     assert_eq!(
         abi.language,
-        Some(LanguageVersion(Version {
+        Some(LanguageVersion::Metal(Version {
             major: 3,
             minor: 1,
             patch: 0
@@ -3577,14 +3577,52 @@ fn closed_module_level_sets() {
         }),
         AbiError::UnknownKey,
     );
-    // A language other than Metal.
-    expect_abi(
+    // A language no front end of Apple's names: OpenCL's states Metal's.
+    for name in [
+        "OpenCL",
+        "GLSL",
+        "OpenGL",
+        "opengl glsl",
+        "OpenGL GLSL ",
+        "metal",
+        "",
+    ] {
+        expect_abi(
+            module_with(|b| {
+                let n = node(b, &[S(name), I(1), I(2), I(0)]);
+                b.named_md("air.language_version", &[n]);
+            }),
+            AbiError::BadValue,
+        );
+    }
+}
+
+/// Apple's OpenGL front end names its own language, `OpenGL GLSL` at 1.0.0. The module is that
+/// language's, never Metal's of the same number, and a list that names both is refused as one of
+/// two versions is.
+#[test]
+fn a_module_of_opengl_s_front_end_names_its_language() {
+    type Nodes<'a> = &'a [(&'a str, u64)];
+    let stated = |nodes: Nodes<'_>| {
         module_with(|b| {
-            let n = node(b, &[S("OpenCL"), I(1), I(2), I(0)]);
-            b.named_md("air.language_version", &[n]);
-        }),
-        AbiError::BadValue,
-    );
+            let nodes: Vec<MdId> = nodes
+                .iter()
+                .map(|&(name, major)| node(b, &[S(name), I(major), I(0), I(0)]))
+                .collect();
+            b.named_md("air.language_version", &nodes);
+        })
+    };
+    let one = Version {
+        major: 1,
+        minor: 0,
+        patch: 0,
+    };
+    let language = |nodes: Nodes<'_>| stated(nodes).unwrap().language;
+    let gl = ("OpenGL GLSL", 1);
+    assert_eq!(language(&[gl]), Some(LanguageVersion::OpenGl(one)));
+    assert_eq!(language(&[gl, gl]), Some(LanguageVersion::OpenGl(one)));
+    assert_eq!(language(&[("Metal", 1)]), Some(LanguageVersion::Metal(one)));
+    expect_abi(stated(&[gl, ("Metal", 1)]), AbiError::BadValue);
 }
 
 /// The versions a module Metal links at run time merges from its modules repeat like its compile
