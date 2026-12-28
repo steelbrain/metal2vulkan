@@ -11235,7 +11235,7 @@ impl MetalSide {
                 }
                 RenderWork::Blit(pass) => {
                     let blit = blit_encoder(command_buffer)?;
-                    if let Some(fence) = pass.waits {
+                    for &fence in &pass.waits {
                         blit.waitForFence(self.held_fence(fence)?);
                     }
                     for step in &pass.steps {

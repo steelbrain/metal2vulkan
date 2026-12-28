@@ -97,3 +97,27 @@ impl Part {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::transcript::Node;
+
+    fn names(node: &Node, name: &str) -> bool {
+        node.name.as_str() == name || node.children.iter().any(|child| names(child, name))
+    }
+
+    /// A case drawn by lot says `smallest` where a side's answer parts from its own model of Metal's
+    /// documents. A recording with one holds a wrong answer of Metal's, or a wrong model.
+    #[test]
+    fn metal_answers_every_lot_as_its_documents_say() {
+        let wrong: Vec<_> = (crate::cases::all().iter())
+            .filter_map(|case| crate::recording::read(case.name()).ok())
+            .filter(|recording| {
+                let outcomes = recording.answers.iter().flat_map(|answer| &answer.outcomes);
+                (outcomes.into_iter()).any(|outcome| names(&outcome.transcript.root, "smallest"))
+            })
+            .map(|recording| recording.case)
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+}

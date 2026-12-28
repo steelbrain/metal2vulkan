@@ -802,7 +802,7 @@ impl Flow {
     fn blit(&mut self, steps: Vec<BlitStep>) {
         let (waits, updates) = self.fence();
         self.put(RenderWork::Blit(BlitPass {
-            waits,
+            waits: waits.into_iter().collect(),
             steps,
             updates,
         }));

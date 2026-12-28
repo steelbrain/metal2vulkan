@@ -912,7 +912,7 @@ impl RtSide<'_> {
                 })(),
                 RenderWork::Blit(pass) => (|| {
                     let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
-                    if let Some(fence) = pass.waits {
+                    for &fence in &pass.waits {
                         blit.wait_for_fence(self.held_fence(fence)?)
                             .map_err(of_rt)?;
                     }
