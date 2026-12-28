@@ -3911,7 +3911,8 @@ pub(crate) fn stock(core: &Core) {
 /// ([`QUIET_NANOS`]) it frees everything idle, the further staging regions and the ring's idle
 /// blocks past the first included, but the reserve of a store that holds a block, and the first
 /// staging region while the device holds a block of the pool, and the idle recorders' command
-/// buffers over their bound ([`crate::record::Recorders::cut_idle`]), and makes nothing ahead of
+/// buffers over their bound ([`crate::record::Recorders::cut_idle`]) and the free descriptor pools
+/// over theirs ([`crate::bound::SetPools::cut_idle`]), and makes nothing ahead of
 /// need until the device's next event. In use and quiet alike, the pools of a recorder no command
 /// buffer took for a while release their memory ([`crate::record::Recorders::due`]). Each of its allocations and frees starts once the submit calls inside the driver as
 /// its previous one returned have returned ([`maker_call`]), and what it made is handed on as its
@@ -4312,8 +4313,8 @@ fn oldest_over(
 
 /// What a step of the idle rule did ([`idle_step`]).
 enum Idle {
-    /// It freed one thing: command buffers or pool memory of an idle recorder, a preprocess region,
-    /// a parameter ring block, an idle allocation or a staging region.
+    /// It freed one thing: command buffers or pool memory of an idle recorder, a descriptor pool, a
+    /// preprocess region, a parameter ring block, an idle allocation or a staging region.
     Freed,
     /// It freed nothing: the next is due at this wake, or nothing it weighs is idle (no part).
     Wake(Wake),
@@ -4321,7 +4322,8 @@ enum Idle {
 
 /// One step of the idle rule, every store, in `pass`: once the device is quiet, it cuts an idle
 /// recorder where those hold more command buffers than their bound
-/// ([`crate::record::Recorders::cut_idle`]); else it releases the memory of an idle recorder's
+/// ([`crate::record::Recorders::cut_idle`]), else destroys a free descriptor pool past theirs
+/// ([`crate::bound::SetPools::cut_idle`]); else it releases the memory of an idle recorder's
 /// pools that is due ([`crate::record::Recorders::due`]); else it frees a preprocess region that is
 /// due ([`crate::indirect::Indirect::due`]); else a parameter ring block past the first that is due
 /// ([`crate::ring::Ring::due`]); else the next allocation the rule gives ([`Pool::rule`]) whose
@@ -4345,6 +4347,17 @@ fn idle_step<'a>(
         let free = Freeing::begin(pool, &mut state);
         drop(state);
         core.recorders.cut_idle(core);
+        free.ended();
+        return (pool.lock(), Idle::Freed);
+    }
+    let over = [&core.buffer_sets, &core.input_sets]
+        .into_iter()
+        .find(|sets| pass == Pass::Quiet && sets.over_bound());
+    if let Some(sets) = over {
+        // As above.
+        let free = Freeing::begin(pool, &mut state);
+        drop(state);
+        sets.cut_idle(core);
         free.ended();
         return (pool.lock(), Idle::Freed);
     }

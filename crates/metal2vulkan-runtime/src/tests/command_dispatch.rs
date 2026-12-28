@@ -214,6 +214,45 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A dispatch, an execution of a range a buffer holds, which runs a kernel of the runtime's own
+    /// first, and the dispatch again with nothing set between them, of more threads: a device that
+    /// binds a kernel's buffers writes them one set, which the second dispatch binds again.
+    #[test]
+    fn every_device_dispatches_again_behind_an_execution_with_the_buffers_it_had() {
+        let library = template();
+        each_device(|name, _, device| {
+            let state = state(name, &device, (&library, ENTRY), true);
+            let Some(commands) = commands(name, &device, &descriptor(), 2) else {
+                return;
+            };
+            let mut buffers = Buffers::new(&device);
+            let scene = Scene::new(&device, &mut buffers, 3);
+            for at in 0..2 {
+                encode(name, &commands, at, Some(&state), Some(&scene), 4);
+            }
+            let range = buffers.of(&device, &words(&[0, 2]));
+            let before = device.counters().metrics();
+            dispatched(name, &device, &state, |e| {
+                scene.used(name, e);
+                e.set_buffer(Some(&scene.params), 2 * 16, 0)?;
+                e.set_buffer(Some(&scene.out), 2 * u64::from(WORDS) * 4, 1)?;
+                e.set_threadgroup_memory_length(16, 0)?;
+                e.dispatch_threads([4, 1, 1], [4, 1, 1])?;
+                e.execute_commands_in_buffer_with_range(&commands, &range, 0)?;
+                e.dispatch_threads([8, 1, 1], [4, 1, 1])
+            });
+            let after = device.counters().metrics();
+            let want = [line(0, 4), line(1, 4), line(2, 8)].concat();
+            assert_eq!(scene.read(), want, "{name}");
+            let bound = u64::from(device.translator().profile().binds_kernel_buffers());
+            let sets = [
+                after.buffer_sets_written - before.buffer_sets_written,
+                after.buffer_sets_held - before.buffer_sets_held,
+            ];
+            assert_eq!(sets, [bound; 2], "{name}: the sets written and held");
+        });
+    }
+
     /// Commands that each read the first two words of the one before them, as their pair.
     #[test]
     fn every_device_orders_the_commands_with_barriers_alone() {

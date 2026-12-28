@@ -4,6 +4,7 @@
 use crate::agreed::Late;
 use crate::alias::{Aliased, Marks, Placement, Use};
 use crate::blit::CopyRun;
+use crate::bound::Size;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::capture::{self, ByAddress};
 use crate::coherence::{self, Ranges};
@@ -412,9 +413,12 @@ pub(crate) struct Building {
     /// What the current segment's commands wrote since the last barrier that ordered every
     /// earlier command before every later one ([`order`](Self::order)).
     unordered: Unordered,
-    /// The compute pipeline bound in the current segment's command buffer, and whether set 1 is
-    /// bound at the compute bind point ([`bind_compute`](Self::bind_compute)).
-    bound: Option<vk::Pipeline>,
+    /// The compute pipeline bound in the current segment's command buffer
+    /// ([`bind_compute`](Self::bind_compute)).
+    pub(crate) bound: Option<vk::Pipeline>,
+    /// The size of set 0 in that pipeline's layout, and whether set 1 is bound at the compute bind
+    /// point with the layout of that size.
+    sized: Option<Size>,
     arrays: bool,
     /// The set of set 0 written last, and whether the current segment's command buffer has it
     /// bound at the compute bind point (`crate::bound`).
@@ -1108,6 +1112,7 @@ impl CommandBuffer {
                         owed: None,
                         unordered: Unordered::default(),
                         bound: None,
+                        sized: None,
                         arrays: false,
                         views: crate::bound::Held::default(),
                         again: Again::default(),
@@ -2612,6 +2617,7 @@ impl Building {
 
     fn forget_bindings(&mut self) {
         self.bound = None;
+        self.sized = None;
         self.arrays = false;
         self.views.unbound();
         self.drawn = None;
@@ -3712,30 +3718,42 @@ impl Building {
     /// Binds the compute pipeline `pipeline` into `command`, the current segment's command
     /// buffer, where another or none is bound there, and set 1 before the first of them that reads
     /// it (`arrays`, `crate::pipeline::reads_arrays`), where it stays bound across the pipelines
-    /// after it, every pipeline's layout sharing it. Every compute pipeline a command buffer binds,
-    /// a program's or the runtime's own, is bound here.
+    /// after it. Sets bound with a layout whose set 0 has another `size` do not serve a pipeline
+    /// (Vulkan's pipeline layout compatibility: a set is compatible where every set before it is),
+    /// so behind a pipeline of another size each set is bound again, before the next pipeline or
+    /// dispatch that reads it. Every compute pipeline a command buffer binds, a program's or the
+    /// runtime's own, is bound here.
     ///
     /// # Safety
     ///
     /// `command` is the current segment's, recording outside any render pass; `pipeline` is a
-    /// compute pipeline of `core`'s layout, which the command buffer keeps until it retires.
+    /// compute pipeline of `core`'s layout of `size` ([`Core::kernel_layout`]), which the command
+    /// buffer keeps until it retires.
     pub(crate) unsafe fn bind_compute(
         &mut self,
         core: &Core,
         command: vk::CommandBuffer,
-        (pipeline, arrays): (vk::Pipeline, bool),
+        (pipeline, size, arrays): (vk::Pipeline, Size, bool),
     ) {
         if self.bound == Some(pipeline) {
+            // One pipeline is of one size.
+            debug_assert_eq!(self.sized, Some(size));
             return;
         }
         // SAFETY: by the caller; the layout and set 1 are the device's, set 1 of that layout and
         // update-after-bind.
         unsafe {
+            if self.sized != Some(size) {
+                self.sized = Some(size);
+                self.arrays = false;
+                self.views.unbound();
+                self.planes[0] = false;
+            }
             if arrays && !self.arrays {
                 core.device.cmd_bind_descriptor_sets(
                     command,
                     vk::PipelineBindPoint::COMPUTE,
-                    core.layout,
+                    core.kernel_layout(size, false),
                     1,
                     &[core.arrays.set()],
                     &[],
@@ -3753,10 +3771,10 @@ impl Building {
     /// there: before the segment's first pipeline at that point that reads it
     /// (`crate::pipeline::reads_second_planes`), where it stays bound across the pipelines after
     /// it. Set 2 is made here where no texture made it yet (`Arrays::plane_set_made`), and bound
-    /// with the device's second layout (`Core::planes_layout`), whose sets 0 and 1 and push range
-    /// are its one layout's: Vulkan's pipeline layout compatibility then keeps it bound across the
-    /// binds of sets 0 and 1 and the pushes recorded with the one layout, and keeps those across
-    /// it.
+    /// with the device's second layout (`Core::planes_layout`), at the compute bind point the one of
+    /// the bound pipeline's size, whose sets 0 and 1 and push range are the first's: Vulkan's
+    /// pipeline layout compatibility then keeps it bound across the binds of sets 0 and 1 and the
+    /// pushes recorded with the first, and keeps those across it.
     ///
     /// Whether it bound set 2 now, which may leave a higher set bound before it unbound.
     ///
@@ -3790,6 +3808,10 @@ impl Building {
         let (Some(layout), Some(set)) = (core.planes_layout, set) else {
             return Ok(false);
         };
+        let layout = match self.sized {
+            Some(size) if point == vk::PipelineBindPoint::COMPUTE => core.kernel_layout(size, true),
+            _ => layout,
+        };
         // SAFETY: by the caller; the layout and set 2 are the device's, set 2 of that layout and
         // update-after-bind.
         unsafe {
@@ -3806,7 +3828,11 @@ impl Building {
     ///
     /// Err: [`Error::Vulkan`] where the device makes no pool.
     pub(crate) fn input_set(&mut self, core: &Core) -> Result<vk::DescriptorSet, Error> {
-        (self.gpu.input_sets.take(core, &core.input_sets)).map(|(set, _)| set)
+        (self
+            .gpu
+            .input_sets
+            .take(core, (&core.input_sets, Size::Whole)))
+        .map(|(set, _)| set)
     }
 
     /// The dynamic state the current command buffer holds.
@@ -3836,10 +3862,15 @@ impl Building {
         descriptors: &[crate::bound::Descriptor],
     ) -> Result<(), Error> {
         let same = self.again.views;
+        // The bound pipeline's.
+        let size = self.sized.unwrap_or(Size::Whole);
         // SAFETY: by the caller; the sets are the command buffer's.
         let written = unsafe {
-            self.views
-                .bind(core, (command, &mut self.gpu.sets), (descriptors, same))
+            self.views.bind(
+                core,
+                (command, &mut self.gpu.sets),
+                (descriptors, size, same),
+            )
         }?;
         self.again.views = true;
         self.tally.count(Metric::BoundDispatches);

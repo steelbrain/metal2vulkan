@@ -43,6 +43,7 @@
 //! The consumer names each range of indices it takes ([`Device::grant_indices`]), so resource IDs
 //! are chosen on the guest's side and reproduce in replay.
 
+use crate::bound::Size;
 use crate::counters::{Counters, Gauge, Metric, Part};
 use crate::device::lock;
 use crate::error::{Error, Limit, Refusal};
@@ -428,6 +429,9 @@ pub(crate) struct Arrays {
     /// Set 0's layout: empty, or, on a device that binds a kernel's buffer arguments
     /// ([`buffer_bindings`]), the kernel's storage buffers.
     first: vk::DescriptorSetLayout,
+    /// On such a device, set 0's layout in the pipelines of the kernels of each smaller size
+    /// ([`Size`]): the same bindings, of its slots alone.
+    smaller: [Option<vk::DescriptorSetLayout>; Size::SMALLER],
     /// Set 1's layout.
     layout: vk::DescriptorSetLayout,
     /// The pool of the one set, which destroying it frees.
@@ -507,10 +511,19 @@ impl Arrays {
         [self.first, self.layout]
     }
 
-    /// Set 0's layout, of a kernel's storage buffers on a device that binds them
+    /// Set 0's layout of `size`, of a kernel's storage buffers on a device that binds them
     /// (`crate::bound`).
-    pub(crate) fn buffer_layout(&self) -> vk::DescriptorSetLayout {
-        self.first
+    pub(crate) fn buffer_layout(&self, size: Size) -> vk::DescriptorSetLayout {
+        (self.smaller.get(size.at()).copied().flatten()).unwrap_or(self.first)
+    }
+
+    /// The set layouts of the pipelines of the kernels of each size smaller than the whole
+    /// ([`Size`]), on a device that binds a kernel's buffers: set 0, then set 1.
+    pub(crate) fn smaller_set_layouts(
+        &self,
+    ) -> [Option<[vk::DescriptorSetLayout; 2]>; Size::SMALLER] {
+        self.smaller
+            .map(|first| first.map(|first| [first, self.layout]))
     }
 
     /// Set 2's layout, the second-plane array's, where the device's limits hold it.
@@ -1385,6 +1398,7 @@ impl Arrays {
     pub(crate) unsafe fn destroy(&self, device: &ash::Device, counters: &Counters) {
         let made = Made {
             first: Some(self.first),
+            smaller: self.smaller,
             layout: Some(self.layout),
             pool: Some(self.pool),
             plain: Some(self.plain),
@@ -1407,6 +1421,7 @@ impl Arrays {
 #[derive(Default)]
 struct Made {
     first: Option<vk::DescriptorSetLayout>,
+    smaller: [Option<vk::DescriptorSetLayout>; Size::SMALLER],
     layout: Option<vk::DescriptorSetLayout>,
     pool: Option<vk::DescriptorPool>,
     plain: Option<vk::Sampler>,
@@ -1434,6 +1449,18 @@ impl Made {
         let first = unsafe { device.create_descriptor_set_layout(&first, None) }
             .map_err(Error::vulkan("vkCreateDescriptorSetLayout"))?;
         self.first = Some(first);
+        if buffers > 0 {
+            for (made, slots) in self.smaller.iter_mut().zip(Size::SLOTS) {
+                let bindings: Vec<_> = (bindings.iter().copied())
+                    .filter(|binding| binding.binding % KERNEL_BUFFER_BINDINGS < slots)
+                    .collect();
+                let info = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
+                // SAFETY: the device is live, and it supports the layout these bindings are of.
+                let layout = unsafe { device.create_descriptor_set_layout(&info, None) }
+                    .map_err(Error::vulkan("vkCreateDescriptorSetLayout"))?;
+                *made = Some(layout);
+            }
+        }
         // SAFETY: the device is live, with the update-after-bind features of each binding's type
         // (the floor's). Fall back to no fetch tail if layout support refuses the extra slots.
         let make_layout = |fetch| {
@@ -1547,6 +1574,7 @@ impl Made {
             .collect();
         Ok(Arrays {
             first,
+            smaller: self.smaller,
             layout,
             pool,
             set,
@@ -1587,10 +1615,8 @@ impl Made {
                     device.destroy_descriptor_set_layout(second, None);
                 }
             }
-            for layout in [self.planes_layout, self.layout, self.first]
-                .into_iter()
-                .flatten()
-            {
+            let others = [self.planes_layout, self.layout, self.first];
+            for layout in others.into_iter().chain(self.smaller).flatten() {
                 device.destroy_descriptor_set_layout(layout, None);
             }
         }

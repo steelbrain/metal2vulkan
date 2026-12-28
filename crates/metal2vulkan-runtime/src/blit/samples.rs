@@ -57,6 +57,7 @@ use super::{
     samples_copied, sides, BlitCommandEncoder, BlitOption, BufferLayout, ImageCopy, Side, Slabs,
     Span, TexturePlace,
 };
+use crate::bound::Size;
 use crate::buffer::{Buffer, BufferObject};
 use crate::counters::{home_moves, Metric};
 use crate::device::Device;
@@ -600,7 +601,7 @@ impl BlitCommandEncoder {
                         command,
                         &vk::DependencyInfo::default().memory_barriers(&earlier),
                     );
-                    building.bind_compute(&core, command, (pipeline, true));
+                    building.bind_compute(&core, command, (pipeline, Size::Whole, true));
                     if building.push_needed(&push) {
                         device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
                     }

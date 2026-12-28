@@ -41,6 +41,7 @@ use metal2vulkan::pipeline::{
     pack_nominal, IndirectDispatchLayout, OwnKernel, RangeDispatches, GRID_TILE_THREADS,
 };
 
+use crate::bound::Size;
 use crate::buffer::{Buffer, BufferObject};
 use crate::command::{Building, Owed};
 use crate::command_states::{Dispatched, Run};
@@ -644,7 +645,7 @@ fn record_range(
         // one push range, of `PUSH_STAGES`, and its block in the ring, which the command buffer
         // keeps until it retires, as it does the records and the range.
         unsafe {
-            building.bind_compute(core, command, (pipeline, false));
+            building.bind_compute(core, command, (pipeline, Size::Whole, false));
             if building.push_needed(&push) {
                 (core.device).cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
             }

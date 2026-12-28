@@ -3,7 +3,7 @@
 use crate::alias::Placement;
 use crate::arena;
 use crate::away::{self, Away};
-use crate::bound::{null, Descriptor};
+use crate::bound::{null, Descriptor, Size};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Again, Building, CommandBuffer, Owed};
 use crate::command_dispatch::{self, CommandRun};
@@ -4254,7 +4254,11 @@ impl Building {
         // SAFETY: as the dispatch recorded: the twin is a pipeline of the same layout and interface,
         // so it takes the sets and the window bound; its arguments lie in the ring.
         unsafe {
-            self.bind_compute(core, command, (twin, pipeline.1));
+            self.bind_compute(
+                core,
+                command,
+                (twin, Size::of(parameters.views.len()), pipeline.1),
+            );
             (core.device).cmd_dispatch_indirect(command, words.buffer, words.offset);
         }
         self.keep_either(either);
@@ -4291,7 +4295,9 @@ impl Building {
         // push range, of `PUSH_STAGES`; every buffer a view names is bound in the encoder's slots,
         // which the command buffer keeps, or is the ring's.
         unsafe {
-            self.bind_compute(core, command, (pipeline, arrays));
+            if self.bound != Some(pipeline) {
+                self.bind_compute(core, command, (pipeline, Size::of(views.len()), arrays));
+            }
             if planes {
                 self.bind_planes(core, command, vk::PipelineBindPoint::COMPUTE)?;
             }

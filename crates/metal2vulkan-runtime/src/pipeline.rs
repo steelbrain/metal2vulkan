@@ -60,6 +60,7 @@
 //! a first use) and the first-use waits that waited for it.
 
 use crate::arrays::BINDINGS;
+use crate::bound::Size;
 use crate::cache::{self, Key};
 use crate::command_functions::Stated;
 use crate::constants::Constants;
@@ -3844,6 +3845,7 @@ impl Kernel {
             flags: self.interface.stage_flags,
             subgroup: self.interface.required_subgroup_size,
             planes: self.interface.planes,
+            size: Size::of(self.interface.views.len()),
             ids,
             data,
         }
@@ -3868,7 +3870,8 @@ impl Kernel {
         let interface = &self.interface;
         let size = interface.required_subgroup_size.unwrap_or(0);
         let states = u64::from(interface.stage_flags.as_raw()) << 32 | u64::from(size);
-        Some(Key::of(words).and(states).and(u64::from(interface.planes)))
+        let layout = Size::of(interface.views.len()).word(interface.planes);
+        Some(Key::of(words).and(states).and(u64::from(layout)))
     }
 
     /// The `VkPipeline` of `variant`, its words twin's where `twin`.
@@ -3907,7 +3910,10 @@ impl Kernel {
                 let mut info = vk::ComputePipelineCreateInfo::default()
                     .flags(flags)
                     .stage(stage)
-                    .layout(core.pipeline_layout((self.interface.planes, false)));
+                    .layout(core.kernel_layout(
+                        Size::of(self.interface.views.len()),
+                        self.interface.planes,
+                    ));
                 let mut robustness = kernel_robustness(core);
                 if let Some(robustness) = &mut robustness {
                     info = info.push_next(robustness);

@@ -74,6 +74,7 @@
 //! frame back: each the magic `m2vstage`, the wire version, the payload's length and its checksum,
 //! then the payload. A reply of another wire version is [`StageFill::Version`].
 
+use crate::bound::Size;
 use crate::cache::{
     checksum, frame, hex, is_stale_temp, read_whole, unframe, write_whole, write_whole_as_of,
 };
@@ -238,7 +239,7 @@ pub(crate) const STAGES: &str = "stages";
 /// The first bytes of a frame on the wire.
 const WIRE: &[u8; 8] = b"m2vstage";
 /// The wire's version: a frame of another is not read.
-const WIRE_VERSION: u32 = 5;
+const WIRE_VERSION: u32 = 6;
 /// The version of what a stage key means, which every key holds: a bump makes every entry kept
 /// before a miss, whose pipeline a helper compiles again.
 const KEY_VERSION: u32 = 4;
@@ -257,7 +258,7 @@ const ENABLES: u32 = 3;
 /// version is a miss and removed, so a fix of ours to a helper that ended asks the helper again.
 /// Bump it with every change to that code that changes what the helper does; a driver's fix needs
 /// none, as the stage key holds the driver's header.
-pub(crate) const HELPER_VERSION: u32 = 6;
+pub(crate) const HELPER_VERSION: u32 = 7;
 
 /// The format of the record of a breach's device lives ([`Met`]), which ends a
 /// [`StageBreach::Time`] or [`StageBreach::Ended`] entry: this version, the count of the lives and
@@ -468,6 +469,8 @@ pub(crate) struct Create<'a> {
     /// Whether the module reads set 2, the second-plane array: its pipeline is made with the
     /// device's second layout (`Core::planes_layout`).
     pub(crate) planes: bool,
+    /// The size of set 0 in its pipeline's layout (`Core::kernel_layout`).
+    pub(crate) size: Size,
     /// The specialization constants' ids, each 4 bytes of `data` in order: what the module is
     /// specialized with ([`Create::specialize`]).
     pub(crate) ids: &'a [u32],
@@ -511,6 +514,7 @@ struct Request {
     flags: u32,
     subgroup: Option<u32>,
     planes: bool,
+    size: Size,
 }
 
 impl StageRequest {
@@ -586,7 +590,7 @@ fn key(
     h.update(entry);
     h.update(create.flags.as_raw().to_le_bytes());
     h.update(create.subgroup.unwrap_or(0).to_le_bytes());
-    h.update([u8::from(create.planes)]);
+    h.update([create.size.word(create.planes)]);
     h.update((create.ids.len() as u64).to_le_bytes());
     for id in create.ids {
         h.update(id.to_le_bytes());
@@ -682,6 +686,7 @@ pub(crate) fn made(
                 flags: create.flags.as_raw(),
                 subgroup: create.subgroup,
                 planes: create.planes,
+                size: create.size,
             }))));
         }
         Some(Entry::Breach(breach, _) | Entry::Met(breach, _)) => {
@@ -1029,7 +1034,7 @@ unsafe fn compile_through(
     }
     let mut info = vk::ComputePipelineCreateInfo::default()
         .stage(stage)
-        .layout(core.pipeline_layout((request.planes, false)));
+        .layout(core.kernel_layout(request.size, request.planes));
     // As the device makes the pipeline (`crate::pipeline::kernel_robustness`).
     let mut robustness = crate::pipeline::kernel_robustness(core);
     if let Some(robustness) = &mut robustness {
@@ -1366,7 +1371,7 @@ fn request_payload(request: &Request) -> Vec<u8> {
     put_bytes(&mut out, request.entry.to_bytes());
     out.extend(request.flags.to_le_bytes());
     out.extend(request.subgroup.unwrap_or(0).to_le_bytes());
-    out.extend(u32::from(request.planes).to_le_bytes());
+    out.extend(u32::from(request.size.word(request.planes)).to_le_bytes());
     for words in modules {
         out.extend((words.len() as u64 * 4).to_le_bytes());
         for word in words.iter() {
@@ -1387,11 +1392,7 @@ fn read_request(payload: &[u8]) -> Option<Request> {
     let entry = CString::new(r.bytes()?).ok()?;
     let flags = r.u32()?;
     let subgroup = Some(r.u32()?).filter(|&size| size != 0);
-    let planes = match r.u32()? {
-        0 => false,
-        1 => true,
-        _ => return None,
-    };
+    let (size, planes) = Size::of_word(r.u32()?)?;
     let mut words = || -> Option<Arc<[u32]>> {
         let (words, []) = r.bytes()?.as_chunks::<4>() else {
             return None;
@@ -1411,6 +1412,7 @@ fn read_request(payload: &[u8]) -> Option<Request> {
         flags,
         subgroup,
         planes,
+        size,
     })
 }
 

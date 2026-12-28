@@ -8,29 +8,44 @@
 //! command buffers share the device's pools:
 //!
 //! - 200 command buffers of one dispatch each, held at once, take one set each from one pool;
-//! - past capacity: one command buffer of `(FREE_POOLS + 2) * POOL_SETS` dispatches holds that many
-//!   pools; once it retires, the device keeps `FREE_POOLS` free besides the one it hands out from
-//!   and destroys the one past them; a command buffer of `(FREE_POOLS + 1) * POOL_SETS` then takes
-//!   those and makes none; and none is left once the device drops;
+//! - past capacity: one command buffer of `(MOST_FREE + 2) * POOL_SETS` dispatches holds that many
+//!   pools; once it retires, the device keeps `MOST_FREE` free besides the one it hands out from
+//!   and destroys the one past them; a command buffer of `(MOST_FREE + 1) * POOL_SETS` then takes
+//!   those and makes none; in use, one free for a second goes as each later command buffer retires;
+//!   quiet, the device keeps `FREE_POOLS` free; and none is left once the device drops;
 //! - two threads encoding a command buffer each at once take runs from the same pools, under the
 //!   validation layer, whose thread-safety checks report two threads at one pool or one set;
 //! - a loop of 200 command buffers, each retired before the next, keeps the pools alive flat
 //!   between iterations 100 and 200, and none is left once the device drops.
+//!
+//! A kernel of each size of set 0 runs after one of every other
+//! (`every_device_binds_its_sets_again_for_a_kernel_of_another_size`).
 //!
 //! Each command buffer's outputs are checked. A device that keeps its kernels' buffers at their
 //! addresses writes no set and holds no pool.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::bound::{FREE_POOLS, POOL_SETS, RUN_SETS};
+    use crate::bound::{Size, FREE_POOLS, MOST_FREE, RUN_SETS};
+    use crate::memory::QUIET_NANOS;
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, within, Arena};
+    use crate::tests::compute::on_device::slots_kernel;
     use crate::tests::draw::on_device::examples;
+    use crate::tests::draw::on_device::{pass, put};
     use crate::tests::real_size::on_device::kernel;
-    use crate::{Buffer, CommandBuffer, CommandQueue, ComputePipelineState, Device, DispatchType};
+    use crate::{
+        BlitOption, Buffer, BufferLayout, CommandBuffer, CommandQueue, ComputeCommandEncoder,
+        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
+        IndexClass, Library, MemoryClass, PixelFormat, StageSource, StorageMode, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage,
+    };
+    use metal2vulkan_devtools::llvm_assemble_text;
     use std::sync::Barrier;
     use std::thread;
 
+    /// The sets of a pool of the kernel's size, three buffers'.
+    const POOL_SETS: u32 = Size::of(3).sets();
     /// Floats in each 256-byte buffer: the threads of a dispatch.
     const FLOATS: usize = 64;
 
@@ -132,7 +147,7 @@ mod on_device {
     }
 
     #[test]
-    fn every_device_shares_its_set_pools_and_keeps_at_most_seventeen() {
+    fn every_device_shares_its_set_pools_and_keeps_those_in_use_and_sixteen_once_quiet() {
         each_device(|name, _, device| {
             let state = state(name, &device);
             let bound = device.translator().profile().binds_kernel_buffers();
@@ -143,6 +158,7 @@ mod on_device {
             let mut arena = Arena::new(&device);
             let work = Work::new(&mut arena, [2.0, 3.0, 5.0]);
             let full = POOL_SETS as usize;
+            let clock = device.core().pool.hold_idle_clock();
             // Held at once, one set each.
             let start = written();
             let held: Vec<_> = (0..200)
@@ -156,15 +172,15 @@ mod on_device {
             );
             drop(held);
             assert_eq!(pools(), made, "{name}: the pool kept as they drop");
-            // Past capacity: one command buffer holds FREE_POOLS + 2 pools.
-            let past = (FREE_POOLS + 2) * full;
+            // Past capacity: one command buffer holds MOST_FREE + 2 pools.
+            let past = (MOST_FREE + 2) * full;
             let start = written();
             let command_buffer = work.encode(name, &queue, &state, past);
             let held = pools();
             assert_eq!(
                 (written() - start, held),
                 if bound {
-                    (past as u64, FREE_POOLS as u64 + 2)
+                    (past as u64, MOST_FREE as u64 + 2)
                 } else {
                     (0, 0)
                 },
@@ -172,11 +188,11 @@ mod on_device {
             );
             ran(name, &command_buffer);
             drop(command_buffer);
-            let kept = if bound { FREE_POOLS as u64 + 1 } else { 0 };
+            let kept = if bound { MOST_FREE as u64 + 1 } else { 0 };
             within("the pools' return", || pools() == kept);
             work.check(&format!("{name}: {past} dispatches"), past);
             // The kept pools serve a command buffer as many sets long, which makes none.
-            let again = (FREE_POOLS + 1) * full;
+            let again = (MOST_FREE + 1) * full;
             let command_buffer = work.encode(name, &queue, &state, again);
             assert_eq!(
                 pools(),
@@ -187,11 +203,24 @@ mod on_device {
             drop(command_buffer);
             within("the pools' second return", || pools() == kept);
             work.check(&format!("{name}: {again} dispatches"), again);
+            // In use: each command buffer that retires a second and more later takes one with it.
+            let mut left = kept;
+            for (after, goes) in [(QUIET_NANOS / 2, 0), (QUIET_NANOS / 2, 1), (0, 1)] {
+                clock.advance(after);
+                ran(name, &work.encode(name, &queue, &state, 1));
+                left -= if bound { goes } else { 0 };
+                within("a pool's age", || pools() == left);
+            }
+            clock.advance(QUIET_NANOS);
+            let quiet = if bound { FREE_POOLS as u64 + 1 } else { 0 };
+            assert_eq!(pools(), quiet, "{name}: the pools of a quiet device");
+            drop(clock);
             drop((state, work, arena, queue, device));
             assert_eq!(pools(), 0, "{name}: the pools at the device's drop");
             println!(
                 "{name}: 200 command buffers of a set each from {made} pool(s); {past} sets in one \
-                 held {held} pools, {kept} kept as it retired, and {again} more made none; 0 at drop"
+                 held {held} pools, {kept} kept as it retired, and {again} more made none; {left} \
+                 a second later in use, {quiet} quiet, 0 at drop"
             );
         });
     }
@@ -307,6 +336,283 @@ mod on_device {
             }
             drop((state, work, arena, queue, device));
             assert_eq!(pools(), 0, "{name}: the pools at the device's drop");
+        });
+    }
+
+    /// The threads of a dispatch of the kernels below, each a word of every buffer.
+    const THREADS: usize = 16;
+
+    /// A kernel's set 0 is of the least of four sizes that holds its buffers, and the sets above it
+    /// serve the pipelines of one size alone: a dispatch after one of another size binds the
+    /// device's texture arrays and the second planes' again where it reads them. Kernels of 2, 6, 12
+    /// and 20 buffers that read a texture, the same reading one held in two planes, and kernels of
+    /// as many that read none, run after one another in
+    /// every order in one encoder, each into a buffer of its own; then each runs again behind a
+    /// render pass, and once more behind a copy the runtime's own kernel makes, whose layout has
+    /// the whole set 0: that last one binds its set again and writes none. Every dispatch leaves
+    /// what it leaves alone in a command buffer.
+    #[test]
+    fn every_device_binds_its_sets_again_for_a_kernel_of_another_size() {
+        const BUFFERS: [usize; 4] = [2, 6, 12, 20];
+        let sizes = BUFFERS.map(|n| Size::of(n).at());
+        assert_eq!(sizes, [0, 1, 2, 3], "a kernel of each size");
+        // Of each size a kernel that reads no texture and one that reads one.
+        let libraries = BUFFERS.map(|buffers| {
+            [0, 1].map(|textures| {
+                Library::from_air(&llvm_assemble_text(&slots_kernel(textures, buffers)))
+                    .expect("the library")
+            })
+        });
+        each_device(|name, _, device| {
+            let ok = |result: Result<(), crate::Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"));
+            };
+            let state = |library: &Library| {
+                let function = library.function("slots").expect("the kernel");
+                let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                    FunctionDescriptor::new(function),
+                ));
+                (device
+                    .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let states = libraries.each_ref().map(|of| of.each_ref().map(state));
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 4)).expect("a grant");
+            let texture = |format, samples, usage, index| {
+                let shape = match samples {
+                    1 => TextureType::Type2D,
+                    _ => TextureType::Type2DMultisample,
+                };
+                let mut d = TextureDescriptor::new(shape, format, 4, 4);
+                (d.sample_count, d.usage) = (samples, usage);
+                d.storage_mode = match samples {
+                    1 => StorageMode::Shared,
+                    _ => StorageMode::Private,
+                };
+                (device.new_texture(&d, Some(index))).unwrap_or_else(|e| panic!("{name}: {e}"))
+            };
+            let read = TextureUsage::SHADER_READ;
+            let textures = [
+                texture(PixelFormat::RGBA8Unorm, 1, read, 1),
+                texture(PixelFormat::RGB10A82PXR10, 1, read, 2),
+            ];
+            put(&textures[0], 0, 0, &[0x40; 64]);
+            put(&textures[1], 0, 0, &[0x95; 64]);
+            let both = TextureUsage::RENDER_TARGET | read;
+            let color = texture(PixelFormat::RGBA8Unorm, 1, both, 3);
+            let samples = texture(PixelFormat::Stencil8, 4, both, 4);
+            // Each kernel's buffers, and the texture it reads.
+            let kinds: Vec<(usize, Option<usize>)> = (0..BUFFERS.len())
+                .flat_map(|kernel| [None, Some(0), Some(1)].map(|texture| (kernel, texture)))
+                .collect();
+            let count = 20 + kinds.len() * (2 * kinds.len() + 4);
+            let block = (device.take_block(MemoryClass::Shared, 256 * count as u64))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = (0..count).map(|at| {
+                let buffer =
+                    (device.new_buffer(block.id, 256 * at as u64, 256, Some(0))).expect("a buffer");
+                let contents = buffer.contents().expect("a Shared buffer").cast::<u32>();
+                for word in 0..THREADS {
+                    // SAFETY: the buffer is alive, 256 bytes long, and no work uses it.
+                    unsafe { contents.as_ptr().add(word).write((at * 1000 + word) as u32) };
+                }
+                buffer
+            });
+            let inputs: Vec<Buffer> = buffers.by_ref().take(20).collect();
+            let outputs: Vec<Buffer> = buffers.collect();
+            let mut outputs = outputs.iter();
+            let words = |buffer: &Buffer| -> Vec<u32> {
+                let contents = buffer.contents().expect("a Shared buffer").cast::<u32>();
+                // SAFETY: the buffer is alive, 256 bytes long, and its work completed.
+                (0..THREADS)
+                    .map(|at| unsafe { contents.as_ptr().add(at).read_volatile() })
+                    .collect()
+            };
+            let bind = |encoder: &mut ComputeCommandEncoder,
+                        (kernel, texture): (usize, Option<usize>),
+                        into: &Buffer| {
+                ok(encoder
+                    .set_compute_pipeline_state(&states[kernel][usize::from(texture.is_some())]));
+                ok(encoder.set_texture(texture.map(|texture| &textures[texture]), 0));
+                let last = BUFFERS[kernel] - 1;
+                for (slot, input) in inputs[..last].iter().enumerate() {
+                    ok(encoder.set_buffer(Some(input), 0, slot as u32));
+                }
+                ok(encoder.set_buffer(Some(into), 0, last as u32));
+            };
+            let run = |encoder: &mut ComputeCommandEncoder| {
+                ok(encoder.dispatch_threadgroups([1, 1, 1], [THREADS as u32, 1, 1]));
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut next = || outputs.next().expect("an output for each dispatch");
+            // What each leaves alone.
+            let alone: Vec<Vec<u32>> = (kinds.iter())
+                .map(|&kind| {
+                    let into = next();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder =
+                        (command_buffer.compute_command_encoder(DispatchType::Serial)).unwrap();
+                    bind(&mut encoder, kind, into);
+                    run(&mut encoder);
+                    encoder.end_encoding();
+                    ran(name, &command_buffer);
+                    words(into)
+                })
+                .collect();
+            for (at, left) in alone.iter().enumerate() {
+                assert!(!alone[..at].contains(left), "{name}: kind {at} is its own");
+            }
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).unwrap();
+            let mut left = Vec::new();
+            for first in 0..kinds.len() {
+                for second in 0..kinds.len() {
+                    for kind in [first, second] {
+                        let into = next();
+                        bind(&mut encoder, kinds[kind], into);
+                        run(&mut encoder);
+                        left.push((kind, into, "after another"));
+                    }
+                }
+            }
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            let copied = next();
+            let bound = device.translator().profile().binds_kernel_buffers();
+            for (kind, &of) in kinds.iter().enumerate() {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let (one, two) = (next(), next());
+                let encoder = || {
+                    (command_buffer.compute_command_encoder(DispatchType::Serial))
+                        .expect("an encoder")
+                };
+                let mut first = encoder();
+                bind(&mut first, of, one);
+                run(&mut first);
+                first.end_encoding();
+                (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .expect("a render encoder")
+                    .end_encoding();
+                let mut second = encoder();
+                bind(&mut second, of, two);
+                run(&mut second);
+                second.end_encoding();
+                let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+                ok(blit.copy_from_texture_to_buffer_with_options(
+                    &samples,
+                    TexturePlace::default(),
+                    [4, 4, 1],
+                    copied,
+                    BufferLayout {
+                        offset: 0,
+                        bytes_per_row: 16,
+                        bytes_per_image: 64,
+                    },
+                    BlitOption::StencilFromDepthStencil,
+                ));
+                blit.end_encoding();
+                let before = device.counters().metrics();
+                let mut third = encoder();
+                bind(&mut third, of, two);
+                run(&mut third);
+                third.end_encoding();
+                command_buffer.metrics_for_test();
+                let after = device.counters().metrics();
+                assert_eq!(
+                    after.buffer_sets_held - before.buffer_sets_held,
+                    u64::from(bound),
+                    "{name}: kind {kind}: the set held behind the runtime's own kernel"
+                );
+                ran(name, &command_buffer);
+                left.push((kind, one, "ahead of a pass"));
+                left.push((kind, two, "behind a pass and a copy"));
+            }
+            for (kind, into, what) in left {
+                assert_eq!(words(into), alone[kind], "{name}: kind {kind}, {what}");
+            }
+            println!(
+                "{name}: kernels of {BUFFERS:?} buffers in every order, sets of them: {bound}"
+            );
+        });
+    }
+
+    /// Kernels of 2, 6, 12 and 20 buffers over the same buffers, bound once: each, one of another
+    /// size, and the first again with nothing changed but the state, so each of the three binds a set
+    /// of its own size, and the buffers hold what the three leave in turn.
+    #[test]
+    fn every_device_binds_the_same_buffers_for_a_kernel_of_another_size() {
+        const BUFFERS: [usize; 4] = [2, 6, 12, 20];
+        let libraries = BUFFERS.map(|buffers| {
+            Library::from_air(&llvm_assemble_text(&slots_kernel(0, buffers))).expect("the library")
+        });
+        each_device(|name, _, device| {
+            let states = libraries.each_ref().map(|library| {
+                let function = library.function("slots").expect("the kernel");
+                let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                    FunctionDescriptor::new(function),
+                ));
+                (device
+                    .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+            });
+            let block = (device.take_block(MemoryClass::Shared, 20 * 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffers: Vec<Buffer> = (0..20)
+                .map(|at| (device.new_buffer(block.id, 256 * at, 256, Some(0))).expect("a buffer"))
+                .collect();
+            let contents = |buffer: &Buffer| {
+                buffer
+                    .contents()
+                    .expect("a Shared buffer")
+                    .cast::<[u32; THREADS]>()
+                    .as_ptr()
+            };
+            let queue = device.new_command_queue(1).expect("a queue");
+            let mut wrong = Vec::new();
+            let kernels = 0..BUFFERS.len();
+            let pairs = (kernels.clone())
+                .flat_map(|first| kernels.clone().map(move |second| [first, second]))
+                .filter(|[first, second]| first != second);
+            for [first, second] in pairs {
+                let mut want: Vec<[u32; THREADS]> = (0..20)
+                    .map(|at| std::array::from_fn(|word| (1000 * at + word) as u32))
+                    .collect();
+                for (buffer, words) in buffers.iter().zip(&want) {
+                    // SAFETY: the buffer is alive, 256 bytes long, and no work uses it.
+                    unsafe { contents(buffer).write_volatile(*words) };
+                }
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                let mut encode = || {
+                    for (slot, buffer) in buffers.iter().enumerate() {
+                        encoder.set_buffer(Some(buffer), 0, slot as u32)?;
+                    }
+                    for kernel in [first, second, first] {
+                        encoder.set_compute_pipeline_state(&states[kernel])?;
+                        encoder.dispatch_threadgroups([1, 1, 1], [THREADS as u32, 1, 1])?;
+                    }
+                    Ok(())
+                };
+                encode().unwrap_or_else(|error: crate::Error| panic!("{name}: {error}"));
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                for kernel in [first, second, first] {
+                    let last = BUFFERS[kernel] - 1;
+                    want[last] = std::array::from_fn(|word| {
+                        (want[..last].iter()).fold(0, |sum: u32, of| sum.wrapping_add(of[word]))
+                    });
+                }
+                // SAFETY: as above, and the work completed.
+                let left = buffers
+                    .iter()
+                    .map(|b| unsafe { contents(b).read_volatile() });
+                if left.collect::<Vec<_>>() != want {
+                    wrong.push([BUFFERS[first], BUFFERS[second]]);
+                }
+            }
+            assert_eq!(wrong, [[0; 2]; 0], "{name}: the kernels in turn");
         });
     }
 }

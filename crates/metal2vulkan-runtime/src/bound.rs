@@ -1,8 +1,9 @@
 //! A kernel's buffer arguments as storage buffers of set 0, on a device whose translator profile
 //! binds them (`DeviceProfile::binds_kernel_buffers`).
 //!
-//! There set 0's layout is [`KERNEL_BUFFER_BINDINGS`] storage buffers at the compute stage
-//! (`crate::arrays::buffer_bindings`), and every kernel's pipeline is made with robust buffer
+//! There set 0's layout is storage buffers at the compute stage (`crate::arrays::buffer_bindings`),
+//! in a kernel's pipeline as many as the least of four sizes that holds the buffers it binds
+//! ([`Size`]), and every kernel's pipeline is made with robust buffer
 //! access 2 for its storage buffers (`crate::pipeline::kernel_robustness`). A kernel the
 //! translator gave set-0 bindings (`Interface::views`: its views in binding order, each of a
 //! buffer slot) reads each argument through its binding, and each dispatch gives each binding its
@@ -34,18 +35,23 @@
 //! binds it ([`Metrics::buffer_sets_written`](crate::Metrics::buffer_sets_written)). Each bound
 //! dispatch counts in [`Metrics::bound_dispatches`](crate::Metrics::bound_dispatches).
 //!
-//! The device's sets live in pools of [`POOL_SETS`], each allocated as its pool is made and kept
-//! with it ([`SetPools`]). Command buffers share the pool the device hands sets out from: each
-//! takes its sets in runs, the first of one set and each next as long as all it took before, at
-//! most [`RUN_SETS`], so a command buffer holds at most as many sets unused as it wrote, and at
-//! most `RUN_SETS - 1` ([`Sets`]); it gives every run back as it retires, or as it drops
+//! The device's sets live in pools, each of the sets of one size and of the same number of slots,
+//! [`POOL_SLOTS`], whatever its size ([`Size::sets`]), so of the same weight: a driver keeps memory
+//! for every descriptor of a set, whether or not a kernel reads it. A pool's sets are allocated as it
+//! is made and kept with it ([`SetPools`]). Command buffers share the pool the device hands the sets
+//! of a size out from: each
+//! takes its sets of a size in runs, the first of one set and each next as long as all it took
+//! before, at most [`RUN_SETS`], so a command buffer holds at most as many sets of a size unused as
+//! it wrote, and at most `RUN_SETS - 1` ([`Sets`]); it gives every run back as it retires, or as it drops
 //! uncommitted. A pool whose every set was handed out gives way to a free one, or to a new one; it
-//! is free again once every set taken from it is given back, and the device keeps at most
-//! [`FREE_POOLS`] free besides the one it hands out from, destroying the rest. So a device with no
-//! pending command buffer holds at most `FREE_POOLS + 1` pools, `(FREE_POOLS + 1) * POOL_SETS`
-//! sets of [`KERNEL_BUFFER_BINDINGS`] storage-buffer descriptors each, and one with pending ones
-//! also the pools their sets are of. A set is written only while no pending work names it, by the
-//! one command buffer that holds it.
+//! is free again once every set taken from it is given back. In use, the device keeps free, besides
+//! the ones it hands out from, one of each size, those its work took within the last second
+//! ([`QUIET_NANOS`]), as the next frame takes as many again, and [`FREE_POOLS`] whatever their age,
+//! at most [`MOST_FREE`], of all sizes together; it destroys the rest, and those past
+//! [`FREE_POOLS`] once it is quiet ([`SetPools::cut_idle`]). So a quiet device holds at most
+//! `FREE_POOLS + 4` pools of [`POOL_SLOTS`] slots, one in use with no pending command
+//! buffer `MOST_FREE + 4`, and one with pending ones also the pools their sets are of. A set is
+//! written only while no pending work names it, by the one command buffer that holds it.
 //!
 //! A set a command buffer takes again holds what the set's last write named, from an earlier
 //! command buffer, at every binding its own write does not write: buffers that command buffer
@@ -70,6 +76,7 @@
 use crate::counters::{Counters, Gauge};
 use crate::device::{lock, Core};
 use crate::error::Error;
+use crate::memory::QUIET_NANOS;
 use ash::vk;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
 use metal2vulkan::pipeline::IN_PLACE_COLORS;
@@ -78,12 +85,83 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// The sets of a pool.
-pub(crate) const POOL_SETS: u32 = 256;
+/// The slots of a pool's sets together, each of a storage buffer's descriptor and, where kernels
+/// read constant-space arguments through uniform buffers ([`Core::constant_views`]), one of those.
+pub(crate) const POOL_SLOTS: u32 = 1024;
 
-/// The most pools the device keeps free besides the one it hands sets out from: a pool given
-/// back past them is destroyed.
+/// The size of set 0 in a kernel's pipeline layout and of the sets bound for it: the least of
+/// [`SLOTS`](Self::SLOTS) that holds the buffers it binds. Every other pipeline's layout has the
+/// whole ([`Core::layout`]), and so has that of a kernel that binds none.
+///
+/// A module names bindings below the count its interface gives (`Interface::views`), which the
+/// layout holds, so what a kernel can reach is the same in each size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Size {
+    Four,
+    Eight,
+    Sixteen,
+    /// Every slot.
+    Whole,
+}
+
+impl Size {
+    /// The buffer slots of each size, in its order.
+    pub(crate) const SLOTS: [u32; 4] = [4, 8, 16, KERNEL_BUFFER_BINDINGS];
+    /// The sizes smaller than the whole.
+    pub(crate) const SMALLER: usize = Size::Whole.at();
+
+    /// The size of a kernel that binds `bound` buffers.
+    #[inline(always)]
+    pub(crate) const fn of(bound: usize) -> Size {
+        match bound {
+            1..=4 => Size::Four,
+            5..=8 => Size::Eight,
+            9..=16 => Size::Sixteen,
+            _ => Size::Whole,
+        }
+    }
+
+    /// Its place in [`SLOTS`](Self::SLOTS).
+    #[inline(always)]
+    pub(crate) const fn at(self) -> usize {
+        self as usize
+    }
+
+    /// The sets of a pool of it.
+    pub(crate) const fn sets(self) -> u32 {
+        POOL_SLOTS / Self::SLOTS[self.at()]
+    }
+
+    /// The layout of its pipelines, those that read set 2 where `planes`, as one byte: 0 and 1 for
+    /// the whole.
+    pub(crate) fn word(self, planes: bool) -> u8 {
+        let below = Self::SMALLER - self.at();
+        (below as u8) << 1 | u8::from(planes)
+    }
+
+    /// The size and `planes` of a [`word`](Self::word).
+    pub(crate) fn of_word(word: u32) -> Option<(Size, bool)> {
+        let size = match word >> 1 {
+            0 => Size::Whole,
+            1 => Size::Sixteen,
+            2 => Size::Eight,
+            3 => Size::Four,
+            _ => return None,
+        };
+        Some((size, word & 1 == 1))
+    }
+}
+
+/// The sets of a pool of set 3's.
+pub(crate) const INPUT_POOL_SETS: u32 = 256;
+
+/// The pools a quiet device keeps free besides the ones it hands sets out from, and one in use
+/// whatever their age.
 pub(crate) const FREE_POOLS: usize = 16;
+
+/// The most pools the device keeps free besides the ones it hands sets out from: a pool given back
+/// past them has the one longest free destroyed.
+pub(crate) const MOST_FREE: usize = 64;
 
 /// The most sets a command buffer takes at once.
 pub(crate) const RUN_SETS: u32 = 32;
@@ -102,7 +180,7 @@ pub(crate) const fn null(uniform: bool) -> Descriptor {
 /// What a device's set pools hold.
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
-    /// Set 0: a kernel's storage buffers ([`KERNEL_BUFFER_BINDINGS`]), and as many uniform
+    /// Set 0: a kernel's storage buffers, of each [`Size`], and as many uniform
     /// buffers where its kernels read constant-space arguments through them
     /// ([`Core::constant_views`]), counted in [`Gauge::BufferSetPools`].
     Buffers,
@@ -112,8 +190,18 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    /// Each set's descriptors, their types and the count of each, and its layout on `core`.
-    fn of(self, core: &Core) -> (&'static [vk::DescriptorType], u32, vk::DescriptorSetLayout) {
+    /// The descriptors of each set of `size`, their types and the count of each, its layout on
+    /// `core`, and the sets of a pool. Set 3's sets are of one size, given as the whole.
+    fn of(
+        self,
+        core: &Core,
+        size: Size,
+    ) -> (
+        &'static [vk::DescriptorType],
+        u32,
+        vk::DescriptorSetLayout,
+        u32,
+    ) {
         match self {
             Kind::Buffers => (
                 match core.constant_views {
@@ -123,13 +211,15 @@ impl Kind {
                     ],
                     false => &[vk::DescriptorType::STORAGE_BUFFER],
                 },
-                KERNEL_BUFFER_BINDINGS,
-                core.arrays.buffer_layout(),
+                Size::SLOTS[size.at()],
+                core.arrays.buffer_layout(size),
+                size.sets(),
             ),
             Kind::Inputs => (
                 &[vk::DescriptorType::INPUT_ATTACHMENT],
                 IN_PLACE_COLORS,
                 (core.arrays.inputs_layout()).expect("a device that takes input sets has set 3"),
+                INPUT_POOL_SETS,
             ),
         }
     }
@@ -143,9 +233,10 @@ impl Kind {
     }
 }
 
-/// A pool, its sets, each of its kind's layout, and how many of them are handed out.
+/// A pool, its sets, each of its kind's layout of its size, and how many of them are handed out.
 struct Pool {
     pool: vk::DescriptorPool,
+    size: Size,
     sets: Arc<[Pooled]>,
     /// The next set handed out: every one before it was.
     next: u32,
@@ -178,12 +269,14 @@ pub(crate) type Call = (vk::DescriptorSet, Vec<Written>);
 
 #[derive(Default)]
 struct Pools {
-    /// The pool sets are handed out from.
-    current: Option<Pool>,
+    /// The pool the sets of each size are handed out from.
+    current: [Option<Pool>; Size::SLOTS.len()],
     /// The pools whose every set was handed out, of which command buffers hold some.
     out: Vec<Pool>,
-    /// The pools no command buffer holds a set of: at most [`FREE_POOLS`].
-    free: Vec<Pool>,
+    /// The pools no command buffer holds a set of, the longest free first, each with the idle
+    /// clock's time ([`crate::memory::Pool::clock`]) as its last set came back: at most
+    /// [`MOST_FREE`]. The next set comes from the last of its size.
+    free: Vec<(Pool, u64)>,
 }
 
 /// Sets of one pool a command buffer took: the pool's sets, and how many of them.
@@ -243,31 +336,32 @@ impl SetPools {
         lock(self.calls.get().expect("a test watches the calls")).clone()
     }
 
-    /// A run of at most `want` sets, from the pool the device hands out from: its sets from
-    /// `.1` on, `.2` of them, at least one. Where that pool's every set is handed out, the next
-    /// is a free one, else a new one.
+    /// A run of at most `want` sets of `size`, from the pool the device hands those out from: its
+    /// sets from `.1` on, `.2` of them, at least one. Where that pool's every set is handed out, the
+    /// next is a free one of the size, else a new one.
     ///
     /// Err: [`Error::Vulkan`] where the device makes no pool.
-    fn take(&self, core: &Core, want: u32) -> Result<(Arc<[Pooled]>, u32, u32), Error> {
+    fn take(
+        &self,
+        core: &Core,
+        (want, size): (u32, Size),
+    ) -> Result<(Arc<[Pooled]>, u32, u32), Error> {
         let mut pools = lock(&self.pools);
         let pools = &mut *pools;
-        if pools
-            .current
-            .as_ref()
-            .is_none_or(|pool| pool.next == POOL_SETS)
-        {
-            let next = match pools.free.pop() {
-                Some(pool) => pool,
-                None => make(core, self.kind)?,
+        let current = &mut pools.current[size.at()];
+        if (current.as_ref()).is_none_or(|pool| pool.next as usize == pool.sets.len()) {
+            let next = match pools.free.iter().rposition(|(pool, _)| pool.size == size) {
+                Some(at) => pools.free.remove(at).0,
+                None => make(core, self.kind, size)?,
             };
             // A pool whose every set is handed out has some held: one whose last set came back
             // started again at its first.
-            if let Some(full) = pools.current.replace(next) {
+            if let Some(full) = current.replace(next) {
                 pools.out.push(full);
             }
         }
-        let pool = pools.current.as_mut().expect("a pool to hand out from");
-        let count = want.min(POOL_SETS - pool.next);
+        let pool = current.as_mut().expect("a pool to hand out from");
+        let count = want.min(pool.sets.len() as u32 - pool.next);
         let first = pool.next;
         pool.next += count;
         pool.held += count;
@@ -276,19 +370,21 @@ impl SetPools {
 
     /// Takes back what a command buffer took, once no work that names it is pending. A pool
     /// whose sets all came back starts again at its first: the one handed out from stays so,
-    /// another is kept free, or destroyed where [`FREE_POOLS`] are.
+    /// another is kept free. Past [`FREE_POOLS`] free ones, one that was free for
+    /// [`QUIET_NANOS`] is destroyed, one a call, so what a burst made goes as later work retires;
+    /// past [`MOST_FREE`], the one longest free goes at once.
     fn give_back(&self, core: &Core, taken: Vec<Taken>) {
         if taken.is_empty() {
             return;
         }
         let mut destroyed = Vec::new();
+        let now = core.pool.clock();
         {
             let mut pools = lock(&self.pools);
             let pools = &mut *pools;
             for Taken { sets, count } in taken {
-                if let Some(pool) =
-                    (pools.current.as_mut()).filter(|pool| Arc::ptr_eq(&pool.sets, &sets))
-                {
+                let mut current = pools.current.iter_mut().flatten();
+                if let Some(pool) = current.find(|pool| Arc::ptr_eq(&pool.sets, &sets)) {
                     pool.held -= count;
                     if pool.held == 0 {
                         pool.next = 0;
@@ -305,26 +401,52 @@ impl SetPools {
                 }
                 let mut pool = pools.out.swap_remove(at);
                 pool.next = 0;
-                match pools.free.len() < FREE_POOLS {
-                    true => pools.free.push(pool),
-                    false => destroyed.push(pool.pool),
+                pools.free.push((pool, now));
+                if pools.free.len() > MOST_FREE {
+                    destroyed.push(pools.free.remove(0).0);
                 }
+            }
+            let old = |&(_, since): &(Pool, u64)| now.saturating_sub(since) >= QUIET_NANOS;
+            if pools.free.len() > FREE_POOLS && pools.free.first().is_some_and(old) {
+                destroyed.push(pools.free.remove(0).0);
             }
         }
         for pool in destroyed {
-            // SAFETY: no pending work names the pool or its sets, and no list holds it; destroying
-            // it frees them.
-            unsafe { core.device.destroy_descriptor_pool(pool, None) };
-            core.counters.fall(self.kind.gauge());
+            self.destroy_pool(core, pool);
         }
+    }
+
+    /// Whether more than [`FREE_POOLS`] pools are free, which a quiet device destroys
+    /// ([`cut_idle`](Self::cut_idle)).
+    pub(crate) fn over_bound(&self) -> bool {
+        lock(&self.pools).free.len() > FREE_POOLS
+    }
+
+    /// Of a quiet device, on the block-maker thread (`crate::memory`'s `idle_step`): destroys the
+    /// pool longest free where more than [`FREE_POOLS`] are.
+    pub(crate) fn cut_idle(&self, core: &Core) {
+        let pool = {
+            let mut pools = lock(&self.pools);
+            (pools.free.len() > FREE_POOLS).then(|| pools.free.remove(0).0)
+        };
+        if let Some(pool) = pool {
+            self.destroy_pool(core, pool);
+        }
+    }
+
+    /// Destroys `pool`, which no list holds any more and no pending work names a set of.
+    fn destroy_pool(&self, core: &Core, pool: Pool) {
+        // SAFETY: as above; destroying it frees its sets.
+        unsafe { core.device.destroy_descriptor_pool(pool.pool, None) };
+        core.counters.fall(self.kind.gauge());
     }
 
     /// At the device's teardown, once it is idle: destroys every pool.
     pub(crate) fn destroy(&mut self, device: &ash::Device, counters: &Counters) {
         let pools = self.pools.get_mut().unwrap_or_else(PoisonError::into_inner);
-        let all = (pools.current.take().into_iter())
+        let all = (pools.current.iter_mut().filter_map(Option::take))
             .chain(pools.out.drain(..))
-            .chain(pools.free.drain(..));
+            .chain(pools.free.drain(..).map(|(pool, _)| pool));
         for pool in all {
             // SAFETY: the device is idle, and no call reads the pool.
             unsafe { device.destroy_descriptor_pool(pool.pool, None) };
@@ -333,25 +455,25 @@ impl SetPools {
     }
 }
 
-/// A new pool of `kind`, its [`POOL_SETS`] sets allocated, none handed out.
+/// A new pool of `kind`, its sets of `size` allocated, none handed out.
 ///
 /// Err: [`Error::Vulkan`] where the device makes none.
-fn make(core: &Core, kind: Kind) -> Result<Pool, Error> {
-    let (types, count, layout) = kind.of(core);
+fn make(core: &Core, kind: Kind, size: Size) -> Result<Pool, Error> {
+    let (types, count, layout, sets) = kind.of(core, size);
     let mut sizes = [vk::DescriptorPoolSize::default(); 2];
-    for (size, &ty) in sizes.iter_mut().zip(types) {
-        *size = vk::DescriptorPoolSize {
+    for (of, &ty) in sizes.iter_mut().zip(types) {
+        *of = vk::DescriptorPoolSize {
             ty,
-            descriptor_count: POOL_SETS * count,
+            descriptor_count: sets * count,
         };
     }
     let info = vk::DescriptorPoolCreateInfo::default()
-        .max_sets(POOL_SETS)
+        .max_sets(sets)
         .pool_sizes(&sizes[..types.len()]);
     // SAFETY: the info is complete.
     let pool = unsafe { core.device.create_descriptor_pool(&info, None) }
         .map_err(Error::vulkan("vkCreateDescriptorPool"))?;
-    let layouts = [layout; POOL_SETS as usize];
+    let layouts = vec![layout; sets as usize];
     let info = vk::DescriptorSetAllocateInfo::default()
         .descriptor_pool(pool)
         .set_layouts(&layouts);
@@ -365,6 +487,7 @@ fn make(core: &Core, kind: Kind) -> Result<Pool, Error> {
             });
             Ok(Pool {
                 pool,
+                size,
                 sets: sets.collect(),
                 next: 0,
                 held: 0,
@@ -381,41 +504,53 @@ fn make(core: &Core, kind: Kind) -> Result<Pool, Error> {
     }
 }
 
-/// A command buffer's sets of one kind: what it took of each pool, in order, and the sets of its
-/// last run it has not used, `next..end` of the last pool's.
+/// A command buffer's sets of one kind: what it took of each pool, in order, and its last run of
+/// each size.
 #[derive(Default)]
 pub(crate) struct Sets {
     taken: Vec<Taken>,
+    runs: [Run; Size::SLOTS.len()],
+}
+
+/// The sets of a command buffer's last run of one size that it has not used.
+#[derive(Default)]
+struct Run {
+    /// They are `next..end` of the pool of [`Sets::taken`] at `at`.
     next: u32,
     end: u32,
-    /// The sets it took.
+    at: u32,
+    /// The sets of the size it took.
     count: u32,
 }
 
 impl Sets {
-    /// The next set, with the bindings its last write left naming a buffer ([`Pooled::named`]):
-    /// of its last run, or the first of a run taken now where it used that run's every set; the
-    /// run as long as all it took before, at least 1 and at most [`RUN_SETS`].
+    /// The next set of `size`, with the bindings its last write left naming a buffer
+    /// ([`Pooled::named`]): of its last run of the size, or the first of a run taken now where it
+    /// used that run's every set; the run as long as all it took of the size before, at least 1 and
+    /// at most [`RUN_SETS`].
     ///
     /// Err: [`Error::Vulkan`] where the device makes no pool.
     pub(crate) fn take(
         &mut self,
         core: &Core,
-        pools: &SetPools,
+        (pools, size): (&SetPools, Size),
     ) -> Result<(vk::DescriptorSet, &AtomicU64), Error> {
-        if self.next == self.end {
-            let want = self.count.clamp(1, RUN_SETS);
-            let (sets, first, count) = pools.take(core, want)?;
-            (self.next, self.end) = (first, first + count);
-            self.count += count;
-            match self.taken.last_mut() {
+        let run = &mut self.runs[size.at()];
+        if run.next == run.end {
+            let want = run.count.clamp(1, RUN_SETS);
+            let (sets, first, count) = pools.take(core, (want, size))?;
+            (run.next, run.end) = (first, first + count);
+            run.count += count;
+            match self.taken.get_mut(run.at as usize) {
                 Some(last) if Arc::ptr_eq(&last.sets, &sets) => last.count += count,
-                _ => self.taken.push(Taken { sets, count }),
+                _ => {
+                    run.at = self.taken.len() as u32;
+                    self.taken.push(Taken { sets, count });
+                }
             }
         }
-        let last = self.taken.last().expect("a run was taken");
-        let pooled = &last.sets[self.next as usize];
-        self.next += 1;
+        let pooled = &self.taken[run.at as usize].sets[run.next as usize];
+        run.next += 1;
         Ok((pooled.set, &pooled.named))
     }
 
@@ -427,27 +562,28 @@ impl Sets {
 }
 
 /// What a command buffer bound of set 0 in its current Vulkan command buffer: the set it wrote
-/// last and its descriptors, and whether that Vulkan command buffer has it bound.
+/// last, its size and its descriptors, and whether that Vulkan command buffer has it bound.
 #[derive(Default)]
 pub(crate) struct Held {
-    set: Option<vk::DescriptorSet>,
+    set: Option<(vk::DescriptorSet, Size)>,
     descriptors: Vec<Descriptor>,
     bound: bool,
 }
 
 impl Held {
-    /// A new Vulkan command buffer of the same command buffer binds nothing yet.
+    /// A new Vulkan command buffer of the same command buffer binds nothing yet, and one that bound
+    /// set 1 with the layout of another size has set 0 bound no more.
     pub(crate) fn unbound(&mut self) {
         self.bound = false;
     }
 
-    /// Binds a set whose first bindings hold `descriptors` into `command` at set 0 of the
-    /// device's layout: the held set where its descriptors begin with them (bound again where
-    /// `command` does not hold it), else the next of `sets`, written in one call, which ends
-    /// with a null at each binding the set's last write named a buffer at and this one does not
-    /// write ([`Pooled::named`]): the set then names a buffer only where `descriptors` do. Whether
-    /// a set was written. Where `same`, the held set begins with `descriptors`: they are those of
-    /// the last bind.
+    /// Binds a set of `size`, the bound kernel's, whose first bindings hold `descriptors`, into
+    /// `command` at set 0 of that size's layout: the held set where it is of that size and its
+    /// descriptors begin with them (bound again where `command` does not hold it), else the next of
+    /// `sets`, written in one call, which ends with a null at each binding the set's last write
+    /// named a buffer at and this one does not write ([`Pooled::named`]): the set then names a
+    /// buffer only where `descriptors` do. Whether a set was written. Where `same`, the held set
+    /// begins with `descriptors`: they are those of the last bind.
     ///
     /// # Safety
     ///
@@ -457,33 +593,42 @@ impl Held {
         &mut self,
         core: &Core,
         (command, sets): (vk::CommandBuffer, &mut Sets),
-        (descriptors, same): (&[Descriptor], bool),
+        (descriptors, size, same): (&[Descriptor], Size, bool),
     ) -> Result<bool, Error> {
+        debug_assert_eq!(
+            size,
+            Size::of(descriptors.len()),
+            "the bound pipeline's size"
+        );
         debug_assert!(
-            !same || (self.set.is_some() && self.descriptors.starts_with(descriptors)),
+            !same || self.descriptors.starts_with(descriptors),
             "the last bind's descriptors, which the held set begins with"
         );
-        let held = self
-            .set
-            .filter(|_| same || self.descriptors.starts_with(descriptors));
+        if same && self.bound {
+            return Ok(false);
+        }
+        // A set the kernel's own size binds: the one held may be of another, whose dispatches came
+        // between this one and the last of the same arguments.
+        let held = (self.set)
+            .filter(|&(_, of)| of == size && (same || self.descriptors.starts_with(descriptors)));
         let (set, written) = match held {
             Some(_) if self.bound => return Ok(false),
-            Some(set) => (set, false),
+            Some((set, _)) => (set, false),
             None => {
-                let (set, named) = sets.take(core, &core.buffer_sets)?;
+                let (set, named) = sets.take(core, (&core.buffer_sets, size))?;
                 write(core, (set, named), descriptors);
-                self.set = Some(set);
+                self.set = Some((set, size));
                 self.descriptors.clear();
                 self.descriptors.extend_from_slice(descriptors);
                 (set, true)
             }
         };
-        // SAFETY: by the caller; the set is of set 0's layout, the device layout's.
+        // SAFETY: by the caller; the set is of set 0's layout in the size's.
         unsafe {
             core.device.cmd_bind_descriptor_sets(
                 command,
                 vk::PipelineBindPoint::COMPUTE,
-                core.layout,
+                core.kernel_layout(size, false),
                 0,
                 &[set],
                 &[],

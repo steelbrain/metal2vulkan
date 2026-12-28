@@ -9884,8 +9884,8 @@ cache is answered compile-required on both.
   (else the state is refused, `DrawInputCause::DescriptorSet`);
   the render record names its lowering too, so a later boot reads it with no lowering. A pass whose draws read in place writes one set 3, with the views of the
   colours it renders as their own inputs, taken from its command buffer's runs of the device's
-  shared pools of 256 sets and given back as it retires (`Gauges::input_set_pools`, at most 16
-  pools kept free). What Metal orders before such a read, draws of the pass before a memory
+  shared pools of 256 sets and given back as it retires (`Gauges::input_set_pools`, kept free as
+  set 0's pools are). What Metal orders before such a read, draws of the pass before a memory
   barrier, draws that wrote a colour before that colour's read (`[[color(n)]]`), and the clear the
   rendering began with of a colour it reads, one
   barrier inside the subpass orders, by region, before the draw: the subpass's dependency on
@@ -12313,8 +12313,19 @@ it otherwise. The translator's profile then answers its query from the rest
 storage-buffer limits of set 0 at 31 or more, and `maxStorageBufferRange` at least
 `MAX_BUFFER_LENGTH` plus the buffer base alignment less 1. Where it answers yes:
 
-- every pipeline layout of the device has set 0 of 31 storage buffers, for the compute stage
-  (`arrays::buffer_bindings`), which render pipelines share and read none of;
+- the device's pipeline layout has a set 0 of 31 storage buffers, for the compute stage
+  (`arrays::buffer_bindings`), which render pipelines share and read none of. A kernel that binds
+  buffers has a layout of its own size there, the least of 4, 8, 16 and 31 slots that holds the
+  slots it binds (`bound::Size`), by the kernel's own interface: whichever way it is
+  dispatched, directly, from an indirect buffer, or in tiles of its grid. The kernels of an
+  indirect command buffer's commands, which take their buffers from the commands' records, a kernel
+  that binds none and the runtime's own have the whole layout. A driver keeps memory for each
+  descriptor of a set and some bind a set at a price for each, read or not: ANV 360 bytes of
+  host memory a descriptor, so 94 MiB for 17 pools of 256 sets of 31 storage and 31 uniform
+  buffers; an RTX 2080's driver 2,800 instructions to bind one such set, and 1,170 one of 4 and 4.
+  A set serves the pipelines of one size alone (Vulkan's pipeline layout compatibility), so a
+  dispatch of another size than the last binds, beside its own set 0, sets 1 and 2 again where its
+  kernel reads them;
 - a kernel reaches each buffer argument through its binding there, but the four kinds of slot that
   keep their address by structure (docs/API.md section 1: a slot a wide pointer, a typed atomic
   or the stage-in fetch reaches, and one bound at a multiple of 4 below its argument's
@@ -12331,24 +12342,34 @@ storage-buffer limits of set 0 at 31 or more, and `maxStorageBufferRange` at lea
   (`PushField::SlotBindOffset`). A dispatch whose slots' descriptors begin those of the set its
   command buffer wrote last writes none and binds that set only where the Vulkan command buffer
   does not hold it, so a changed bind offset alone is a push word; any other takes a set, writes
-  it and binds it. The device's sets are in pools of 256, allocated as the pool is
-  made, which command buffers share: a command buffer takes its sets from the pool the device
-  hands out from in runs, the first of one set and each next as long as all it took before, up to
-  32, so it holds no more sets unused than it wrote and at most 31; it gives them back as it
-  retires or drops uncommitted. A pool is free again once every set taken from it is back. The
-  device keeps at most 16 free pools besides the one it hands out from and destroys the rest, and
-  counts every pool alive (the `buffer_set_pools` gauge). So a device with no pending command
-  buffer holds at most 17 pools: 4,352 sets of 31 storage-buffer descriptors, 134,912
-  descriptors; on RADV (Mesa's source: 16 bytes of device memory a descriptor, 128 bytes of host
-  memory a set) 2.06 MiB of device memory and 0.53 MiB of host memory, and the runtime's own
-  4 KiB a pool for its sets' handles and the bindings each names. Pending command buffers hold,
+  it and binds it. The device's sets are in pools, each of sets of one size and of 1,024 slots in
+  all (256 sets of 4 slots, 33 of 31), so of one weight, allocated as the pool is made, which
+  command buffers share: a command buffer takes its sets of a size from the pool the device hands
+  them out from in runs, the first of one set and each next as long as all it took before, up to 32,
+  so it holds no more sets of a size unused than it wrote and at most 31; it gives them back as it
+  retires or drops uncommitted. A pool is free again once every set taken from it is back. In use,
+  the device keeps the pools its work took within the last second, at most 64 free ones of all sizes
+  together besides the ones it hands out from, one of each size, as the next frame takes as many
+  again; a quiet second leaves 16. It destroys the rest, and counts every pool alive (the
+  `buffer_set_pools` gauge). So a quiet device holds at most 20 pools: 20,480 slots, each a storage
+  buffer's descriptor and, where kernels bind constant buffers ([Constant views](#constant-views)),
+  a uniform buffer's; one in use with no pending command buffer at most 68, 3.4 times that. A
+  program that had dispatched kernels of 3, 7, 14 and 25 buffers and then did nothing held, all it
+  is, 45 MiB of host memory on an Iris Xe, 68 MiB on an RTX 2080 and 9 MiB on an RX 7900 XTX. The
+  sizes and the pools' bounds are fixed, the same on every device. Binding a set of 4, 8, 16 and 31
+  slots of each type cost 1,170, 1,458, 2,053 and 2,805 instructions on an RTX 2080, and 183 at each
+  size on an RX 7900 XTX. 64 free pools hold the sets of 16,384 dispatches of kernels of up to 4
+  buffers, each with another buffer, and on the Iris Xe, where a pool weighs most (up to 0.8 MiB),
+  less than 17 pools of 256 sets of 31 slots would (94 MiB); 16 are what a quiet device keeps of
+  them, for the frame that ends the quiet. The second is the one after which a device counts as
+  quiet ([Memory blocks and buffers](#memory-blocks-and-buffers)). Pending command buffers hold,
   besides, the pools their sets are of. One lock orders a pool's making, its sets' allocation, the
-  takes and give-backs, and a pool's destruction; a set is written only while no pending work
-  names it, by the one command buffer that holds it. A write of a set taken again nulls each
-  binding the set's last write named a buffer at and it does not write, so a bound set names a
-  buffer only where its command buffer keeps it: set 0's bindings are not partially bound, so
-  Vulkan counts every buffer a bound set names as used, and the destruction of an earlier command
-  buffer's buffer would otherwise leave the command buffer that bound the set invalid
+  takes and give-backs, and a pool's destruction; a set is written only while no pending work names
+  it, by the one command buffer that holds it. A write of a set taken again nulls each binding the
+  set's last write named a buffer at and it does not write, so a bound set names a buffer only where
+  its command buffer keeps it: set 0's bindings are not partially bound, so Vulkan counts every
+  buffer a bound set names as used, and the destruction of an earlier command buffer's buffer would
+  otherwise leave the command buffer that bound the set invalid
   (`VUID-vkQueueSubmit2-commandBuffer-03874`).
 
 The dispatches by form, and the sets written and held, are counted (Counters). The containment
@@ -12391,7 +12412,8 @@ of set 0 at 31 or more, `maxPerStageResources` at 62 or more, and
 bytes) and `maxPerStageUpdateAfterBindResources` holds set 1's arrays with set 0's 31 storage
 buffers and 31 uniform buffers past them (`Capabilities::constant_views`). There:
 
-- set 0 has 62 bindings, the 31 storage buffers and a uniform buffer at `31 + place` for each;
+- set 0 has a uniform buffer at `31 + place` beside the storage buffer at each `place` of its size,
+  so 62 bindings in the whole layout;
   a kernel reads through a uniform buffer each constant-space argument it only reads, with no
   ordered or atomic access, that is not a visible-function table, and that every access reaches
   at a constant offset at or past the argument's address

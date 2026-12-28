@@ -72,6 +72,7 @@
 
 use crate::alias;
 use crate::away::{self, Away};
+use crate::bound::Size;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, LastDraw, COUNTED_DRAWS};
 use crate::command_states::{Primitives, Run, StripIndices};
@@ -8639,7 +8640,7 @@ impl RenderCommandEncoder {
                 // lies in the layout's one push range, of `PUSH_STAGES`, and its block in the
                 // ring, which the command buffer keeps until it retires.
                 unsafe {
-                    building.bind_compute(core, command, (pipeline, false));
+                    building.bind_compute(core, command, (pipeline, Size::Whole, false));
                     let push = block.to_le_bytes();
                     if building.push_needed(&push) {
                         let (layout, stages) = (core.layout, PUSH_STAGES);
@@ -10896,7 +10897,7 @@ fn store_converted(
     // views' layout; the pipeline is the device's, of its layout, its push field in the layout's
     // one push range, its block in the ring.
     unsafe {
-        building.bind_compute(core, command, (y.stored, true));
+        building.bind_compute(core, command, (y.stored, Size::Whole, true));
         if building.push_needed(&push) {
             device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
         }

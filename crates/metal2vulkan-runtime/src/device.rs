@@ -3,6 +3,7 @@
 
 use crate::arrays::Arrays;
 use crate::block::{Block, Claim};
+use crate::bound::Size;
 use crate::cache::{self, Caches};
 use crate::cache_thread::{self, CacheThread};
 use crate::command::DeviceLoss;
@@ -418,8 +419,9 @@ pub(crate) struct Core {
     /// on a device without the attachment feedback loop (`crate::bound`); none are made on
     /// another.
     pub(crate) input_sets: crate::bound::SetPools,
-    /// The one pipeline layout of every pipeline: the empty set 0, set 1, and the push window
-    /// over every stage, the translator's `DeviceProfile::push_window` bytes.
+    /// The pipeline layout of every pipeline but those named below: set 0 (empty, or, on a device
+    /// whose kernels bind their buffers, a kernel's every slot), set 1, and the push window over
+    /// every stage, the translator's `DeviceProfile::push_window` bytes.
     pub(crate) layout: vk::PipelineLayout,
     /// The pipeline layout of every pipeline whose functions read a second plane (set 2,
     /// `pipeline::SECOND_PLANE_SET` in the translator, of a texture of a format Metal holds in
@@ -427,6 +429,8 @@ pub(crate) struct Core {
     /// set or push recorded with either layout serves a pipeline of the other, set 2 aside.
     /// `None` where the device holds no set 2 layout (`Arrays`), which makes no such texture.
     pub(crate) planes_layout: Option<vk::PipelineLayout>,
+    /// The pipeline layouts of the kernels' pipelines ([`kernel_layout`](Self::kernel_layout)).
+    kernel_layouts: KernelLayouts,
     /// The pipeline layout of every render pipeline whose fragment function reads an input
     /// attachment (set 3, `pipeline::INPUT_ATTACHMENT_SET` in the translator): [`layout`]'s sets
     /// and push range with set 2 (the second-plane array's layout where the device holds it, else
@@ -910,7 +914,7 @@ impl Device {
                 (window, buffers, planes, inputs, fetch_elements),
             )
         };
-        let (memory_types, done, arrays, (layout, planes_layout, inputs_layout)) = match made {
+        let (memory_types, done, arrays, layouts) = match made {
             Ok(made) => made,
             Err(error) => {
                 // SAFETY: nothing made from the device is left.
@@ -918,6 +922,8 @@ impl Device {
                 return Err(error);
             }
         };
+
+        let (layout, planes_layout, inputs_layout, kernel_layouts) = layouts;
 
         // SAFETY: the device was made with one queue of `family`.
         let queue = Mutex::new(unsafe { device.get_device_queue(family, 0) });
@@ -1150,6 +1156,7 @@ impl Device {
             input_sets: crate::bound::SetPools::new(crate::bound::Kind::Inputs),
             layout,
             planes_layout,
+            kernel_layouts,
             inputs_layout,
             arrays,
             samplers: Mutex::new(SamplerTable::new(sampler_cap)),
@@ -2305,11 +2312,19 @@ unsafe fn objects(
         };
         // Each layout of the sets each takes, the second and third where the device holds their
         // sets; each made is destroyed where a later one fails.
-        let sets: [Option<Vec<vk::DescriptorSetLayout>>; 3] = [
+        let mut sets: Vec<Option<Vec<vk::DescriptorSetLayout>>> = vec![
             Some(arrays.set_layouts().to_vec()),
             arrays.planes_set_layouts().map(|sets| sets.to_vec()),
             arrays.inputs_set_layouts().map(|sets| sets.to_vec()),
         ];
+        // Then a smaller size's, and the same with set 2, for each.
+        for size in arrays.smaller_set_layouts() {
+            sets.push(size.map(|sets| sets.to_vec()));
+            sets.push(
+                size.zip(arrays.planes_layout())
+                    .map(|([first, second], planes)| vec![first, second, planes]),
+            );
+        }
         let mut made: Vec<Option<vk::PipelineLayout>> = Vec::new();
         let mut failed = None;
         for sets in &sets {
@@ -2326,6 +2341,11 @@ unsafe fn objects(
                 made[0].expect("the layout of every pipeline"),
                 made[1],
                 made[2],
+                std::array::from_fn(|size| {
+                    let own = |planes| made.get(3 + 2 * size + planes).copied().flatten();
+                    let whole = made[0].expect("the layout of every pipeline");
+                    [own(0).unwrap_or(whole), own(1).or(made[1]).unwrap_or(whole)]
+                }),
             )),
             Some(result) => {
                 for layout in made.into_iter().flatten() {
@@ -2355,13 +2375,18 @@ unsafe fn objects(
 }
 
 /// The device's pipeline layouts ([`objects`]): the one of every pipeline, the one of the
-/// pipelines whose functions read a second plane, where the device holds set 2's layout, and the
-/// one of the pipelines whose fragment function reads an input attachment, where it holds set 3's.
+/// pipelines whose functions read a second plane, where the device holds set 2's layout, the
+/// one of the pipelines whose fragment function reads an input attachment, where it holds set 3's,
+/// and those of the smaller sizes of set 0.
 type Layouts = (
     vk::PipelineLayout,
     Option<vk::PipelineLayout>,
     Option<vk::PipelineLayout>,
+    KernelLayouts,
 );
+
+/// By the size of set 0 in it (`crate::bound::Size`) and whether set 2 is after it, a pipeline layout.
+type KernelLayouts = [[vk::PipelineLayout; 2]; Size::SLOTS.len()];
 
 /// The device's limits a dispatch or a render encoder's state is checked against.
 pub(crate) struct EncoderLimits {
@@ -2485,6 +2510,18 @@ impl Core {
             (true, Some(layout), _, _) | (_, _, true, Some(layout)) => layout,
             _ => self.layout,
         }
+    }
+
+    /// The layout of the pipelines of the kernels whose set 0 is of `size`, and of the sets bound for
+    /// them: of one that reads set 2 where `planes`. On a device whose kernels bind their buffers a
+    /// smaller size has its own, [`layout`](Self::layout)'s push range and set 1 under a set 0 of the
+    /// size's slots, and [`planes_layout`](Self::planes_layout)'s set 2 after them where the device
+    /// holds it; every other is the layout of every pipeline, as
+    /// [`pipeline_layout`](Self::pipeline_layout). A push recorded with any of the device's layouts
+    /// serves a pipeline of each; a set serves those of one size.
+    #[inline(always)]
+    pub(crate) fn kernel_layout(&self, size: Size, planes: bool) -> vk::PipelineLayout {
+        self.kernel_layouts[size.at()][usize::from(planes)]
     }
 
     /// The digest of what the device enabled that a compiled stage can depend on
@@ -2882,10 +2919,12 @@ impl Drop for Core {
         // SAFETY: the device is idle, and nothing made from it is left but these objects.
         let owned = unsafe {
             self.device.destroy_pipeline_layout(self.layout, None);
-            for layout in [self.planes_layout, self.inputs_layout]
+            let smaller = (self.kernel_layouts.into_iter().flatten())
+                .filter(|&layout| layout != self.layout && Some(layout) != self.planes_layout);
+            let others = [self.planes_layout, self.inputs_layout]
                 .into_iter()
-                .flatten()
-            {
+                .flatten();
+            for layout in others.chain(smaller) {
                 self.device.destroy_pipeline_layout(layout, None);
             }
             self.arrays.destroy(&self.device, &self.counters);
