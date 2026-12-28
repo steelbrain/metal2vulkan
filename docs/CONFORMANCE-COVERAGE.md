@@ -39,7 +39,7 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 2 |
 | of those exercised, no case reaching it loosens anything | 329 |
 | of those exercised, a case reaching it loosens some site | 441 |
-| case modules | 460 |
+| case modules | 461 |
 | committed recordings | 3673 |
 | of those, our side answers nothing of the case on any venue | 152 |
 | distinct SDK items the Metal leg reaches, of any status | 1054 |
@@ -379,7 +379,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 460 |
+| case modules | 461 |
 | committed recordings | 3673 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
@@ -829,6 +829,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `two_plane_samples` | 16 | 16 | 0 | every field | 59 |
 | `two_plane_usages` | 18 | 18 | 0 | every field | 218 |
 | `unmatched_varyings` | 1 | 1 | 0 | every field | 208 |
+| `updated_texels` | 0 | 0 | 0 | every field | 0 |
 | `usage_flags` | 6 | 6 | 0 | every field | 244 |
 | `ushort_grid` | 1 | 1 | 0 | every field | 35 |
 | `vector_word_phases` | 7 | 7 | 0 | every field | 100 |

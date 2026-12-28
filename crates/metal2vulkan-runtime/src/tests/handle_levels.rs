@@ -11,6 +11,10 @@
 //!   it is `Limit::LevelElements`, making a texture or a pipeline is not, nor is a dispatch of a
 //!   kernel that reads those textures through a handle or writes a first level so, and once they are
 //!   released the same encoder's kernel runs again.
+//! - Texels a threadgroup writes and reads at a level the run finds, and updates between
+//!   (`atomic_fetch_or`), through the owned fixture `forms/updated_texels`' `tu_or` (whose answers
+//!   on Metal the conformance suite's `updated_texels` family compares): of a texture of three
+//!   levels, and of a texture view of another's second and third levels.
 //! - The instructions of an encoder that writes a level so, beside those of one that writes a first
 //!   level (`crate::tests::budget`).
 
@@ -97,6 +101,69 @@ mod on_device {
                 .collect();
             assert_eq!(words, want, "{what}: level {level}");
         }
+    }
+
+    const WIDTH: u32 = 16;
+    const TEXELS: u32 = 32;
+
+    /// What `tu_or` stores for each of its 32 threads, in threadgroups of 16: the word another
+    /// thread of its group wrote to its own texel, and its own texel's after the group's updates of
+    /// its first five.
+    fn updated() -> Vec<u32> {
+        let begun = |i: u32| i.wrapping_mul(40_503).wrapping_add(17) << 16;
+        let words = |i: u32| {
+            let (group, lane) = (i / 16 * 16, i % 16);
+            let updates = (0..16).filter(|by| by % 5 == lane);
+            let now = updates.fold(begun(i), |now, by| now | 1 << ((group + by) / 5 % 16));
+            [begun(group + (lane + 8) % 16), now]
+        };
+        (0..TEXELS).flat_map(words).collect()
+    }
+
+    #[test]
+    fn every_device_reads_at_a_level_what_a_threadgroup_updated_through_a_handle() {
+        let fixture = fixtures_dir().join("forms/updated_texels.ll");
+        let library = Library::from_air(&llvm_assemble(&fixture)).expect("the library");
+        each_device(|name, _, device| {
+            let state = state_of(name, &device, &library, "tu_or");
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let format = PixelFormat::R32Uint;
+            let made = |scale: u32, levels: u32, index| {
+                let [width, height] = [WIDTH, TEXELS / WIDTH].map(|side| side * scale);
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, width, height);
+                d.mipmap_level_count = levels;
+                d.usage = TextureUsage::SHADER_READ
+                    | TextureUsage::SHADER_WRITE
+                    | TextureUsage::SHADER_ATOMIC;
+                (device.new_texture(&d, Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let (own, parent) = (made(1, 3, 1), made(2, 3, 2));
+            let view = (parent.new_texture_view(format, TextureType::Type2D, 1..3, 0..1, Some(3)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(1).expect("a queue");
+            let mut arena = Arena::new(&device);
+            for (what, texture) in [("three levels", &own), ("a view of two levels", &view)] {
+                let (held, out) = (arena.buffer(), arena.buffer());
+                place_id(&held, texture);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let usage = ResourceUsage::READ | ResourceUsage::WRITE;
+                let encoded = (encoder.set_compute_pipeline_state(&state))
+                    .and_then(|()| encoder.use_resource(Resource::Texture(texture), usage))
+                    .and_then(|()| encoder.set_buffer(Some(&held), 0, 0))
+                    .and_then(|()| encoder.set_buffer(Some(&out), 0, 1))
+                    .and_then(|()| encoder.set_bytes(&0u32.to_le_bytes(), 2))
+                    .and_then(|()| encoder.dispatch_threads([TEXELS, 1, 1], [16, 1, 1]));
+                encoded.unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                let want = updated();
+                assert_eq!(words(&out)[..want.len()], want, "{name}: {what}");
+            }
+        });
     }
 
     /// Dispatches the kernel over nine levels of the texture `held` names.

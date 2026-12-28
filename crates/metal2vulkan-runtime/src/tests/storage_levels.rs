@@ -11,8 +11,8 @@
 //! - Dispatches at levels 4, 9 and `u32::MAX`, past the texture's count, and at levels 0 and 1 of
 //!   nil write nothing: every level keeps its fill.
 //! - A texture bound again makes no view (`Metrics::image_view_creates`) and takes no run
-//!   (`Gauges::level_elements`): the first bind of each of two textures makes its four views and
-//!   takes one run, and twenty binds after them make none.
+//!   (`Gauges::level_elements`): the first bind of each of two textures makes three views, the
+//!   first level's being the texture's own, and takes one run, and twenty binds after them make none.
 //! - Draws at levels 1 and 2, then 5, through the fragment function write texel `(0, 0)` of levels
 //!   1 and 2 and nothing else.
 //! - Textures of 2, 9, 3 and 5 levels in turn, each bound to the kernel, until a dispatch is
@@ -346,25 +346,18 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
                 (dispatch(&mut encoder, Some(texture), level, side(level)))
                     .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"))
             };
+            let each = u64::from(LEVELS) - 1;
             bind(&a, 1);
-            assert_eq!(views() - made, u64::from(LEVELS), "{name}: a's first bind");
+            assert_eq!(views() - made, each, "{name}: a's first bind");
             assert_eq!(runs(), 1, "{name}: a's first bind");
             bind(&b, 2);
-            assert_eq!(
-                views() - made,
-                2 * u64::from(LEVELS),
-                "{name}: b's first bind"
-            );
+            assert_eq!(views() - made, 2 * each, "{name}: b's first bind");
             assert_eq!(runs(), 2, "{name}: b's first bind");
             for _ in 0..10 {
                 bind(&a, 1);
                 bind(&b, 2);
             }
-            assert_eq!(
-                views() - made,
-                2 * u64::from(LEVELS),
-                "{name}: the binds again"
-            );
+            assert_eq!(views() - made, 2 * each, "{name}: the binds again");
             assert_eq!(runs(), 2, "{name}: the binds again");
             encoder.end_encoding();
             ran(name, &command_buffer);

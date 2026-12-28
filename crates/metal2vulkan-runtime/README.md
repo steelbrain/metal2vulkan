@@ -2870,8 +2870,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `write(color, coord, lod)` or `read(coord, lod)` at a level it computes or reads) indexes a
   run: the first dispatch or draw that binds a texture of more than one level to such a slot
   gives the texture the shortest run that holds its levels and writes the run's elements, each a
-  single-level storage view of one of the texture's levels, in order from its first (a cube's level
-  as the 2D array of its faces, a texture view's from its own first level). A texture written
+  storage view of one of the texture's levels, in order from its first (a cube's level
+  as the 2D array of its faces, a texture view's from its own first level). The first is the
+  texture's own storage view, the one its element at index `i` holds, as a function may reach the
+  first level through both (Known gaps of textures). A texture written
   through its storage alias (Known gaps of textures) takes a run whatever its level count, at the
   first dispatch or draw that binds it to a slot a function writes or reads through
   `access::read_write`, each element a view of the alias, as its variant reaches such a slot through
@@ -3925,6 +3927,13 @@ same colour with the larger mantissas.
   (`texture-levels-of-two-planes`), but on an Apple M3 Max (macOS 27.0.1) a view of the second or
   third level of such a texture reads what no program wrote, even behind a clear of that level alone,
   and differs from run to run. So Metal gives no levels to compare with.
+- A function that writes or updates an argument buffer's texture at the constant level 0, and reads
+  it at a level it computes or reads, reaches the first level through two descriptors, the texture's
+  element and its run's first (Set 1 and index grants). Vulkan's memory model has a shader's barrier
+  order the accesses made through one descriptor, and none made through two. With a view of its own in
+  each, an RTX 2080 (620.85.02) reads behind `threadgroup_barrier(mem_flags::mem_texture)` what the
+  texel held before another thread of the threadgroup wrote it. Both hold one view, with which it
+  reads what was written: measured there, not promised by Vulkan.
 - NVIDIA's driver (620.85.02, on an RTX 2080) leaves values no command wrote (128, 130 and 132) in a
   stencil image whose pass only clears it, where it lies on the bytes of a freed colour image of
   storage usage whose channels a clear or a draw set to 1. Measured with `S8_UINT` images of 36 to

@@ -454,6 +454,7 @@ pub mod two_plane_heap_blits;
 pub mod two_plane_samples;
 pub mod two_plane_usages;
 pub mod unmatched_varyings;
+pub mod updated_texels;
 pub mod usage_flags;
 pub mod ushort_grid;
 pub mod vector_word_phases;
@@ -981,6 +982,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(quad_handles::all()),
         boxed(once_set_bindings::all()),
         boxed(forms_some_devices_refuse::all()),
+        boxed(updated_texels::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];
