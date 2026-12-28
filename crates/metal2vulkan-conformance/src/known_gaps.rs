@@ -40,7 +40,9 @@
 //!
 //! A row may name the venue it is expected on ([`KnownGap::venue`]), because a gap can be one
 //! venue's and not another's: a pipeline the runtime refuses on MoltenVK for a structural reason
-//! can translate on lavapipe, so a global row would fail the lavapipe run for existing. A row
+//! can translate on lavapipe, so a global row would fail the lavapipe run for existing. A row of two
+//! properties of a venue names both, with [`VENUE_SEPARATOR`] between them, and one of the absence of
+//! a property puts [`VENUE_WITHOUT`] before it. A row
 //! naming no venue applies everywhere, which is the **stronger** claim and not the looser one:
 //! the second direction then holds it on every venue the run selected its case on, so widening a
 //! row's scope makes it harder to satisfy rather than easier. That is what stops a venue-scoped row
@@ -121,6 +123,13 @@ pub const LEDGER_FILE: &str = "known-gaps-rt.tsv";
 
 /// The venue field of a row that applies to every venue.
 pub const EVERY_VENUE: &str = "*";
+
+/// What stands between the patterns of a venue field that names more than one: the row is expected where
+/// each holds.
+pub const VENUE_SEPARATOR: &str = " & ";
+
+/// What stands before a pattern of a venue field whose venues are those it does not match.
+pub const VENUE_WITHOUT: char = '!';
 
 /// The case field, and the site field, of a row of the consumer's own that states a refusal once for
 /// every object of the suite.
@@ -289,15 +298,22 @@ impl KnownGap {
     /// (`Apple M3 Max`), one implementation (`llvmpipe`), one host's (`on x86-64 AVX2`) or a family
     /// of them, and a venue that joins later needs no new vocabulary. A pattern that matches nothing holds
     /// the row nowhere, so the gap it stands for reads as unlisted and fails the run: a typo is
-    /// loud rather than silent.
+    /// loud rather than silent. Several patterns, with [`VENUE_SEPARATOR`] between them, cover the venues
+    /// that match each, and one behind [`VENUE_WITHOUT`] those that do not match it: `llvmpipe &
+    /// !without 16-bit floats` is lavapipe where it computes at 16 bits. A typo there leaves the row
+    /// expected where the gap is not held, which fails the run too.
     pub fn covers_venue(&self, venue: &Venue) -> bool {
         if self.venue == EVERY_VENUE {
             return true;
         }
-        venue
-            .to_string()
-            .to_lowercase()
-            .contains(&self.venue.to_lowercase())
+        let venue = venue.to_string().to_lowercase();
+        let named = self.venue.to_lowercase();
+        named
+            .split(VENUE_SEPARATOR)
+            .all(|pattern| match pattern.strip_prefix(VENUE_WITHOUT) {
+                Some(absent) => !venue.contains(absent),
+                None => venue.contains(pattern),
+            })
     }
 }
 
@@ -740,6 +756,16 @@ pub fn parse(text: &str) -> Result<Vec<KnownGap>, String> {
             return Err(format!(
                 "known-gaps-rt.tsv line {at}: {case} names no venue. A row that holds everywhere \
                  says so with {EVERY_VENUE}, because an empty field reads as a row nobody scoped"
+            ));
+        }
+        let patterns = venue.trim().split(VENUE_SEPARATOR);
+        if patterns
+            .map(|named| named.trim_start_matches(VENUE_WITHOUT))
+            .any(|named| named.trim().is_empty())
+        {
+            return Err(format!(
+                "known-gaps-rt.tsv line {at}: {case} names the venue {venue:?}, one of whose patterns is \
+                 empty: it would cover every venue, or none"
             ));
         }
         if expects == Expects::Loses && (venue.trim() == EVERY_VENUE || site.trim() != ANY_SITE) {

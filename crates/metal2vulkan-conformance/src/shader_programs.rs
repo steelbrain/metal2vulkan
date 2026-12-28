@@ -26,9 +26,11 @@ use crate::cases::textures_written_by_lot::stored;
 use crate::compute_pass::{
     ComputePass, ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE,
 };
+use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::function_facts::ConstantValue;
 use crate::recording::ShaderRef;
+use crate::replay::notice_allowance;
 use crate::texture::{TextureRequest, Upload};
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites};
 use metal2vulkan::metal::{PixelFormat, SamplerAddressMode, TextureType, TextureUsage};
@@ -39,6 +41,12 @@ pub struct ShaderPrograms {
     pub name: &'static str,
     pub rows: fn() -> Vec<Row>,
     pub allowances: fn() -> Vec<Allowance>,
+}
+
+/// The notice of a kernel whose threads meet again behind a branch or a loop, on a device without
+/// maximal reconvergence.
+pub fn reconvergence_notice() -> Vec<Allowance> {
+    vec![notice_allowance(Degradation::DeviceReconvergence.code())]
 }
 
 /// One compute pass, and what is compared after it.

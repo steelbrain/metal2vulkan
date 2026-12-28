@@ -82,6 +82,17 @@ pub(super) const NOTICES: &[(Degradation, &[&str])] = &[
         &["draws-fragment-discard-hoist"],
     ),
     (
+        Degradation::DeviceReconvergence,
+        &[
+            "draws-gsm2-fill-moduli",
+            "draws-gsm2-quad-ops",
+            "draws-gsm2-simd-products",
+            "draws-gsm2-vertex-quad-permutes",
+            "draws-gsm2-vertex-votes-shifts",
+            "draws-rvc-simd-vertex",
+        ],
+    ),
+    (
         Degradation::HalfOutputFastMathBlend,
         &[
             "draws-smp-constexpr-array",

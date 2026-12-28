@@ -12,9 +12,11 @@
 //! a function the arm calls, one in a loop of four trips, and an arm another falls into. A thread
 //! writes one word, and every value is a thread's index or a sum of indices.
 
+use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, Side};
 use crate::fixture::{Fixture, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
+use crate::shader_programs::reconvergence_notice;
 use crate::transcript::{ByteLayout, Element, Node, Observed, Sites, Value};
 
 const FIXTURE: &str = "switch_arms";
@@ -41,6 +43,10 @@ impl Case for SwitchArms {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        reconvergence_notice()
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

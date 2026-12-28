@@ -4858,6 +4858,20 @@ fn a_venue_names_each_form_its_device_lacks() {
         ("without unified image layouts", [false, true, false, true]),
         ("without 16-bit floats", [false, false, true, true]),
         ("metal2vulkan-runtime on llvmpipe", [true; 4]),
+        // Several patterns cover the venues that match each; one behind `!`, those that do not.
+        (
+            "llvmpipe & without 16-bit floats",
+            [false, false, true, true],
+        ),
+        ("NVIDIA & without 16-bit floats", [false; 4]),
+        (
+            "llvmpipe & !without 16-bit floats",
+            [true, true, false, false],
+        ),
+        (
+            "!without 16-bit floats & without unified image layouts",
+            [false, true, false, false],
+        ),
     ] {
         let row = row(named);
         let got = [(true, true), (false, true), (true, false), (false, false)]

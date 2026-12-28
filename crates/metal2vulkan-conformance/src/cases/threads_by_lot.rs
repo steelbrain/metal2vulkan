@@ -19,7 +19,7 @@
 //! and says so in the thread's last word, and a place in the list is held inside it. Every other index
 //! is taken modulo the group's threads, and a barrier stands where every thread of a group reaches it.
 
-use crate::shader_programs::{answer, given, Buffer, Row, ShaderPrograms};
+use crate::shader_programs::{answer, given, reconvergence_notice, Buffer, Row, ShaderPrograms};
 use crate::transcript::Element::U32;
 
 /// Every case of the family.
@@ -28,12 +28,12 @@ pub fn all() -> Vec<ShaderPrograms> {
         ShaderPrograms {
             name: "threads-together-by-lot",
             rows: || rows("shader_programs/threads_together"),
-            allowances: Vec::new,
+            allowances: reconvergence_notice,
         },
         ShaderPrograms {
             name: "threads-together-by-lot-without-optimization",
             rows: || rows("shader_programs/threads_together_o0"),
-            allowances: Vec::new,
+            allowances: reconvergence_notice,
         },
     ]
 }

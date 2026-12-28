@@ -32,8 +32,10 @@ pub fn all() -> Vec<Scene> {
         Scene::new("fields-of-an-element-behind-a-pointer", fields),
         Scene::new("biases-beside-a-samplers-own", biases)
             .announcing(&[Degradation::GradFromBias, Degradation::CappedLodBias]),
-        Scene::new("a-store-an-arm-repeats", repeated)
-            .announcing(&[Degradation::UnmeasuredGroupSpeculation]),
+        Scene::new("a-store-an-arm-repeats", repeated).announcing(&[
+            Degradation::DeviceReconvergence,
+            Degradation::UnmeasuredGroupSpeculation,
+        ]),
     ]
 }
 

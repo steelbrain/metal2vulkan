@@ -15,13 +15,15 @@
 //! word it writes.
 
 use crate::case::Abort;
+use crate::degradation::Degradation;
 use crate::render::{Dispatch, RenderWork};
 use crate::scene::{Bench, Scene};
 use crate::transcript::Element;
 
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
-    vec![Scene::new("long-threadgroups", threadgroups)]
+    vec![Scene::new("long-threadgroups", threadgroups)
+        .announcing(&[Degradation::DeviceReconvergence])]
 }
 
 const FIXTURE: &str = "engine/long_threadgroups";

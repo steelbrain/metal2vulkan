@@ -76,6 +76,22 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         &["fixture-forms-texture-functions"],
     ),
     (
+        Degradation::DeviceReconvergence,
+        &[
+            "fixture-forms-switch-into-a-loop",
+            "fixture-pad-simd-shape",
+            "fixture-rows-attend",
+            "fixture-simd-divergent",
+            "fixture-simd-masks",
+            "fixture-simd-ops",
+            "fixture-simd-uniform",
+            "fixture-sums-in-a-branch",
+            "fixture-unit-axes-walk",
+            "fixture-workloads",
+            "fixture-workloads-repeated-sums",
+        ],
+    ),
+    (
         Degradation::F16FmaDoubleRounding,
         &["fixture-forms-matrix-numbers", "fixture-simd-matrix"],
     ),

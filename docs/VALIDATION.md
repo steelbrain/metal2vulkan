@@ -66,7 +66,9 @@ CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_draws_checked' \
   cargo run -p metal2vulkan-conformance --bin conformance -- replay --cpu
 ```
 
-CI replays so on lavapipe as it is. A change of the draw path replays so once more through the shims
+CI replays so on lavapipe as it is, and the plain replay as a GeForce GTX 10 card too: through devtools'
+`gtx_10_icd`, whose devices answer no more than such a card does, so that the forms an older NVIDIA card
+takes together are compared with Metal without one. A change of the draw path replays so once more through the shims
 of `scripts/lavapipe-image/shimmed`, one that leaves the attachment feedback loop out and one that
 leaves unified image layouts out, where a pass takes other forms.
 

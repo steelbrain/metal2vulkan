@@ -302,7 +302,7 @@ jobs:
           cargo nextest list -p metal2vulkan-conformance --all-features --message-format json > "$out/plain-3.json"
           cargo build -p metal2vulkan-conformance --bin conformance
           cp -f target/debug/conformance "$out/conformance"
-          for shim in no_feedback_loop_icd no_unified_layouts_icd no_linear_storage_icd; do
+          for shim in no_feedback_loop_icd no_unified_layouts_icd no_linear_storage_icd gtx_10_icd; do
             cargo build -p metal2vulkan-devtools --example "$shim"
             cp -f "target/debug/examples/lib$shim.so" "$out/lib$shim.so"
           done
@@ -443,6 +443,24 @@ jobs:
             VK_KHR_unified_image_layouts,VK_EXT_attachment_feedback_loop_layout \
             --env M2V_SHIM_HIDE=VK_EXT_attachment_feedback_loop_layout \
             target/cpu-icd/cpu-icd.tar.zst target/cpu-icd/device-tests-runtime --no-fail-fast
+
+      # The conformance replay on a device that answers as a GeForce GTX 10 card does under NVIDIA's
+      # drivers of the 528 and 536 branches: lavapipe through a driver shim
+      # (crates/metal2vulkan-devtools/examples/gtx_10_icd.rs) that lists no more extensions than such
+      # a card, less those the older drivers lack, and offers no 16-bit floats and the card's uniform
+      # buffer limits. So a half is computed at 32 bits, indirect commands are plain indirect draws
+      # over their records, an attachment read is an input attachment or a copy, and a blend that must
+      # read its target is refused, together, as no other run of ours takes them. The venue says
+      # `without 16-bit floats` last, which the ledger's rows of this run name.
+      - name: Replay the conformance suite as a GeForce GTX 10 card on the CPU Vulkan ICD (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          older=VK_EXT_attachment_feedback_loop_dynamic_state,VK_EXT_device_fault,VK_KHR_calibrated_timestamps
+          older=$older,VK_KHR_dynamic_rendering_local_read,VK_KHR_line_rasterization,VK_KHR_maintenance5
+          older=$older,VK_KHR_maintenance8,VK_KHR_vertex_attribute_divisor,VK_EXT_image_drm_format_modifier
+          scripts/lavapipe-image/shimmed replay target/cpu-icd/libgtx_10_icd.so \
+            "VK_KHR_unified_image_layouts,VK_EXT_shader_stencil_export,VK_EXT_mesh_shader,VK_EXT_device_generated_commands,$older" \
+            --env M2V_SHIM_HIDE="$older" target/cpu-icd/conformance
 
       # The converted two-plane YCbCr textures' tests of planes that take no store, on a device whose
       # linear tiling of the plane formats (R8, RG8, R16 and RG16 unorm) lacks the storage image and

@@ -55,7 +55,9 @@ use crate::render::{
     RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction, TargetSpec,
 };
 use crate::scene::{draw, Bench, Scene};
-use crate::shader_programs::{answer, f32s, given, u32s, Buffer, Row, ShaderPrograms, Word};
+use crate::shader_programs::{
+    answer, f32s, given, reconvergence_notice, u32s, Buffer, Row, ShaderPrograms, Word,
+};
 use crate::texture::{TextureRequest, Upload};
 use crate::transcript::Element::{self, F16, F32, I16, I32, U16, U32, U8};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
@@ -84,7 +86,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(ShaderPrograms {
             name,
             rows,
-            allowances: Vec::new,
+            allowances: match name {
+                "places-in-a-quadgroup" => reconvergence_notice,
+                _ => Vec::new,
+            },
         }));
     }
     cases.push(Box::new(Scene::new("texels-of-lines-and-samples", texels)));

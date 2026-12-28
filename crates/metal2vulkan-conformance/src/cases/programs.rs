@@ -194,6 +194,19 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         ],
     ),
     (
+        Degradation::DeviceReconvergence,
+        &[
+            "a3-multi-level-break-tail",
+            "a3-quad-votes-divergent",
+            "dsm-whole-by-buffer",
+            "dsm-whole-by-simdgroup",
+            "dsm2-zero-sign",
+            "dsx-lane-reads",
+            "gsm2-quad-ops",
+            "gsm2-simd-products",
+        ],
+    ),
+    (
         Degradation::F16FmaDoubleRounding,
         &[
             "dsm-uniform",

@@ -78,9 +78,13 @@ const CASES: [DrawnWords; 3] = [
     },
 ];
 
-/// The notice a fragment input's plain centre value carries: the device's own interpolation gives it.
+/// The notices of a fragment input's plain centre value, which the device's own interpolation gives,
+/// and of a quad's words read in a loop on a device without maximal reconvergence.
 fn fragment_notices() -> Vec<Allowance> {
-    vec![notice_allowance(Degradation::DeviceInterpolation.code())]
+    vec![
+        notice_allowance(Degradation::DeviceInterpolation.code()),
+        notice_allowance(Degradation::DeviceReconvergence.code()),
+    ]
 }
 
 /// Every case of this module.

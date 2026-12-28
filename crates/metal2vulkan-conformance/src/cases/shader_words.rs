@@ -12,7 +12,8 @@ use crate::degradation::Degradation;
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::replay::notice_allowance;
 use crate::shader_programs::{
-    answer, f32s, given, u32s, Buffer, Image, Row, ShaderPrograms, State, Word,
+    answer, f32s, given, reconvergence_notice, u32s, Buffer, Image, Row, ShaderPrograms, State,
+    Word,
 };
 use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
@@ -37,7 +38,7 @@ const CASES: [ShaderPrograms; 27] = [
     ShaderPrograms {
         name: "shader-simdgroup-words",
         rows: simdgroups,
-        allowances: Vec::new,
+        allowances: reconvergence_notice,
     },
     ShaderPrograms {
         name: "shader-buffer-pointers",

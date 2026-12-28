@@ -276,7 +276,9 @@ of them, and a venue that joins later needs no new vocabulary. `*` means every v
 **stronger** claim rather than the looser one: the row is then held on every venue the run selected
 its case on, so widening a row's scope makes it harder to satisfy. That is what stops a
 venue-scoped row from becoming a way to silence a venue. A venue pattern that matches nothing holds
-the row nowhere, so its gap reads as unlisted and the run fails — a typo is loud.
+the row nowhere, so its gap reads as unlisted and the run fails — a typo is loud. Two
+properties of a venue stand with ` & ` between them, and `!` before a property covers the venues
+without it: `llvmpipe & !without 16-bit floats` is lavapipe where it computes at 16 bits.
 
 It is an expectation, not an allowlist, and `replay` holds it in **both** directions, per venue:
 
