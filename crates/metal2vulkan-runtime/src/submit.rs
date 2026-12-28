@@ -3121,11 +3121,12 @@ impl WorkState {
             fifo.send_through = fifo.send_through.max(entry.place);
             return;
         }
+        // Before its status reads scheduled, so a host that has seen it scheduled reads the count.
+        counters.count(Metric::HeldForRoom);
         let spent = (&fifo.spent, &self.spent);
         joined.extend(schedules(cb, pending, now, spent));
         self.holds += 1;
         pending.held = Some(self.holds);
-        counters.count(Metric::HeldForRoom);
     }
 
     /// The FIFO, other than the one at `index`, whose first command buffer not yet scheduled, its
