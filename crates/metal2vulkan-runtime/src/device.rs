@@ -481,6 +481,8 @@ pub(crate) struct Core {
     pub(crate) translator: metal2vulkan::device::Device,
     /// The lowered kernels on disk, and the pipeline cache every pipeline is made through, in parts.
     pub(crate) caches: Caches,
+    /// What every creation of a pipeline waits for.
+    pub(crate) first_compile: crate::first_compile::First,
     /// [`DeviceOptions::stage_memory_ceiling`], kept with a memory breach and compared at a make.
     pub(crate) stage_memory_ceiling: u64,
     /// [`DeviceOptions::host_memory_limit`], which each allocation that holds host memory is
@@ -1175,6 +1177,7 @@ impl Device {
             heap_ids: HeapIds::default(),
             translator,
             caches,
+            first_compile: Default::default(),
             stage_memory_ceiling: options.stage_memory_ceiling,
             host_memory_limit: options.host_memory_limit.unwrap_or(u64::MAX),
             stage_life: crate::stage::life(),

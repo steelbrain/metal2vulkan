@@ -1157,7 +1157,7 @@ impl Counters {
     }
 
     /// A creation through the pipeline cache that waited `nanos` nanoseconds for the cache thread's
-    /// look at it or for the process's first compile ([`Metrics::pipeline_cache_lock_waits`]).
+    /// look at it or for the device's first compile ([`Metrics::pipeline_cache_lock_waits`]).
     pub(crate) fn pipeline_cache_lock_wait(&self, nanos: u64) {
         self.took(
             Metric::PipelineCacheLockWaits,
@@ -2503,7 +2503,7 @@ counted! {
     render_content_make_max_nanos: u64 = RenderContentMakeMaxNanos,
     /// The nanoseconds of [`host_time`](crate::host_time) the `vkCreateComputePipelines` and
     /// `vkCreateGraphicsPipelines` calls took, from each call to its return, in total, those that
-    /// failed among them: the driver's side of a pipeline's make. The process's first compile, a
+    /// failed among them: the driver's side of a pipeline's make. The device's first compile, a
     /// kernel of the runtime's own, is not among them
     /// ([`pipeline_cache_lock_waits`](Self::pipeline_cache_lock_waits)). Calls on several threads
     /// at once each count their own time, so where they overlap the total passes the time that went
@@ -2953,15 +2953,14 @@ counted! {
     /// never waits for one, so it looks again once creation is quiet again.
     pipeline_cache_looks_skipped: u64 = PipelineCacheLooksSkipped,
     /// Creations through the pipeline cache that waited for a look of the cache thread's at it, or
-    /// for the process's first compile, a small kernel of the runtime's own that runs alone before
-    /// the first pipeline of the process that takes a shader is made: the creation that makes it
-    /// counts as one that waited. A creation that begins during a look waits for that look's reads
-    /// alone. Their time is in
+    /// for the device's first compile, a small kernel of the runtime's own that runs alone before
+    /// the device's first pipeline is made: the creation that makes it counts as one that waited.
+    /// A creation that begins during a look waits for that look's reads alone. Their time is in
     /// [`pipeline_cache_lock_wait_nanos`](Self::pipeline_cache_lock_wait_nanos), the longest in
     /// [`pipeline_cache_lock_wait_max_nanos`](Self::pipeline_cache_lock_wait_max_nanos).
     pipeline_cache_lock_waits: u64 = PipelineCacheLockWaits,
     /// The nanoseconds of [`host_time`](crate::host_time) creations through the pipeline cache
-    /// waited for the cache thread's looks at it or for the process's first compile, in total
+    /// waited for the cache thread's looks at it or for the device's first compile, in total
     /// ([`pipeline_cache_lock_waits`](Self::pipeline_cache_lock_waits) counts the waits).
     pipeline_cache_lock_wait_nanos: u64 = PipelineCacheLockWaitNanos,
     /// The longest such wait, in nanoseconds; a maximum since the device was made, so the

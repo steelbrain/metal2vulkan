@@ -1,15 +1,18 @@
-//! The process's first compile of a shader is a kernel of the runtime's own, made alone.
+//! A device's first compile of a shader is a kernel of the runtime's own, made alone.
 //!
 //! Vulkan lets threads create pipelines at once. NVIDIA's Linux driver (615.71.09 and 620.85.02) has
 //! faulted inside `vkCreateGraphicsPipelines` where the first creations of a process ran at once, and
 //! where only creations that a cache answered, the driver's own disk cache among them, had ended
-//! before. So before the first pipeline of the process that takes a shader is created, on whichever
-//! device, the runtime creates a small compute pipeline ([`compile`]) that no cache holds: its
-//! shader's constant is new in each process, and its create names no `VkPipelineCache`, so the
-//! device's holds nothing of it either. The creations begun meanwhile wait for it. From then on a
-//! creation takes one load here, and every creation is one call, beside any other. Measured with a C
-//! program on an RTX 5080 (615.71.09), 8 threads making a fragment library each at a process's start:
-//! 7 of 1,050 processes ended with SIGSEGV, and 0 of 1,050 that made this kernel first.
+//! before. What the driver sets up lasts no longer than the driver stays loaded, and the loader
+//! unloads it with the last `VkInstance`: a device of a later instance faulted as its first two
+//! pipelines were made at once, 23 seconds and two instances into its process. So before a device's
+//! first pipeline is created, the runtime creates a small compute pipeline ([`compile`]) that no
+//! cache holds: its shader's constant is new each time, and its create names no `VkPipelineCache`,
+//! so the device's holds nothing of it either. The device's creations begun meanwhile wait for it,
+//! and no two devices make theirs at once. From then on a creation takes one load here, and every
+//! creation is one call, beside any other. Measured with a C program on an RTX 5080 (615.71.09), 8
+//! threads making a fragment library each at a process's start: 7 of 1,050 processes ended with
+//! SIGSEGV, and 0 of 1,050 that made this kernel first.
 //!
 //! No creation of the device's pipeline cache asks the driver to fail where it would compile
 //! (`VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT`), which would tell a cache's answer
@@ -25,58 +28,48 @@ use ash::vk;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Mutex;
 
-/// The gate a process's creations take: its first compile, which runs alone.
-pub(crate) struct First {
-    /// Whether it has ended.
-    ended: AtomicBool,
-    /// Held by it while it runs.
-    running: Mutex<()>,
-}
+/// The gate a device's creations take: whether its first compile has ended.
+#[derive(Default)]
+pub(crate) struct First(AtomicBool);
 
-/// The process's: a static, as what the driver sets up is the process's and not a device's.
-static FIRST: First = First::new();
+/// Held by a first compile while it runs, whichever device's: what the driver sets up is the
+/// process's while the driver is loaded.
+static RUNNING: Mutex<()> = Mutex::new(());
 
 impl First {
-    pub(crate) const fn new() -> First {
-        First {
-            ended: AtomicBool::new(false),
-            running: Mutex::new(()),
-        }
-    }
-
-    /// Before a creation: runs `compile` where none has ended, or waits for the one that runs. The
-    /// time either takes is the creation's wait (`Metrics::pipeline_cache_lock_wait_nanos`). The gate
-    /// is open once `compile` returns, whatever it made.
-    pub(crate) fn before(&self, counters: &Counters, compile: impl FnOnce()) {
-        if self.ended.load(SeqCst) {
+    /// Before a creation: runs `compile` where none of the device's has ended, or waits for the one
+    /// that runs. The time either takes is the creation's wait
+    /// (`Metrics::pipeline_cache_lock_wait_nanos`). The gate is open once a `compile` answers that
+    /// it made its pipeline: after one that failed, the next creation makes the first compile.
+    pub(crate) fn before(&self, counters: &Counters, compile: impl FnOnce() -> bool) {
+        if self.0.load(SeqCst) {
             return;
         }
         crate::cache::waited(counters, || {
-            let _running = lock(&self.running);
-            if !self.ended.load(SeqCst) {
-                compile();
-                self.ended.store(true, SeqCst);
+            let _running = lock(&RUNNING);
+            if !self.0.load(SeqCst) {
+                self.0.store(compile(), SeqCst);
             }
         });
     }
 }
 
-/// Before a creation on `core`'s device that takes a shader: the process's first compile, made here
-/// or waited for ([`First::before`]).
+/// Before a creation on `core`'s device: the device's first compile, made here or waited for
+/// ([`First::before`]).
 pub(crate) fn before(core: &Core) {
-    FIRST.before(&core.counters, || compile(&core.device, unique()));
+    (core.first_compile).before(&core.counters, || compile(&core.device, unique()));
 }
 
-/// Makes the process's next creation of a shader its first again, and holds that first compile, as
-/// one that runs, until the guard is dropped, for a test: a creation then makes a new one.
+/// Makes the next creation of each of `cores`' devices its first again, and holds every first
+/// compile, as one that runs, until the guard is dropped, for a test: each then makes a new one.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-pub(crate) fn hold() -> std::sync::MutexGuard<'static, ()> {
-    let running = lock(&FIRST.running);
-    FIRST.ended.store(false, SeqCst);
+pub(crate) fn hold(cores: &[&Core]) -> std::sync::MutexGuard<'static, ()> {
+    let running = lock(&RUNNING);
+    (cores.iter()).for_each(|core| core.first_compile.0.store(false, SeqCst));
     running
 }
 
-/// A constant for [`WORDS`] of this process: its time and its number, mixed.
+/// A constant for [`WORDS`] no other compile has: the time and the process's number, mixed.
 fn unique() -> u32 {
     let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
     let mixed = (now.as_nanos() as u64 ^ u64::from(std::process::id()) << 40)
@@ -85,9 +78,9 @@ fn unique() -> u32 {
 }
 
 /// Creates the pipeline of [`WORDS`] with `unique` on `device`, through no cache, and destroys what
-/// it made. A failure is let go: it is no pipeline of the program's, whose own create says what the
-/// device can make.
-pub(crate) fn compile(device: &ash::Device, unique: u32) {
+/// it made: whether it made the pipeline. A failure is no error of the program's, whose own create
+/// says what the device can make.
+pub(crate) fn compile(device: &ash::Device, unique: u32) -> bool {
     let words = WORDS.map(|word| if word == UNIQUE { unique } else { word });
     let binding = [vk::DescriptorSetLayoutBinding::default()
         .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
@@ -124,16 +117,18 @@ pub(crate) fn compile(device: &ash::Device, unique: u32) {
         unsafe { device.create_compute_pipelines(vk::PipelineCache::null(), &[info], None) }
             .map_err(|(_, error)| error)
     };
-    let made = create().unwrap_or_default();
+    let pipelines = create().unwrap_or_default();
+    let made = !pipelines.is_empty();
     // SAFETY: each is the device's or null, and nothing uses it: no work ran the pipeline.
     unsafe {
-        for pipeline in made {
+        for pipeline in pipelines {
             device.destroy_pipeline(pipeline, None);
         }
         device.destroy_shader_module(module, None);
         device.destroy_pipeline_layout(layout, None);
         device.destroy_descriptor_set_layout(sets[0], None);
     }
+    made
 }
 
 /// The bytes [`WORDS`] reads of its push constants.

@@ -2094,7 +2094,6 @@ pub(crate) type Created = Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Resu
 
 /// The one `VkPipeline` that `create` makes through the cache it is given: the part of the device's
 /// pipeline cache that lists `key`, or the open one (`crate::cache::creation`).
-/// The process's first compile comes before one that takes a shader (`crate::first_compile`).
 /// `call` names `create`'s Vulkan call, whose create info chains the creation feedback it is given
 /// ([`timed_creation`]). Counted as made of `origin`, and its call's time and feedback
 /// (`Metrics::pipeline_creation_nanos` and the fields after it).
@@ -2127,25 +2126,23 @@ pub(crate) fn created_through_cache(
 ) -> Result<vk::Pipeline, Error> {
     let creation = cache::creation(core, key);
     let cache = creation.handle();
-    // A link of libraries, which has no key, and a library that takes no shader stage compile none.
-    if key.is_some_and(Key::takes_a_shader) {
-        crate::first_compile::before(core);
-    }
     let (made, compiled, missed) =
         timed_creation(core, (origin, part), |feedback| create(cache, feedback));
     creation.end(compiled, missed);
     Ok(made.map_err(|(_, result)| Error::Vulkan { call, result })?[0])
 }
 
-/// `create`'s `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline, its
-/// create info chaining the `VkPipelineCreationFeedbackCreateInfo` it is given (Vulkan 1.3's, so
-/// every device of the floor takes it), which asks for the whole pipeline's feedback and no
-/// stage's and changes nothing the call makes. The call's time is counted
-/// (`Metrics::pipeline_creation_nanos`, `Metrics::pipeline_creation_max_nanos`), kept with `origin`
-/// where it is among the device's slowest (`Counters::slow_pipelines`), and where it
-/// made the pipeline, its feedback's flags (`Metrics::pipeline_cache_hits`,
-/// `Metrics::pipeline_cache_misses`), which count nothing where the driver left them invalid.
-/// `origin` keeps a call that made its pipeline, which is `part` (`Origin::creations`).
+/// `create`'s `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline, which
+/// every pipeline of the device but its first compile's is made by and which that compile comes
+/// before (`crate::first_compile`), its create info chaining the
+/// `VkPipelineCreationFeedbackCreateInfo` it is given (Vulkan 1.3's, so every device of the floor
+/// takes it), which asks for the whole pipeline's feedback and no stage's and changes nothing the
+/// call makes. The call's time is counted (`Metrics::pipeline_creation_nanos`,
+/// `Metrics::pipeline_creation_max_nanos`), kept with `origin` where it is among the device's
+/// slowest (`Counters::slow_pipelines`), and where it made the pipeline, its feedback's flags
+/// (`Metrics::pipeline_cache_hits`, `Metrics::pipeline_cache_misses`), which count nothing where
+/// the driver left them invalid. `origin` keeps a call that made its pipeline, which is `part`
+/// (`Origin::creations`).
 /// Beside what the call made, its time in nanoseconds where it made the pipeline and no feedback
 /// says the cache answered it, else none; and whether its feedback says the cache did not.
 pub(crate) fn timed_creation(
@@ -2153,6 +2150,7 @@ pub(crate) fn timed_creation(
     (origin, part): (&Origin, PipelinePart),
     create: impl FnOnce(&mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
 ) -> (Created, u64, bool) {
+    crate::first_compile::before(core);
     let mut feedback = vk::PipelineCreationFeedback::default();
     let mut chained =
         vk::PipelineCreationFeedbackCreateInfo::default().pipeline_creation_feedback(&mut feedback);

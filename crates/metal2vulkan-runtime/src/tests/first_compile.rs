@@ -1,12 +1,12 @@
-//! The process's first compile of a shader is the runtime's own kernel, made alone before any
-//! pipeline that takes a shader (`crate::first_compile`), and no creation but a kernel's past the
-//! stage bound asks the driver to fail where it would compile.
+//! A device's first compile of a shader is the runtime's own kernel, made alone before any of its
+//! pipelines (`crate::first_compile`), and no creation but a kernel's past the stage bound asks the
+//! driver to fail where it would compile.
 //!
 //! The rule is held without a device. Under a device cfg, on every device of the cfg's kind: while
-//! that compile runs, no device's kernel is made, and the waits are counted; from its end on, a
-//! creation held open keeps no other from its end; and a kernel the driver's own disk cache holds
-//! is made twice at the process's start, both `VkPipeline`s living, on a device whose pipeline cache
-//! holds it not.
+//! such a compile runs, no device's kernel is made, and the waits are counted; from its end on, a
+//! creation held open keeps no other from its end; each device of a process makes its own, on a new
+//! instance and beside a living device; and a kernel the driver's own disk cache holds is made twice
+//! at a device's start, both `VkPipeline`s living, where the device's pipeline cache holds it not.
 
 use crate::counters::Counters;
 use crate::first_compile::{First, UNIQUE, WORDS};
@@ -14,28 +14,49 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::Barrier;
 use std::time::Duration;
 
-/// Of threads that each create at once, one makes the first compile, which has ended before any
-/// passes, and each that waited is counted; a later creation neither makes one nor waits.
+/// Of threads that each create at once on two devices, one a device makes the device's first
+/// compile, which has ended before any of the device's passes and never runs beside the other's,
+/// and each that waited is counted; a later creation neither makes one nor waits.
 #[test]
-fn the_first_compile_is_made_once_before_any_creation() {
+fn a_device_s_first_compile_is_made_once_and_alone_before_any_creation() {
     const THREADS: usize = 8;
-    let (first, counters, gate) = (First::new(), Counters::new(), Barrier::new(THREADS));
-    let (compiles, ended) = (AtomicUsize::new(0), AtomicBool::new(false));
-    let compile = || {
-        compiles.fetch_add(1, SeqCst);
+    let (firsts, counters, gate) = (
+        [First::default(), First::default()],
+        Counters::new(),
+        Barrier::new(THREADS),
+    );
+    let (compiles, ended) = (
+        [const { AtomicUsize::new(0) }; 2],
+        [const { AtomicBool::new(false) }; 2],
+    );
+    let running = AtomicUsize::new(0);
+    let compile = |device: usize| {
+        assert_eq!(
+            running.fetch_add(1, SeqCst),
+            0,
+            "two first compiles at once"
+        );
+        compiles[device].fetch_add(1, SeqCst);
         std::thread::sleep(Duration::from_millis(20));
-        ended.store(true, SeqCst);
+        ended[device].store(true, SeqCst);
+        running.fetch_sub(1, SeqCst);
+        true
     };
     std::thread::scope(|scope| {
-        for _ in 0..THREADS {
-            scope.spawn(|| {
+        for thread in 0..THREADS {
+            let (firsts, counters, gate) = (&firsts, &counters, &gate);
+            let (compile, ended) = (&compile, &ended);
+            scope.spawn(move || {
+                let device = thread % 2;
                 gate.wait();
-                first.before(&counters, compile);
-                assert!(ended.load(SeqCst), "a creation beside the first compile");
+                firsts[device].before(counters, || compile(device));
+                let ended = ended[device].load(SeqCst);
+                assert!(ended, "a creation beside its device's first compile");
             });
         }
     });
-    assert_eq!(compiles.load(SeqCst), 1, "the first compiles");
+    let made = || compiles.each_ref().map(|made| made.load(SeqCst));
+    assert_eq!(made(), [1, 1], "the first compiles");
     let metrics = counters.metrics();
     let (waits, longest) = (
         metrics.pipeline_cache_lock_waits,
@@ -43,9 +64,55 @@ fn the_first_compile_is_made_once_before_any_creation() {
     );
     assert!(waits >= 1, "the waits for it: {waits}");
     assert!(longest >= 20_000_000, "the longest: {longest} ns");
-    first.before(&counters, compile);
-    assert_eq!(compiles.load(SeqCst), 1, "a later creation");
+    firsts[0].before(&counters, || compile(0));
+    assert_eq!(made(), [1, 1], "a later creation");
     assert_eq!(counters.metrics().pipeline_cache_lock_waits, waits);
+}
+
+/// A first compile that failed opens nothing: the next creation makes one, and none waits for it.
+#[test]
+fn a_creation_after_a_failed_first_compile_makes_another() {
+    let (first, counters) = (First::default(), Counters::new());
+    let compiles = [false, false, true, true].map(|made| {
+        let mut compiled = false;
+        first.before(&counters, || {
+            compiled = true;
+            made
+        });
+        compiled
+    });
+    assert_eq!(compiles, [true, true, true, false]);
+}
+
+/// Every call that makes a pipeline is in a closure of `made_through_cache` or
+/// `created_through_cache`, whose one way to run it is `timed_creation`, which the device's first
+/// compile comes before: links of libraries and libraries without a shader too. Two calls are not:
+/// the first compile's own, and the stage helper's, which makes its pipelines on one thread of a
+/// process of its own (`stage::compile_through`).
+#[test]
+fn every_creation_waits_for_its_device_s_first_compile() {
+    let (mut gates, mut bare) = (Vec::new(), Vec::new());
+    for (file, text) in crate::tests::product_sources() {
+        let count = |found: &dyn Fn(&str) -> bool| {
+            let code = (text.lines()).filter(|line| !line.trim_start().starts_with("//"));
+            code.filter(|line| found(line)).count()
+        };
+        let creates = count(&|line| {
+            line.contains(".create_compute_pipelines(")
+                || line.contains(".create_graphics_pipelines(")
+        });
+        let behind =
+            count(&|line| line.contains("_through_cache(") && line.contains("|cache, feedback|"));
+        if creates != behind {
+            bare.push((file.clone(), creates, behind));
+        }
+        if count(&|line| line.contains("first_compile::before(")) > 0 {
+            gates.push(file);
+        }
+    }
+    assert_eq!(gates, ["pipeline.rs"]);
+    let two = ["first_compile.rs", "stage.rs"].map(|file| (file.to_owned(), 1, 0));
+    assert_eq!(bare, two);
 }
 
 /// The kernel's words hold the constant each process replaces once, as a constant's literal.
@@ -76,14 +143,17 @@ fn one_create_alone_asks_to_fail_where_it_would_compile() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::cache::creation;
+    use crate::cache::{creation, Key};
+    use crate::counters::OWN;
     use crate::first_compile::hold;
+    use crate::pipeline::created_through_cache;
     use crate::tests::command::on_device::within;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, FunctionDescriptor,
-        Gauges, Library, StageSource,
+        Gauges, Library, PipelinePart, StageSource,
     };
+    use ash::vk;
     use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 
     /// A kernel whose thread `t` stores `t` times `$UNIQUE` at word `t` of its buffer.
@@ -149,7 +219,7 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
     }
 
     #[test]
-    fn no_pipeline_is_made_beside_the_process_s_first_compile() {
+    fn no_pipeline_is_made_beside_a_device_s_first_compile() {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -161,7 +231,7 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
             let devices = [open(), open()];
             let counters = devices.each_ref().map(Device::counters);
             let read = || counters.each_ref().map(|counters| counters.metrics());
-            let first = hold();
+            let first = hold(&devices.each_ref().map(|device| &**device.core()));
             let before = read();
             let during = std::thread::scope(|scope| {
                 let creations = devices
@@ -187,21 +257,18 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
                     "{name}: device {at}'s pipelines before the first compile, during and after"
                 );
             }
-            // One of the two makes the compile, or both wait for it: the later may come to it as it
-            // has ended.
-            let waits = [&before, &after].map(|metrics| {
-                (metrics.iter())
-                    .map(|m| m.pipeline_cache_lock_waits)
-                    .sum::<u64>()
-            });
-            assert!(waits[1] > waits[0], "{name}: a wait counted");
+            // Each device's creation makes its device's.
+            for at in 0..2 {
+                let waits = [&before, &after].map(|metrics| metrics[at].pipeline_cache_lock_waits);
+                assert!(waits[1] > waits[0], "{name}: device {at}'s wait counted");
+            }
             let [device, other] = &devices;
             // A creation that finds no compile ended makes one, and its time is the wait counted:
             // with nothing else the devices make beside it, such as their blocks of memory.
             devices
                 .iter()
                 .for_each(crate::tests::blit::on_device::settled);
-            drop(hold());
+            drop(hold(&[device.core()]));
             let before = counters[0].metrics();
             drop(made(name, device, &unique()));
             let after = counters[0].metrics();
@@ -226,13 +293,66 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
         }
     }
 
+    /// The loader unloads the driver with the last `VkInstance`, and what the driver set up goes
+    /// with it: a device of a process's second instance makes a first compile of its own, and so
+    /// does one beside a living device.
+    #[test]
+    fn each_device_of_a_process_makes_a_first_compile() {
+        for round in 0..2 {
+            let instance = crate::tests::validation::instance(&[]);
+            let devices = devices_of_the_cfgs_kind(&instance);
+            assert!(!devices.is_empty(), "no device of this cfg's kind");
+            for (name, physical) in &devices {
+                let living = [0, 1].map(|at| {
+                    let device = Device::new(physical, DeviceOptions::default())
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    let waits = || device.counters().metrics().pipeline_cache_lock_waits;
+                    crate::tests::blit::on_device::settled(&device);
+                    let before = waits();
+                    drop(made(name, &device, &unique()));
+                    let first = waits() - before;
+                    assert_eq!(first, 1, "{name}: instance {round}, device {at}");
+                    device
+                });
+                drop(living);
+            }
+        }
+    }
+
+    /// A link of libraries, whose create names no key, and a library that takes no shader wait for
+    /// the device's first compile as any other creation: each is asked here as a device's first,
+    /// and makes nothing.
+    #[test]
+    fn a_link_and_a_library_without_a_shader_wait_for_the_first_compile() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let stageless = Key::of(&[1, 2, 3]).silent(true);
+            for (what, key) in [("a link", None), ("no shader", Some(stageless))] {
+                let device = Device::new(physical, DeviceOptions::default())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                crate::tests::blit::on_device::settled(&device);
+                let waits = || device.counters().metrics().pipeline_cache_lock_waits;
+                let before = waits();
+                let core = device.core();
+                let of = (&OWN, PipelinePart::Library);
+                let made = created_through_cache(core, of, key, "none", |_, _| {
+                    assert_eq!(waits(), before + 1, "{name}: {what}: its wait has ended");
+                    Err((Vec::new(), vk::Result::ERROR_UNKNOWN))
+                });
+                assert!(made.is_err(), "{name}: {what}");
+            }
+        }
+    }
+
     /// Two functions of one body are two contents of the same words. The driver's own disk cache,
     /// where it keeps one, holds them once another device has made one; a fresh device's pipeline
     /// cache does not. Its two `VkPipeline`s, the first a living one as the second is made, are the
-    /// process's first: in a create that asks to fail where it would compile, Intel's Windows driver
+    /// device's first: in a create that asks to fail where it would compile, Intel's Windows driver
     /// (101.2140) reads address 0 for the second.
     #[test]
-    fn two_living_pipelines_of_the_same_words_are_made_at_a_process_s_start() {
+    fn two_living_pipelines_of_the_same_words_are_made_at_a_device_s_start() {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -246,7 +366,6 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
             let earlier = open();
             drop(made(name, &earlier, &kernels[0]));
             drop(earlier);
-            drop(hold());
             let device = open();
             let before = device.counters().metrics();
             let states = kernels.each_ref().map(|kernel| made(name, &device, kernel));

@@ -1329,8 +1329,8 @@ pub(crate) mod on_device {
                 other => panic!("{name}: {:?}", other.err()),
             };
             fill(name, &instance, &device, &first);
-            // As the process's first pipeline, it waits for the process's first compile.
-            drop(crate::first_compile::hold());
+            // As the device's first pipeline, it waits for the device's first compile.
+            drop(crate::first_compile::hold(&[device.core()]));
             let waits = || device.counters().metrics().pipeline_cache_lock_waits;
             let before = waits();
             let state = make(&device)

@@ -7372,17 +7372,18 @@ of them runs during a creation (which Vulkan allows, and during which Intel's Wi
 creation was quiet is skipped until creation is quiet again
 (`Metrics::pipeline_cache_looks_skipped`), and a creation that begins during a look waits for that
 look alone (`Metrics::pipeline_cache_lock_waits` counts those waits,
-`pipeline_cache_lock_wait_nanos` their time and `pipeline_cache_lock_wait_max_nanos` the longest).
-The process's first compile is a small kernel of the runtime's own, made alone before the first
-pipeline of the process that takes a shader, on whichever device, and destroyed at once. Its shader
-holds a constant new in each process and its creation names no pipeline cache, so no cache answers
-it and no file here holds it. The creation that makes it and those begun meanwhile wait for it, the
-waits counted the same way; after that creations run beside each other. Vulkan lets threads create at
-once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside
-`vkCreateGraphicsPipelines` where a process's first ones ran at once, and where only creations that a
-cache answered, the driver's own disk cache among them, had ended before. Of processes in which 8
-threads make a fragment library each at the start, 7 of 1,050 ended so on an RTX 5080 (615.71.09),
-and none of 1,050 that made this kernel first.
+`pipeline_cache_lock_wait_nanos` their time and `pipeline_cache_lock_wait_max_nanos` the longest). A
+device's first compile is a small kernel of the runtime's own, made alone before the device's first
+pipeline, never beside another device's, and destroyed at once. Its shader holds a constant new each
+time and its creation names no pipeline cache, so no cache answers it and no file here holds it. The
+creation that makes it and those begun meanwhile wait for it, the waits counted the same way; after
+that creations run beside each other. Vulkan lets threads create at once, but NVIDIA's Linux driver
+(615.71.09 and 620.85.02) has faulted inside `vkCreateGraphicsPipelines` where a process's first
+ones ran at once, where only creations that a cache answered, the driver's own disk cache among
+them, had ended before, and where the first ones of a later `VkInstance` did, the earlier ones
+destroyed and the driver with them unloaded. Of processes in which 8 threads make a fragment library
+each at the start, 7 of 1,050 ended so on an RTX 5080 (615.71.09), and none of 1,050 that made this
+kernel first.
 The device's drop writes the open part once more where its size changed at all, and so does a quiesce
 before it, so a process that ends with `_exit` after a quiesce keeps what it made (Quiesce and
 exit). No creation waits for a write.

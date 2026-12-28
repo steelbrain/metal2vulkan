@@ -718,7 +718,6 @@ pub(crate) fn made(
             });
         }
     };
-    crate::first_compile::before(core);
     let (created, ..) = timed_creation(core, (origin, PipelinePart::Whole), |feedback| {
         make(cache, module, feedback)
     });

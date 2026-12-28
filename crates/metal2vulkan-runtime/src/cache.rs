@@ -1439,11 +1439,6 @@ impl Key {
         self.and(other.hash)
     }
 
-    /// Whether its pipeline takes a shader stage: false of a library that takes none.
-    pub(crate) fn takes_a_shader(self) -> bool {
-        !self.silent
-    }
-
     /// This, of a library that takes no shader stage where `silent`.
     pub(crate) fn silent(self, silent: bool) -> Key {
         Key { silent, ..self }
