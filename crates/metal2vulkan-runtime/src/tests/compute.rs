@@ -1316,11 +1316,11 @@ entry:
     /// The most user-space instructions a dispatch of [`LCG_STEP`] with its own `set_bytes` of
     /// the four-byte increment before it may retire on the encoding thread, the call's and the
     /// dispatch's together, on a device that reaches a kernel's buffers at their addresses, opened
-    /// without the validation layer, in an optimised build: lavapipe's 2 251 in the lavapipe
+    /// without the validation layer, in an optimised build: lavapipe's 2 185 in the lavapipe
     /// image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up. The
     /// cards measured each bind a kernel's buffers, the form [`BOUND_SET_BYTES_INSTRUCTIONS`]
     /// holds.
-    const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_477;
+    const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_404;
 
     /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`),
     /// a bar for each driver, as the driver's own calls are most of the count on some: the count
@@ -1662,9 +1662,9 @@ entry:
     /// The most user-space instructions a compute encoder of one dispatch may retire on the
     /// encoding thread, open to end, on a device that reaches a kernel's buffers at their
     /// addresses, opened without the validation layer, its count the runtime's and the driver's, in
-    /// an optimised build: lavapipe's 3 272 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits,
+    /// an optimised build: lavapipe's 3 224 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits,
     /// on an AMD Zen 4), plus a tenth, rounded up.
-    const ENCODER_INSTRUCTIONS: u64 = 3_600;
+    const ENCODER_INSTRUCTIONS: u64 = 3_547;
 
     /// The user-space instructions a compute encoder of one dispatch retires on the encoding thread
     /// from its open to its end, as an image filter or a frame graph encodes one: a serial encoder

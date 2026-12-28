@@ -609,15 +609,7 @@ pub(crate) fn choose(form: &Form, direct: Option<Direct>, size: [u32; 3]) -> Cho
     match form {
         Form::Square if threads[2] == 1 => whole(SQUARE),
         Form::Square => whole(image_tile(threads, size)),
-        Form::Tiled => {
-            let tile = grid_tile(threads);
-            Choice {
-                module: Module::Tiles,
-                local: [GRID_TILE_THREADS, 1, 1],
-                nominal: tile,
-                direct: over(tile),
-            }
-        }
+        Form::Tiled => tiles(threads),
         Form::Sized => Choice {
             module: match ragged {
                 false => Module::Whole,
@@ -627,6 +619,24 @@ pub(crate) fn choose(form: &Form, direct: Option<Direct>, size: [u32; 3]) -> Cho
             nominal: size,
             direct: Some((threads, groups, ragged)),
         },
+    }
+}
+
+/// How a tiling kernel ([`Form::Tiled`]) runs a grid of `threads`: in one module and one workgroup
+/// size whatever the grid, whose tile, tiles and partial tiles alone are its own.
+#[inline]
+fn tiles(threads: [u32; 3]) -> Choice {
+    let tile = grid_tile(threads);
+    // A tile's sides are powers of two.
+    let partly: [u32; 3] = std::array::from_fn(|axis| threads[axis] & (tile[axis] - 1));
+    let groups = std::array::from_fn(|axis| {
+        (threads[axis] >> tile[axis].trailing_zeros()) + u32::from(partly[axis] != 0)
+    });
+    Choice {
+        module: Module::Tiles,
+        local: [GRID_TILE_THREADS, 1, 1],
+        nominal: tile,
+        direct: Some((threads, groups, partly != [0; 3])),
     }
 }
 
@@ -2275,13 +2285,11 @@ impl ComputeCommandEncoder {
             wrote
         };
         self.wrote |= wrote;
-        let region = |base, threads, ragged| {
-            match ragged {
-                true => nonuniform_region_bytes(base, threads, nominal),
-                false => region_bytes(base, threads, nominal),
-            }
-            .ok_or(Error::Refused(Refusal::ThreadgroupSize { size, max }))
+        let region = |base, threads, ragged| match ragged {
+            true => nonuniform_region_bytes(base, threads, nominal),
+            false => region_bytes(base, threads, nominal),
         };
+        let refused = || Error::Refused(Refusal::ThreadgroupSize { size, max });
         let ids = &state.numbered.ids;
         // Where a slot's set-0 descriptor starts (`view`).
         let align = core.bases;
@@ -2300,7 +2308,9 @@ impl ComputeCommandEncoder {
                 while let Some(base) = at {
                     let count =
                         std::array::from_fn(|axis| limit[axis].min(groups[axis] - base[axis]));
-                    let region = region(base, threads, ragged)?;
+                    let Some(region) = region(base, threads, ragged) else {
+                        return Err(refused());
+                    };
                     let address = arena.map_or(0, |(address, _)| address);
                     let regions = (&region, stage_in, [address, 0]);
                     self.parameters.fill(
@@ -2351,7 +2361,9 @@ impl ComputeCommandEncoder {
                 Ok(())
             }
             (None, Grid::Indirect(buffer, offset)) if !COMMANDS => {
-                let region = region([0; 3], [0; 3], false)?;
+                let Some(region) = region([0; 3], [0; 3], false) else {
+                    return Err(refused());
+                };
                 let (reached, at) = buffer.device_range();
                 let mut launch = Launch::Indirect(reached, at + offset);
                 let mut own = [0; 2];
@@ -2550,7 +2562,11 @@ pub(crate) fn decide<'a>(
     size: [u32; 3],
     need: Need<'_>,
 ) -> Result<(Choice, Module, &'a Kernel), Error> {
-    let choice = choose(&compiled.form, direct, size);
+    let choice = match (&compiled.form, direct) {
+        // Nearly every dispatch: no choice but its tile, so none is handed over in memory.
+        (Form::Tiled, Some(direct)) => tiles(direct.threads),
+        _ => choose(&compiled.form, direct, size),
+    };
     decide_of(compiled, choice, size, need)
 }
 

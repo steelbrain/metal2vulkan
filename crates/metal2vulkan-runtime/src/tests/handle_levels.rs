@@ -258,9 +258,9 @@ mod on_device {
 
     /// The most user-space instructions a compute encoder of one dispatch that writes a level of an
     /// argument buffer's texture may retire on the encoding thread, open to end, as
-    /// [`crate::tests::compute`]'s bars: lavapipe's 6,968 in the lavapipe image (llvmpipe,
+    /// [`crate::tests::compute`]'s bars: lavapipe's 6,875 in the lavapipe image (llvmpipe,
     /// LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up.
-    const LEVEL_ENCODER_INSTRUCTIONS: u64 = 7_665;
+    const LEVEL_ENCODER_INSTRUCTIONS: u64 = 7_563;
 
     /// The user-space instructions of an encoder that declares a texture of nine levels, sets a
     /// state, an argument buffer that holds it and 16 bytes, dispatches once and ends, 128 of them
