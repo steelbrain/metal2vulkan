@@ -20,6 +20,12 @@ use metal2vulkan_devtools::waits::thread_cpu;
 /// [`crate::case::Case::record_runs`].
 pub const RECORD_RUNS: u32 = 3;
 
+/// What [`check`] prints ahead of a case's name before the case's first call.
+pub const STARTS: &str = "checking ";
+
+/// What [`check`] prints ahead of a case's name and its verdict's word.
+pub const ANSWERS: &str = "checked ";
+
 /// The cases `names` selects, or every case where `names` is empty.
 pub fn selected(names: &[String]) -> Result<Vec<Box<dyn Case>>, String> {
     if names.is_empty() {
@@ -344,4 +350,52 @@ pub fn validated_leg(case: &dyn Case) -> Result<(), String> {
     sites.push(crate::case::inputs_node(&inputs));
     let _ = case.run(&mut side, &mut sites);
     Ok(())
+}
+
+/// Run each of `cases` on this Mac's own Metal, on the device `device` names or the system's
+/// default one, compare it with its recording as a replay does, and say whether each is compliant.
+///
+/// A case prints [`STARTS`] and its name before its first call, then [`ANSWERS`], its name and its
+/// verdict's word, and below that what differs. One that record mode doesn't run on Metal
+/// ([`crate::case::MetalSource`]) is `skipped`, and one whose recording can't be held against is an
+/// `error`.
+///
+/// The recordings are one chip's answers. On another, what the device's own arithmetic moves reads
+/// `divergent` too, and no ledger excuses it.
+#[cfg(target_os = "macos")]
+pub fn check(device: Option<&str>, cases: &[Box<dyn Case>]) -> Result<bool, String> {
+    let mut compliant = true;
+    for case in cases {
+        let name = case.name();
+        eprintln!("{STARTS}{name}");
+        crate::gpu_fault::starts(name);
+        if !matches!(case.metal_source(), crate::case::MetalSource::Run) {
+            println!("{ANSWERS}{name} skipped");
+            continue;
+        }
+        let mut side = match device {
+            Some(wanted) => crate::metal_side::MetalSide::on_named(wanted)?,
+            None => crate::metal_side::MetalSide::new()?,
+        };
+        match replay(case.as_ref(), &mut side) {
+            Ok(row) => {
+                compliant &= row.verdict.is_compliant();
+                println!("{ANSWERS}{name} {}", row.verdict.word());
+                if row.verdict != Verdict::Exact {
+                    println!("{}", row.verdict);
+                }
+            }
+            Err(why) => {
+                compliant = false;
+                println!("{ANSWERS}{name} error\n{why}");
+            }
+        }
+    }
+    Ok(compliant)
+}
+
+/// There is no Metal to check off macOS.
+#[cfg(not(target_os = "macos"))]
+pub fn check(_device: Option<&str>, _cases: &[Box<dyn Case>]) -> Result<bool, String> {
+    Err("check runs on macOS, where Metal is".to_owned())
 }

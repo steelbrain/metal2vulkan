@@ -5,6 +5,7 @@
 //! conformance record [case ...]
 //! conformance replay [--cpu] [--part K/N] [--runs N | --alone] [--built DIR] [case ...]
 //! conformance repeat [--cpu] [case ...]
+//! conformance check [--device NAME] [case ...]
 //! conformance vary [--cpu] TABLE NUMBER
 //! conformance cases
 //! ```
@@ -48,6 +49,11 @@
 //! and fails where a case does not answer as it first did on its device
 //! ([`metal2vulkan_conformance::repeat`]). It compares with no recording.
 //!
+//! `check` runs each case on this Mac's own Metal and compares it with its recording ([`run::check`]):
+//! how another chip, another macOS or another Metal driver answers. `--device NAME` takes the one
+//! device whose name or class holds `NAME` in place of the system's default. It writes no recording,
+//! and reads no ledger.
+//!
 //! `vary` runs one row of a table of options (`option-pairs-TABLE.tsv`), then the row with each of its
 //! values set back to the first of its dimension ([`run::vary`]): what differs between two devices,
 //! or between two builds, names the values it needs. It compares with no recording either.
@@ -63,6 +69,7 @@ const USAGE: &str = "\
 conformance record [case ...]
 conformance replay [--cpu] [--part K/N] [--runs N | --alone] [--built DIR] [case ...]
 conformance repeat [--cpu] [case ...]
+conformance check [--device NAME] [case ...]
 conformance vary [--cpu] TABLE NUMBER
 conformance cases
 
@@ -100,6 +107,7 @@ fn command() -> Result<bool, String> {
     let mut alone = false;
     let mut built = false;
     let mut part = None;
+    let mut device = None;
     let mut words = words.peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -111,6 +119,7 @@ fn command() -> Result<bool, String> {
                 fixture::take_builds_from(std::path::Path::new(&dir))?;
                 built = true;
             }
+            "--device" => device = Some(words.next().ok_or("--device wants a name")?),
             "--part" => {
                 part = Some(run::part_named(&words.next().ok_or("--part wants K/N")?)?);
             }
@@ -126,6 +135,9 @@ fn command() -> Result<bool, String> {
             flag if flag.starts_with('-') => return Err(format!("unknown flag {flag}")),
             name => names.push(name.to_owned()),
         }
+    }
+    if device.is_some() && verb != "check" {
+        return Err(format!("{verb} takes no --device"));
     }
     if verb == "vary" {
         let [table, number] = &names[..] else {
@@ -279,13 +291,14 @@ fn command() -> Result<bool, String> {
             print!("{lost}{late}");
             Ok(false)
         }
+        "check" => run::check(device.as_deref(), &cases),
         "repeat" => {
             let repeats = metal2vulkan_conformance::repeat::repeat(venues, &names)?;
             print!("{}", repeats.render());
             Ok(repeats.is_steady())
         }
         other => Err(format!(
-            "unknown command {other}: expected record, replay, repeat, vary, times or cases"
+            "unknown command {other}: expected record, replay, repeat, check, vary or cases"
         )),
     }
 }
