@@ -71,8 +71,12 @@ class Module:
     def list(self, name):
         return [self.node(ref) for ref in self.named.get(name, [])]
 
-    def ints(self, name):
-        return [int(op.split()[1]) for op in self.list(name)[0]]
+    def version(self, name):
+        """The numbers of a version the module states."""
+        stated = self.list(name)
+        if not stated:
+            raise SystemExit(f"metallib: the module states no !{name}")
+        return [int(op.split()[1]) for op in stated[0] if string(op) is None]
 
 
 def string(op):
@@ -143,8 +147,89 @@ def operand_after(node, key):
 SYMBOL = r'@("[^"]*"|[-\w$.]+)'
 
 
+def symbols(text):
+    """The symbols a line names, and with a `?` ahead those it asks for the definition of."""
+    found = {name.strip('"') for name in re.findall(SYMBOL, text)}
+    return found | {"?" + name for name in found if "is_function_constant_defined" in text}
+
+
+def reach(graph, starts, around=None):
+    """The blocks control gets to from `starts`, by no path through `around`."""
+    seen, todo = set(), list(starts)
+    while todo:
+        at = todo.pop()
+        if at not in seen and at != around:
+            seen.add(at)
+            todo += graph[at]
+    return seen
+
+
+def initializes(lines):
+    """What a static initializer stores: per store the symbols of its address and those its value
+    comes from. And the symbols its loops read, which Apple's linker lists for every function."""
+    blocks, at = {"": []}, ""
+    for line in lines:
+        label = re.match(r'("[^"]*"|[-\w$.]+):', line)
+        if label:
+            at = label.group(1).strip('"')
+            blocks[at] = []
+        else:
+            blocks[at].append(line)
+    if not blocks[""]:
+        del blocks[""]
+    entry = next(iter(blocks))
+    graph = {name: [to.strip('"') for line in body for to in re.findall(r'\blabel %("[^"]*"|[-\w$.]+)', line)]
+             for name, body in blocks.items()}
+    chooses = {name: [line for line in body if re.match(r"\s*(br i1|switch) ", line)] for name, body in blocks.items()}
+    defined, inside = {}, {}
+    for name, body in blocks.items():
+        for line in body:
+            match = re.match(r"\s*(%[-\w$.]+) = ", line)
+            if match:
+                defined[match.group(1)], inside[match.group(1)] = line, name
+
+    def merged(name):
+        """The branches that decide along which edge control comes to a block."""
+        over = [other for other in blocks if other != name and name not in reach(graph, [entry], other)]
+        last = max(over, key=lambda one: sum(one not in reach(graph, [entry], other) for other in over))
+        return [line for other in reach(graph, [last], name) | {name} if name in reach(graph, graph[other])
+                for line in chooses[other]]
+
+    def decided(name):
+        """The branches that decide whether control comes to a block."""
+        ends = {other for other in blocks if not graph[other]}
+        return [line for other in blocks if name in reach(graph, graph[other])
+                and ends & reach(graph, graph[other], name) for line in chooses[other]]
+
+    def sources(*texts):
+        found, queue, done = set(), list(texts), set()
+        while queue:
+            line = queue.pop()
+            found |= symbols(line)
+            for value in re.findall(r"%[-\w$.]+", line):
+                if value in defined and value not in done:
+                    done.add(value)
+                    queue.append(defined[value])
+                    if " = phi " in defined[value]:
+                        queue += merged(inside[value])
+        return found
+
+    stores, looped = [], set()
+    for name, body in blocks.items():
+        for line in body:
+            if line.lstrip().startswith("store "):
+                value, address = split(line.lstrip()[6:])[:2]
+                stores.append((sources(address), sources(value, *decided(name))))
+            elif re.search(r"\bcall void ", line):
+                stores.append((sources(line), sources(line, *decided(name))))
+        if name in reach(graph, graph[name]):
+            looped |= sources(*body)
+    return stores, looped
+
+
 def constants_read(module, name, entry):
-    """The symbols a function reaches, with what the static initializers compute them from."""
+    """The symbols a function reaches, with what the static initializers compute them from, and
+    those of them it asks for the definition of."""
     bodies, current = {}, None
     for line in module.text.splitlines():
         match = re.match(r"define .*?" + SYMBOL + r"\(", line)
@@ -158,34 +243,17 @@ def constants_read(module, name, entry):
     seen, refs = set(), list(entry)
     while refs:
         ref = refs.pop()
-        todo += [found.strip('"') for found in re.findall(SYMBOL, ref)]
+        todo += symbols(ref)
         if ref not in seen:
             seen.add(ref)
             refs += module.node(ref)
     starts = {found.strip('"') for line in module.text.splitlines() if line.startswith("@llvm.global_ctors")
               for found in re.findall(SYMBOL, line)[1:]}
-    stores = []  # (symbols the address names, symbols the value comes from)
-    for start in starts:
-        defined = {match.group(1): line for line in bodies.get(start, [])
-                   if (match := re.match(r"\s*(%[-\w$.]+) = ", line))}
-
-        def sources(text):
-            found, queue, done = set(), [text], set()
-            while queue:
-                line = queue.pop()
-                found |= {symbol.strip('"') for symbol in re.findall(SYMBOL, line)}
-                for value in re.findall(r"%[-\w$.]+", line):
-                    if value in defined and value not in done:
-                        done.add(value)
-                        queue.append(defined[value])
-            return found
-        branches = " ".join(line for line in bodies.get(start, []) if re.match(r"\s*(br i1|switch)", line))
-        for line in bodies.get(start, []):
-            if line.lstrip().startswith("store "):
-                value, address = split(line.lstrip()[6:])[:2]
-                stores.append((sources(address), sources(value) | sources(branches)))
-            elif re.search(r"\bcall void ", line):
-                stores.append((sources(line), sources(line) | sources(branches)))
+    stores = []
+    for start in starts & set(bodies):
+        stored, looped = initializes(bodies[start])
+        stores += stored
+        todo += looped
     while todo:
         at = todo.pop()
         if at in names:
@@ -193,13 +261,11 @@ def constants_read(module, name, entry):
         names.add(at)
         if at in starts:
             continue
-        todo += [found.strip('"') for line in bodies.get(at, []) for found in re.findall(SYMBOL, line)]
+        todo += [found for line in bodies.get(at, []) for found in symbols(line)]
         for address, value in stores:
             if at in address:
                 todo += value
-    asked = {found.strip('"') for at in names | starts for line in bodies.get(at, []) if "is_function_constant_defined" in line
-             for found in re.findall(SYMBOL, line)}
-    return names, asked
+    return names, {found[1:] for found in names if found.startswith("?")}
 
 
 def attributes(module, stage, entry):
@@ -235,8 +301,8 @@ def library(module, bitcode):
     names = entries(module)
     if not names:
         raise SystemExit("metallib: no functions")
-    air = module.ints("air.version")
-    language = [int(op.split()[1]) for op in module.list("air.language_version")[0][1:]]
+    air = module.version("air.version")
+    language = module.version("air.language_version")
     target = re.search(r'target triple = "[^"]*macosx(\d+)\.(\d+)', module.text)
     os_version = (int(target.group(1)), int(target.group(2))) if target else (26, 0)
     listing, public, private, code = b"", b"", b"", b""
