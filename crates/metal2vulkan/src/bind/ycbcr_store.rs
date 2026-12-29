@@ -2,8 +2,9 @@
 //! Metal stores it: the inverse of [`ycbcr_convert`](super::ycbcr_convert)'s read.
 //!
 //! **Metal's answers** (an Apple M3 Max under macOS 27.0.1: the conformance family
-//! `ycbcr-converted-targets`, every byte of both planes of its cases over `420v`, `420f`, `444v`,
-//! `444f`, `x420` and `xf20` surfaces under BT.601, BT.709 and BT.2020). A pass into a texture of
+//! `ycbcr-converted-targets`, every byte of both planes of its cases over `420v`, `420f`, `422v`,
+//! `444v`, `444f`, `x420`, `xf20`, `x422`, `xf22`, `x444` and `xf44` surfaces under BT.601, BT.709
+//! and BT.2020). A pass into a texture of
 //! `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` renders into a tile that holds each red,
 //! green and blue written there as the `half` nearest to it, ties to even, as the two-plane RGB
 //! formats' does, or of 10-bit codes as the nearest toward zero where a fragment function wrote a
@@ -40,9 +41,8 @@
 
 //!
 //! **The `_sRGB` twins** (the cases `ycbcr-converted-targets-*-srgb*`: every code of both planes of
-//! the sweep over `444v` under BT.601, `420f` under BT.709 and `x420` under BT.601; of
-//! `YCBCR10_444_2P_sRGB` eight colours a pass cleared an `x444` surface to under BT.601, an Apple
-//! M3 Max, macOS 27.0.1, no sweep, load or blend). A pass into `YCBCR8_420_2P_sRGB`,
+//! the sweep over `444v` under BT.601, `420f` under BT.709, and `x420` and `x444` under BT.601; of
+//! `YCBCR10_444_2P_sRGB` no load or blend). A pass into `YCBCR8_420_2P_sRGB`,
 //! `YCBCR8_444_2P_sRGB`, `YCBCR10_420_2P_sRGB` or `YCBCR10_444_2P_sRGB` stores the codes of its
 //! colours through the sRGB curve, by the same rows on steps of `1 / 8192` ([`encoded_rows`]):
 //!

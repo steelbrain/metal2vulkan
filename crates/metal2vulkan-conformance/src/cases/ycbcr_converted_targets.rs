@@ -1,9 +1,10 @@
 //! Render passes into a texture of a converted two-plane YCbCr format, `YCBCR8_420_2P`,
-//! `YCBCR8_444_2P` or `YCBCR10_420_2P`, over a surface's two planes, made with render-target usage,
-//! and every byte of both planes after the pass: what Metal stores when it converts a pass's RGB
-//! into luma and chroma codes. A surface's OSType names its range (`420v`, `444v` and `x420`
-//! video, `420f`, `444f` and `xf20` full); the matrix is the surface's `IOSurfaceYCbCrMatrix`
-//! attachment, none for BT.601.
+//! `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` or an
+//! `_sRGB` twin of a 4:2:0 or 4:4:4 one, over a surface's two planes, made with render-target
+//! usage, and every byte of both planes after the pass: what Metal stores when it converts a pass's
+//! RGB into luma and chroma codes. A surface's OSType names its range (`420v`, `422v`, `444v`,
+//! `x420`, `x422` and `x444` video, `420f`, `444f`, `xf20`, `xf22` and `xf44` full); the matrix is
+//! the surface's `IOSurfaceYCbCrMatrix` attachment, none for BT.601.
 //!
 //! | case | what it asks |
 //! |---|---|
@@ -23,6 +24,11 @@
 //! | `ycbcr-converted-targets-<surface>-<matrix>-written`, and `-srgb-written` into the `_sRGB` twin | the sweep's colours written by a kernel in place of a pass, each texel's `float4` through `write()`, into a texture of shader-read and shader-write usage: `444v` under BT.709 and `444f` under BT.601, and the twin over `444v` under BT.601 |
 //! | `ycbcr-converted-targets-444f-601-written-float` | the float case's colours written so |
 //! | `ycbcr-converted-targets-<surface>-601-partial` | a 128 x 128 texture over random codes loaded, then drawn with random colours through the 4 x 4 scissor at `(40, 40)` alone, so the planes say which texels outside the draw the store rewrites: over `x420`, whose rewritten words lose their low bits, and `420v` |
+//! | `ycbcr-converted-targets-x444-601`, `-xf44-709`, `-x444-601-srgb` | the sweep into `YCBCR10_444_2P`, and into its `_sRGB` twin |
+//! | `ycbcr-converted-targets-x444-601-load-draw`, `-x444-601-blend` | the load-draw and the blend cases above into `YCBCR10_444_2P` |
+//! | `ycbcr-converted-targets-xf44-601-float`, `-xf20-601-float`, `-xf22-601-float` | the float case into the 10-bit formats, whose tile takes a `float` to its `half` toward zero where an 8-bit one's takes it to the nearest |
+//! | `ycbcr-converted-targets-x420-601-srgb-float`, `-x444-601-srgb-float` | the float case into the 10-bit `_sRGB` twins: which of the two theirs takes |
+//! | `ycbcr-converted-targets-422v-601`, `-x422-601`, `-xf22-709`, `-x422-601-load-draw` | the sweep and the load-draw case into the 4:2:2 formats, whose chroma pair is two texels' |
 //!
 //! Each draw but the blend's is `rt6_samples`' full-screen fill, which writes each texel's own
 //! value from a buffer: a `half4` (`FILL_HALF`), or a `float4` in the float cases
@@ -31,7 +37,7 @@
 //!
 //! The case reads every byte of the surface after the work (`Side::read_plane`), the luma plane
 //! and the chroma plane each a site of its own (`target-planes/luma`, `target-planes/chroma`), a
-//! byte a code for the 8-bit formats and a little-endian 16-bit word a code for `YCBCR10_420_2P`.
+//! byte a code for the 8-bit formats and a little-endian 16-bit word a code for the 10-bit ones.
 //! The rows are exactly as long as their codes, so no byte lies between them. A surface the work
 //! does not load holds `PAD` in every byte before it; a loaded one holds random codes
 //! (`Surface::bytes`), a 10-bit code's low six bits `100101`. A loaded case that draws part of
@@ -198,8 +204,8 @@ struct Surface {
     matrix: YCbCrMatrix,
 }
 
-/// The surface of OSType `ostype` (its range: full where the OSType says `f`, `420f`, `444f` and
-/// `xf20`, video elsewhere), under `format` and `matrix`.
+/// The surface of OSType `ostype` (its range: full where the OSType says `f`, `420f`, `444f`,
+/// `xf20`, `xf22` and `xf44`, video elsewhere), under `format` and `matrix`.
 const fn surface(ostype: &[u8; 4], format: PixelFormat, matrix: YCbCrMatrix) -> Surface {
     let range = match ostype[3] == b'f' || ostype[1] == b'f' {
         true => YCbCrRange::Full,
@@ -425,10 +431,12 @@ pub struct YCbCrConvertedTarget {
 }
 
 /// Every case of the family: its name, surface and kind.
-const CASES: [(&str, Surface, Kind); 48] = {
+const CASES: [(&str, Surface, Kind); 62] = {
     use PixelFormat::{
-        YCBCR104202P as TEN, YCBCR104202PSRGB as TEN_SRGB, YCBCR84202P as F420,
-        YCBCR84202PSRGB as F420_SRGB, YCBCR84442P as F444, YCBCR84442PSRGB as F444_SRGB,
+        YCBCR104202P as TEN, YCBCR104202PSRGB as TEN_SRGB, YCBCR104222P as TEN422,
+        YCBCR104442P as TEN444, YCBCR104442PSRGB as TEN444_SRGB, YCBCR84202P as F420,
+        YCBCR84202PSRGB as F420_SRGB, YCBCR84222P as F422, YCBCR84442P as F444,
+        YCBCR84442PSRGB as F444_SRGB,
     };
     use YCbCrMatrix::{Bt2020, Bt601, Bt709};
     const fn case(
@@ -678,6 +686,76 @@ const CASES: [(&str, Surface, Kind); 48] = {
             "ycbcr-converted-targets-444v-601-srgb-written",
             surface(b"444v", F444_SRGB, Bt601),
             Kind::Written { floats: false },
+        ),
+        case(
+            "ycbcr-converted-targets-x444-601",
+            surface(b"x444", TEN444, Bt601),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-xf44-709",
+            surface(b"xf44", TEN444, Bt709),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-x444-601-load-draw",
+            surface(b"x444", TEN444, Bt601),
+            Kind::LoadDraw,
+        ),
+        case(
+            "ycbcr-converted-targets-x444-601-blend",
+            surface(b"x444", TEN444, Bt601),
+            Kind::Blend,
+        ),
+        case(
+            "ycbcr-converted-targets-x444-601-srgb",
+            surface(b"x444", TEN444_SRGB, Bt601),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-xf44-601-float",
+            surface(b"xf44", TEN444, Bt601),
+            Kind::Float,
+        ),
+        case(
+            "ycbcr-converted-targets-xf20-601-float",
+            surface(b"xf20", TEN, Bt601),
+            Kind::Float,
+        ),
+        case(
+            "ycbcr-converted-targets-x420-601-srgb-float",
+            surface(b"x420", TEN_SRGB, Bt601),
+            Kind::Float,
+        ),
+        case(
+            "ycbcr-converted-targets-x444-601-srgb-float",
+            surface(b"x444", TEN444_SRGB, Bt601),
+            Kind::Float,
+        ),
+        case(
+            "ycbcr-converted-targets-422v-601",
+            surface(b"422v", F422, Bt601),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-x422-601",
+            surface(b"x422", TEN422, Bt601),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-xf22-709",
+            surface(b"xf22", TEN422, Bt709),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-x422-601-load-draw",
+            surface(b"x422", TEN422, Bt601),
+            Kind::LoadDraw,
+        ),
+        case(
+            "ycbcr-converted-targets-xf22-601-float",
+            surface(b"xf22", TEN422, Bt601),
+            Kind::Float,
         ),
     ]
 };
@@ -1540,7 +1618,8 @@ mod tests {
             let twin = match s.format {
                 PixelFormat::YCBCR84202PSRGB
                 | PixelFormat::YCBCR84442PSRGB
-                | PixelFormat::YCBCR104202PSRGB => "-srgb",
+                | PixelFormat::YCBCR104202PSRGB
+                | PixelFormat::YCBCR104442PSRGB => "-srgb",
                 _ => "",
             };
             let expected = format!("ycbcr-converted-targets-{ostype}-{matrix}{twin}{kind}");
@@ -1548,20 +1627,25 @@ mod tests {
         }
     }
 
-    /// The range is the OSType's: `420v`, `444v` and `x420` video, `420f`, `444f` and `xf20` full.
+    /// The range is the OSType's: `420v`, `422v`, `444v`, `x420`, `x422` and `x444` video, `420f`,
+    /// `444f`, `xf20`, `xf22` and `xf44` full.
     #[test]
     fn each_surface_s_range_is_its_ostype_s() {
         for case in cases() {
             let s = case.surface;
-            let video = matches!(&s.ostype, b"420v" | b"444v" | b"x420");
-            let full = matches!(&s.ostype, b"420f" | b"444f" | b"xf20");
+            let video = matches!(
+                &s.ostype,
+                b"420v" | b"422v" | b"444v" | b"x420" | b"x422" | b"x444"
+            );
+            let full = matches!(&s.ostype, b"420f" | b"444f" | b"xf20" | b"xf22" | b"xf44");
             assert!(video != full, "{}", case.name);
             assert_eq!(s.range == YCbCrRange::Video, video, "{}", case.name);
         }
     }
 
     /// Every surface's planes are its rows exactly, a whole number of 64 bytes, and the chroma
-    /// plane holds a pair for each 2 x 2 texels of a 4:2:0 format and each texel of a 4:4:4 one.
+    /// plane holds a pair for each 2 x 2 texels of a 4:2:0 format, each 2 x 1 of a 4:2:2 one and
+    /// each texel of a 4:4:4 one.
     #[test]
     fn every_surface_s_planes_are_its_rows() {
         for case in cases() {
@@ -1572,6 +1656,7 @@ mod tests {
             let f = ycbcr_format(case.surface.format).expect("a two-plane format");
             let pairs = match f.subsampling.halved() {
                 [true, true] => [width / 2, height / 2],
+                [true, false] => [width / 2, height],
                 _ => [width, height],
             };
             assert_eq!(case.pairs(), pairs, "{}", case.name);

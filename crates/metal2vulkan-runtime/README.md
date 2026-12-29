@@ -5251,17 +5251,17 @@ same colour with the larger mantissas.
   plane's normalized storage view as a `float`, the code over 255 or the word over 65535, which the
   device rounds to the plane's code, either code nearest the value times the format's largest
   code (`PrecisionNote::DeviceColorConversion`, which the pass carries). That rule, fitted to the conformance family
-  `ycbcr-converted-targets` (33 cases over `420v`, `420f`, `444v`, `444f`, `x420` and `xf20`
-  surfaces under BT.601, BT.709 and BT.2020: every step of each channel alone and of gray, the
-  values a store clamps, random colours, and colours chosen where another table that fits the
-  sweeps stores another code; an Apple M3 Max, macOS 27.0.1), stores every code Metal stored
-  there. Of `YCBCR8_422_2P` and `YCBCR10_422_2P` it stores every code of our probe's draws over
-  `422v`, `x422` and `xf22`, a pair the mean of its 2 x 1 texels' sums, and of `YCBCR10_444_2P` of
-  its draws and clears over `x444` under BT.601 and `xf44` under BT.709 (an Apple M4, macOS 27.0.1:
-  random colours, most beside a tie, and a gray ramp; the translator's test
-  `the_rule_stores_every_code_of_our_probes_passes`); the loads
-  and blends of the three are the other formats', not recorded of them. The device test
-  `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
+  `ycbcr-converted-targets` (44 cases over `420v`, `420f`, `422v`, `444v`, `444f`, `x420`, `xf20`,
+  `x422`, `xf22`, `x444` and `xf44` surfaces under BT.601, BT.709 and BT.2020: every step of each
+  channel alone and of gray, the values a store clamps, random colours, and colours chosen where
+  another table that fits the sweeps stores another code; an Apple M3 Max, macOS 27.0.1), stores
+  every code Metal stored there. Of `YCBCR8_422_2P` and `YCBCR10_422_2P` it stores every code of our
+  probe's draws over `422v`, `x422` and `xf22`, a pair the mean of its 2 x 1 texels' sums, and of
+  `YCBCR10_444_2P` of its draws and clears over `x444` under BT.601 and `xf44` under BT.709 (an
+  Apple M4, macOS 27.0.1: random colours, most beside a tie, and a gray ramp; the translator's test
+  `the_rule_stores_every_code_of_our_probes_passes`); among the cases are draws over a loaded `x422`
+  and a loaded `x444` texture and a blend over `x444`, none of a blend into a 4:2:2 one. The device
+  test `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
   checks the codes each device it runs on stores against it, under each range and matrix, its full-range BT.601
   planes holding every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of `YCBCR10_420_2P`,
   `YCBCR10_422_2P` and
@@ -5307,11 +5307,9 @@ same colour with the larger mantissas.
   channel's step of 1/8192 through the curve and then the same rows. That curve is the inverse of
   the one Metal's read decodes by, 512 straight segments; it gives every code Metal stored in the
   conformance cases `ycbcr-converted-targets-*-srgb*` but the blended ones (an Apple M3 Max, macOS
-  27.0.1: every step of each channel alone and of gray over `444v`, `420f` and `x420` surfaces,
-  every `half` below 1/8, loads, a clear). Of `YCBCR10_444_2P_sRGB` Metal's codes are known for
-  eight colours alone, cleared by a pass and written by a kernel over an `x444` surface under BT.601
-  (the same Mac), and the pass's eight are the rule's; a sweep, a load and a blend of it are not
-  measured.
+  27.0.1: every step of each channel alone and of gray over `444v`, `420f`, `x420` and `x444`
+  surfaces, every `half` below 1/8, loads, a clear). A load and a blend of `YCBCR10_444_2P_sRGB` are
+  not measured.
 - A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of
