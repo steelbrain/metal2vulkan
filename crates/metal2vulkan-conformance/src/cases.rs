@@ -271,6 +271,7 @@ pub mod mesh_simd_groups;
 pub mod meshes_by_lot;
 pub mod metadata_answers;
 pub mod metadata_draws;
+pub mod mixed_encoders_by_lot;
 pub mod multisample_reads;
 pub mod nan_integer_conversions;
 pub mod nearest_positions;
@@ -1003,6 +1004,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         views_by_lot::all(),
         boxed(attachments_by_lot::all()),
         boxed(primitives_by_lot::all()),
+        boxed(mixed_encoders_by_lot::all()),
         boxed(passes_by_lot::all()),
         boxed(viewport_ends::all()),
         boxed(left_out_samples::all()),

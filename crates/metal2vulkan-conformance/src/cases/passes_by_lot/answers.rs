@@ -3,14 +3,13 @@
 //! The recording is Metal's own answer and the only one a replay is held to. This one picks the draws
 //! that change a texel, and tells which draws and setters a wrong answer needs.
 
+use super::super::by_lot::{compares, stencil_left};
 use super::lot::{drawn, samples, Drawn, Fragment, Held, Kit, Set, Triangle, Turn};
 use super::SIDE;
 use crate::cases::extended_range_targets::half_bits;
 use crate::render::{Blend, ColorState};
-use metal2vulkan::metal::state::StencilDescriptor;
 use metal2vulkan::metal::{
-    BlendFactor, BlendOperation, ColorWriteMask, CompareFunction, CullMode, DepthClipMode,
-    PixelFormat, StencilOperation, Winding,
+    BlendFactor, BlendOperation, ColorWriteMask, CullMode, DepthClipMode, PixelFormat, Winding,
 };
 
 /// One sample of every target. A quarter is its value, a third its code, of 255.
@@ -29,36 +28,6 @@ pub(super) struct Targets(Vec<Sample>);
 
 /// The bytes of each plane a row reads: quarters, names, thirds, depth, stencil.
 pub(super) type Planes = [Vec<u8>; 5];
-
-fn passes(compare: CompareFunction, new: f64, kept: f64) -> bool {
-    match compare {
-        CompareFunction::Never => false,
-        CompareFunction::Less => new < kept,
-        CompareFunction::Equal => new == kept,
-        CompareFunction::LessEqual => new <= kept,
-        CompareFunction::Greater => new > kept,
-        CompareFunction::NotEqual => new != kept,
-        CompareFunction::GreaterEqual => new >= kept,
-        CompareFunction::Always => true,
-        other => unreachable!("Metal has no {other:?} here"),
-    }
-}
-
-/// What `operation` leaves of a stencil of `kept`.
-fn stencil(face: &StencilDescriptor, operation: StencilOperation, kept: u32, to: u32) -> u32 {
-    let new = match operation {
-        StencilOperation::Keep => kept,
-        StencilOperation::Zero => 0,
-        StencilOperation::Replace => to,
-        StencilOperation::IncrementClamp => (kept + 1).min(0xff),
-        StencilOperation::DecrementClamp => kept.saturating_sub(1),
-        StencilOperation::Invert => !kept,
-        StencilOperation::IncrementWrap => kept + 1,
-        StencilOperation::DecrementWrap => kept.wrapping_sub(1),
-        other => unreachable!("Metal has no {other:?} here"),
-    };
-    (kept & !face.write_mask | new & face.write_mask) & 0xff
-}
 
 /// `source` over `kept` through the target's blend and mask. `whole` is what 1 is in it; its alpha
 /// is a source's alpha of 0 or `whole`.
@@ -218,18 +187,18 @@ impl Targets {
                     false => &tests.back_face_stencil,
                 };
                 let masked = |stencil: u32| f64::from(stencil & face.read_mask & 0xff);
-                let stands = passes(
+                let stands = compares(
                     face.stencil_compare_function,
                     masked(reference),
                     masked(sample.stencil),
                 );
-                let near = passes(tests.depth_compare_function, depth, sample.depth);
+                let near = compares(tests.depth_compare_function, depth, sample.depth);
                 let operation = match (stands, near) {
                     (false, _) => face.stencil_failure_operation,
                     (true, false) => face.depth_failure_operation,
                     (true, true) => face.depth_stencil_pass_operation,
                 };
-                sample.stencil = stencil(face, operation, sample.stencil, reference);
+                sample.stencil = stencil_left(face, operation, sample.stencil, reference);
                 if !stands || !near {
                     continue;
                 }

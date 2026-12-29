@@ -2819,6 +2819,12 @@ pub struct RenderPass {
     pub tiles: Option<Tiles>,
     /// `rasterizationRateMap`.
     pub rate_map: Option<Handle>,
+    /// Where the steps are those of the children of an `MTLParallelRenderCommandEncoder`: how many
+    /// each child has, in the order the children are made. Empty for a pass of one encoder.
+    ///
+    /// Metal's side encodes the last child first. The runtime has no such encoder and its consumer
+    /// joins the children, so its side runs the steps in order; each child sets all its draws need.
+    pub children: Vec<usize>,
 }
 
 /// What a pass states of its tiles.
@@ -2850,6 +2856,7 @@ impl RenderPass {
             color_mapping: false,
             tiles: None,
             rate_map: None,
+            children: Vec::new(),
         }
     }
 
@@ -2873,6 +2880,14 @@ impl RenderPass {
     #[must_use]
     pub fn mapping_colors(mut self) -> Self {
         self.color_mapping = true;
+        self
+    }
+
+    /// The pass of the children of a parallel encoder, each with its steps ([`RenderPass::children`]).
+    #[must_use]
+    pub fn drawing_in_children(mut self, children: Vec<Vec<RenderStep>>) -> Self {
+        self.children = children.iter().map(Vec::len).collect();
+        self.steps = children.into_iter().flatten().collect();
         self
     }
 
@@ -3052,6 +3067,12 @@ impl RenderPass {
         }
         if self.rate_map.is_some() {
             bytes.extend(b"rasterizationRateMap");
+        }
+        if !self.children.is_empty() {
+            bytes.extend(b"parallelRenderCommandEncoder");
+            for &steps in &self.children {
+                bytes.extend((steps as u32).to_le_bytes());
+            }
         }
         bytes
     }
