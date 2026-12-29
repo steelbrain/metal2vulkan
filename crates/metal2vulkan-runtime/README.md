@@ -4038,15 +4038,23 @@ same colour with the larger mantissas.
   generations and no `Depth24Unorm_Stencil8` was run. No Vulkan query tells such a card, so nothing
   is refused and nothing stands in: a function that needs these levels there can read each through a
   texture view of its own.
-- On a Radeon RX 550 (Polaris 12, GFX8, RADV of Mesa 26.3.2) a draw can read some words of a buffer
-  in the wrong order: those an earlier draw of its pass read as texels of a texture over the buffer
-  (`Buffer::new_texture`). Nothing wrote them between. In a plain Vulkan program, 95 of 200 such
-  pairs exchanged the second 8 bytes of a 32-byte part with the third, in one 64-byte line. No pair
-  did with a barrier or another pass between the draws, as two dispatches, or with the texels read
-  behind the words. A Radeon 780M, an RX 7900 XTX and lavapipe read every word right there; no other
-  card of the RX 550's generation was run. No query tells such a card, and a barrier there would end
-  the pass on every card, so nothing stands in: a program that needs both reads there can make them
-  in two passes. The conformance case `words-read-behind-their-texels` shows it.
+- On a Radeon (RADV of Mesa 26.3.2) a draw can read some bytes in the wrong order where one draw
+  reads a buffer and another a texture over the same bytes of it (`Buffer::new_texture`), though
+  nothing wrote them between: 8-byte parts of one cache line come out exchanged, in the words or in
+  the texels. A plain Vulkan program shows it on every Radeon run, of 2,560 pairs each:
+  - on an RX 550 (Polaris 12), words read by fragments behind texels read by fragments were wrong in
+    2,409 to 2,523, behind texels read by vertices in 320, and ahead of those in 217 to 255;
+  - on a Radeon 780M, a vertex function's texels beside a fragment function's words were wrong in
+    either order, in 106 to 147 pairs, and with the rendering ended between the two draws too;
+    texels and words both read by fragments were right;
+  - on an RX 7900 XTX it was the same functions, in fewer pairs: 31 to 36 with the rendering ended
+    between the draws, and some texels behind the words in one rendering.
+
+  Two dispatches were right on all three, and so was every pair with a barrier from shader reads to
+  shader reads between the draws. Vulkan asks for none between two reads, and lavapipe needs none.
+  More usage of the image, a mutable format or the alias flag changed nothing. No query tells such a
+  card, and nothing stands in: a program that needs both reads there can read the bytes one way in
+  both draws. The conformance case `words-read-behind-their-texels` shows it on the RX 550.
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
   attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
@@ -4768,7 +4776,11 @@ same colour with the larger mantissas.
   read before it is ever written, and where the older one is read through a heap declaration
   (`use_heap`, which moves the heap's unmoved textures ahead of its segment, but for one whose
   bytes another resource wrote since it was placed) after the newer one was made and before that
-  one is written.
+  one is written. RADV's (Mesa 26.3.2) writes a depth texture's metadata on an RX 7900 XTX: a read of
+  a heap texture whose place another has taken, a copy out of it among them, moves it from undefined
+  where that is its first use, and changed texels of the depth texture that holds the place now,
+  where Metal leaves undefined only what is read. Nothing stands in: a program reads no texture whose
+  place it gave to another.
 - A heap buffer's write over bytes that a texture was written in takes a barrier that reaches every
   write of memory, in place of the one between dispatches, which reaches a shader's writes and is
   what Vulkan asks there. On the Iris Xe of RPL-P (ANV, Mesa 26.2.6) a shader's writes to a
