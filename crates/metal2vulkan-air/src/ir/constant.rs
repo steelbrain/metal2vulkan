@@ -6,7 +6,7 @@
 //! [`Const::GlobalAddr`] / [`Const::FuncAddr`], so every non-local operand is one `ConstId`.
 
 use super::id::{Arena, ConstId, FuncId, GlobalId, TypeId};
-use super::inst::{BinOp, CastOp, IntFlags, Value};
+use super::inst::{BinOp, CastOp, IntFlags, IntPredicate, Value};
 use super::intern::{tag, Index};
 use super::types::{Type, TypeTable};
 use crate::budget::Meter;
@@ -163,7 +163,7 @@ impl Const {
     }
 }
 
-/// A constant expression (`CE_CAST`, `CE_BINOP`, `CE_GEP`).
+/// A constant expression (`CE_CAST`, `CE_BINOP`, `CE_GEP`, `CE_CMP`, `CE_SELECT`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ConstExpr {
     /// A cast of `ops[0]` to the constant's type.
@@ -191,6 +191,18 @@ pub enum ConstExpr {
         /// The base pointer, then the indices.
         ops: Box<[ConstId]>,
     },
+    /// `icmp` of `ops[0]` and `ops[1]`, integers or addresses whose order the module does not know.
+    Compare {
+        /// The predicate.
+        pred: IntPredicate,
+        /// The left and right operands.
+        ops: [ConstId; 2],
+    },
+    /// `select` on the `i1` `ops[0]`, a comparison's: `ops[1]` where it holds, else `ops[2]`.
+    Select {
+        /// The condition, then what it picks.
+        ops: [ConstId; 3],
+    },
 }
 
 impl ConstExpr {
@@ -200,6 +212,8 @@ impl ConstExpr {
             ConstExpr::Cast { ops, .. } => ops,
             ConstExpr::BinOp { ops, .. } => ops,
             ConstExpr::Gep { ops, .. } => ops,
+            ConstExpr::Compare { ops, .. } => ops,
+            ConstExpr::Select { ops } => ops,
         }
     }
 }
@@ -281,10 +295,13 @@ impl ConstTable {
         self.consts.get(id)
     }
 
-    /// The record of a constant the model has no form for, where the table holds one.
+    /// The record of a constant the model has no form for, where the table holds one, or of a
+    /// comparison or a choice, which only an instruction works out.
     pub(crate) fn unmodeled(&self) -> Option<ConstantRecord> {
         self.consts.values().find_map(|c| match c.value {
             Const::Unmodeled(record, _) => Some(record),
+            Const::Expr(ConstExpr::Compare { .. }) => Some(ConstantRecord::Compare),
+            Const::Expr(ConstExpr::Select { .. }) => Some(ConstantRecord::Select),
             _ => None,
         })
     }

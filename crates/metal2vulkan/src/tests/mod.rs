@@ -143,6 +143,7 @@ mod engine_nonwritable;
 mod engine_nullable_private;
 mod engine_nuw;
 mod engine_object_arrays;
+mod engine_object_order;
 mod engine_offset_arms;
 mod engine_offsets_to_2gib;
 mod engine_opencl_mode;

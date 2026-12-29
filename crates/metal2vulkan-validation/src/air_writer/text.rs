@@ -548,6 +548,22 @@ impl Printer<'_, '_> {
                     parts.join(", ")
                 )
             }
+            Const::Expr(ConstExpr::Compare { pred, ops }) => {
+                let mut parts = Vec::with_capacity(2);
+                for (i, &o) in ops.iter().enumerate() {
+                    let kid = cu.kids.get(i).ok_or_else(|| bad("icmp operand"))?;
+                    parts.push(self.typed_cvalue(o, kid)?);
+                }
+                format!("icmp {} ({})", pred.mnemonic(), parts.join(", "))
+            }
+            Const::Expr(ConstExpr::Select { ops }) => {
+                let mut parts = Vec::with_capacity(3);
+                for (i, &o) in ops.iter().enumerate() {
+                    let kid = cu.kids.get(i).ok_or_else(|| bad("select operand"))?;
+                    parts.push(self.typed_cvalue(o, kid)?);
+                }
+                format!("select ({})", parts.join(", "))
+            }
             Const::Expr(ConstExpr::Gep { inbounds, ops, .. }) => {
                 let base = cu.kids.first().ok_or_else(|| bad("GEP base"))?;
                 let src = self.t.pointee(base.node)?;

@@ -73,6 +73,15 @@ pub(super) fn erase_consts(consts: &mut ConstTable, m: &mut Meter) -> Result<Vec
                         inbounds: *inbounds,
                         ops: ops.iter().map(|&o| mapped(o)).collect(),
                     }),
+                    Const::Expr(ConstExpr::Compare { pred, ops }) => {
+                        Const::Expr(ConstExpr::Compare {
+                            pred: *pred,
+                            ops: ops.map(mapped),
+                        })
+                    }
+                    Const::Expr(ConstExpr::Select { ops }) => Const::Expr(ConstExpr::Select {
+                        ops: ops.map(mapped),
+                    }),
                     other => other.clone(),
                 };
                 consts.intern(Constant { ty: c.ty, value }, m)?

@@ -25,9 +25,10 @@
 //!   2³² bytes both displacements lie in (the proven offset range's start when both ranges fit
 //!   one such span, else the bound address or [`NEAREST`], as below). The blob and a typed
 //!   constant have no Metal address the function can read, so a signed order on them, and any
-//!   compare between them and another object, stays refused.
-//! - A pointer into the constant blob or a typed constant is above null, whose compare with it is
-//!   a constant ([`PointerValue::CompareNull`]).
+//!   compare between them and a buffer's pointer, stays refused.
+//! - A pointer into the constant blob or a typed constant is above null, and never one into another
+//!   of them, before or behind which it lies in one order of them all; so either compare is a
+//!   constant ([`PointerValue::CompareKnown`]).
 //! - Every other compare of static fat pointers, wide pointers, and null compares addresses. A
 //!   static fat pointer's address is its candidate slot's `SlotGuestBase` (the bound buffer's
 //!   `gpu_address + offset`; 0 when the slot is unbound, which is what Metal passes for a `nil`
@@ -143,8 +144,8 @@ pub enum PointerValue {
         b: Addr,
     },
     /// `icmp` of a pointer into a program-scope constant with null, whose address is below every
-    /// object's.
-    CompareNull { result: bool },
+    /// object's, or with one into another constant.
+    CompareKnown { result: bool },
     /// `ptrtoint` of a buffer pointer to `i<bits>` (at most 64): its address, truncated.
     ToInt { of: Addr, bits: u8 },
     /// A buffer pointer stored as its 8-byte Metal address through a static-root pointer, a wide
@@ -189,7 +190,7 @@ impl PointerValue {
         match self {
             PointerValue::CompareOffsets { .. } => "access.pointer.compare_offsets".into(),
             PointerValue::CompareAddresses { .. } => "access.pointer.compare_addresses".into(),
-            PointerValue::CompareNull { .. } => "access.pointer.compare_null".into(),
+            PointerValue::CompareKnown { .. } => "access.pointer.compare_known".into(),
             PointerValue::ToInt { .. } => "access.pointer.ptrtoint".into(),
             PointerValue::StorePointer { to, .. } => {
                 to.qualify("access.pointer.store_pointer", slots)
@@ -204,7 +205,7 @@ impl PointerValue {
             PointerValue::CompareAddresses { a, b, .. } => {
                 a.words().saturating_add(b.words()).saturating_add(8)
             }
-            PointerValue::CompareNull { .. } => 2,
+            PointerValue::CompareKnown { .. } => 2,
             PointerValue::ToInt { of, .. } => of.words().saturating_add(16),
             PointerValue::StorePointer { to, value } => {
                 to.words().saturating_add(value.words()).saturating_add(8)
@@ -641,7 +642,7 @@ fn compare(
             }
         }
         (Kind::Constant(_) | Kind::Blob, Kind::Null) if in_an_object(cx, a) => {
-            PointerValue::CompareNull {
+            PointerValue::CompareKnown {
                 result: match pred {
                     IntPredicate::Eq | IntPredicate::Ult | IntPredicate::Ule => false,
                     IntPredicate::Ne | IntPredicate::Ugt | IntPredicate::Uge => true,
@@ -650,11 +651,31 @@ fn compare(
             }
         }
         (Kind::Null, Kind::Constant(_) | Kind::Blob) if in_an_object(cx, b) => {
-            PointerValue::CompareNull {
+            PointerValue::CompareKnown {
                 result: match pred {
                     IntPredicate::Eq | IntPredicate::Ugt | IntPredicate::Uge => false,
                     IntPredicate::Ne | IntPredicate::Ult | IntPredicate::Ule => true,
                     _ => return Err(refuse(AccessCause::PointerCompare)),
+                },
+            }
+        }
+        // Two of the program's constants that are not data of one block are never one address, and
+        // Metal does not say which comes first: here the constants held by themselves do, in their
+        // own order, and the data behind them.
+        (Kind::Constant(_) | Kind::Blob, Kind::Constant(_) | Kind::Blob)
+            if unsigned_or_equality(pred) && in_an_object(cx, a) && in_an_object(cx, b) =>
+        {
+            let place = |k: &Kind| match k {
+                Kind::Constant(i) => Some(*i),
+                _ => None,
+            };
+            let first = place(&ka).is_some_and(|i| place(&kb).is_none_or(|j| i < j));
+            PointerValue::CompareKnown {
+                result: match pred {
+                    IntPredicate::Eq => false,
+                    IntPredicate::Ne => true,
+                    IntPredicate::Ult | IntPredicate::Ule => first,
+                    _ => !first,
                 },
             }
         }
@@ -1071,7 +1092,7 @@ pub fn emit(
             let y = emit_address(cx, fb, b)?;
             fb.binary(predicate_op(*pred), x, y)?
         }
-        PointerValue::CompareNull { result } => {
+        PointerValue::CompareKnown { result } => {
             let ty = fb.module().ty(SType::Bool)?;
             fb.scalar_value(ty, u64::from(*result))?
         }

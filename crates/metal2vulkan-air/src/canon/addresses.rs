@@ -1,4 +1,4 @@
-//! Addresses that constant expressions make integers, and integers they make addresses.
+//! Addresses that constant expressions make integers or compare, and integers they make addresses.
 //!
 //! **A program-scope object's address made an integer.**
 //! A difference from a table's start is `sub i64 %p, ptrtoint (@table to i64)` where Metal's front
@@ -15,15 +15,22 @@
 //! the pointer a number of the run would make: an address, compared, chosen, passed on and stored
 //! as the 64 bits it holds. Null, which is the number 0, stays the constant it is.
 //!
-//! An entry without either is as it was.
+//! **Addresses compared.** A program orders two program-scope objects, or picks one by their
+//! order: `(a < b ? a : b)[1]` over two threadgroup arrays, or `p < b + 4` once the optimizer knows
+//! `p`. The comparison is a constant expression, as is the choice made on it, for the objects lie
+//! where the pipeline puts them. [`orders`] makes each an instruction of the entry block, before
+//! any pass reads a body, so a comparison answers alike whether the compiler knew its operands or
+//! the run does.
+//!
+//! An entry without any is as it was.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::budget::Meter;
 use crate::error::{invariant, Error};
 use crate::ir::{
-    AddrSpace, Body, CastOp, Const, ConstExpr, ConstId, Constant, Idx, Inst, InstKind, ModuleParts,
-    Type, Value,
+    AddrSpace, Body, CastOp, Const, ConstExpr, ConstId, Constant, FuncId, Idx, Inst, InstKind,
+    ModuleParts, Type, Value,
 };
 
 use super::rewrite::{self, Becomes, Growth};
@@ -53,7 +60,7 @@ fn of_an_address(parts: &ModuleParts, c: ConstId, left: usize) -> bool {
         ConstExpr::Cast { .. } | ConstExpr::BinOp { .. } => {
             left > 0 && (e.operands().iter()).any(|&c| of_an_address(parts, c, left - 1))
         }
-        ConstExpr::Gep { .. } => false,
+        ConstExpr::Gep { .. } | ConstExpr::Compare { .. } | ConstExpr::Select { .. } => false,
     }
 }
 
@@ -143,6 +150,41 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
     )?;
     body.release(m);
     Ok(new)
+}
+
+/// Make each comparison and each choice that is a constant an instruction, in every body `reached`
+/// takes (the module docs), and what is worked out from one.
+pub(super) fn orders(
+    parts: &mut ModuleParts,
+    reached: Option<&[bool]>,
+    m: &mut Meter,
+) -> Result<(), Error> {
+    let ordered = |c: &Constant, taken: &dyn Fn(ConstId) -> bool| match &c.value {
+        Const::Expr(ConstExpr::Compare { .. } | ConstExpr::Select { .. }) => true,
+        Const::Expr(e) => e.operands().iter().any(|&c| taken(c)),
+        _ => false,
+    };
+    rewrite::scoped(m, |m, held| {
+        let taken = which(parts, ordered, m, held)?;
+        if !taken.contains(&true) {
+            return Ok(());
+        }
+        for index in 0..parts.funcs.len() {
+            let f = FuncId::from_index(index).ok_or_else(|| invariant("function id space"))?;
+            if !reached.is_none_or(|r| r.get(index).copied().unwrap_or(false)) {
+                continue;
+            }
+            let Some(body) = parts.funcs.get(f).and_then(|f| f.body.clone()) else {
+                continue;
+            };
+            let new = made(&body, parts, &taken, m, held)?;
+            drop(body);
+            if let (Some(new), Some(function)) = (new, parts.funcs.get_mut(f)) {
+                function.set_body(new, m);
+            }
+        }
+        Ok(())
+    })
 }
 
 /// `body` with each buffer pointer a constant makes of a number an instruction of the entry block
@@ -285,5 +327,7 @@ fn instruction(e: &ConstExpr, of: impl Fn(&ConstId) -> Value) -> Option<InstKind
                 inbounds: *inbounds,
             }
         }
+        ConstExpr::Compare { pred, ops: [a, b] } => InstKind::icmp(*pred, of(a), of(b)),
+        ConstExpr::Select { ops: [c, t, f] } => InstKind::select(of(c), of(t), of(f)),
     })
 }

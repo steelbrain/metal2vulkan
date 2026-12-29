@@ -24,6 +24,7 @@ mod command_buffers;
 mod constant_choices;
 mod constant_fields;
 mod constant_hoist;
+mod constant_orders;
 mod constant_sets;
 mod conversions;
 mod expansions;

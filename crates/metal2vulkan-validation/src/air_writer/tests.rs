@@ -176,6 +176,13 @@ impl Render<'_> {
                 self.konst(ops[0]),
                 self.konst(ops[1])
             ),
+            Const::Expr(ConstExpr::Compare { pred, ops: [a, b] }) => {
+                format!("icmp {pred:?}({}, {})", self.konst(*a), self.konst(*b))
+            }
+            Const::Expr(ConstExpr::Select { ops }) => {
+                let o = ops.map(|o| self.konst(o));
+                format!("select({})", o.join(", "))
+            }
             Const::Expr(ConstExpr::Gep {
                 src_ty,
                 inbounds,

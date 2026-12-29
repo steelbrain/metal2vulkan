@@ -452,6 +452,18 @@ impl<'a> Verifier<'a> {
                 (Some(a), Some(b)) => self.binop_ok(*op, *flags, FastMath::NONE, a, b, c.ty),
                 _ => false,
             },
+            Const::Expr(ConstExpr::Compare { ops: [a, b], .. }) => {
+                let types = &self.p.types;
+                let of = child_ty(*a).filter(|&a| child_ty(*b) == Some(a));
+                self.is_i1(c.ty)
+                    && of.is_some_and(|of| {
+                        types.any_int_bits(of).is_some() || types.ptr_space(of).is_some()
+                    })
+            }
+            Const::Expr(ConstExpr::Select { ops: [on, t, f] }) => {
+                child_ty(*on).is_some_and(|on| self.is_i1(on))
+                    && [t, f].iter().all(|&&v| child_ty(v) == Some(c.ty))
+            }
             Const::Expr(ConstExpr::Gep {
                 src_ty,
                 ops,

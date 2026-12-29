@@ -14,8 +14,8 @@ use crate::container;
 use crate::error::{BitcodeError, InputErrorKind};
 use crate::error::{Feature, Limit};
 use crate::ir::{
-    Const, FuncId, Linkage, Md, MemoryEffects, ModRef, Module, ParamAttrs, Section, Type,
-    UnnamedAddr, Visibility,
+    Const, ConstExpr, FuncId, Linkage, Md, MemoryEffects, ModRef, Module, ParamAttrs, Section,
+    Type, UnnamedAddr, Visibility,
 };
 
 pub(super) fn chars(s: &str) -> Vec<u64> {
@@ -1312,18 +1312,19 @@ fn compared_addresses_decode_as_their_answers() {
         );
     }))
     .unwrap();
+    use crate::error::ConstantRecord as R;
     let value = |i: u64| {
         let c = t.parts.consts.get(t.value(i).unwrap()).unwrap();
         match c.value {
             Const::Int(v) => Ok(v),
-            Const::Unmodeled(record, _) => Err(record),
+            Const::Expr(ConstExpr::Compare { .. }) => Err(R::Compare),
+            Const::Expr(ConstExpr::Select { .. }) => Err(R::Select),
             ref other => panic!("{other:?}"),
         }
     };
-    use crate::error::ConstantRecord as R;
     let decided: Vec<_> = (6..=10).map(value).collect();
     assert_eq!(decided, [Ok(0), Ok(1), Ok(0), Ok(1), Ok(7)]);
-    // An ordering of addresses, and a `select` on it.
+    // An ordering of addresses, and a `select` on it, are expressions the entry works out.
     assert_eq!([value(11), value(12)], [Err(R::Compare), Err(R::Select)]);
     // An ordering of integers, and a `select` on it.
     assert_eq!([value(13), value(14)], [Ok(1), Ok(7)]);

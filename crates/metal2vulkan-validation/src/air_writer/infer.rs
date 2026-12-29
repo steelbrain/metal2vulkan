@@ -321,6 +321,26 @@ impl Infer<'_, '_> {
                     kids: kids.into_boxed_slice(),
                 }
             }
+            // The two sides are of one type, and so are the two a choice is between.
+            Const::Expr(ConstExpr::Compare { ops: [a, b], .. }) => {
+                let a = self.fresh_cuse(*a)?;
+                let b = self.cuse(*b, a.node)?;
+                CUse {
+                    node,
+                    kids: Box::new([a, b]),
+                }
+            }
+            Const::Expr(ConstExpr::Select { ops: [on, t, f] }) => {
+                let kids = [
+                    self.fresh_cuse(*on)?,
+                    self.cuse(*t, node)?,
+                    self.cuse(*f, node)?,
+                ];
+                CUse {
+                    node,
+                    kids: Box::new(kids),
+                }
+            }
             Const::Expr(ConstExpr::Gep { src_ty, ops, .. }) => {
                 let mut kids = Vec::with_capacity(ops.len());
                 for &o in ops.iter() {

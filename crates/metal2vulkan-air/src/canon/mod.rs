@@ -96,39 +96,39 @@
 //!    (`air.patch_control_point_function`, whose body Metal synthesizes from the vertex descriptor)
 //!    with the entry's control-point input as its pointer operand; `lower::tessellation` lowers it.
 //! 9. **Arm speculation**: a branch whose short arms Metal's backend runs in every lane of the
-//!    branch's block, and whose arms hold a group operation that answers differently there,
-//!    becomes a jump into its arms with a `select` for each value they join with (`speculate`).
-//!    Where functions call one another, or one is not optimized, Metal decides each apart, and so is
-//!    it done before step 6 joins them (`arms`).
-//!    **Rasterization-rate maps**: each `air.map_*_coordinates` call, `float2` or `uint2`, becomes
-//!    Apple's GPU decoder of Metal's parameter data (`rate_map_data`) in plain AIR: word loads
-//!    through the call's map pointer and Apple's arithmetic. **AIR 2.7 simdgroup-matrix block loads and
-//!    stores** take their AIR 2.8 form, their extent, stride and origin built from the elements per
-//!    row, the origin and the constant transpose flag (`legacy_matrix`). **Aggregate accesses**: a
-//!    load or store of a whole array or struct in buffer, threadgroup or stack memory becomes its
-//!    scalar and vector members' accesses, joined by `insertvalue` or split by `extractvalue`
-//!    (`aggregates`). **Constant references**: in a kernel, each plain load of a scalar or vector
-//!    from a `constant T&` parameter's object, at an offset fixed at translation time, is made in
-//!    the entry block where nothing on any path before it may write device memory and no other
-//!    root shares the parameter's pointer, marked speculative, as a speculated arm's load is
-//!    (`const_hoist`). **Addresses in constant expressions**: an operand worked out from the
-//!    integer of a program-scope object's address becomes the instructions it stands for, and a
-//!    buffer pointer made of a number an instruction of the entry block (`addresses`).
-//!    **Unions of pointers**: a slot of thread memory that holds pointers into
-//!    different memories, and a pointer of thread or threadgroup memory that may be another's, is the
-//!    64-bit integer until it is used (`pointer_unions`). **Interpolants chosen at run time**: in a
-//!    fragment function, an interpolation function whose interpolant is a `select` or a PHI of the
-//!    entry's, or loaded from thread memory that holds them, reads each it may be, and a `select`
-//!    over which it is takes the answer (`interpolant_choice`). **Read samplers**: a PHI or
-//!    `select` whose every side is
-//!    `air.get_read_sampler`'s answer is that answer (`read_sampler`). **Program-scope
-//!    bindings**: each load of the pointer or handle
-//!    the global of a bound buffer, texture, sampler or threadgroup memory holds becomes a read of
-//!    the entry's parameter of that argument, its own or one appended (`global_binding`). **Global
-//!    built-in variables**: each `air.get_*` read of a program-scope built-in becomes a read of a
-//!    built-in parameter appended to the entry (`global_builtin`); in OpenCL mode, first, the entry
-//!    takes the three hidden buffers, each OpenCL C work-item read becomes a read of its built-in
-//!    or of the first buffer, and each image format query a read of the third ([`opencl`]).
+//!    branch's block, and whose arms hold a group operation that answers differently there, becomes
+//!    a jump into its arms with a `select` for each value they join with (`speculate`). Where
+//!    functions call one another, or one is not optimized, Metal decides each apart, and so is it
+//!    done before step 6 joins them (`arms`). **Rasterization-rate maps**: each
+//!    `air.map_*_coordinates` call, `float2` or `uint2`, becomes Apple's GPU decoder of Metal's
+//!    parameter data (`rate_map_data`) in plain AIR: word loads through the call's map pointer and
+//!    Apple's arithmetic. **AIR 2.7 simdgroup-matrix block loads and stores** take their AIR 2.8
+//!    form, their extent, stride and origin built from the elements per row, the origin and the
+//!    constant transpose flag (`legacy_matrix`). **Aggregate accesses**: a load or store of a whole
+//!    array or struct in buffer, threadgroup or stack memory becomes its scalar and vector members'
+//!    accesses, joined by `insertvalue` or split by `extractvalue` (`aggregates`). **Constant
+//!    references**: in a kernel, each plain load of a scalar or vector from a `constant T&`
+//!    parameter's object, at an offset fixed at translation time, is made in the entry block where
+//!    nothing on any path before it may write device memory and no other root shares the
+//!    parameter's pointer, marked speculative, as a speculated arm's load is (`const_hoist`).
+//!    **Addresses in constant expressions**: an operand worked out from the integer of a
+//!    program-scope object's address becomes the instructions it stands for, a buffer pointer made
+//!    of a number an instruction of the entry block, and a comparison of two objects' addresses its
+//!    answer, with what is chosen by it (`addresses`). **Unions of pointers**: a slot of thread
+//!    memory that holds pointers into different memories, and a pointer of thread or threadgroup
+//!    memory that may be another's, is the 64-bit integer until it is used (`pointer_unions`).
+//!    **Interpolants chosen at run time**: in a fragment function, an interpolation function whose
+//!    interpolant is a `select` or a PHI of the entry's, or loaded from thread memory that holds
+//!    them, reads each it may be, and a `select` over which it is takes the answer
+//!    (`interpolant_choice`). **Read samplers**: a PHI or `select` whose every side is
+//!    `air.get_read_sampler`'s answer is that answer (`read_sampler`). **Program-scope bindings**:
+//!    each load of the pointer or handle the global of a bound buffer, texture, sampler or
+//!    threadgroup memory holds becomes a read of the entry's parameter of that argument, its own or
+//!    one appended (`global_binding`). **Global built-in variables**: each `air.get_*` read of a
+//!    program-scope built-in becomes a read of a built-in parameter appended to the entry
+//!    (`global_builtin`); in OpenCL mode, first, the entry takes the three hidden buffers, each
+//!    OpenCL C work-item read becomes a read of its built-in or of the first buffer, and each image
+//!    format query a read of the third ([`opencl`]).
 //! 10. **ABI resolution and pruning**: predicate-gated parameters and outputs that are off
 //!     disappear from the entry point, a read of an absent argument takes its absent value (the
 //!     null reference of a resource argument) or is refused, global-valued ABI integers become
@@ -629,6 +629,8 @@ pub fn specialize_dynamic(
         // Integers of more than 64 bits as the 32-bit words they stand for, before any pass reads a
         // body.
         wide_integers::narrowed(&mut parts, reached.as_deref(), m)?;
+        // The comparisons of addresses that are constant expressions, and the choices made on them.
+        addresses::orders(&mut parts, reached.as_deref(), m)?;
         // Where functions call one another, or one is not optimized, Metal's backend speculates the
         // arms of each apart: an unoptimized one's as it lies.
         let apart = arms::apart(&parts, reached.as_deref(), m)?;

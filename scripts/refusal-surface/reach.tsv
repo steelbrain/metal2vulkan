@@ -76,7 +76,7 @@ feature	GpuEncodedIndirectCommands	rare	indirect command buffers encoded by a ke
 feature	VulkanVersion	none	a device below Vulkan 1.2
 feature	PushWindow	none	a description whose maxPushConstantsSize is below 128 bytes, less than Vulkan lets a device report
 feature	IdentityDomains	rare	a function that holds a form the runtime README's known gaps name, such as a program-scope constant table past 64 KiB or an argument buffer's cube read as an array
-feature	Constant	rare	the order of two program-scope objects' addresses (`a < b ? a : b` over two threadgroup arrays or constant tables), and what is chosen by it; other forms AIR does not emit
+feature	Constant	rare	the order of two program-scope objects' addresses, or what is chosen by it, as the value a program-scope constant itself holds; other forms AIR does not emit
 feature	Attribute	none	LLVM ABI attributes AIR does not use
 feature	BitcodeRecord	none	bitcode records AIR does not emit
 feature	SyncScope	none	synchronization scopes AIR does not use

@@ -935,7 +935,7 @@ fn a_constant_global_is_never_null() {
     let bc = assemble(&kernel("tested", 1, body, globals));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "tested", &p, &what);
-        assert_eq!(uses(&plan, "access.pointer.compare_null"), 4, "{what}");
+        assert_eq!(uses(&plan, "access.pointer.compare_known"), 4, "{what}");
         let slots = vec![vec![0xEE; 4 * N as usize]];
         let res = resources(&plan, &slots, N, &|i| slot_guest(i as u64));
         for out in run_orders(&m, &res, &what) {

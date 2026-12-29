@@ -611,6 +611,17 @@ impl<'a> Renumber<'a> {
                     flags: *flags,
                     ops: [map(*a)?, map(*b)?],
                 }),
+                Const::Expr(ConstExpr::Compare { pred, ops: [a, b] }) => {
+                    Const::Expr(ConstExpr::Compare {
+                        pred: *pred,
+                        ops: [map(*a)?, map(*b)?],
+                    })
+                }
+                Const::Expr(ConstExpr::Select { ops: [c, t, f] }) => {
+                    Const::Expr(ConstExpr::Select {
+                        ops: [map(*c)?, map(*t)?, map(*f)?],
+                    })
+                }
                 Const::Expr(ConstExpr::Gep {
                     src_ty,
                     inbounds,

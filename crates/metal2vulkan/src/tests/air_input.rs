@@ -678,12 +678,7 @@ fn render_const(d: &Decoded, c: ConstId) -> String {
         Const::GlobalAddr(g) => format!("@{}", name(d, d.module.global(*g).unwrap().name)),
         Const::FuncAddr(f) => format!("@{}", callee_name(d, *f)),
         Const::Expr(e) => {
-            let ops = match e {
-                ConstExpr::Cast { ops, .. } => ops.as_slice(),
-                ConstExpr::BinOp { ops, .. } => ops.as_slice(),
-                ConstExpr::Gep { ops, .. } => ops,
-            };
-            let o: Vec<_> = ops.iter().map(|&o| render_const(d, o)).collect();
+            let o: Vec<_> = e.operands().iter().map(|&o| render_const(d, o)).collect();
             format!("expr({})", o.join(", "))
         }
         other => format!("{other:?}"),

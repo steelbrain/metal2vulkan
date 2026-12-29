@@ -104,6 +104,16 @@ impl Printer<'_> {
                     self.const_list(ops);
                     self.out.push(')');
                 }
+                Const::Expr(ConstExpr::Compare { pred, ops }) => {
+                    w!(self, "icmp {} (", pred.mnemonic());
+                    self.const_list(ops);
+                    self.out.push(')');
+                }
+                Const::Expr(ConstExpr::Select { ops }) => {
+                    self.out.push_str("select (");
+                    self.const_list(ops);
+                    self.out.push(')');
+                }
                 Const::InlineAsm(a) => self.out.push_str(&a.spelling()),
                 Const::Unmodeled(record, n) => w!(self, "{record:?} #{n}"),
                 Const::Int(_)
