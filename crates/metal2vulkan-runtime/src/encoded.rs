@@ -379,9 +379,9 @@ pub struct IndirectRenderCommand {
 /// The patches of a command's patch draw: the counts Metal's calls take as arguments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommandPatches {
-    /// The call's first argument, the control points per patch, which is the pipeline state's own
-    /// count, as [`RenderCommandEncoder::draw_patches`](crate::RenderCommandEncoder::draw_patches)
-    /// has it.
+    /// The call's first argument, the control points per patch, which a function that states no
+    /// count of them reads, as
+    /// [`RenderCommandEncoder::draw_patches`](crate::RenderCommandEncoder::draw_patches) has it.
     pub number_of_patch_control_points: u32,
     /// `patchStart`.
     pub patch_start: u32,
@@ -920,7 +920,8 @@ impl IndirectRenderCommand {
         let factors_at = factors_at.to_le_bytes();
         let patch_indices = patch_indices.to_le_bytes();
         // Metal's call states no factor scale.
-        let unscaled = 1f32.to_le_bytes();
+        let points = patches.number_of_patch_control_points.clamp(1, 32);
+        let unscaled = IndirectDrawLayout::patch_word(1.0, points).to_le_bytes();
         let draw = words([
             patches.patch_count,
             patches.instance_count,

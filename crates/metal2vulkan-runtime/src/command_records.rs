@@ -113,12 +113,14 @@ pub enum RecordedDraw {
         /// `baseInstance`.
         base_instance: u32,
     },
-    /// `drawPatches:...` or `drawIndexedPatches:...`. A record holds neither the control points per
-    /// patch nor the factors' instance stride. The factor scale a function encoded is not reported;
+    /// `drawPatches:...` or `drawIndexedPatches:...`. A record does not hold the factors' instance
+    /// stride. The factor scale a function encoded is not reported;
     /// a draw whose scale draws no patch holds no instances. Of a buffer that holds both kinds of
     /// patch draw it does not hold which this is either: `control_point_indices` is then what an
     /// indexed patch draw last wrote there.
     Patches {
+        /// `numberOfPatchControlPoints`, from 1 to 32.
+        number_of_patch_control_points: u32,
         /// `patchStart`.
         patch_start: u32,
         /// `patchCount`.
@@ -476,7 +478,9 @@ impl CommandRecords {
             });
         }
         let indexed = self.draws.holds(CommandDraw::IndexedPatches);
+        let points = IndirectDrawLayout::patch_points(word(record, layout.factor_scale()));
         Some(RecordedDraw::Patches {
+            number_of_patch_control_points: points,
             patch_start: word(record, draw + 8),
             patch_count: count,
             instance_count: word(record, draw + 4),

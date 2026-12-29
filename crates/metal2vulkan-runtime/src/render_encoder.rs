@@ -135,8 +135,9 @@ use metal2vulkan::metal::{
     TessellationControlPointIndexType, TriangleFillMode, Winding,
 };
 use metal2vulkan::pipeline::{
-    in_place_word, ConvertedPlanes, IndirectMeshLayout, OwnKernel, PrecisionNote, Stage,
-    XrSrgbState, YCbCrDraw, YCbCrStoreBlock, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
+    in_place_word, ConvertedPlanes, IndirectDrawLayout, IndirectMeshLayout, OwnKernel,
+    PrecisionNote, Stage, XrSrgbState, YCbCrDraw, YCbCrStoreBlock, INPUT_ATTACHMENT_SET, IN_PLACE,
+    IN_PLACE_COLORS,
 };
 use std::cell::OnceCell;
 use std::ops::Range;
@@ -7369,7 +7370,7 @@ impl RenderCommandEncoder {
                         places,
                         draws,
                         (call, kinds),
-                        (self.facts.nil.2, patches),
+                        (self.facts.nil.2, patches, self.patch_control_points),
                     )?;
                 }
             }
@@ -12098,7 +12099,8 @@ fn fill_push(
                 bytes[at..at + 4].copy_from_slice(&scale.to_le_bytes());
             }
             FieldValue::CommandFactorScale => {
-                bytes[at..at + 4].copy_from_slice(&1f32.to_le_bytes());
+                let word = IndirectDrawLayout::patch_word(1.0, points);
+                bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
             }
             FieldValue::PatchControlPoints => {
                 bytes[at..at + 4].copy_from_slice(&points.to_le_bytes());
@@ -12196,7 +12198,8 @@ fn fill_push(
 /// the call says, or at `whole` ([`commands_push`]); a mesh draw, whose group counts go into
 /// `building`'s ring, but an indirect draw's, which are its arguments ([`mesh_push`]); and a direct
 /// draw of patches whose functions read a command's record, which holds the addresses `patches` of
-/// its factors, its patch indices and its control-point indices, in the ring.
+/// its factors, its patch indices and its control-point indices and its count `points` of control
+/// points, in the ring.
 ///
 /// Err: as [`Building::write_ring`].
 #[inline(never)]
@@ -12205,7 +12208,7 @@ fn call_push(
     places: (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
     draws: &Draws,
     (call, kinds): (Call<'_>, Option<&[CommandDraw]>),
-    (whole, patches): (u64, [u64; 3]),
+    (whole, patches, points): (u64, [u64; 3], u32),
 ) -> Result<(), Error> {
     match call {
         Call::Commands {
@@ -12233,7 +12236,7 @@ fn call_push(
         }
         Call::MeshCommand(command) => command.push(places, draws),
         _ if draws.patch_records => {
-            let record = building.write_ring(&direct_record(patches))?;
+            let record = building.write_ring(&direct_record(patches, points))?;
             let (push, blocks) = places;
             for &(place, _, value) in &draws.fields {
                 if matches!(value, FieldValue::IndirectRecords) {

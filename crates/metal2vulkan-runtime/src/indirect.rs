@@ -1757,8 +1757,8 @@ pub(crate) const DIRECT_RECORD: u64 = 64;
 
 /// The record a direct draw of patches reads in place of a command's
 /// (`IndirectDrawLayout::new(0, 0)`): its factors', patch indices' and control-point indices'
-/// addresses, a factor scale of 1, and zeros.
-pub(crate) fn direct_record([factors, patches, points]: [u64; 3]) -> [u8; 64] {
+/// addresses, a factor scale of 1 beside its `count` control points a patch, and zeros.
+pub(crate) fn direct_record([factors, patches, points]: [u64; 3], count: u32) -> [u8; 64] {
     let layout = IndirectDrawLayout::new(0, 0).expect("no slots are within the most");
     let mut record = [0; 64];
     for (at, address) in [
@@ -1768,7 +1768,8 @@ pub(crate) fn direct_record([factors, patches, points]: [u64; 3]) -> [u8; 64] {
     ] {
         record[at as usize..][..8].copy_from_slice(&address.to_le_bytes());
     }
-    record[layout.factor_scale() as usize..][..4].copy_from_slice(&1f32.to_le_bytes());
+    let word = IndirectDrawLayout::patch_word(1.0, count);
+    record[layout.factor_scale() as usize..][..4].copy_from_slice(&word.to_le_bytes());
     record
 }
 

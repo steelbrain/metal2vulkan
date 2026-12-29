@@ -278,8 +278,7 @@ fn control_points_and_patch_inputs_are_pulled() {
 /// A function that states no count of control points (the owned fixture
 /// `engine/patch_control_point_open`, `[[patch(quad)]]`) has the draw's: its interface states none,
 /// it reads the count and the elements the control stage hands, and its own push fields start past
-/// that stage's. Made for indirect command buffers, whose commands' records hold no count, it is
-/// refused.
+/// that stage's. Made for indirect command buffers it has its command's, and the same interface.
 #[test]
 fn a_patch_without_a_count_has_the_draw_s() {
     const ENTRY: &str = "patch_control_point_open";
@@ -328,17 +327,11 @@ fn a_patch_without_a_count_has_the_draw_s() {
             &mut meter(),
             SPIRV_WORDS,
         );
-        match commands {
-            Err(Error::Unsupported(u)) => assert_eq!(
-                (u.feature, u.cause),
-                (
-                    Feature::Tessellation,
-                    Some(Cause::Tessellation(TessellationCause::UncountedPatch))
-                ),
-                "{stem}"
-            ),
-            other => panic!("{stem}: {:?}", other.map(|_| ())),
-        }
+        let commands = commands.unwrap_or_else(|e| panic!("{stem}: for commands: {e}"));
+        assert_eq!(
+            commands.interface.tessellation, a.interface.tessellation,
+            "{stem}: for commands"
+        );
     }
 }
 

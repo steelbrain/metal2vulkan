@@ -5,6 +5,7 @@
 //! | case | what its rows read |
 //! |---|---|
 //! | [`OPEN`] | `patch_control_point<T>::size()` as a loop's bound, for draws of four and of five control points a quad: in order, one after the other through one state, through a patch index buffer, through control-point indices of 16 and 32 bits, from an argument buffer, and through a state made for indirect command buffers |
+//! | [`COMMANDED`] | the same loop for two commands of one indirect command buffer, a quad of four and one of five, in order and through control-point indices of 16 bits |
 //! | [`BASES`] | `[[patch_id]]`, `[[instance_id]]` and `[[base_instance]]` of draws from patch and instance bases, plain, through a patch index buffer and from an argument buffer |
 //! | [`LITERAL`] | the first of sixteen control points a quad, whose position lies in a `float3`, and an attribute of the patch |
 //! | [`INDEXED`] | three control points' values of patches drawn in order, and through control-point indices of 16 and 32 bits, each with and without a patch index buffer |
@@ -15,8 +16,9 @@
 //! Every factor is 0, 1 or 2 and every draw at most three patches of two instances. Each index names a
 //! control point the buffer holds. The one loop runs over a patch's control points.
 
-use crate::case::{Abort, Case, Handle};
+use crate::case::{Abort, Case, Handle, STAGE_VERTEX};
 use crate::degradation::Degradation;
+use crate::indirect_commands::{EncodedCommand, IcbDescriptor, RenderCommandStep};
 use crate::render::{
     ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction,
     TargetSpec, TessellationState, VertexAttribute, VertexBufferLayout, VertexLayout, VertexStride,
@@ -24,12 +26,13 @@ use crate::render::{
 use crate::scene::{Bench, Scene};
 use crate::transcript::Element;
 use metal2vulkan::metal::{
-    PixelFormat, TessellationControlPointIndexType, TessellationFactorStepFunction, VertexFormat,
-    VertexStepFunction,
+    IndirectCommandType, PixelFormat, TessellationControlPointIndexType,
+    TessellationFactorStepFunction, VertexFormat, VertexStepFunction,
 };
 
 /// The cases' names.
 pub const OPEN: &str = "shader-patch-control-point-count";
+pub const COMMANDED: &str = "commands-draw-patches-of-their-own-count";
 pub const BASES: &str = "shader-patch-draw-bases";
 pub const LITERAL: &str = "shader-patch-sixteen-control-points";
 pub const INDEXED: &str = "shader-patch-control-point-indices";
@@ -42,12 +45,14 @@ const TESSELLATED: [Degradation; 3] = [
     Degradation::TessellationTriangleOrder,
 ];
 
-/// The notices one that tessellates and hands a colour on announces.
-const INTERPOLATED: [Degradation; 4] = [
+/// The notices one that tessellates, hands a colour on and may draw commands, each by its own
+/// factor scale, announces.
+const COMMANDS: [Degradation; 5] = [
     Degradation::TessellationWinding,
     Degradation::TessellationFactorEdgeCases,
     Degradation::TessellationTriangleOrder,
     Degradation::DeviceInterpolation,
+    Degradation::TessellationFactorScale,
 ];
 
 /// The notices one that tessellates by stepped and scaled factors announces.
@@ -62,7 +67,8 @@ const FACTORS: [Degradation; 5] = [
 /// Every case.
 pub fn all() -> Vec<Box<dyn Case>> {
     vec![
-        Box::new(Scene::new(OPEN, control_point_count).announcing(&INTERPOLATED)),
+        Box::new(Scene::new(OPEN, control_point_count).announcing(&COMMANDS)),
+        Box::new(Scene::new(COMMANDED, commanded_count).announcing(&COMMANDS)),
         Box::new(Scene::new(BASES, draw_bases).announcing(&TESSELLATED)),
         Box::new(Scene::new(LITERAL, sixteen_control_points).announcing(&TESSELLATED)),
         Box::new(Scene::new(INDEXED, indexed).announcing(&TESSELLATED)),
@@ -111,10 +117,13 @@ enum Reached {
     ForCommands,
 }
 
-/// `[[patch(quad)]]`, which states no count: the count is the draw's.
-fn control_point_count(b: &mut Bench<'_>) {
-    const FIXTURE: &str = "patch_control_point_open";
-    const SIZE: [u32; 2] = [16, 8];
+/// The vertex function whose patches state no count, `[[patch(quad)]]`, and its target's size.
+const COUNTLESS: &str = "patch_control_point_open";
+const COUNTLESS_SIZE: [u32; 2] = [16, 8];
+
+/// Two patches of `points` control points: the left half of the target, then the right with every
+/// color turned about.
+fn two_quads(points: usize) -> Vec<[f32; 6]> {
     /// The corners of a unit square, in the order the function reads them, and a fifth point no
     /// position reads.
     const CORNERS: [[f32; 2]; 5] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.5, 0.5]];
@@ -126,12 +135,138 @@ fn control_point_count(b: &mut Bench<'_>) {
         [0.0, 1.0, 0.0, 0.0],
         [1.0, 0.0, 1.0, 1.0],
     ];
-    use TessellationControlPointIndexType::{None as InOrder, UInt16, UInt32};
+    let point = |at: usize| {
+        let (patch, at) = (at / points, at % points);
+        let ([x, y], mut color) = (CORNERS[at], COLORS[at]);
+        if patch == 1 {
+            color.reverse();
+        }
+        let [r, g, b, a] = color;
+        [x + patch as f32 - 1.0, 2.0 * y - 1.0, r, g, b, a]
+    };
+    (0..2 * points).map(point).collect()
+}
+
+/// The state of [`COUNTLESS`], its control points in buffer 0, their indices of `index_type`, made
+/// for indirect command buffers where `commands`.
+fn countless(
+    b: &mut Bench<'_>,
+    index_type: TessellationControlPointIndexType,
+    commands: bool,
+) -> Result<Handle, Abort> {
     let attributes = [
         VertexAttribute::new(0, VertexFormat::Float2, 0, 0),
         VertexAttribute::new(1, VertexFormat::Float4, 8, 0),
     ];
     let layouts = [control_points(0, 24)];
+    let colors = [Some(ColorState::new(PixelFormat::RGBA8Unorm))];
+    let mut spec = RenderPipelineSpec::new(COUNTLESS, "patch_control_point_open_color", &colors);
+    spec.vertex_layout = Some(VertexLayout::new(&attributes, &layouts));
+    spec.tessellation = Some(TessellationState::new().indexed_by(index_type));
+    spec.support_indirect_command_buffers = commands;
+    b.pipeline(COUNTLESS, &spec)
+}
+
+/// A buffer whose commands draw patches of four control points, then of five, through one state.
+fn commanded_count(b: &mut Bench<'_>) {
+    use TessellationControlPointIndexType::{None as InOrder, UInt16};
+    for (name, index_type) in [("in-order", InOrder), ("by-16-bit-index", UInt16)] {
+        b.row(name, |b| {
+            let pipeline = countless(b, index_type, true)?;
+            let mut held = two_quads(5);
+            // The points an index buffer names lie last first.
+            let indexed = index_type == UInt16;
+            if indexed {
+                held.reverse();
+            }
+            let held = b.floats(&held.concat())?;
+            let factors = b.buffer(&[TWO.to_le_bytes(); 6].concat())?;
+            let indices: Vec<u8> = (0..10u16).rev().flat_map(u16::to_le_bytes).collect();
+            let indices = b.buffer(&indices)?;
+            let descriptor = IcbDescriptor {
+                command_types: match indexed {
+                    true => IndirectCommandType::DRAW_INDEXED_PATCHES,
+                    false => IndirectCommandType::DRAW_PATCHES,
+                },
+                inherit_pipeline_state: true,
+                inherit_buffers: true,
+                ..IcbDescriptor::new()
+            };
+            let draw = |(first, control_points): (u32, u32)| {
+                EncodedCommand::Render(vec![match indexed {
+                    true => RenderCommandStep::DrawIndexedPatches {
+                        control_points,
+                        first,
+                        count: 1,
+                        patch_indices: None,
+                        patch_index_offset: 0,
+                        control_point_indices: indices,
+                        control_point_index_offset: 0,
+                        instances: 1,
+                        base_instance: 0,
+                        factors,
+                        factor_offset: 0,
+                        factor_instance_stride: 0,
+                    },
+                    false => RenderCommandStep::DrawPatches {
+                        control_points,
+                        first,
+                        count: 1,
+                        patch_indices: None,
+                        patch_index_offset: 0,
+                        instances: 1,
+                        base_instance: 0,
+                        factors,
+                        factor_offset: 0,
+                        factor_instance_stride: 0,
+                    },
+                }])
+            };
+            let commands = b.commands(&descriptor, &[(0, 4), (1, 5)].map(draw))?;
+            let target = b.target(&TargetSpec::plain(PixelFormat::RGBA8Unorm, COUNTLESS_SIZE))?;
+            let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]);
+            let mut steps = vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::vertex_buffer(held, 0),
+            ];
+            steps.extend(
+                [held, factors, indices].map(|buffer| RenderStep::UseBuffer {
+                    buffer,
+                    write: false,
+                    stages: STAGE_VERTEX,
+                }),
+            );
+            // A draw of the encoder's own reads its vertex buffer too, else Metal's validation layer
+            // calls the binding unused. A patch of factors of 0 draws nothing.
+            steps.push(self::factors(b, 0)?);
+            steps.push(match indexed {
+                true => RenderStep::DrawIndexedPatches {
+                    control_points: 4,
+                    first: 0,
+                    count: 1,
+                    patch_indices: None,
+                    patch_index_offset: 0,
+                    control_point_indices: indices,
+                    control_point_index_offset: 0,
+                    instances: 1,
+                    base_instance: 0,
+                },
+                false => patches(4, [0, 1], None, [1, 0]),
+            });
+            steps.push(RenderStep::ExecuteCommands {
+                commands,
+                first: 0,
+                count: 2,
+            });
+            b.render(&[RenderWork::Pass(pass.drawing(steps))])?;
+            b.shows_texels("colors", target, COUNTLESS_SIZE, Element::U8, 4)
+        });
+    }
+}
+
+/// `[[patch(quad)]]`, which states no count: the count is the draw's.
+fn control_point_count(b: &mut Bench<'_>) {
+    use TessellationControlPointIndexType::{None as InOrder, UInt16, UInt32};
     for (name, points, reached) in [
         ("of-four", 4u32, Reached::InOrder),
         ("of-five", 5, Reached::InOrder),
@@ -147,28 +282,8 @@ fn control_point_count(b: &mut Bench<'_>) {
                 Reached::ByPoint(index_type) => index_type,
                 _ => InOrder,
             };
-            let colors = [Some(ColorState::new(PixelFormat::RGBA8Unorm))];
-            let color = "patch_control_point_open_color";
-            let mut spec = RenderPipelineSpec::new(FIXTURE, color, &colors);
-            spec.vertex_layout = Some(VertexLayout::new(&attributes, &layouts));
-            spec.tessellation = Some(TessellationState::new().indexed_by(index_type));
-            spec.support_indirect_command_buffers = matches!(reached, Reached::ForCommands);
-            let pipeline = b.pipeline(FIXTURE, &spec)?;
-            // The left half of the target, then the right with every color turned about, `points`
-            // held for each patch.
-            let mut held = Vec::new();
-            for patch in 0..2 {
-                for at in 0..points as usize {
-                    let [x, y] = CORNERS[at];
-                    held.push([0.0; 6]);
-                    let point = held.last_mut().expect("a point");
-                    [point[0], point[1]] = [x + patch as f32 - 1.0, 2.0 * y - 1.0];
-                    point[2..].copy_from_slice(&COLORS[at]);
-                    if patch == 1 {
-                        point[2..].reverse();
-                    }
-                }
-            }
+            let pipeline = countless(b, index_type, matches!(reached, Reached::ForCommands))?;
+            let mut held = two_quads(points as usize);
             // The points a control-point index buffer names lie last first.
             if let Reached::ByPoint(_) = reached {
                 held.reverse();
@@ -221,7 +336,7 @@ fn control_point_count(b: &mut Bench<'_>) {
                 }
             };
             let factors = factors(b, TWO)?;
-            let target = b.target(&TargetSpec::plain(PixelFormat::RGBA8Unorm, SIZE))?;
+            let target = b.target(&TargetSpec::plain(PixelFormat::RGBA8Unorm, COUNTLESS_SIZE))?;
             let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]);
             let mut drawn = vec![
                 RenderStep::Pipeline(pipeline),
@@ -230,7 +345,7 @@ fn control_point_count(b: &mut Bench<'_>) {
             ];
             drawn.extend(steps);
             b.render(&[RenderWork::Pass(pass.drawing(drawn))])?;
-            b.shows_texels("colors", target, SIZE, Element::U8, 4)
+            b.shows_texels("colors", target, COUNTLESS_SIZE, Element::U8, 4)
         });
     }
 }

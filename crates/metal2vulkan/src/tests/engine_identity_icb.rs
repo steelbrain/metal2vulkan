@@ -680,10 +680,14 @@ fn a_kernels_command_that_names_a_nil_buffer_writes_the_nil_buffers_address() {
 
 /// A kernel's patch draw writes the factor scale its command draws with, run on the CPU
 /// interpreter: `bind::tessellation_factor_scale` of the encoding's, and one instance; under a
-/// scale that draws no patch, a scale of 1 and no instance. A constant scale of 1
-/// (`icb_merged_ipatches`) writes 1 over whatever the command held.
+/// scale that draws no patch, a scale of 1 and no instance, beside the control points of a patch
+/// (`Records::patch_word`). A constant scale of 1 (`icb_merged_ipatches`) writes 1 over whatever
+/// the command held.
 #[test]
 fn a_kernels_patch_draw_writes_its_factor_scale() {
+    /// The control points of a patch of each kernel's draw.
+    const SCALED_POINTS: u32 = 1;
+    const MERGED_POINTS: u32 = 4;
     let layout = Records::new(0, 0).expect("a layout");
     let recorded = |layout: Records| {
         let mut records = vec![0xAAu8; layout.bytes(1) as usize];
@@ -748,8 +752,8 @@ fn a_kernels_patch_draw_writes_its_factor_scale() {
                 bytes(&[scale.to_bits()]),
             ];
             let want = match crate::bind::tessellation_factor_scale(scale) {
-                Some(scale) => [1, 1, scale.to_bits()],
-                None => [1, 0, 1f32.to_bits()],
+                Some(scale) => [1, 1, Records::patch_word(scale, SCALED_POINTS)],
+                None => [1, 0, Records::patch_word(1.0, SCALED_POINTS)],
             };
             let got = written("icb_render_patch_scale", layout, &slots);
             assert_eq!(got, want, "{stem}: {scale} ({:#x})", scale.to_bits());
@@ -767,7 +771,8 @@ fn a_kernels_patch_draw_writes_its_factor_scale() {
         ];
         let layout = Records::new(3, 0).expect("a layout");
         let got = written("icb_merged_ipatches", layout, &slots);
-        assert_eq!(got, [1, 1, 1f32.to_bits()], "{stem}: a constant scale of 1");
+        let want = [1, 1, Records::patch_word(1.0, MERGED_POINTS)];
+        assert_eq!(got, want, "{stem}: a constant scale of 1");
     }
 }
 

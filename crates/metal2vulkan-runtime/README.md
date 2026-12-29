@@ -9049,10 +9049,6 @@ cache is answered compile-required on both.
   fill). Of the replay streams' contents that translate, every one
   reads only its slots' addresses, resource IDs and constexpr sampler indices. The
   `completionHandler:` forms are not built.
-- A state made for indirect command buffers whose post-tessellation vertex function states no count
-  of control points (`[[patch(quad)]]`) is refused at creation on every device, an
-  `Error::Translation` naming `Tessellation` of `UncountedPatch`: no command's record holds the
-  count of its patches. Metal draws it.
 - A post-tessellation vertex function that calls a SIMD-group or quad-group function is refused at
   creation on a device whose `subgroupSupportedStages` does not list the tessellation evaluation
   stage, as a vertex function that calls one is where it does not list the vertex stage: an
@@ -9759,7 +9755,7 @@ cache is answered compile-required on both.
   Managed one's device copy brought up to date first), and the command buffer keeps it until it
   retires. The draw's `numberOfPatchControlPoints` is each patch's count for a function that
   states none (`[[patch(quad)]]`), pushed with the addresses and taken as 1 below 1 and as 32 past
-  it; for any other it changes nothing: the function's own count is what Metal draws. A patch draw with a state that is not post-tessellation, or a draw of
+  it, and so is a command's, which its record holds; for any other it changes nothing: the function's own count is what Metal draws. A patch draw with a state that is not post-tessellation, or a draw of
   primitives with one that is, is `Refusal::PatchDraw`; a patch draw with no factor buffer
   `Refusal::NoTessellationFactorBuffer`; factors at an odd byte
   `Refusal::TessellationFactorOffset` (an offset 2 past a multiple of 4, which Metal's validation
@@ -11141,7 +11137,7 @@ of its command buffer reads: a render pass's end orders its writes before every 
   command a stride: an 8-byte word a slot, 4 bytes a vertex slot for its attribute stride in a
   buffer made with `supportDynamicAttributeStride` alone, the index buffer token's 16 bytes, 8 bytes for an
   indexed patch draw's control-point indices' address, 4 bytes for a patch draw's tessellation
-  factor scale, whose place the sequence index token names too, the indexed
+  factor scale and its count of control points (`IndirectDrawLayout::patch_word`), whose place the sequence index token names too, the indexed
   draw's 20 bytes and a plain draw's 16 (176 bytes for 7 vertex
   and 7 fragment slots, 560 at most, 688 with strides), and past the last command 8 bytes of each
   for the types of its strips. Every field an execution reads as a token lies before the
@@ -11158,7 +11154,7 @@ of its command buffer reads: a render pass's end orders its writes before every 
   start and the base instance) where an indexed draw's go, a vertex count of 0 at the plain
   draw's place, and in the index token's 16 bytes the tessellation factors' address and the
   patch indices' (0 for none); an indexed patch draw writes the control-point indices' address
-  too. Either writes the factor scale it states, rounded to `half`, or no instances under one
+  too. Either writes its count of control points and the factor scale it states, rounded to `half`, or no instances under one
   Metal draws no patch by (0, one that rounds to it, a negative one or a NaN); the CPU's
   `draw_patches` and `draw_indexed_patches`, whose Metal calls state none, write 1.
   `gpu_resource_id` is the header's
@@ -11297,8 +11293,7 @@ of its command buffer reads: a render pass's end orders its writes before every 
   every command of the buffer with: the largest length a function or the CPU gave an index, and a
   barrier where a function sets one.
   Metal has no such call. What Metal's calls take as a buffer and an offset is one address, and a
-  patch draw's control points per patch and its factors' instance stride are not read back: no
-  record holds them.
+  patch draw's factors' instance stride is not read back: no record holds it.
 - A slot no encoding bound, a nil buffer and the index token of a command that reads no index name
   the device's indirect command zeros: one Private block of 64 KiB of zeros, taken with the
   device's first indirect command buffer and kept for its life.
@@ -11418,13 +11413,13 @@ and the count kernel are the same in both forms.
   finds its command by `DrawIndex` past the part's first command and loads its own slots' addresses
   from the record, the fragment function loads its own from the command the vertex function passes
   it, and a tessellation's control stage loads the factors' and the indices' addresses and the
-  factor scale. An indexed
+  factor scale and count. An indexed
   command draws as many vertices as it has indices, with no index buffer, and the vertex function
   loads each index from the buffer the record names and adds the base vertex. Commands of indexed
   strips, whose index buffer the execution binds in either form, are `vkCmdDrawIndexedIndirect` or
   `vkCmdDrawIndexedIndirectCount` over the same arguments, as no other draw restarts.
 - A direct draw of such a state runs the same functions, over a record of zeros, or for patches one
-  the draw writes that holds its own addresses and a factor scale of 1.
+  the draw writes that holds its own addresses and count and a factor scale of 1.
 - The two forms differ in what they take. This one takes no token, so
   `maxIndirectCommandsTokenCount` refuses no execution (`Tokens`), and a command's fragment slot may
   lie in a parameter block (`DrawInput`), since its function reads the record in its place; its

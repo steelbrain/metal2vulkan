@@ -335,6 +335,7 @@ mod on_device {
         commands, descriptor, direct, drawn, each_form, encode, encode_on_cpu, first, flagged,
         generates, kernel, marks, ok, quad, want, words, Scene, N,
     };
+    use crate::tests::skips::skipped;
     use crate::{
         BlitCommandEncoder, Buffer, ColorAttachmentDescriptor, CullMode, Device, DispatchType,
         Error, Gap, IndexBuffer, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
@@ -1639,6 +1640,69 @@ mod on_device {
                 assert!(state.is(&states[i as usize % 2]), "{name}: its state {i}");
             }
             println!("{name}: commands read back hold what their encodings stated");
+        });
+    }
+
+    /// A patch draw read back states the control points of each patch the CPU's call gave, beside
+    /// its counts and addresses.
+    #[test]
+    fn every_device_reads_a_patch_draw_and_its_control_points_back() {
+        use crate::{CommandFactors, CommandPatches};
+        each_form(|name, _, device| {
+            let stages = (device.core().indirect.as_ref())
+                .is_some_and(|indirect| indirect.limits.tessellation_stages);
+            if !stages {
+                skipped(name, "no patch draws of indirect command buffers");
+                return;
+            }
+            let mut d = descriptor(1, 0);
+            d.command_types = IndirectCommandType::DRAW_PATCHES;
+            let commands = ok(name, device.new_indirect_command_buffer(&d, 2));
+            let length = commands.records_length(2);
+            let mut buffers = Buffers::sized(&device, length.max(64));
+            let factors = buffers.of(&device, &[0; 64]);
+            let into = buffers.of(&device, &vec![0; length as usize]);
+            let patches = |at: u32| CommandPatches {
+                number_of_patch_control_points: [4, 32][at as usize],
+                patch_start: at,
+                patch_count: 1,
+                instance_count: 2,
+                base_instance: 3,
+            };
+            for at in 0..2 {
+                let command = ok(name, commands.indirect_render_command(at));
+                let factors = CommandFactors {
+                    buffer: &factors,
+                    offset: 4,
+                    instance_stride: 0,
+                };
+                ok(name, command.draw_patches(patches(at), None, factors));
+            }
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = ok(name, command_buffer.blit_command_encoder());
+            let records = blit.copy_indirect_commands_to_buffer(&commands, 0..2, &into, 0);
+            let records = ok(name, records);
+            blit.end_encoding();
+            ran(name, &command_buffer);
+            let contents = into.contents().expect("a Shared buffer");
+            // SAFETY: the buffer's bytes, which no GPU work uses any more.
+            let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), length as usize) };
+            let read = ok(name, records.commands(bytes));
+            for (at, command) in (0..2).zip(read) {
+                let stated = patches(at);
+                let wanted = RecordedDraw::Patches {
+                    number_of_patch_control_points: stated.number_of_patch_control_points,
+                    patch_start: at,
+                    patch_count: 1,
+                    instance_count: 2,
+                    base_instance: 3,
+                    factors: Some(factors.gpu_address() + 4),
+                    patch_indices: None,
+                    control_point_indices: None,
+                };
+                assert_eq!(command.draw, Some(wanted), "{name}: command {at}");
+            }
         });
     }
 

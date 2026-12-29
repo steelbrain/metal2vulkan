@@ -530,7 +530,8 @@ fn a_stage_that_reads_its_record_scales_by_the_records() {
         let at = layout.factors() as usize;
         record[at..at + 8].copy_from_slice(&FACTORS.to_le_bytes());
         let at = layout.factor_scale() as usize;
-        record[at..at + 4].copy_from_slice(&scale.to_le_bytes());
+        record[at..at + 4]
+            .copy_from_slice(&IndirectDrawLayout::patch_word(scale, 32).to_le_bytes());
         let held = |address, bytes| Buffer {
             slot: None,
             address: Some(address),
@@ -771,6 +772,12 @@ fn the_address_form_pushes_the_addresses_and_what_it_reads() {
     let count = (F::PatchControlPoints, 24);
     assert_eq!(c.fields(), [factors, points, patches, count]);
     assert_eq!(c.push_bytes(), (COMMAND_PUSH_BYTES, 8));
+    // A command's lies in the word of its scale.
+    let c = Control {
+        commands: true,
+        ..c
+    };
+    assert_eq!(c.fields(), [factors, points, patches, scale(24)]);
     // Beside the control points' indices the scale and the stride lie past the three addresses,
     // and that count past them.
     let stride = |at| (F::TessellationFactorInstanceStride, at);
@@ -874,19 +881,31 @@ fn the_address_form_s_patch_index_is_the_word_at_the_position() {
 /// Where the address form's control-point index buffer lies: past 2^32.
 const CONTROL_POINT_INDICES: u64 = 0x0000_0034_5670_0000;
 
+/// Whose count of control points a patch has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Count {
+    /// The function's own.
+    Stated,
+    /// The draw's, pushed.
+    Drawn,
+    /// The command's, in the word of its scale.
+    Commanded,
+}
+
 /// The elements the address form's [`elements`] computes for patch indices `0..patches` of `n`
-/// control points, the function's count or the draw's (`drawn`), under `index_type`, `indices` (bytes) at [`CONTROL_POINT_INDICES`] and that
+/// control points, whose count `count` says, under `index_type`, `indices` (bytes) at [`CONTROL_POINT_INDICES`] and that
 /// address plus `offset` pushed as the control-point indices' address: per patch, the
 /// elements the stage hands.
 fn run_addressed_elements(
     index_type: IndexType,
-    (n, drawn): (u32, bool),
+    (n, count): (u32, Count),
     indices: &[u8],
     offset: u64,
     patches: u32,
 ) -> Vec<Vec<u32>> {
     let mut c = control(PatchDomain::Triangle, Partition::Integer, 64);
-    c.control_points = if drawn { 0 } else { n };
+    c.control_points = if count == Count::Stated { n } else { 0 };
+    c.commands = count == Count::Commanded;
     c.index_type = index_type;
     let handed = handed_control_points(c.control_points);
     let m = kernel(move |mb| {
@@ -894,11 +913,11 @@ fn run_addressed_elements(
         let out = out_buffer(mb)?;
         Ok(Box::new(move |fb: &mut FunctionBuilder<'_>| {
             let patch = global_id(fb, 0)?;
-            let count = fb.u32_value(handed)?;
-            let first = fb.binary(BinOp::IMul, patch, count)?;
-            let drawn = match drawn {
-                true => Some(push_word(fb, src.push, src.members[6])?),
-                false => None,
+            let width = fb.u32_value(handed)?;
+            let first = fb.binary(BinOp::IMul, patch, width)?;
+            let drawn = match count {
+                Count::Stated => None,
+                Count::Drawn | Count::Commanded => Some(drawn_points(fb, &c, &src)?),
             };
             let base = fb.module().global_value(out)?;
             let zero = fb.u32_value(0)?;
@@ -917,7 +936,11 @@ fn run_addressed_elements(
     let mut push = vec![0u8; 8];
     push.extend((CONTROL_POINT_INDICES + offset).to_le_bytes());
     push.extend([0; 8]);
-    push.extend(n.to_le_bytes());
+    let word = match count {
+        Count::Stated | Count::Drawn => n,
+        Count::Commanded => IndirectDrawLayout::patch_word(1.0, n),
+    };
+    push.extend(word.to_le_bytes());
     let res = Resources {
         buffers: vec![
             Buffer {
@@ -952,13 +975,13 @@ fn run_addressed_elements(
 #[test]
 fn the_address_form_s_control_points_are_the_indices_at_the_address() {
     assert_eq!(
-        run_addressed_elements(IndexType::None, (3, false), &[], 0, 3),
+        run_addressed_elements(IndexType::None, (3, Count::Stated), &[], 0, 3),
         [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
     );
     let words: Vec<u32> = (0..8).rev().collect();
     let bytes = le_bytes(&words);
     assert_eq!(
-        run_addressed_elements(IndexType::UInt32, (3, false), &bytes, 4, 2),
+        run_addressed_elements(IndexType::UInt32, (3, Count::Stated), &bytes, 4, 2),
         [[6, 5, 4], [3, 2, 1]]
     );
     let halves: Vec<u8> = (0..8u16)
@@ -967,33 +990,37 @@ fn the_address_form_s_control_points_are_the_indices_at_the_address() {
         .flat_map(u16::to_le_bytes)
         .collect();
     assert_eq!(
-        run_addressed_elements(IndexType::UInt16, (3, false), &halves, 0, 2),
+        run_addressed_elements(IndexType::UInt16, (3, Count::Stated), &halves, 0, 2),
         [[0x710, 0x610, 0x510], [0x410, 0x310, 0x210]]
     );
     assert_eq!(
-        run_addressed_elements(IndexType::UInt16, (3, false), &halves, 2, 2),
+        run_addressed_elements(IndexType::UInt16, (3, Count::Stated), &halves, 2, 2),
         [[0x610, 0x510, 0x410], [0x310, 0x210, 0x110]]
     );
 }
 
 /// Of a function that states no count, the control points are those of the draw's `N`: control
 /// point `k` of patch `p` is element `p · N + k`, and the elements past the `N`th, which no patch of
-/// the draw has, are the last one's, so that no index past the patch's is read.
+/// the draw has, are the last one's, so that no index past the patch's is read. A command's `N`
+/// lies in the word of its scale.
 #[test]
 fn a_patch_without_a_count_has_the_draw_s_control_points() {
     let held = |first: u32, n: u32| -> Vec<u32> { (0..32).map(|k| first + k.min(n - 1)).collect() };
     for n in [1, 4, 5, 32] {
         assert_eq!(
-            run_addressed_elements(IndexType::None, (n, true), &[], 0, 2),
+            run_addressed_elements(IndexType::None, (n, Count::Drawn), &[], 0, 2),
             [held(0, n), held(n, n)],
             "{n}"
         );
         let words: Vec<u32> = (100..100 + 2 * n).collect();
-        assert_eq!(
-            run_addressed_elements(IndexType::UInt32, (n, true), &le_bytes(&words), 0, 2),
-            [held(100, n), held(100 + n, n)],
-            "{n} through indices"
-        );
+        for count in [Count::Drawn, Count::Commanded] {
+            let of = (n, count);
+            assert_eq!(
+                run_addressed_elements(IndexType::UInt32, of, &le_bytes(&words), 0, 2),
+                [held(100, n), held(100 + n, n)],
+                "{n} through indices"
+            );
+        }
     }
 }
 

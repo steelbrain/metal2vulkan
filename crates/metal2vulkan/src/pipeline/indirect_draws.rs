@@ -15,7 +15,8 @@
 //! (`supportDynamicAttributeStride`), the index buffer token's data
 //! (`VkBindIndexBufferIndirectCommandEXT`: the indices' address, their bytes and their
 //! `VkIndexType`), an indexed patch draw's control-point indices' address (a `u64`), a patch draw's
-//! factor scale (an `f32`), whose place the sequence index token shares, the indexed draw's `VkDrawIndexedIndirectCommand`, and
+//! factor scale and its count of control points ([`IndirectDrawLayout::patch_word`]), whose place the
+//! sequence index token shares, the indexed draw's `VkDrawIndexedIndirectCommand`, and
 //! a plain draw's `VkDrawIndirectCommand` past it, at a place of its own, so that a buffer of plain
 //! and indexed draws executes each kind through a layout of its own over the same commands: each
 //! draw's encoding writes its own arguments and a count of 0 at the other kind's place, which that
@@ -29,7 +30,9 @@
 //! buffer of indexed patch draws holds the same and its control-point indices' address too, which
 //! an execution pushes as well. A patch draw's factor scale is the value the control stage
 //! multiplies its factors by (`bind::tessellation_factor_scale` of the encoding's, 1 where it states
-//! none); an encoding whose scale draws no patch writes 1 and no instances. A plain and
+//! none); an encoding whose scale draws no patch writes 1 and no instances. The control points of
+//! each patch, the call's own, lie in the same word, and a function that states no count of them
+//! reads it there. A plain and
 //! an indexed draw's encoding write a word (a `u32`) for each primitive type, 1 for the one the
 //! draw names ([`IndirectDrawLayout::draws`]): the lists' in the places of the control-point
 //! indices and of the factor scale, and the strips' past the last command, where the
@@ -126,6 +129,8 @@ impl IndirectDrawLayout {
     pub(crate) const FACTOR_SCALE_PAST_SLOTS: u32 = 24;
     /// The offset past a command's slot words of its indexed draw's first instance.
     pub(crate) const FIRST_INSTANCE_PAST_SLOTS: u32 = 28 + 16;
+    /// The bits of [`Self::patch_word`] that hold the control points.
+    pub(crate) const PATCH_POINTS: u32 = 0x3f;
     /// The bits of each count of [`Self::push_word`].
     pub(crate) const PUSHED_BITS: u32 = 8;
     /// The bit of [`Self::push_word`] set for indexed draws.
@@ -224,10 +229,23 @@ impl IndirectDrawLayout {
         self.index() + 16
     }
 
-    /// The offset in a command of a patch or indexed patch draw's tessellation factor scale (an
-    /// `f32`, `bind::tessellation_factor_scale`'s value), past the control-point indices' place.
+    /// The offset in a command of a patch or indexed patch draw's [`patch_word`](Self::patch_word),
+    /// past the control-point indices' place.
     pub fn factor_scale(self) -> u32 {
         self.index() + Self::FACTOR_SCALE_PAST_SLOTS
+    }
+
+    /// The word (a `u32`) of a patch draw of factor scale `scale`, a value of
+    /// `bind::tessellation_factor_scale`, and of patches of `control_points`
+    /// (`numberOfPatchControlPoints`), from 1 to 32: the bits of `scale`, whose low 13 are 0, as a
+    /// `half`'s and 2^32's are, and the count in the low 6.
+    pub fn patch_word(scale: f32, control_points: u32) -> u32 {
+        scale.to_bits() & !Self::PATCH_POINTS | control_points & Self::PATCH_POINTS
+    }
+
+    /// The control points of each patch that `word`, a [`patch_word`](Self::patch_word), holds.
+    pub fn patch_points(word: u32) -> u32 {
+        word & Self::PATCH_POINTS
     }
 
     /// The offset in a command of the sequence index token's place, which an execution does not
@@ -410,6 +428,29 @@ mod tests {
             (none.stride(), none.index(), none.draw(), none.plain_draw()),
             (64, 0, 28, 48)
         );
+    }
+
+    /// A patch draw's word holds its scale and its count apart: of the least and the most of each
+    /// that a draw may state.
+    #[test]
+    fn a_patch_word_holds_a_scale_and_a_count() {
+        for scale in [
+            1.0 / 16_777_216.0,
+            1.0,
+            1.0 + 1.0 / 1024.0,
+            65_504.0,
+            4_294_967_296.0,
+        ] {
+            assert_eq!(crate::bind::tessellation_factor_scale(scale), Some(scale));
+            for points in [1, 4, 32] {
+                let word = IndirectDrawLayout::patch_word(scale, points);
+                assert_eq!(IndirectDrawLayout::patch_points(word), points);
+                assert_eq!(
+                    f32::from_bits(word & !IndirectDrawLayout::PATCH_POINTS),
+                    scale
+                );
+            }
+        }
     }
 
     /// The lists' words lie in a command where a plain and an indexed draw write nothing an

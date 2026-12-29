@@ -156,16 +156,16 @@ fn an_access_refusal_names_its_cause() {
 /// cause when it becomes the translator's; the front end's other refusals name none.
 #[test]
 fn a_tessellation_refusal_names_its_cause() {
-    let u = Unsupported::tessellation(TessellationCause::UncountedPatch);
+    let u = Unsupported::tessellation(TessellationCause::VertexInput);
     assert_eq!(u.feature, Feature::Tessellation);
     assert_eq!(u.needs, Needs::NotImplemented);
     assert_eq!(
         u.cause,
-        Some(Cause::Tessellation(TessellationCause::UncountedPatch))
+        Some(Cause::Tessellation(TessellationCause::VertexInput))
     );
     assert_eq!(
         u.to_string(),
-        "Tessellation: UncountedPatch; needs NotImplemented"
+        "Tessellation: VertexInput; needs NotImplemented"
     );
     use crate::air::error::Unsupported as AirUnsupported;
     let at = Location::metadata(Some(DiagName::new("k")), Some(0), None);

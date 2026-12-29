@@ -70,8 +70,7 @@
 //! (`NeedsInput(VertexDescriptor)`), since an evaluation shader has no fixed-function input.
 //!
 //! Refused, `NotImplemented(Tessellation)`: other builtins, an attribute outside the patch input,
-//! a function that does not state its control-point count made for indirect command buffers, whose
-//! commands' records hold no count, and a step function the attribute's kind does not name.
+//! and a step function the attribute's kind does not name.
 //!
 //! A SIMD-group or quad-group operation runs as a vertex function's does, over the vertices the
 //! device packs into a subgroup of the evaluation stage (`PrecisionNote::VertexSimdgroupGrouping`),
@@ -455,16 +454,11 @@ pub fn attributes_read(e: &Entry) -> BTreeMap<u32, IoNumeric> {
 }
 
 /// Plan a post-tessellation vertex function: check the profile and record, for each control-point
-/// call, the members of its result the body reads. A patch that states no count (`[[patch(kind)]]`)
-/// is one of the draw's (`PushField::PatchControlPoints`), which no command's record holds: a
-/// function of one is not implemented for indirect command buffers.
+/// call, the members of its result the body reads.
 pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let Some((domain, control_points)) = patch_of(cx.entry) else {
         return Ok(());
     };
-    if control_points.is_none() && cx.inputs.indirect_range {
-        return Err(not_implemented(TessellationCause::UncountedPatch));
-    }
     // Without `tessellationShader` the device has no stage to run the function in.
     if !cx.profile.fields().fragment.tessellation_shader {
         return Err(Unsupported::needs(

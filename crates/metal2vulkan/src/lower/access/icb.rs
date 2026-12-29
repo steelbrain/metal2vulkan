@@ -52,11 +52,11 @@
 //!   draw's, and, in the index token's place, the
 //!   tessellation factors' Metal address and the patch indices' (0 for the null pointer), which an
 //!   execution pushes where the pipeline's control stage reads them, each patch one control point
-//!   of a patch list as a direct patch draw's. The control-point count is not read: the function's
-//!   own `[[patch(_, N)]]` count is what Metal draws, and a function that states none is made for no
-//!   indirect command buffer (`TessellationCause::UncountedPatch`). Neither is the factors' instance stride, read
-//!   only under a per-instance factor step function, which the runtime refuses at the pipeline
-//!   state. The factor scale, which Metal multiplies the factors by whatever the pipeline state's
+//!   of a patch list as a direct patch draw's. The control-point count lies in the word of the factor
+//!   scale (`Records::patch_word`), where the control stage of a function that states none reads it;
+//!   any other's own `[[patch(_, N)]]` count is what Metal draws. The factors' instance stride is
+//!   not read: it counts only under a per-instance factor step function, which the runtime refuses
+//!   at the pipeline state. The factor scale, which Metal multiplies the factors by whatever the pipeline state's
 //!   `tessellationFactorScaleEnabled`, is written as the control stage takes it
 //!   (`bind::tessellation_factor_scale`): folded where it is a constant, else rounded to `half` by
 //!   integer operations. Under a scale Metal draws no patch by (0, one that rounds to it, a negative
@@ -165,12 +165,13 @@ pub enum Write {
         instances: ValueId,
         base_instance: ValueId,
     },
-    /// A patch draw: `count` patches from `start`, their factors at `factors`, their patch
+    /// A patch draw: `count` patches from `start` of `points` control points each, their factors at `factors`, their patch
     /// indices at `patch_indices` and, for an indexed patch draw, their control-point indices at
     /// `control_points`.
     Patches {
         start: ValueId,
         count: ValueId,
+        points: ValueId,
         patch_indices: Addr,
         control_points: Option<Addr>,
         instances: ValueId,
@@ -509,13 +510,13 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
                 base_instance: value(cx, arg(6)?)?,
             }
         }
-        // The control points (operand 2) and the factors' instance stride (9) are not read (the
-        // module's doc).
+        // The factors' instance stride (operand 9) is not read (the module's doc).
         IndirectCommand::DrawPatches { .. } => {
             needs(cx)?;
             Write::Patches {
                 start: value(cx, arg(3)?)?,
                 count: value(cx, arg(4)?)?,
+                points: value(cx, arg(2)?)?,
                 patch_indices: metal_address(cx, arg(5)?, m)?,
                 control_points: None,
                 instances: value(cx, arg(6)?)?,
@@ -530,6 +531,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             Write::Patches {
                 start: value(cx, arg(3)?)?,
                 count: value(cx, arg(4)?)?,
+                points: value(cx, arg(2)?)?,
                 patch_indices: metal_address(cx, arg(5)?, m)?,
                 control_points: Some(metal_address(cx, arg(6)?, m)?),
                 instances: value(cx, arg(7)?)?,
@@ -1187,6 +1189,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
         Write::Patches {
             start,
             count,
+            points,
             patch_indices,
             control_points,
             instances,
@@ -1214,12 +1217,12 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                     scaled_instances(fb, scale, instances)?
                 }
             };
-            put(
-                fb,
-                &mut stores,
-                Records::FACTOR_SCALE_PAST_SLOTS,
-                (scale, 4),
-            )?;
+            // `Records::patch_word`.
+            let mask = fb.u32_value(Records::PATCH_POINTS)?;
+            let points = cx.operand(fb, *points)?;
+            let points = fb.binary(BinOp::BitwiseAnd, points, mask)?;
+            let word = fb.binary(BinOp::BitwiseOr, scale, points)?;
+            put(fb, &mut stores, Records::FACTOR_SCALE_PAST_SLOTS, (word, 4))?;
             let draw = [
                 cx.operand(fb, *count)?,
                 instances,

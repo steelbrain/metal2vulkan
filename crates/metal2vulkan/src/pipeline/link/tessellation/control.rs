@@ -52,7 +52,8 @@
 //! The control stage hands each element to the evaluation stage, which fetches the control point's
 //! attributes there (`lower::tessellation`). Of a function that states no count, `N` is the draw's
 //! `numberOfPatchControlPoints` (an Apple M3 Max draws patches of 4 and of 5 through one state), at
-//! the pushed `PatchControlPoints`: the stage hands the elements of the most control points a patch
+//! the pushed `PatchControlPoints`, or, in a state made for indirect command buffers, the
+//! command's, in the word of its scale (`IndirectDrawLayout::patch_word`): the stage hands the elements of the most control points a patch
 //! has, 32, those past `N` the last one's, so it reads no index past the patch's, and hands `N` too. Metal's validation stops a
 //! direct draw whose `(patchStart + patchCount) · N` indices pass the buffer; a patch index
 //! buffer's patch indices are not checked against it, and an indirect draw is not checked (probe
@@ -117,8 +118,8 @@
 //! where read, the instance stride and the scale, within [`PUSH_BYTES`]. A control-point index
 //! type's address takes the place of the last two, which then lie past the rest: a scale alone, or
 //! a stride alone, within [`COMMAND_PUSH_BYTES`]. A function that states no count of control
-//! points has the draw's pushed past all of them, and no state of it is made for indirect command
-//! buffers (`lower::tessellation::plan_entry`). A stage whose fields are too long for the bytes
+//! points has the draw's pushed past all of them, but where the state is made for indirect command
+//! buffers: the word of a command's scale holds its count. A stage whose fields are too long for the bytes
 //! ahead of its functions' window (`lower::push::base`) has its range behind the functions'
 //! ([`super::push_offset`]).
 //! The pipeline's interface places them as its vertex stage's (`PipelineInterface::push`), and the
@@ -129,10 +130,10 @@
 //! control stage `DrawIndex`, the control stage hands the command (that index past the multi-draw's
 //! first, `PushField::IndirectBase`) on at `TessellationStage::COMMAND_LOCATION`
 //! and reads the factors' and both indices' addresses from the command's record in place of its
-//! push fields, and the command's scale: it is pushed the records' address and their layout
+//! push fields, and the word of the command's scale and count: it is pushed the records' address and their layout
 //! (`PushField::IndirectRecords`, `PushField::IndirectLayout`), and the instance stride and the
-//! encoder's scale as without records. A direct draw's record holds its own addresses and a scale
-//! of 1.
+//! encoder's scale as without records. A direct draw's record holds its own addresses and count,
+//! and a scale of 1.
 //!
 //! Noted on the pipeline's evaluation stage ([`Control::notes`]): the output winding's vertex
 //! order, measured on four drivers (above) and not on the rest; and, read from Metal's
@@ -169,7 +170,7 @@ use crate::spirv::ir::{
 pub const PUSH_BYTES: u32 = 24;
 
 /// The bytes of the push range of a control stage with one word past the three addresses: the
-/// command's scale of a state made for indirect command buffers which reads no record, or the
+/// word of the command's scale and count of a state made for indirect command buffers which reads no record, or the
 /// draw's count of a function that states no count of control points.
 pub const COMMAND_PUSH_BYTES: u32 = 28;
 
@@ -274,13 +275,13 @@ impl Control {
         }
     }
 
-    /// The stage's push fields ([`address_fields`]): a command's scale among them unless the
-    /// command's record holds it, and the draw's count of control points past the rest where the
-    /// function states none.
+    /// The stage's push fields ([`address_fields`]): the word of a command's scale and count among
+    /// them unless the command's record holds it, and the draw's count of control points past the
+    /// rest where the function states none and the state is made for no command.
     pub fn fields(&self) -> Vec<(PushField, u32)> {
         let scale = self.scale_enabled || (self.commands && !self.records);
         let mut fields = address_fields(self.step, scale, self.index_type, self.records);
-        if self.control_points == 0 {
+        if self.control_points == 0 && !self.commands {
             fields.push((PushField::PatchControlPoints, end(&fields)));
         }
         fields
@@ -445,6 +446,33 @@ fn push_word(fb: &mut FunctionBuilder<'_>, push: GlobalId, member: u32) -> BResu
     let index = fb.u32_value(member)?;
     let ptr = fb.access_chain(base, &[index])?;
     fb.load(ptr, MemAccess::default())
+}
+
+/// The word of the command's factor scale and count of control points
+/// (`IndirectDrawLayout::patch_word`), a `uint`, of a state made for indirect command buffers: its
+/// record's, or the one pushed in the scale's place.
+fn patch_word(fb: &mut FunctionBuilder<'_>, src: &Sources) -> BResult<Value> {
+    let u32_ = uint(fb)?;
+    match src.record {
+        Some((record, layout)) => {
+            let at = IndirectDrawLayout::FACTOR_SCALE_PAST_SLOTS;
+            record::load_past_slots(fb, record, layout, at, u32_)
+        }
+        None => {
+            let word = push_word(fb, src.push, src.members[2])?;
+            fb.convert(ConvOp::Bitcast, word, u32_)
+        }
+    }
+}
+
+/// The draw's count of control points, which the function does not state.
+fn drawn_points(fb: &mut FunctionBuilder<'_>, c: &Control, src: &Sources) -> BResult<Value> {
+    if !c.commands {
+        return push_word(fb, src.push, src.members[6]);
+    }
+    let word = patch_word(fb, src)?;
+    let points = fb.u32_value(IndirectDrawLayout::PATCH_POINTS)?;
+    fb.binary(BinOp::BitwiseAnd, word, points)
 }
 
 /// The device address `base + size · index` (`base` a `u64`, `index` a `uint`), in `u64`.
@@ -643,14 +671,16 @@ pub fn levels(
             Some(c) => fb.binary(BinOp::LogicalOr, c, not_above)?,
         });
     }
-    let scale = match src.record {
-        Some((record, layout)) if c.commands => {
+    let scale = match (c.commands, c.scale_enabled) {
+        (true, _) => {
+            let word = patch_word(fb, src)?;
+            let bits = fb.u32_value(!IndirectDrawLayout::PATCH_POINTS)?;
+            let bits = fb.binary(BinOp::BitwiseAnd, word, bits)?;
             let ty = float(fb)?;
-            let at = IndirectDrawLayout::FACTOR_SCALE_PAST_SLOTS;
-            Some(record::load_past_slots(fb, record, layout, at, ty)?)
+            Some(fb.convert(ConvOp::Bitcast, bits, ty)?)
         }
-        _ if c.scale_enabled || c.commands => Some(push_word(fb, src.push, src.members[2])?),
-        _ => None,
+        (false, true) => Some(push_word(fb, src.push, src.members[2])?),
+        (false, false) => None,
     };
     let (lo, hi) = c.range();
     let low = fb.f32_value(c.level(lo))?;
@@ -941,7 +971,7 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
     }
     let patch = patch_index(&mut fb, &src, position)?;
     let count = match count_out {
-        Some(to) => Some((to, push_word(&mut fb, src.push, src.members[6])?)),
+        Some(to) => Some((to, drawn_points(&mut fb, c, &src)?)),
         None => None,
     };
     let carried = [
