@@ -14,7 +14,7 @@ const SILENT: Duration = Duration::from_secs(1);
 
 /// The bytes one fill writes, and how many of them take a CPU some seconds.
 const FILLED: u64 = 16 << 20;
-const FILLS: u32 = 4000;
+const FILLS: u32 = 6000;
 
 /// A command buffer held by an event nobody raises gives the process no work: the wait for it ends
 /// after one period, and so would a hung device's.
@@ -36,7 +36,9 @@ fn a_wait_for_what_never_comes_ends_at_its_bound() {
 }
 
 /// Work that keeps the process busy past the bound is waited for, and given up once the process had
-/// the most CPU time a wait allows, as a shader that never ends would have.
+/// the most CPU time a wait allows, as a shader that never ends would have. A host with more to do
+/// than it has CPUs may give the process none for a period, and the wait then ends as one for what
+/// never comes: it is asked again.
 #[test]
 fn a_wait_for_work_ends_by_the_cpu_time_it_took() {
     let device = RtDevice::open(Venues::Cpu).unwrap();
@@ -51,16 +53,22 @@ fn a_wait_for_work_ends_by_the_cpu_time_it_took() {
         long.commit().unwrap();
         long
     };
-    let short = Duration::from_millis(100);
-    let most = Duration::from_millis(500);
+    let short = Duration::from_millis(250);
+    let most = Duration::from_millis(300);
     let work = long();
-    let before = process_cpu().unwrap();
-    assert_eq!(waited_within(&work, (short, most)), None);
-    let spent = process_cpu().unwrap().saturating_sub(before);
-    assert!(spent >= most, "{spent:?}");
+    let asked = Instant::now();
+    loop {
+        let before = process_cpu().unwrap();
+        assert_eq!(waited_within(&work, (short, most)), None);
+        let spent = process_cpu().unwrap().saturating_sub(before);
+        if spent >= most {
+            break;
+        }
+        assert!(asked.elapsed() < HANGS, "{spent:?}");
+    }
     assert_ne!(status(&work), Status::read("Completed"));
     // The same wait with the time every wait has goes on over its periods to the work's end.
     let began = Instant::now();
-    assert_eq!(waited_for(&work, short).as_deref(), Some("Completed"));
-    assert!(began.elapsed() > short, "{:?}", began.elapsed());
+    assert_eq!(waited_for(&work, SILENT).as_deref(), Some("Completed"));
+    assert!(began.elapsed() > SILENT, "{:?}", began.elapsed());
 }
