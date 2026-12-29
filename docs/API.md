@@ -3419,10 +3419,11 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   under a border mode, `YCBCR8_444_2P` takes every mode, its border texel the border colour with
   alpha 1, and `YCBCR8_420_2P` and `YCBCR10_420_2P` take both border modes so and clamp to the edge under every
   other mode, both mirror modes among them; `YCBCR10_444_2P` is addressed as `YCBCR8_444_2P`, and
-  `YCBCR8_422_2P` and `YCBCR10_422_2P` as `YCBCR8_420_2P`, Metal's answer for these three not
-  recorded), and a nearest sample, a read inside the texture and a
-  pixel fetch are Metal's texel exactly and record nothing (section 10 states a read outside). The
-  bound is the largest difference from Metal's sample, recorded on an Apple M3 Max, over 12 x 6 texels of noise codes (the conformance suite's
+  `YCBCR8_422_2P` and `YCBCR10_422_2P` as `YCBCR8_420_2P`, on both axes though their chroma plane
+  halves the width alone, as our own probe found on an Apple M4 and an M3 Max), and a nearest
+  sample, a read inside the texture and a pixel fetch are Metal's texel exactly and record nothing
+  (section 10 states a read outside). The bound is the largest difference from Metal's sample,
+  recorded on an Apple M3 Max, over 12 x 6 texels of noise codes (the conformance suite's
   `ycbcr-plane-samples-*`) under edge, border and repeat addressing, on lavapipe, the RX 7900 XTX,
   RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080, and KosmicKrisp on the M3:
   `RGB8_420_2P` 0.158 on each, where the device filters the half-size chroma plane on its own grid;
