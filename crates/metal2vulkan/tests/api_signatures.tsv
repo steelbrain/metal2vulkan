@@ -10958,6 +10958,7 @@ variant	metal2vulkan::pipeline::PushField::TextureWordBase	TextureWordBase(SlotR
 variant	metal2vulkan::pipeline::PushField::VertexBufferStride	VertexBufferStride(u32)
 variant	metal2vulkan::pipeline::PushField::ViewportCount	ViewportCount
 variant	metal2vulkan::pipeline::PushField::ViewportFold	ViewportFold
+variant	metal2vulkan::pipeline::PushField::ViewportFolds	ViewportFolds
 variant	metal2vulkan::pipeline::PushField::ZeroAddress	ZeroAddress
 variant	metal2vulkan::pipeline::PushLoc::ArgumentTable	ArgumentTable { offset: u32 }
 variant	metal2vulkan::pipeline::PushLoc::Push	Push { offset: u32 }

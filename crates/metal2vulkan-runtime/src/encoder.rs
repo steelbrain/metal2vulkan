@@ -3663,6 +3663,7 @@ impl Parameters {
                 | FieldValue::ViewportCount
                 | FieldValue::DepthRangeFold
                 | FieldValue::ViewportFold
+                | FieldValue::ViewportFolds
                 | FieldValue::IndirectRange
                 | FieldValue::IndirectSequence
                 | FieldValue::IndirectBase

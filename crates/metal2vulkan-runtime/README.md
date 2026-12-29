@@ -9835,7 +9835,9 @@ cache is answered compile-required on both.
   its part over the render area and as far around it as those bounds hold. So a draw covers,
   reads as its `[[position]]` and winds as Metal's does (the conformance suite's
   `mirrored-viewports` and `viewports-past-the-largest-target`), through the device's arithmetic
-  (`RenderCommandEncoder::VIEWPORT_NOTE`). The twin folds the first viewport's map, is made and
+  (`RenderCommandEncoder::VIEWPORT_NOTE`). The twin folds the first viewport's map, or, for a
+  function that writes `[[viewport_array_index]]`, that of the viewport each vertex selects, from
+  the maps of every viewport set, which the draw's parameter block holds; it is made and
   held as the depth range twin below (`Metrics::viewport_twins`), and folds that range too where
   the draw needs both. Such a viewport that covers no pixel of Metal's render area, such as one
   whose origin lies far past it, draws nothing, as Metal's, and needs no twin: the draw records a
@@ -9875,9 +9877,9 @@ cache is answered compile-required on both.
   `Clamp` depth clip mode the two distances clip nothing, by a word the draw pushes, and the
   viewport takes the range's part in `[0, 1]`, to which Metal clamps the depth there. So it clips,
   reads, stores and tests what Metal does, through the device's arithmetic
-  (`RenderCommandEncoder::DEPTH_RANGE_NOTE`). The twin folds the first viewport's range: a vertex
-  function that writes `[[viewport_array_index]]` draws through it where every viewport set has
-  that range. A twin is made by the first draw of its content that needs it, on the encoding
+  (`RenderCommandEncoder::DEPTH_RANGE_NOTE`). The twin folds the first viewport's range, or,
+  for a vertex function that writes `[[viewport_array_index]]`, that of the viewport each vertex
+  selects (the conformance suite's `unlike-viewports-by-index`). A twin is made by the first draw of its content that needs it, on the encoding
   thread (`Metrics::depth_range_twins`, timed as a make at encode), and is kept in the device's
   map of contents, as any content, and by each state that drew through it. Whether a range is past `[0, 1]`
   is found when the viewports are set, and whether a draw is refused or goes through the twin
@@ -10434,10 +10436,7 @@ cache is answered compile-required on both.
   mode a draw through a range all of which lies past `[0, 1]`, whose fragment function may read
   `[[position]]`'s z or w, is refused
   (`DrawKind::Viewport`): the viewport it takes maps every depth to one end. So is a draw of a
-  vertex function that writes `[[viewport_array_index]]`
-  while the viewports set have different ranges, one of them past `[0, 1]` (the twin folds one
-  range, as a viewport twin folds one map), a draw of a vertex function the consumer compiled,
-  which has no AIR to fold, and a mesh draw, which has no vertex function: the fold in a mesh
+  vertex function the consumer compiled, which has no AIR to fold, and a mesh draw, which has no vertex function: the fold in a mesh
   function that writes no per-primitive viewport index is not built. A mesh state lowers none of
   its functions apart from its compile, so its fragment function, from its AIR, is taken to read
   `[[position]]`'s z or w, and its draws under such a range are refused with or without a depth
@@ -10562,11 +10561,7 @@ cache is answered compile-required on both.
   encoder's restart unchanged; a draw through
   a viewport of a negative width or past the bounds of 16384 a side, or of a depth range past `[0,
   1]` where the draw's pass has a depth attachment or its fragment function may read
-  `[[position]]`'s z or w, that no twin draws (for a vertex function that picks its viewport
-  itself, by `[[viewport_array_index]]`, where one of the viewports set has a depth range past
-  `[0, 1]` and another a different range, or where they differ in direction, as one mirrored beside
-  one that is not, or one of them lies past the bounds: ranges within `[0, 1]` draw however they
-  differ, and a report that names a program that draws so opens the rest; for a vertex function the
+  `[[position]]`'s z or w, that no twin draws (for a vertex function the
   consumer compiled, for a mesh draw, or, under the `Clamp` mode, for a depth range all past
   `[0, 1]` whose `[[position]]`'s z or w is read: above, and the depth range twin's known gap)
   (`Viewport`); a pipeline state whose formats are not the pass's

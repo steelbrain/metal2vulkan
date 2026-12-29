@@ -780,6 +780,13 @@ pub(crate) struct Draws {
 }
 
 impl Draws {
+    /// Whether the vertex function reads a fold of its position that `pushed` names, or every
+    /// viewport's of each fold it was lowered for ([`FieldValue::ViewportFolds`]).
+    fn folds(&self, pushed: impl Fn(FieldValue) -> bool) -> bool {
+        (self.fields.iter())
+            .any(|&(_, _, value)| pushed(value) || matches!(value, FieldValue::ViewportFolds))
+    }
+
     /// Whether every image its functions may read or write, but the pass's own attachments, is at a
     /// slot of [`textures`](Self::textures), which they read alone, and no function writes memory:
     /// what a draw touches is then what its slots hold ([`slots_alone`](Self::slots_alone)).
@@ -1901,7 +1908,8 @@ struct Fixed {
     depth: vk::Format,
     stencil: vk::Format,
     /// Whether the vertex function folds the viewport's depth range into its position
-    /// (`PushField::DepthRangeFold`): its clip distances clip what Metal's clip volume clips,
+    /// (`PushField::DepthRangeFold`, or its viewport's of `PushField::ViewportFolds`): its clip
+    /// distances clip what Metal's clip volume clips,
     /// and every `VkPipeline` of the content takes `depthClampEnable`, which clamps the depth to
     /// the viewport's `[0, 1]` as Metal stores it, in place of the depth clip.
     fold: bool,
@@ -2632,6 +2640,8 @@ fn draws(
                 PushField::DepthRangeFold if at == VERTEX => FieldValue::DepthRangeFold,
                 // The map of a viewport Vulkan takes no form of, which a viewport twin's folds.
                 PushField::ViewportFold if at == VERTEX => FieldValue::ViewportFold,
+                // Both of each viewport, for one that selects its viewport.
+                PushField::ViewportFolds if at == VERTEX => FieldValue::ViewportFolds,
                 // An object or mesh function's region: its draw's threadgroup size, and the object
                 // function's threads per grid and partial flag where its draw states them.
                 PushField::DispatchRegion if at == OBJECT || at == MESH => {
@@ -3037,8 +3047,9 @@ impl Fixed {
         }
     }
 
-    /// The fixed-function state the translator states for `pipeline`.
-    fn of(pipeline: &RenderPipeline) -> Fixed {
+    /// The fixed-function state the translator states for `pipeline`, whose vertex function folds
+    /// the depth range where `fold`.
+    fn of(pipeline: &RenderPipeline, fold: bool) -> Fixed {
         let g = &pipeline.graphics;
         let bindings = (pipeline.vertex_input.bindings.iter())
             .map(|binding| vk::VertexInputBindingDescription {
@@ -3131,9 +3142,7 @@ impl Fixed {
             written: 0,
             depth: format(g.depth_format),
             stencil: format(g.stencil_format),
-            fold: (pipeline.interface.push.iter())
-                .flat_map(|stage| &stage.fields)
-                .any(|field| field.field == PushField::DepthRangeFold),
+            fold,
         }
     }
 }
@@ -3624,11 +3633,13 @@ impl RenderCompiled {
             _ => None,
         };
         let planes = metal2vulkan::metal::format::second_plane_attachments(&content.colors);
+        let folds = content.made_for.fold.depth()
+            && draws.folds(|value| matches!(value, FieldValue::DepthRangeFold));
         let fixed = Fixed {
             planes: planes.len(),
             imageless: imageless_colors(&content.colors),
             written: written_colors(pipeline, &planes),
-            ..Fixed::of(pipeline)
+            ..Fixed::of(pipeline, folds)
         };
         let mut own = FormSets {
             pass: None,
@@ -5050,8 +5061,8 @@ impl RenderPipelineState {
                 Err(error) => return Err(error),
             };
             let twin = &state.inner.compiled;
-            let mapped = (twin.draws.fields.iter())
-                .any(|(_, _, value)| matches!(value, FieldValue::ViewportFold));
+            let mapped = fold.viewport()
+                && (twin.draws).folds(|value| matches!(value, FieldValue::ViewportFold));
             // A function that stores no position rasterizes nothing: it has nothing to fold.
             if (twin.fixed.fold, mapped) != (fold.depth(), fold.viewport()) && !twin.fixed.discard {
                 return Err(refused());

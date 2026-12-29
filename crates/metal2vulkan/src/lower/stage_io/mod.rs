@@ -150,6 +150,7 @@ use crate::error::{Error, StageIoCause, Unsupported};
 use crate::lower::arith::{narrow, ops, FloatFmt, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
+use crate::pipeline::interface::PushLoc;
 use crate::pipeline::stage_io::{IoNumeric, StageIo};
 use crate::pipeline::sym::{PushField, SpecKey, Stage, VaryingKey};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, KillForm};
@@ -1983,6 +1984,8 @@ pub fn emit_return(
     let depth = plan.depth;
     let depth_fold = plan.depth_fold;
     let viewport_fold = plan.viewport_fold;
+    let selects =
+        selects_viewport(plan).filter(|_| depth_fold.is_some() || viewport_fold.is_some());
     let stencil_bits = plan.stencil_bits;
     let primitive_id = plan.primitive_id;
     // The private masks: the pixel's ANDed into the function's own `[[sample_mask]]` output
@@ -2018,6 +2021,14 @@ pub fn emit_return(
                 Some(o) => Some(output_part(cx, fb, x, returned, o)?),
                 None => None,
             };
+            // The viewport the vertex selects, whose folds its position takes.
+            let folds = match &selects {
+                Some(o) => {
+                    let index = output_part(cx, fb, x, returned, o)?;
+                    Some(viewport_folds(cx, fb, index)?)
+                }
+                None => None,
+            };
             for o in &outputs {
                 let part = output_part(cx, fb, x, returned, o)?;
                 let part =
@@ -2031,11 +2042,11 @@ pub fn emit_return(
                     }
                 }
                 let part = match depth_fold.filter(|f| f.position == o.link.object) {
-                    Some(f) => fold_depth_range(cx, fb, part, f)?,
+                    Some(f) => fold_depth_range(cx, fb, part, f, folds)?,
                     None => part,
                 };
                 let part = match viewport_fold == Some(o.link.object) {
-                    true => fold_viewport(cx, fb, part)?,
+                    true => fold_viewport(cx, fb, part, folds)?,
                     false => part,
                 };
                 let object = cx.plan.families.stage_io.objects.get(o.link.object);
@@ -2499,6 +2510,66 @@ fn drop_nan_depth(fb: &mut FunctionBuilder<'_>, depth: SValue, drop: NanDrop) ->
     }
 }
 
+/// The output of a vertex function's plan that selects its viewport: its `ViewportIndex`, 0 at or
+/// past the draw's count.
+fn selects_viewport(plan: &StageIoPlan) -> Option<PlannedOutput> {
+    let selects = |o: &&PlannedOutput| o.below == Some(PushField::ViewportCount);
+    plan.outputs.iter().find(selects).copied()
+}
+
+/// The device address (a `u64`, a multiple of 32) of the folds of viewport `index` in
+/// `PushField::ViewportFolds`, which lies in the stage's parameter block: its depth range's `uvec4`
+/// and, 16 bytes past it, its map's. `index` is below the draw's viewport count, or 0.
+fn viewport_folds(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    index: SValue,
+) -> BResult<SValue> {
+    let placed = cx.plan.push.fields.iter().find_map(|f| match f.loc {
+        PushLoc::ArgumentTable { offset } if f.field == PushField::ViewportFolds => Some(offset),
+        _ => None,
+    });
+    let Some(offset) = placed else {
+        return Err(cx.fail("the viewports' folds outside the parameter block"));
+    };
+    let block = cx.push_field(fb, PushField::ArgumentTableAddress)?;
+    let u64_ = fb.uint_ty(64)?;
+    let index = fb.convert(ConvOp::UConvert, index, u64_)?;
+    let size = fb.u64_value(32)?;
+    let past = fb.binary(BinOp::IMul, index, size)?;
+    let first = fb.u64_value(u64::from(offset))?;
+    let first = fb.binary(BinOp::IAdd, block, first)?;
+    fb.binary(BinOp::IAdd, first, past)
+}
+
+/// The four words of a fold of the vertex's position: `pushed`'s, or, at `folds`, the address of
+/// the folds of the viewport the vertex selects ([`viewport_folds`]), the `uvec4` `at` bytes past
+/// it.
+fn fold_words(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    pushed: PushField,
+    folds: Option<(SValue, u32)>,
+) -> BResult<[SValue; 4]> {
+    let (words, path): (SValue, &[u32]) = match folds {
+        Some((folds, at)) => {
+            let u32_ = fb.uint_ty(32)?;
+            let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
+            let at = fb.u64_value(u64::from(at))?;
+            let at = fb.binary(BinOp::IAdd, folds, at)?;
+            let place = fb.device_place_read_only(at, uvec4)?;
+            let aligned = MemAccess {
+                aligned: Some(16),
+                ..MemAccess::default()
+            };
+            (fb.load(place, aligned)?, &[])
+        }
+        None => (cx.push_field(fb, pushed)?, &[0]),
+    };
+    let mut word = |i: u32| fb.composite_extract(words, &[path, &[i]].concat());
+    Ok([word(0)?, word(1)?, word(2)?, word(3)?])
+}
+
 /// The position `position` (a `float4`) of a vertex function compiled under
 /// `LoweringInputs::depth_range_fold`, its z folded through the draw's viewport depth range
 /// (`DepthFold`): `znear * w + (zfar - znear) * z`, `[znear, zfar - znear]` the bits of
@@ -2506,21 +2577,21 @@ fn drop_nan_depth(fb: &mut FunctionBuilder<'_>, depth: SValue, drop: NanDrop) ->
 /// `znear + z / w * (zfar - znear)`. It stores `z` and `w - z`, of the z the function returned,
 /// to the fold's two clip distances, which clip the draw to Metal's `0 <= z <= w` where the
 /// consumer's depth clamping leaves z unclipped, and 0 to both, which clip nothing, where the
-/// field's third word is 0. The arithmetic is the device's
+/// field's third word is 0. A function that selects its viewport reads the field's words for that
+/// one at `folds` ([`viewport_folds`]). The arithmetic is the device's
 /// (`PrecisionNote::DeviceArithmetic`).
 fn fold_depth_range(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     position: SValue,
     fold: DepthFold,
+    folds: Option<SValue>,
 ) -> BResult<SValue> {
     let f32_ = fb.f32_ty()?;
-    let range = cx.push_field(fb, PushField::DepthRangeFold)?;
-    let word = |fb: &mut FunctionBuilder<'_>, i: u32| -> BResult<SValue> {
-        let bits = fb.composite_extract(range, &[0, i])?;
-        fb.convert(ConvOp::Bitcast, bits, f32_)
-    };
-    let (near, span) = (word(fb, 0)?, word(fb, 1)?);
+    let folds = folds.map(|folds| (folds, 0));
+    let [near, span, clips, _] = fold_words(cx, fb, PushField::DepthRangeFold, folds)?;
+    let near = fb.convert(ConvOp::Bitcast, near, f32_)?;
+    let span = fb.convert(ConvOp::Bitcast, span, f32_)?;
     let z = fb.composite_extract(position, &[2])?;
     let w = fb.composite_extract(position, &[3])?;
     let at_near = fb.binary(BinOp::FMul, near, w)?;
@@ -2529,7 +2600,6 @@ fn fold_depth_range(
     let g = global(cx, fold.clip)?;
     let base = fb.module().global_value(g)?;
     let below_w = fb.binary(BinOp::FSub, w, z)?;
-    let clips = fb.composite_extract(range, &[0, 2])?;
     let none = fb.u32_value(0)?;
     let clipped = fb.binary(BinOp::INotEqual, clips, none)?;
     let kept = fb.f32_value(0.0)?;
@@ -2545,22 +2615,23 @@ fn fold_depth_range(
 /// The position `position` (a `float4`) of a vertex function compiled under
 /// `LoweringInputs::viewport_fold`, its x and y through the map of the draw's viewport:
 /// `sx * x + tx * w` and `sy * y + ty * w`, `[sx, tx, sy, ty]` the bits of
-/// `PushField::ViewportFold`. The arithmetic is the device's (`PrecisionNote::DeviceArithmetic`).
+/// `PushField::ViewportFold`, or of the viewport it selects at `folds` ([`viewport_folds`]). The
+/// arithmetic is the device's (`PrecisionNote::DeviceArithmetic`).
 fn fold_viewport(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     position: SValue,
+    folds: Option<SValue>,
 ) -> BResult<SValue> {
     let f32_ = fb.f32_ty()?;
-    let map = cx.push_field(fb, PushField::ViewportFold)?;
+    let folds = folds.map(|folds| (folds, 16));
+    let map = fold_words(cx, fb, PushField::ViewportFold, folds)?;
     let w = fb.composite_extract(position, &[3])?;
     let mut folded = position;
-    for axis in 0..2 {
-        let mut word = |i: u32| -> BResult<SValue> {
-            let bits = fb.composite_extract(map, &[0, i])?;
-            fb.convert(ConvOp::Bitcast, bits, f32_)
-        };
-        let (scale, offset) = (word(2 * axis)?, word(2 * axis + 1)?);
+    let [sx, tx, sy, ty] = map;
+    for (axis, [scale, offset]) in (0..).zip([[sx, tx], [sy, ty]]) {
+        let scale = fb.convert(ConvOp::Bitcast, scale, f32_)?;
+        let offset = fb.convert(ConvOp::Bitcast, offset, f32_)?;
         let at = fb.composite_extract(position, &[axis])?;
         let scaled = fb.binary(BinOp::FMul, scale, at)?;
         let moved = fb.binary(BinOp::FMul, offset, w)?;

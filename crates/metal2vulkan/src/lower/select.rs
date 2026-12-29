@@ -1736,7 +1736,8 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// `ViewportIndex` 0 (`PushField::ViewportCount`); the draw's viewport depth range, which a
 /// vertex function under the depth range fold folds into its position
 /// (`PushField::DepthRangeFold`), and the map of its viewport, which one under the viewport fold
-/// does (`PushField::ViewportFold`); and a vertex function's indirect command buffer
+/// does (`PushField::ViewportFold`), or both of each viewport for one that selects its viewport
+/// (`PushField::ViewportFolds`); and a vertex function's indirect command buffer
 /// execution range and command (`PushField::IndirectRange`, `PushField::IndirectSequence`,
 /// `PushField::IndirectBase`), or its commands' records and their layout
 /// (`PushField::IndirectRecords`, `PushField::IndirectLayout`), which a fragment function reads
@@ -1816,6 +1817,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::ViewportCount
         | PushField::DepthRangeFold
         | PushField::ViewportFold
+        | PushField::ViewportFolds
         | PushField::IndirectRange
         | PushField::IndirectSequence
         | PushField::IndirectBase

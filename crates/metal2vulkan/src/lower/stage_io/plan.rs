@@ -131,8 +131,9 @@ fn clip_distances_fit(cx: &SelectCx<'_>, declared: u32, fold: bool) -> Result<()
 
 /// The depth range fold of a vertex function compiled under `LoweringInputs::depth_range_fold`
 /// that stores its position (`DepthFold`): its two clip distances follow its own, or are the
-/// whole of a `ClipDistance` it declares for them, and it reads `PushField::DepthRangeFold`. A
-/// function that stores no position has nothing to fold.
+/// whole of a `ClipDistance` it declares for them, and it reads `PushField::DepthRangeFold`, or
+/// its own viewport's of `PushField::ViewportFolds` ([`fold_field`]). A function that stores no
+/// position has nothing to fold.
 fn depth_range_fold(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let Some(position) = cx.families.stage_io.invariant else {
         return Ok(());
@@ -154,7 +155,8 @@ fn depth_range_fold(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             (object, 0)
         }
     };
-    cx.push.insert(PushField::DepthRangeFold);
+    let field = fold_field(cx, PushField::DepthRangeFold);
+    cx.push.insert(field);
     // The fold's z is the device's arithmetic, not Metal's viewport transform's rounding: on
     // every function compiled under it, whatever the range.
     cx.precision.insert(PrecisionNote::DeviceArithmetic);
@@ -166,14 +168,26 @@ fn depth_range_fold(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
+/// The push field a vertex function reads a fold of its position from: `pushed`, the draw's, or, for
+/// a function that stores a `ViewportIndex`, those of every viewport of the draw
+/// (`PushField::ViewportFolds`), of which it reads its own viewport's.
+fn fold_field(cx: &SelectCx<'_>, pushed: PushField) -> PushField {
+    match super::selects_viewport(&cx.families.stage_io) {
+        Some(_) => PushField::ViewportFolds,
+        None => pushed,
+    }
+}
+
 /// The viewport fold of a vertex function compiled under `LoweringInputs::viewport_fold` that
-/// stores its position, whose x and y each return maps by `PushField::ViewportFold`. A function
-/// that stores no position has nothing to fold.
+/// stores its position, whose x and y each return maps by `PushField::ViewportFold`, or its own
+/// viewport's of `PushField::ViewportFolds` ([`fold_field`]). A function that stores no position
+/// has nothing to fold.
 fn viewport_fold(cx: &mut SelectCx<'_>) {
     let Some(position) = cx.families.stage_io.invariant else {
         return;
     };
-    cx.push.insert(PushField::ViewportFold);
+    let field = fold_field(cx, PushField::ViewportFold);
+    cx.push.insert(field);
     // The device's arithmetic, not the rounding of Metal's viewport transform, on every function
     // compiled under it, whatever the map.
     cx.precision.insert(PrecisionNote::DeviceArithmetic);

@@ -185,6 +185,9 @@ impl FieldShape {
     }
 }
 
+/// The most viewports a render encoder sets (Metal's `setViewports:count:`).
+pub const MAX_VIEWPORTS: u32 = 16;
+
 /// The shape of field `f`.
 pub const fn shape(f: PushField) -> FieldShape {
     match f {
@@ -210,6 +213,8 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::ViewportFold => FieldShape::UVec4Array(1),
         // A texture buffer's memory, its address and its width.
         PushField::TexelBufferMemory(_) => FieldShape::UVec4Array(1),
+        // Both of each viewport of a draw.
+        PushField::ViewportFolds => FieldShape::UVec4Array(2 * MAX_VIEWPORTS),
         // The alpha test reference's code.
         PushField::AlphaTestReference => FieldShape::U32,
         // Eight samples' positions, two bytes each.

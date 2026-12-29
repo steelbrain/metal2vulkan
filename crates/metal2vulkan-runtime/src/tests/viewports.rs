@@ -108,15 +108,14 @@ mod on_device {
         });
     }
 
-    /// The same draw into a depth attachment, its viewports' depth ranges past `[0, 1]`: where
-    /// they differ, the second `[-1, 1]` and the first `[0, 1]`, the draw is refused
-    /// (`DrawKind::Viewport`), as the depth range twin folds one range for every viewport; where
-    /// both are `[-1, 1]`, it draws through the twin, made once
-    /// (`Metrics::depth_range_twins`), each instance where its viewport puts it. A draw whose make
+    /// The same draw into a depth attachment, a viewport's depth range past `[0, 1]`: the second
+    /// `[-1, 1]` beside a first of `[0, 1]`, then both `[-1, 1]`. Each draws through the depth range
+    /// twin, made once (`Metrics::depth_range_twins`), which folds the range of the viewport each
+    /// vertex selects, each instance where its viewport puts it. A draw whose make
     /// of the twin passes the translator's deadline answers that error, and the next draw makes the
     /// twin: an error of the host's state is not the content's for its life.
     #[test]
-    fn every_device_draws_a_function_that_selects_its_viewport_through_one_depth_range_alone() {
+    fn every_device_draws_a_function_that_selects_its_viewport_through_that_ones_depth_range() {
         let library = library(&engine_dir().join("rt6_viewports.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
@@ -160,20 +159,13 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&state));
             draw(encoder.set_vertex_bytes(&floats(&[0.5, 0.0]), 0));
             draw(encoder.set_viewports(&[columns(0, half), past(columns(half, half))]));
-            match encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 3, 0) {
-                Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::Viewport,
-                })) => {}
-                other => {
-                    panic!("{name}: viewports of two depth ranges, one past [0, 1]: {other:?}")
-                }
-            }
-            draw(encoder.set_viewports(&[past(columns(0, half)), past(columns(half, half))]));
             crate::pipeline::HOST.set(crate::pipeline::Host::Late(0));
             match encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 3, 0) {
                 Err(Error::Translation { error, .. }) if crate::pipeline::passes(&error) => {}
                 other => panic!("{name}: a twin made past the deadline: {other:?}"),
             }
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 3, 0));
+            draw(encoder.set_viewports(&[past(columns(0, half)), past(columns(half, half))]));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 3, 0));
             encoder.end_encoding();
             ran(name, &command_buffer);
@@ -192,8 +184,8 @@ mod on_device {
                 .collect();
             assert_eq!(read(&color, 4), want, "{name}: the texels");
             println!(
-                "{name}: viewports of two depth ranges refused, of one past [0, 1] drawn through \
-                 the twin"
+                "{name}: viewports of two depth ranges, and of one past [0, 1], drawn through one \
+                 twin"
             );
         });
     }
@@ -328,8 +320,8 @@ mod on_device {
     /// - a mirrored viewport of depth range `[-1, 1]` takes the twin of both folds, and its
     ///   fragments read the unclamped depth Metal's read.
     ///
-    /// Then `rt6_select`, which writes `[[viewport_array_index]]`, through two viewports: refused
-    /// (`DrawKind::Viewport`) where they need different maps, and drawn where both are mirrored.
+    /// Then `rt6_select`, which writes `[[viewport_array_index]]`, through two viewports that need
+    /// different maps, the second alone mirrored, and through two mirrored ones.
     #[test]
     fn every_device_draws_through_viewports_vulkan_takes_no_form_of() {
         let (maps, selects) = (
@@ -416,12 +408,7 @@ mod on_device {
             };
             let [left, right] = [columns(0, half), columns(half, half)];
             draw(encoder.set_viewports(&[left, mirror(right)]));
-            match encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 2, 0) {
-                Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::Viewport,
-                })) => {}
-                other => panic!("{name}: viewports of two maps: {other:?}"),
-            }
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 2, 0));
             draw(encoder.set_viewports(&[mirror(left), mirror(right)]));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 2, 0));
             encoder.end_encoding();

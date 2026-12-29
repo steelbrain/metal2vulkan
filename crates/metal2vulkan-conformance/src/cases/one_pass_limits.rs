@@ -12,6 +12,8 @@
 //!   device's own.
 //! - `depth-ranges-past-the-viewport`: under the clamp mode, and two ranges or two directions of
 //!   viewports that a vertex function chooses from.
+//! - `depth-range-wholly-past-one`: a viewport whose whole depth range lies past 1, under the clamp
+//!   mode, its fragments storing the position they read.
 //! - `color-fetched-from-a-level-slice-or-plane`: `[[color(0)]]` of an attachment past its
 //!   texture's first level, slice or plane.
 //! - `color-fetched-from-a-cubes-face`: the same of a cube's first and last face, and of a face of its
@@ -69,6 +71,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("depth-at-custom-positions", depth_at_positions),
         Scene::new("depth-resolved-at-custom-positions", depth_resolved),
         Scene::new("depth-ranges-past-the-viewport", ranges),
+        // Row: none, core Metal
+        Scene::new("depth-range-wholly-past-one", range_past_one),
         Scene::new("color-fetched-from-a-level-slice-or-plane", fetched)
             .announcing(&[Degradation::UnorderedFetchWithinDraw]),
         Scene::new("color-fetched-from-a-cubes-face", fetched_face)
@@ -321,6 +325,36 @@ fn ranges(b: &mut Bench<'_>) {
             b.shows_texels("depth", depth, SIZE, Element::F32, 1)
         });
     }
+}
+
+/// A box at one depth through a viewport of the range `[1.25, 1.75]`, whose depths the clamp leaves
+/// at one value; `rfb_position` stores the position each fragment reads.
+fn range_past_one(b: &mut Bench<'_>) {
+    const WIDE: PixelFormat = PixelFormat::RGBA32Float;
+    b.row("clamped", |b| {
+        let depth = b.target(&TargetSpec::read(DEPTH, SIZE))?;
+        let into = b.target(&TargetSpec::read(WIDE, SIZE))?;
+        let colors = [Some(ColorState::new(WIDE))];
+        let spec = RenderPipelineSpec::new("rfb_span", "rfb_position", &colors)
+            .depth_stencil(Some(DEPTH), None);
+        let mut viewport = ViewportRect::new([0.0; 2], SIZE.map(f64::from));
+        viewport.depth = [1.25, 1.75];
+        let steps = vec![
+            RenderStep::Pipeline(b.pipeline("rfb_viewports", &spec)?),
+            RenderStep::DepthStencilState(depth_state(b, CompareFunction::Always, true)?),
+            RenderStep::Viewport(viewport),
+            RenderStep::DepthClip(DepthClipMode::Clamp),
+            RenderStep::vertex_buffer(b.floats(&[-0.5, 0.5, 0.25, 0.25])?, 0),
+            draw(STRIP, 4),
+        ];
+        b.render(&[whole(
+            RenderPass::clearing(vec![PassColor::cleared(into, NOTHING)])
+                .with_depth(PassDepth::cleared(depth, 0.5))
+                .drawing(steps),
+        )])?;
+        b.shows_texels("position", into, SIZE, Element::F32, 4)?;
+        b.shows_texels("depth", depth, SIZE, Element::F32, 1)
+    });
 }
 
 /// One row of a fetch: the texture's shape, the part its first pass and its last passes render, and

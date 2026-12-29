@@ -744,6 +744,15 @@ pub enum PushField {
     /// it zero with the stage's other fields, so the test never holds. No placement lists it
     /// among its fields: it is the push-block member at `PushPlacement::tail_word`.
     TailWord,
+    /// What a vertex function that writes `[[viewport_array_index]]` folds into its position under
+    /// `LoweringInputs::depth_range_fold` or `LoweringInputs::viewport_fold`, in place of
+    /// [`PushField::DepthRangeFold`] and [`PushField::ViewportFold`]: 32 `uvec4`s, element `2 v`
+    /// what the first holds and element `2 v + 1` what the second holds for the draw's viewport
+    /// `v`, of the 16 Metal takes. The function reads those of the viewport its vertex's index
+    /// selects, its index below [`PushField::ViewportCount`] and 0 at or past it, and of the folds
+    /// it is compiled under alone: the consumer need write no other. No push window holds the field,
+    /// so it is always one of the parameter block's (`PushLoc::ArgumentTable`).
+    ViewportFolds,
 }
 
 /// The offset past `PushField::ZeroAddress` of the device's fence word: one `u32`, at a multiple of

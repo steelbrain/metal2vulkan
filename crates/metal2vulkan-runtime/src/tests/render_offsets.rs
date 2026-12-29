@@ -118,8 +118,8 @@ mod on_device {
                 encoder.patch_control_points,
             ],
             (
-                || depth_range(&encoder.viewports[0], encoder.raster.clip.clamps()),
-                || [0.0; 4],
+                |at| depth_range(&encoder.viewports[at], encoder.raster.clip.clamps()),
+                |_| [0.0; 4],
             ),
             (&encoder.pass, Some(&encoder.elsewhere())),
             state,

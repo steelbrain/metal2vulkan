@@ -533,6 +533,8 @@ impl<'a> EmitCx<'a> {
                     PushField::SlotBounds(slot) => {
                         self.slot_bounds(fb, slot)?;
                     }
+                    // Read at the viewport the function selects, where it returns.
+                    PushField::ViewportFolds => {}
                     field => {
                         self.push_field(fb, field)?;
                     }

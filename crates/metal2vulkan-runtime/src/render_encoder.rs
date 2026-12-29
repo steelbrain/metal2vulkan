@@ -2896,9 +2896,10 @@ impl RenderCommandEncoder {
     /// ([`set_viewport`](Self::set_viewport)) and the pass has a depth attachment or the fragment
     /// function may read `[[position]]`'s z or w, where that range shows, the twin that folds the
     /// range; and where one is a viewport Vulkan takes no form of, the twin that folds its map.
-    /// [`DrawKind::Viewport`] where the viewports the draws reach ask for different folds, for a
-    /// mesh state, which has no vertex function to fold, or under the `Clamp` mode for a range all
-    /// of which lies past `[0, 1]` that a fragment function may read, as [`depth_fold`] says. The
+    /// A vertex function that writes `[[viewport_array_index]]` folds those of the viewport it
+    /// selects. [`DrawKind::Viewport`] for a mesh state, which has no vertex function to fold, or
+    /// under the `Clamp` mode for a range all of which lies past `[0, 1]` that a fragment function
+    /// may read, as [`depth_fold`] says. The
     /// contents a state draws through (`bind_content`) share its functions' interfaces,
     /// so the state set answers for them.
     fn route(&self) -> (Option<DrawKind>, Fold) {
@@ -2909,7 +2910,6 @@ impl RenderCommandEncoder {
         let Some(compiled) = self.base.as_ref().map(|state| &state.inner.compiled) else {
             return (None, none);
         };
-        let selects = compiled.draws.selects_viewport;
         let depth = self.depth_shows(self.past);
         let maps = compiled.reaches(self.mapped);
         // What the buffers bound ask is found with the content (`bind_content`).
@@ -2917,23 +2917,22 @@ impl RenderCommandEncoder {
         if !fold.any() {
             return (None, none);
         }
-        let one_range = || {
-            let range = |v: &Viewport| (v.znear, v.zfar);
-            let set = &self.viewports;
-            set.iter().all(|v| range(v) == range(&set[0]))
-        };
-        let one_map = || {
-            let first = self.mapped(0).1;
-            (1..self.viewports.len()).all(|at| self.mapped(at).1 == first)
-        };
-        let differ = selects && ((depth && !one_range()) || (maps && !one_map()));
         // A mesh state's twin would fold the viewport in its mesh function, which nothing builds.
         let mesh = compiled.mesh.is_some();
-        let lost = depth && self.raster.clip.clamps() && compiled.reads_position_depth() && {
-            let [low, high] = depth_fold(&self.viewports[0], true).1;
-            low == high
+        // The viewports a draw reaches: each the encoder set where the vertex function selects one.
+        let reached = match compiled.draws.selects_viewport {
+            true => &self.viewports[..],
+            false => &self.viewports[..1],
         };
-        match lost || differ || mesh {
+        let one_depth = |v: &Viewport| {
+            let [low, high] = depth_fold(v, true).1.map(f64::from);
+            low == high && [v.znear, v.zfar] != [low; 2]
+        };
+        let lost = depth
+            && self.raster.clip.clamps()
+            && compiled.reads_position_depth()
+            && reached.iter().any(one_depth);
+        match lost || mesh {
             true => (Some(DrawKind::Viewport), none),
             false => (None, fold),
         }
@@ -3837,7 +3836,6 @@ impl RenderCommandEncoder {
             buffer.gpu_address().wrapping_add(*offset)
         });
         let [patches, control_points] = self.patch_indices;
-        let sides = self.core.limits.viewport_sides();
         let (mut push, mut blocks) = (Vec::new(), Default::default());
         fill_push(
             (&mut push, &mut blocks),
@@ -3854,8 +3852,8 @@ impl RenderCommandEncoder {
                 self.patch_control_points,
             ],
             (
-                || depth_range(&self.viewports[0], self.raster.clip.clamps()),
-                || mapped(&self.viewports[0], self.pass.area, sides).1,
+                |at| depth_range(&self.viewports[at], self.raster.clip.clamps()),
+                |at| self.mapped(at).1,
             ),
             (&self.pass, Some(&self.elsewhere())),
             state,
@@ -4180,10 +4178,11 @@ impl RenderCommandEncoder {
     /// the two distances clip nothing and the viewport takes the range's part in `[0, 1]`, to
     /// which Metal clamps the depth there. That lowering and its
     /// `VkPipeline`'s compile are a stall of that draw
-    /// ([`Metrics::depth_range_twins`](crate::Metrics::depth_range_twins)). Draws of a vertex
-    /// function that writes `[[viewport_array_index]]` while the viewports set have different
-    /// ranges, and draws under the `Clamp` mode whose fragment function may read `[[position]]`'s
-    /// z or w through a range all of which lies past `[0, 1]`, are refused ([`Gap::Draw`] of
+    /// ([`Metrics::depth_range_twins`](crate::Metrics::depth_range_twins)). A vertex
+    /// function that writes `[[viewport_array_index]]` folds the range of the viewport it selects
+    /// ([`set_viewports`](Self::set_viewports)). Draws under the `Clamp` mode whose fragment
+    /// function may read `[[position]]`'s z or w through a range all of which lies past `[0, 1]`
+    /// are refused ([`Gap::Draw`] of
     /// [`DrawKind::Viewport`]), as is a draw whose twin the translator refuses: its vertex
     /// function's clip distances and the twin's two past the device's `maxClipDistances` or
     /// `maxCombinedClipAndCullDistances` ([`Error::Translation`]), a draw of a vertex function
@@ -7923,13 +7922,10 @@ impl RenderCommandEncoder {
             }
             false => None,
         };
-        // What a twin folds of the first viewport: its depth range, and its map where the twin
-        // folds one.
-        let range = || depth_range(&self.viewports[0], self.raster.clip.clamps());
-        let map = || {
-            let sides = self.core.limits.viewport_sides();
-            mapped(&self.viewports[0], self.pass.area, sides).1
-        };
+        // What a twin folds of a viewport: its depth range, and its map where the twin folds one.
+        let range = |at: usize| depth_range(&self.viewports[at], self.raster.clip.clamps());
+        let sides = self.core.limits.viewport_sides();
+        let map = |at: usize| mapped(&self.viewports[at], self.pass.area, sides).1;
         fill_push(
             (&mut self.push, &mut self.blocks),
             (
@@ -11986,7 +11982,7 @@ fn fill_push(
         [u64; 3],
     ),
     [alpha_test, viewports, stride, scale, points]: [u32; 5],
-    (range, map): (impl Fn() -> [u32; 4], impl Fn() -> [f32; 4]),
+    (range, map): (impl Fn(usize) -> [u32; 4], impl Fn(usize) -> [f32; 4]),
     (pass, elsewhere): (&Pass, Option<&Elsewhere<'_>>),
     state: &RenderPipelineState,
 ) {
@@ -12165,10 +12161,20 @@ fn fill_push(
                 bytes[at..at + 4].copy_from_slice(&viewports.to_le_bytes());
             }
             FieldValue::DepthRangeFold => {
-                bytes[at..at + 16].copy_from_slice(range().map(u32::to_le_bytes).as_flattened());
+                bytes[at..at + 16].copy_from_slice(range(0).map(u32::to_le_bytes).as_flattened());
             }
             FieldValue::ViewportFold => {
-                bytes[at..at + 16].copy_from_slice(map().map(f32::to_le_bytes).as_flattened());
+                bytes[at..at + 16].copy_from_slice(map(0).map(f32::to_le_bytes).as_flattened());
+            }
+            FieldValue::ViewportFolds => {
+                for (of, folds) in bytes[at..].as_chunks_mut::<32>().0.iter_mut().enumerate() {
+                    if of >= viewports.max(1) as usize {
+                        break;
+                    }
+                    let (range, map) = (range(of), map(of).map(f32::to_bits));
+                    let words = [range, map].map(|fold| fold.map(u32::to_le_bytes));
+                    folds.copy_from_slice(words.as_flattened().as_flattened());
+                }
             }
             // A direct draw is every command's: the whole range, and command 0.
             FieldValue::IndirectRange => bytes[at..at + 8].copy_from_slice(&whole.to_le_bytes()),

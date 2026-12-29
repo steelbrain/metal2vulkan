@@ -12,6 +12,9 @@
 //! - `render-pass-viewport-depths`: a viewport's depth range past `[0, 1]`: the fragment's
 //!   `position.z` is not clamped, the depth stored is.
 //! - `render-pass-viewport-choice`: the viewport and the scissor `[[viewport_array_index]]` names.
+//! - `unlike-viewports-by-index`: the depth range and the direction of the viewport
+//!   `[[viewport_array_index]]` names, of four that each have their own: past `[0, 1]`, turned over,
+//!   mirrored and wider than any target.
 //! - `render-pass-target-reads`: what a fragment function reads of the attachment it draws into, for
 //!   an `A8Unorm` one and one over a buffer's bytes.
 //! - `render-pass-target-words`: the codes a draw stores in the packed 16-bit formats, one-channel
@@ -38,7 +41,8 @@ use crate::transcript::{Element, Value};
 use crate::values::{MultisampleDepthResolveFilter, MultisampleStencilResolveFilter, StoreAction};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
-    BlendFactor, CompareFunction, PixelFormat, PrimitiveType, StencilOperation,
+    BlendFactor, CompareFunction, CullMode, DepthClipMode, PixelFormat, PrimitiveType,
+    StencilOperation,
 };
 
 /// Every case of the family.
@@ -59,6 +63,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new("render-pass-unrasterized-state", unrasterized)),
         Box::new(Scene::new("render-pass-viewport-depths", viewport_depths)),
         Box::new(Scene::new("render-pass-viewport-choice", viewport_choice)),
+        // Row: Multiple viewports, from Apple5
+        Box::new(Scene::new("unlike-viewports-by-index", unlike_viewports)),
         Box::new(
             Scene::new("render-pass-target-reads", target_reads).announcing(&[
                 Degradation::UnorderedFetchWithinDraw,
@@ -606,6 +612,108 @@ fn viewport_choice(b: &mut Bench<'_>) {
                             instances: 4,
                         },
                     ]),
+            )])?;
+            b.shows_texels("color", target, SIZE, Element::U8, 4)?;
+            b.shows_texels("depth", depths, SIZE, Element::F32, 1)
+        });
+    }
+}
+
+/// Instance `n` of a fullscreen triangle through viewport `n` of four, a quarter of the target each,
+/// and one more instance past them, which Metal draws through the first. The fragment function
+/// writes the index it reads in red.
+///
+/// Every depth is a multiple of an eighth, which a float holds. The triangle covers its viewport
+/// whichever way it is mirrored: which side of it faces front is what tells, and the draws take
+/// either side alone.
+fn unlike_viewports(b: &mut Bench<'_>) {
+    const SIZE: [u32; 2] = [16, 16];
+    const UNIT: [f64; 2] = [0.0, 1.0];
+    /// Each viewport's depth range: within `[0, 1]`, past it, turned over past it, past both ends.
+    const RANGES: [[f64; 2]; 4] = [UNIT, [-1.0, 1.0], [1.0, -1.0], [-0.5, 1.5]];
+    const ORIGINS: [[f64; 2]; 4] = [[0.0, 0.0], [8.0, 0.0], [0.0, 8.0], [8.0, 8.0]];
+    let plain = ORIGINS.map(|origin| ViewportRect::new(origin, [8.0, 8.0]));
+    // As they are, mirrored across, mirrored down, and mirrored about a width past any target's.
+    let mapped = [
+        plain[0],
+        ViewportRect::new([16.0, 0.0], [-8.0, 8.0]),
+        ViewportRect::new([0.0, 16.0], [8.0, -8.0]),
+        ViewportRect::new([20_000.0, 8.0], [-40_000.0, 8.0]),
+    ];
+    let through = |mut viewports: [ViewportRect; 4], ranges: [[f64; 2]; 4]| {
+        for (viewport, range) in viewports.iter_mut().zip(ranges) {
+            viewport.depth = range;
+        }
+        viewports.to_vec()
+    };
+    let (clip, clamp) = (DepthClipMode::Clip, DepthClipMode::Clamp);
+    let none = CullMode::None;
+    let ranged = through(plain, RANGES);
+    let mirrored = through(mapped, [UNIT; 4]);
+    let both = through(mapped, RANGES);
+    for (name, viewports, z, clips, cull) in [
+        ("depth-ranges", &ranged, 0.75, clip, none),
+        ("depth-ranges-below-near", &ranged, -0.25, clip, none),
+        ("depth-ranges-past-far", &ranged, 1.25, clip, none),
+        (
+            "depth-ranges-clamped-below-near",
+            &ranged,
+            -0.25,
+            clamp,
+            none,
+        ),
+        ("depth-ranges-clamped-past-far", &ranged, 1.25, clamp, none),
+        (
+            "directions-of-back-faces",
+            &mirrored,
+            0.75,
+            clip,
+            CullMode::Front,
+        ),
+        (
+            "directions-of-front-faces",
+            &mirrored,
+            0.75,
+            clip,
+            CullMode::Back,
+        ),
+        ("both-of-back-faces", &both, 0.75, clip, CullMode::Front),
+        ("both-of-front-faces", &both, 0.75, clip, CullMode::Back),
+    ] {
+        b.row(name, |b| {
+            let (color, depth) = (PixelFormat::RGBA8Unorm, PixelFormat::Depth32Float);
+            let colors = [Some(ColorState::new(color))];
+            let spec = RenderPipelineSpec::new("rt6_select", "rt6_viewport_read", &colors)
+                .depth_stencil(Some(depth), None);
+            let pipeline = b.pipeline("rt6_viewports", &spec)?;
+            let mut state = DepthStencilDescriptor::default();
+            state.depth_write_enabled = true;
+            let state = b.depth_state(&state)?;
+            let z = b.floats(&[z, 0.0])?;
+            let target = b.target(&TargetSpec::plain(color, SIZE))?;
+            let depths = b.target(&TargetSpec::plain(depth, SIZE))?;
+            let quarter = |[x, y]: [f64; 2]| ScissorBox::new(x as u64, y as u64, 8, 8);
+            let mut steps = vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::DepthStencilState(state),
+                RenderStep::vertex_buffer(z, 0),
+                RenderStep::Viewports(viewports.clone()),
+                RenderStep::Scissors(ORIGINS.map(quarter).to_vec()),
+                RenderStep::Cull(cull),
+            ];
+            if clips == clamp {
+                steps.push(RenderStep::DepthClip(clips));
+            }
+            steps.push(RenderStep::Draw {
+                primitive: PrimitiveType::Triangle,
+                first: 0,
+                count: 3,
+                instances: 5,
+            });
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])])
+                    .with_depth(PassDepth::cleared(depths, 0.375))
+                    .drawing(steps),
             )])?;
             b.shows_texels("color", target, SIZE, Element::U8, 4)?;
             b.shows_texels("depth", depths, SIZE, Element::F32, 1)

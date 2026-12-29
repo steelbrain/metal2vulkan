@@ -8,9 +8,12 @@
 //!   as without it.
 //! - Under the identity domains (`Device::from_queries`, the runtime's), a render pipeline whose
 //!   vertex function is folded (`VariantKey::viewport_fold`) is made.
+//! - A function that writes `[[viewport_array_index]]` (`engine/rt6_viewports`'s `rt6_select`)
+//!   reads both folds, under either input or both, from `PushField::ViewportFolds`, in its parameter
+//!   block, and places neither of the draw's own.
 //!
-//! What the fold draws is the conformance suite's `mirrored-viewports` and
-//! `viewports-past-the-largest-target` and the runtime's device test. No GPU is used.
+//! What the fold draws is the conformance suite's `mirrored-viewports`,
+//! `viewports-past-the-largest-target` and `unlike-viewports-by-index` and the runtime's device test. No GPU is used.
 
 use crate::budget::Budget;
 use crate::cache::VariantKey;
@@ -21,6 +24,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
+use crate::pipeline::interface::PushLoc;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
@@ -90,6 +94,48 @@ fn a_viewport_folded_vertex_function_reads_its_map_on_every_profile() {
             compile("rfb_position", inputs(true, false)).module,
             "{stem}: a fragment function"
         );
+    }
+}
+
+#[test]
+fn a_function_that_selects_its_viewport_reads_that_ones_folds_on_every_profile() {
+    let bc = llvm_assemble(&engine_dir().join("rt6_viewports.ll"));
+    for stem in [
+        "amd-780m-radv",
+        "lavapipe",
+        "nvidia-rtx50-linux",
+        "moltenvk-m3",
+        "intel-irisxe-rplp-anv",
+    ] {
+        let p = crate::pipeline::testing::profile(stem).expect(stem);
+        for (viewport, depth) in [(false, false), (true, false), (false, true), (true, true)] {
+            let what = format!("{stem}, the map folded: {viewport}, the depth range: {depth}");
+            let a = compile_with(&bc, "rt6_select", &p, &inputs(viewport, depth))
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            validate(&a, &p);
+            let folds: Vec<_> = (a.interface.push.fields.iter())
+                .filter(|f| {
+                    matches!(
+                        f.field,
+                        PushField::ViewportFolds
+                            | PushField::ViewportFold
+                            | PushField::DepthRangeFold
+                    )
+                })
+                .map(|f| {
+                    (
+                        f.field,
+                        f.size,
+                        matches!(f.loc, PushLoc::ArgumentTable { .. }),
+                    )
+                })
+                .collect();
+            let want = match viewport || depth {
+                true => vec![(PushField::ViewportFolds, 512, true)],
+                false => Vec::new(),
+            };
+            assert_eq!(folds, want, "{what}");
+        }
     }
 }
 
