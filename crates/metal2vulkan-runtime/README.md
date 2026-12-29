@@ -11851,7 +11851,7 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   runtime makes the state (`command-pipelines-direct-arguments` and
   `command-pipelines-linked-arguments`, which record Metal's answer on an M3 Max). No program that
   ran on Metal can hold such a state.
-- A function's `set_vertex_buffer` with an attribute stride other than the pipeline's own is the
+- A kernel's `set_kernel_buffer` with an attribute stride other than the pipeline's own is the
   translator's refusal.
 - An encoder whose functions copy render commands (`render_command::copy_command`) and that declares
   a buffer of mesh draws written (`useResource:usage:`) is refused as `CommandCopies`: no record holds
