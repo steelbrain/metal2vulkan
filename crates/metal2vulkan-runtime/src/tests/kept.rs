@@ -393,3 +393,71 @@ fn nested_writes_and_unsorted_additions_meet_the_same_bytes_as_their_union() {
     assert!(!written.meets(span(2, 1, 4)));
     assert!(!written.meets(span(3, 10, 100)));
 }
+
+/// Spans that overlap, nest, touch or hold no byte: the list that joins them answers what a plain
+/// list of every one written answers, while it is short, at its bound, just sorted and long after,
+/// and joined onto an empty list, a short one, one at its bound and a sorted one. An empty list
+/// takes the sorted spans as such.
+#[test]
+fn every_span_meets_the_joined_writes_as_it_meets_each_of_them() {
+    use crate::memory::BlockId;
+    use crate::over::{Span, Written, FEW};
+    let mut state = 11u64;
+    let mut below = |most: u64| {
+        state = state.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+        (state >> 33) % most
+    };
+    // Short spans over many bytes, which seldom overlap, and long ones over few, which join to one.
+    for (bytes, longest) in [(40_000, 4), (40_000, 60), (900, 40), (12, 5)] {
+        let mut span = || {
+            let start = below(bytes);
+            Span {
+                block: BlockId(1 + below(3)),
+                start,
+                end: start + below(longest + 1),
+            }
+        };
+        // A list and every span written to it, until `done` of the list as it was and as it is.
+        let mut wrote = |done: &dyn Fn(usize, &Written) -> bool| {
+            let (mut written, mut every) = (Written::default(), Vec::new());
+            loop {
+                let (was, new) = (written.len(), span());
+                written.insert(new);
+                every.push(new);
+                if done(was, &written) {
+                    return (written, every);
+                }
+            }
+        };
+        let sorted = |written: &Written| written.unsorted() < written.len();
+        let lists = [
+            wrote(&|_, written| written.len() == FEW / 2),
+            wrote(&|_, written| written.len() == FEW),
+            wrote(&|was, written| was == FEW && sorted(written)),
+            wrote(&|_, written| sorted(written) && written.unsorted() > FEW / 4),
+        ];
+        let mut held: Vec<(Written, Vec<Span>)> = Vec::new();
+        for (written, every) in &lists {
+            let mut onto_empty = Written::default();
+            onto_empty.extend(written);
+            assert_eq!(
+                (onto_empty.len(), onto_empty.unsorted()),
+                (written.len(), written.unsorted())
+            );
+            held.push((onto_empty, every.clone()));
+            for (onto, before) in &lists {
+                let mut joined = Written::default();
+                joined.extend(onto);
+                joined.extend(written);
+                held.push((joined, [&before[..], every].concat()));
+            }
+        }
+        for (written, every) in lists.iter().chain(&held) {
+            for _ in 0..400 {
+                let asked = span();
+                let any = every.iter().any(|wrote| wrote.meets(asked));
+                assert_eq!(written.meets(asked), any, "{asked:?}");
+            }
+        }
+    }
+}

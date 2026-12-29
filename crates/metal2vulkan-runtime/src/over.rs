@@ -62,7 +62,7 @@ pub(crate) struct Span {
 
 impl Span {
     /// Whether the two hold a byte in common.
-    fn meets(self, other: Span) -> bool {
+    pub(crate) fn meets(self, other: Span) -> bool {
         self.block == other.block && meets((self.start, self.end), (other.start, other.end))
     }
 }
@@ -126,7 +126,11 @@ impl Written {
         sorted.get(at).is_some_and(|s| s.meets(span)) || tail.iter().any(|s| s.meets(span))
     }
 
+    /// Takes the spans of `other` too, its sorted ones as such where this list is empty.
     pub(crate) fn extend(&mut self, other: &Written) {
+        if self.spans.is_empty() {
+            self.sorted = other.sorted;
+        }
         self.spans.extend_from_slice(&other.spans);
         if self.spans.len() > (2 * self.sorted).max(FEW) {
             self.once();
@@ -137,6 +141,12 @@ impl Written {
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.spans.len()
+    }
+
+    /// For the tests: the spans a lookup looks through one by one.
+    #[cfg(test)]
+    pub(crate) fn unsorted(&self) -> usize {
+        self.spans.len() - self.sorted
     }
 }
 
