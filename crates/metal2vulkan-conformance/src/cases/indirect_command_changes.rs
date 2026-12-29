@@ -6,6 +6,9 @@
 //! | `indirect-commands-changed-before-the-commit` | a draw's pipeline, count, buffer or type, a reset, and a command encoded for the first time, by the host behind the encoded execution |
 //! | `indirect-dispatches-changed-before-the-commit` | the same of a dispatch, and its threadgroup's size, in a range whose last command holds none as it is executed |
 //! | `indirect-dispatches-changed-in-a-whole-range` | the same, in a range whose every command holds a dispatch as it is executed |
+//! | `indirect-commands-changed-behind-the-commit` | as the first, once the command buffer that executes the draws is committed and before the host lets it go on |
+//! | `indirect-dispatches-changed-behind-the-commit` | as the second, at the same place |
+//! | `indirect-commands-changed-together-behind-the-commit` | a draw's pipeline and its buffers' offsets together, and a dispatch's, at the same place, in either order |
 //! | `indirect-dispatches-over-held-ranges` | no command: the range a buffer holds, which another range, a copy or a command of the same command buffer writes or follows |
 //! | `indirect-dispatches-between-gpu-changes` | commands a blit copies over or resets between two executions of one command buffer, commands that read what the ones before them wrote, and grids of no threadgroups along one axis |
 //! | `indirect-dispatches-of-many-threadgroups` | no command: each dispatches 65,535 threadgroups in a row, the least a Vulkan device takes, or one more |
@@ -17,7 +20,9 @@
 //! Metal reads a command as the GPU reaches it, so the host's change before the commit is what
 //! runs, also of a command executed by a call encoded before the change.
 //!
-//! No command changes behind a commit, which is a race. Every dispatch is of at most 24 threads,
+//! A command that changes behind the commit is one of a command buffer that waits for a shared event
+//! first, whose value the host sets once the change is made: without that order it would be a race.
+//! Every dispatch is of at most 24 threads,
 //! but for three of 65,536 at the most, every command binds inside its buffers, every range names
 //! commands of its buffer, and no fixture loops but one, over the 9,216 words of a thread's own
 //! array. Every pipeline is made with
@@ -29,7 +34,8 @@ use crate::indirect_commands::{
     ComputeCommandStep, EncodedCommand, IcbDescriptor, RenderCommandStep,
 };
 use crate::render::{
-    ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, TargetSpec,
+    ColorState, PassColor, Queued, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
+    TargetSpec,
 };
 use crate::scene::{Bench, Scene};
 use crate::transcript::Element;
@@ -38,8 +44,22 @@ use metal2vulkan::metal::{ColorWriteMask, IndirectCommandType, PixelFormat, Prim
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
     vec![
-        Scene::new("indirect-commands-changed-before-the-commit", draws),
-        Scene::new("indirect-dispatches-changed-before-the-commit", dispatches),
+        Scene::new("indirect-commands-changed-before-the-commit", |b| {
+            draws(b, Place::BeforeTheCommit)
+        }),
+        Scene::new("indirect-dispatches-changed-before-the-commit", |b| {
+            dispatches(b, Place::BeforeTheCommit)
+        }),
+        Scene::new("indirect-commands-changed-behind-the-commit", |b| {
+            draws(b, Place::BehindTheCommit)
+        }),
+        Scene::new("indirect-dispatches-changed-behind-the-commit", |b| {
+            dispatches(b, Place::BehindTheCommit)
+        }),
+        Scene::new(
+            "indirect-commands-changed-together-behind-the-commit",
+            together,
+        ),
         Scene::new("indirect-dispatches-changed-in-a-whole-range", whole_range),
         Scene::new("indirect-dispatches-over-held-ranges", held_ranges),
         Scene::new("indirect-dispatches-between-gpu-changes", gpu_changes),
@@ -52,6 +72,37 @@ pub fn all() -> Vec<Scene> {
         Scene::new("indirect-dispatches-of-a-long-private-array", private_array),
         Scene::new("indirect-commands-of-every-buffer-slot", every_slot),
     ]
+}
+
+/// Where the host changes a command that a command buffer executes.
+#[derive(Clone, Copy)]
+enum Place {
+    BeforeTheCommit,
+    /// Behind it, where the command buffer waits for an event ahead of the execution: the host
+    /// changes the command and then sets the event's value.
+    BehindTheCommit,
+}
+
+impl Place {
+    /// Runs `execution` with `change`, an [`RenderWork::EncodeCommand`] of a command it executes.
+    fn run(
+        self,
+        b: &mut Bench<'_>,
+        execution: RenderWork,
+        change: RenderWork,
+    ) -> Result<(), Abort> {
+        const CHANGED: u64 = 1;
+        match self {
+            Self::BeforeTheCommit => b.render(&[execution, change]),
+            Self::BehindTheCommit => {
+                let queued = [
+                    vec![RenderWork::WaitForEvent(CHANGED), execution],
+                    vec![change, RenderWork::SetEvent(CHANGED)],
+                ];
+                b.render_as_encoded(&queued.map(|work| Queued { other: false, work }))
+            }
+        }
+    }
 }
 
 // ---- Draws ---------------------------------------------------------------------------------------
@@ -97,16 +148,19 @@ const fn fill(primitive: PrimitiveType, count: u32) -> RenderCommandStep {
     }
 }
 
-fn draws(b: &mut Bench<'_>) {
-    /// The pipelines of a row: one that writes every channel, and one that writes red and alpha.
-    struct Pipelines {
-        whole: Handle,
-        red: Handle,
-    }
-    type Change = fn(&Rects, &Pipelines) -> (Vec<RenderCommandStep>, u64);
+/// The pipelines of a row of draws: one that writes every channel, and one that writes red and alpha.
+struct Pipelines {
+    whole: Handle,
+    red: Handle,
+}
+
+/// What a draw is given behind the execution, and which command it is.
+type DrawChange = fn(&Rects, &Pipelines) -> (Vec<RenderCommandStep>, u64);
+
+fn draws(b: &mut Bench<'_>, place: Place) {
     // What command 1 is given behind the execution, or in the last row command 3, which held no
     // draw when the execution was encoded.
-    let rows: [(&str, Change); 7] = [
+    let rows: [(&str, DrawChange); 7] = [
         ("unchanged", |_, _| (Vec::new(), 1)),
         ("pipeline", |_, pipelines| {
             (vec![RenderCommandStep::Pipeline(pipelines.red)], 1)
@@ -124,77 +178,79 @@ fn draws(b: &mut Bench<'_>) {
         }),
     ];
     for (name, change) in rows {
-        b.row(name, |b| {
-            let masks = [
-                ColorWriteMask::ALL,
-                ColorWriteMask::RED.union(ColorWriteMask::ALPHA),
-            ];
-            let mut made = Vec::new();
-            for mask in masks {
-                let colors = [Some(ColorState::new(FORMAT).masked(mask))];
-                let spec = RenderPipelineSpec::new("tob_rect", "tob_solid", &colors);
-                made.push(b.pipeline(RECTS, &spec.for_indirect_commands())?);
-            }
-            let pipelines = Pipelines {
-                whole: made[0],
-                red: made[1],
-            };
-            let corners: Vec<f32> = (0..DRAWS)
-                .flat_map(|command| {
-                    let left = command as f32 * 0.5 - 1.0;
-                    [left, -1.0, left + 0.5, 1.0]
-                })
-                .collect();
-            let colors: Vec<f32> = (0..2 * DRAWS)
-                .flat_map(|color| {
-                    let codes = [40 + 20 * color, 220 - 15 * color, 9 + color, 255];
-                    codes.map(|code| code as f32 / 255.0)
-                })
-                .collect();
-            let held = Rects {
-                corners: b.floats(&corners)?,
-                colors: b.floats(&colors)?,
-            };
-            let mut encoded: Vec<EncodedCommand> = (0..DRAWS - 1)
-                .map(|command| {
-                    EncodedCommand::Render(rect(&held, pipelines.whole, command, command))
-                })
-                .collect();
-            encoded.push(EncodedCommand::Render(Vec::new()));
-            let descriptor = IcbDescriptor {
-                command_types: IndirectCommandType::DRAW,
-                max_vertex_buffer_bind_count: 1,
-                max_fragment_buffer_bind_count: 1,
-                ..IcbDescriptor::new()
-            };
-            let commands = b.commands(&descriptor, &encoded)?;
-            let screen = b.target(&TargetSpec::read(FORMAT, SIZE))?;
-            let used = [(held.corners, STAGE_VERTEX), (held.colors, STAGE_FRAGMENT)];
-            let mut steps: Vec<RenderStep> = (used.into_iter())
-                .map(|(buffer, stages)| RenderStep::UseBuffer {
-                    buffer,
-                    write: false,
-                    stages,
-                })
-                .collect();
-            steps.push(RenderStep::ExecuteCommands {
-                commands,
-                first: 0,
-                count: u64::from(DRAWS),
-            });
-            let color = PassColor::cleared(screen, [0.0, 0.0, 0.0, 1.0]);
-            let (change, at) = change(&held, &pipelines);
-            b.render(&[
-                RenderWork::Pass(RenderPass::clearing(vec![color]).drawing(steps)),
-                RenderWork::EncodeCommand {
-                    commands,
-                    at,
-                    command: EncodedCommand::Render(change),
-                },
-            ])?;
-            b.shows_texels("screen", screen, SIZE, Element::U8, 4)
-        });
+        drawn(b, name, place, change);
     }
+}
+
+/// A row that executes every draw and makes `change` at `place`.
+fn drawn(b: &mut Bench<'_>, name: &str, place: Place, change: DrawChange) {
+    b.row(name, |b| {
+        let masks = [
+            ColorWriteMask::ALL,
+            ColorWriteMask::RED.union(ColorWriteMask::ALPHA),
+        ];
+        let mut made = Vec::new();
+        for mask in masks {
+            let colors = [Some(ColorState::new(FORMAT).masked(mask))];
+            let spec = RenderPipelineSpec::new("tob_rect", "tob_solid", &colors);
+            made.push(b.pipeline(RECTS, &spec.for_indirect_commands())?);
+        }
+        let pipelines = Pipelines {
+            whole: made[0],
+            red: made[1],
+        };
+        let corners: Vec<f32> = (0..DRAWS)
+            .flat_map(|command| {
+                let left = command as f32 * 0.5 - 1.0;
+                [left, -1.0, left + 0.5, 1.0]
+            })
+            .collect();
+        let colors: Vec<f32> = (0..2 * DRAWS)
+            .flat_map(|color| {
+                let codes = [40 + 20 * color, 220 - 15 * color, 9 + color, 255];
+                codes.map(|code| code as f32 / 255.0)
+            })
+            .collect();
+        let held = Rects {
+            corners: b.floats(&corners)?,
+            colors: b.floats(&colors)?,
+        };
+        let mut encoded: Vec<EncodedCommand> = (0..DRAWS - 1)
+            .map(|command| EncodedCommand::Render(rect(&held, pipelines.whole, command, command)))
+            .collect();
+        encoded.push(EncodedCommand::Render(Vec::new()));
+        let descriptor = IcbDescriptor {
+            command_types: IndirectCommandType::DRAW,
+            max_vertex_buffer_bind_count: 1,
+            max_fragment_buffer_bind_count: 1,
+            ..IcbDescriptor::new()
+        };
+        let commands = b.commands(&descriptor, &encoded)?;
+        let screen = b.target(&TargetSpec::read(FORMAT, SIZE))?;
+        let used = [(held.corners, STAGE_VERTEX), (held.colors, STAGE_FRAGMENT)];
+        let mut steps: Vec<RenderStep> = (used.into_iter())
+            .map(|(buffer, stages)| RenderStep::UseBuffer {
+                buffer,
+                write: false,
+                stages,
+            })
+            .collect();
+        steps.push(RenderStep::ExecuteCommands {
+            commands,
+            first: 0,
+            count: u64::from(DRAWS),
+        });
+        let color = PassColor::cleared(screen, [0.0, 0.0, 0.0, 1.0]);
+        let (change, at) = change(&held, &pipelines);
+        let change = RenderWork::EncodeCommand {
+            commands,
+            at,
+            command: EncodedCommand::Render(change),
+        };
+        let pass = RenderPass::clearing(vec![color]).drawing(steps);
+        place.run(b, RenderWork::Pass(pass), change)?;
+        b.shows_texels("screen", screen, SIZE, Element::U8, 4)
+    });
 }
 
 fn every_slot(b: &mut Bench<'_>) {
@@ -368,6 +424,11 @@ fn executed_of(held: Lines, commands: Handle, range: Handle, offset: u64) -> Ren
 /// Runs `work` and shows the words of `segments` segments of `out`.
 fn ran(b: &mut Bench<'_>, work: &[RenderWork], out: Handle, segments: u32) -> Result<(), Abort> {
     b.render(work)?;
+    shown(b, out, segments)
+}
+
+/// Shows the words of `segments` segments of `out`.
+fn shown(b: &mut Bench<'_>, out: Handle, segments: u32) -> Result<(), Abort> {
     let words = b.read(out, (segments * WORDS * 4) as usize)?;
     b.shows("words", words, Element::U32, WORDS);
     Ok(())
@@ -395,40 +456,87 @@ const CHANGES: [(&str, Change); 7] = [
     ("reset", |_, _, _| (vec![ComputeCommandStep::Reset], 1)),
 ];
 
-fn dispatches(b: &mut Bench<'_>) {
+fn dispatches(b: &mut Bench<'_>, place: Place) {
     for (name, change) in CHANGES {
-        changed(b, name, COMMANDS - 1, change);
+        changed(b, name, COMMANDS - 1, place, change);
     }
     // Command 3, which held no dispatch when the execution was encoded.
-    changed(b, "first-encoded", COMMANDS - 1, |held, line_state, _| {
-        (line(held, line_state, 3, 3), 3)
-    });
+    let first: Change = |held, line_state, _| (line(held, line_state, 3, 3), 3);
+    changed(b, "first-encoded", COMMANDS - 1, place, first);
+}
+
+/// Command 1, whose pipeline and buffers' offsets change together behind the commit.
+fn together(b: &mut Bench<'_>) {
+    const PLACE: Place = Place::BehindTheCommit;
+    /// Another quarter of the target, and another colour.
+    fn buffers(held: &Rects) -> [RenderCommandStep; 2] {
+        [
+            RenderCommandStep::VertexBuffer {
+                buffer: held.corners,
+                offset: 3 * STRIDE,
+                index: 0,
+            },
+            RenderCommandStep::FragmentBuffer {
+                buffer: held.colors,
+                offset: 5 * STRIDE,
+                index: 0,
+            },
+        ]
+    }
+    let draws: [(&str, DrawChange); 2] = [
+        ("draw/pipeline-then-buffers", |held, pipelines| {
+            let mut steps = vec![RenderCommandStep::Pipeline(pipelines.red)];
+            steps.extend(buffers(held));
+            (steps, 1)
+        }),
+        ("draw/buffers-then-pipeline", |held, pipelines| {
+            let mut steps = buffers(held).to_vec();
+            steps.push(RenderCommandStep::Pipeline(pipelines.red));
+            (steps, 1)
+        }),
+    ];
+    for (name, change) in draws {
+        drawn(b, name, PLACE, change);
+    }
+    let dispatches: [(&str, Change); 2] = [
+        ("dispatch/pipeline-then-buffers", |held, _, regions| {
+            let mut steps = vec![ComputeCommandStep::Pipeline(regions)];
+            steps.extend(bound(held, 6, 3));
+            (steps, 1)
+        }),
+        ("dispatch/buffers-then-pipeline", |held, _, regions| {
+            let mut steps = bound(held, 6, 3).to_vec();
+            steps.push(ComputeCommandStep::Pipeline(regions));
+            (steps, 1)
+        }),
+    ];
+    for (name, change) in dispatches {
+        changed(b, name, COMMANDS - 1, PLACE, change);
+    }
 }
 
 fn whole_range(b: &mut Bench<'_>) {
     for (name, change) in CHANGES {
-        changed(b, name, COMMANDS, change);
+        changed(b, name, COMMANDS, Place::BeforeTheCommit, change);
     }
 }
 
-/// A row that executes every command, of which the first `encoded` hold a dispatch, and then makes
-/// `change`.
-fn changed(b: &mut Bench<'_>, name: &str, encoded: u32, change: Change) {
+/// A row that executes every command, of which the first `encoded` hold a dispatch, and makes `change`
+/// at `place`.
+fn changed(b: &mut Bench<'_>, name: &str, encoded: u32, place: Place, change: Change) {
     b.row(name, |b| {
         let pipeline = b.kernel_for_commands(LINE, LINE)?;
         let regions = b.kernel_for_commands(REGIONS, REGIONS_ENTRY)?;
         let held = lines(b, COMMANDS)?;
         let commands = buffer(b, held, pipeline, encoded)?;
         let (change, at) = change(held, pipeline, regions);
-        let work = [
-            executed(held, commands, 0, COMMANDS),
-            RenderWork::EncodeCommand {
-                commands,
-                at,
-                command: EncodedCommand::Compute(change),
-            },
-        ];
-        ran(b, &work, held.out, COMMANDS)
+        let change = RenderWork::EncodeCommand {
+            commands,
+            at,
+            command: EncodedCommand::Compute(change),
+        };
+        place.run(b, executed(held, commands, 0, COMMANDS), change)?;
+        shown(b, held.out, COMMANDS)
     });
 }
 

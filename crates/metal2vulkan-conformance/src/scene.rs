@@ -931,7 +931,9 @@ impl Bench<'_> {
 
     /// [`Bench::render_on_queues`] with each command buffer committed as soon as it is encoded: what
     /// the host writes among the work of a later one is written while the earlier ones may run, so a
-    /// case writes nothing they use. A command buffer may wait for one before it alone.
+    /// case writes nothing they use, but what they use behind a wait for a value the host sets
+    /// ([`RenderWork::SetEvent`]) once it is written. A command buffer may wait for one before it,
+    /// or for such a value, alone.
     pub fn render_as_encoded(&mut self, queued: &[Queued]) -> Result<(), Abort> {
         self.queued(queued, CommitsAt::AsEncoded)
     }
@@ -1257,7 +1259,9 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
         }
         RenderWork::Blit(pass) => words.extend(pass.words()),
         RenderWork::GenerateMipmaps(_) => {}
-        RenderWork::WaitForEvent(value) | RenderWork::SignalEvent(value) => {
+        RenderWork::WaitForEvent(value)
+        | RenderWork::SignalEvent(value)
+        | RenderWork::SetEvent(value) => {
             words.extend(value.to_le_bytes());
         }
         RenderWork::Compute { dispatching, steps } => {

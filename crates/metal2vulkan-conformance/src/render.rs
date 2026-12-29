@@ -3585,6 +3585,9 @@ pub enum RenderWork {
     WaitForEvent(value: u64) => "encodeWaitForEvent",
     /// `encodeSignalEvent:value:` of the same event.
     SignalEvent(value: u64) => "encodeSignalEvent",
+    /// `setSignaledValue:` of the same event by the host, made at this place of the list, as
+    /// [`RenderWork::EncodeCommand`]'s calls are.
+    SetEvent(value: u64) => "setSignaledValue",
     /// One compute dispatch.
     Dispatch(value: Dispatch) => "dispatchThreads",
     /// `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:`.

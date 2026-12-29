@@ -76,6 +76,7 @@ fn written_by_the_host(piece: &RenderWork) -> bool {
             | RenderWork::ReplaceRegion { .. }
             | RenderWork::ReplaceSlice { .. }
             | RenderWork::EncodeCommand { .. }
+            | RenderWork::SetEvent(_)
     )
 }
 
@@ -1019,6 +1020,9 @@ impl RtSide<'_> {
                 RenderWork::SignalEvent(value) => (event.ok_or_else(no_event)).and_then(|event| {
                     (command_buffer.encode_signal_event(event.as_event(), *value)).map_err(of_rt)
                 }),
+                RenderWork::SetEvent(value) => {
+                    (event.ok_or_else(no_event)).map(|event| event.set_signaled_value(*value))
+                }
                 RenderWork::Dispatch(dispatch) => (|| {
                     let state =
                         (self.pipelines.get(dispatch.pipeline.0 as usize)).ok_or_else(|| {

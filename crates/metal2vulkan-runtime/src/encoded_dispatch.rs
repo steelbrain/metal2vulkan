@@ -69,8 +69,8 @@ impl IndirectComputeCommand {
     /// `setComputePipelineState:`: the state the command runs in every execution encoded after the
     /// call, of a buffer made without `inheritPipelineState`. The buffer keeps the state until the
     /// command is given another or the CPU resets it, and a command buffer that executes the
-    /// command keeps it until it completes. The state of a command that a command buffer not yet
-    /// committed executes or copies does not change, as a render command's does not
+    /// command keeps it until it completes. The state of a command that a command buffer that may
+    /// run after the call executes or copies does not change, as a render command's does not
     /// ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state)).
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's state;
@@ -120,7 +120,7 @@ impl IndirectComputeCommand {
     /// Err: as [`set_kernel_buffer`](Self::set_kernel_buffer); [`Refusal::CommandAttributeStride`]
     /// for a buffer made without `supportDynamicAttributeStride`; [`Gap::IndirectCommandBuffers`]
     /// of [`IndirectCommandsKind::StateAfterExecution`] for another stride than the slot has while
-    /// a command buffer not yet committed executes or copies the command.
+    /// a command buffer that may run after the call executes or copies the command.
     pub fn set_kernel_buffer_with_attribute_stride(
         &self,
         buffer: Option<&Buffer>,
@@ -163,7 +163,7 @@ impl IndirectComputeCommand {
     /// Err: [`Refusal::BufferIndex`] for an index at or past the descriptor's
     /// `maxKernelThreadgroupMemoryBindCount` or 31; [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::StateAfterExecution`] for another length than the index has while a
-    /// command buffer not yet committed executes or copies the command.
+    /// command buffer that may run after the call executes or copies the command.
     pub fn set_threadgroup_memory_length(&self, length: u32, index: u32) -> Result<(), Error> {
         let most = self.buffer.threadgroup_slots();
         if index >= most.min(crate::encoder::BUFFER_SLOTS) {
@@ -200,7 +200,8 @@ impl IndirectComputeCommand {
     /// dispatches do.
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for a
-    /// command without one while a command buffer not yet committed executes or copies it.
+    /// command without one while a command buffer that may run after the call executes or copies
+    /// it.
     pub fn set_barrier(&self) -> Result<(), Error> {
         self.barrier(true)
     }
@@ -227,8 +228,8 @@ impl IndirectComputeCommand {
     /// checks it.
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for
-    /// another size of threadgroup than the command has while a command buffer not yet committed
-    /// executes or copies it.
+    /// another size of threadgroup than the command has while a command buffer that may run after
+    /// the call executes or copies it.
     pub fn concurrent_dispatch_threadgroups(
         &self,
         threadgroups_per_grid: [u32; 3],

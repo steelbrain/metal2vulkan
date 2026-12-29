@@ -2925,7 +2925,7 @@ impl WorkState {
     ///
     /// The calls alone answer: what the submit thread staged and what the GPU completed since are
     /// steps of the same way.
-    fn held(&self, of: &Uncommitted, waits: u32) -> bool {
+    pub(crate) fn held(&self, of: &Uncommitted, waits: u32) -> bool {
         use std::cmp::Ordering::{Equal, Greater, Less};
         let Some((queue, at)) = self.place(of) else {
             return false;

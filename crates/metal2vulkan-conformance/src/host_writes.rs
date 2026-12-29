@@ -11,7 +11,9 @@
 //! The probe is one [`Side`] call, as every fact is an order between a commit, a host write and a
 //! signal. Nothing in it can hang: the host always signals the event, whatever the write answered,
 //! and waits for the command buffer with [`crate::event_orders::COMPLETION`]'s bound. The work is
-//! one copy of 256 bytes, two draws of three points and one dispatch of one thread.
+//! one copy of 256 bytes, three draws of a triangle and one dispatch of one thread. A command drawn first
+//! behind the commit as another type than a reset one's, triangles, is
+//! `indirect-commands-changed-behind-the-commit`'s.
 //!
 //! [`Side`]: crate::case::Side
 
@@ -70,7 +72,7 @@ pub struct HostWrites {
     pub texture: Seen,
     /// The output of two indirect commands, zeroed: ahead of the commit command 0 draws instance
     /// 0 and command 1 is reset; behind it the host resets command 0 and encodes a draw of
-    /// instance 1 into command 1.
+    /// instance 1 into command 1. The encoder's own draw ahead of them writes three other words.
     pub commands: Seen,
     /// The texel a dispatch that declared a heap reads through an argument buffer, zeroed at the
     /// commit: behind it the host makes a Shared texture in the heap, writes it with [`AFTER`] and

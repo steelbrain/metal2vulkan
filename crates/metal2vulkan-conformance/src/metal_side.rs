@@ -7861,7 +7861,7 @@ impl Side for MetalSide {
                 unsafe {
                     (commands.indirectRenderCommandAtIndex(instance))
                         .drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
-                            MTLPrimitiveType::Point,
+                            MTLPrimitiveType::Triangle,
                             0,
                             3,
                             1,
@@ -7883,8 +7883,8 @@ impl Side for MetalSide {
                     render.setRenderPipelineState(&state);
                     let params = PARAMS;
                     // SAFETY: the bytes are the two words the vertex function reads at index 0,
-                    // the buffer holds the 32 words it writes at index 1, and the range is the
-                    // command buffer's two commands.
+                    // the buffer holds the 32 words it writes at index 1, vertices 3 to 5 of
+                    // instance 1 theirs, and the range is the command buffer's two commands.
                     unsafe {
                         render.setVertexBytes_length_atIndex(
                             std::ptr::NonNull::from(&params).cast(),
@@ -7892,6 +7892,15 @@ impl Side for MetalSide {
                             0,
                         );
                         render.setVertexBuffer_offset_atIndex(Some(&drawn), 0, 1);
+                        // The encoder's own: Metal's validation layer calls a binding that only
+                        // commands read unused.
+                        render.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
+                            MTLPrimitiveType::Triangle,
+                            3,
+                            3,
+                            1,
+                            1,
+                        );
                         render.executeCommandsInBuffer_withRange(&commands, NSRange::new(0, 2));
                     }
                     render.endEncoding();
@@ -11256,6 +11265,9 @@ impl MetalSide {
                 RenderWork::SignalEvent(value) => {
                     let event = event.ok_or_else(no_event)?;
                     command_buffer.encodeSignalEvent_value(ProtocolObject::from_ref(event), *value);
+                }
+                RenderWork::SetEvent(value) => {
+                    event.ok_or_else(no_event)?.setSignaledValue(*value);
                 }
                 RenderWork::Compute { dispatching, steps } => {
                     let pass = ComputePass {

@@ -249,7 +249,7 @@
                           "name": "bytes",
                           "observed": {
                             "value": {
-                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE8EAABSBAAAVQQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE8EAABSBAAAVQQAAFgEAABbBAAAXgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
                             },
                             "shape": {
                               "bytes": {
@@ -349,12 +349,7 @@
           }
         }
       ],
-      "validated": {
-        "stopped": {
-          "call": "host_writes_behind_a_wait",
-          "message": "End Encoding Validation\nunused vertex binding in render encoder at Buffer index 0.\nunused vertex binding in render encoder at Buffer index 1."
-        }
-      }
+      "validated": "ran"
     }
   ]
 }

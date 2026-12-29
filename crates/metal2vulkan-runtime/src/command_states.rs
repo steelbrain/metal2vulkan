@@ -14,15 +14,14 @@
 //! inherit the encoder's state are one run, for which nothing is kept.
 //!
 //! The runs are the ones the commands had when the execution was encoded, where Metal reads each
-//! command as the GPU reaches it. So a command that a command buffer not yet committed executes,
-//! copies or copies over keeps what it had there: setting another is refused
-//! ([`IndirectCommandsKind::StateAfterExecution`]). What a function or a blit gives it is refused so
-//! too behind the commit of one that still waits for what the program has not done yet: an event's
-//! value the host has not set and no command buffer that can run signals
-//! ([`Uncommitted::may_follow`]). A blit's copy gives its commands what their
-//! sources hold as it is encoded, for what is encoded after it. An execution of dispatches over a
-//! command that holds none reads the commands at the commit instead (`crate::deferred`), and until
-//! then each may change.
+//! command as the GPU reaches it. So a command that a command buffer executes, copies or copies over
+//! keeps what it had there until that command buffer is committed and waits for nothing the program
+//! has not done yet, as an event's value that the host has not set and no command buffer that can
+//! run signals ([`Uncommitted::may_follow`]): setting another is refused
+//! ([`IndirectCommandsKind::StateAfterExecution`]), as is what a function or a blit gives it. A
+//! blit's copy gives its commands what their sources hold as it is encoded, for what is encoded
+//! after it. An execution of dispatches over a command that holds none reads the commands at the
+//! commit instead (`crate::deferred`), and until then each may change.
 //!
 //! A function names a draw's primitive type too, and which command it gives one only the GPU knows.
 //! So a buffer keeps the types functions may give its commands ([`Types`]), and a run of commands
@@ -113,14 +112,19 @@ impl Uncommitted {
     /// events' values after what `by` records now: always before its commit, and from then on as the
     /// program's calls so far leave it
     /// ([`WorkState::may_follow`](crate::submit::WorkState::may_follow)), which the time the GPU takes
-    /// does not change. With no `by`, the CPU does it now, and a command buffer runs with what the
-    /// CPU set of its commands before its commit.
+    /// does not change. With no `by`, the CPU does it now: they do where they wait for what the
+    /// program has yet to set or commit ([`WorkState::held`](crate::submit::WorkState::held)).
     fn may_follow(&self, waits: u32, by: Option<&Uncommitted>) -> bool {
         if !self.committed.load(Ordering::Acquire) {
             return true;
         }
-        by.zip(self.core.upgrade())
-            .is_some_and(|(by, core)| core.work.lock().may_follow(self, waits, by))
+        self.core.upgrade().is_some_and(|core| {
+            let work = core.work.lock();
+            match by {
+                Some(by) => work.may_follow(self, waits, by),
+                None => work.held(self, waits),
+            }
+        })
     }
 }
 
@@ -1114,8 +1118,8 @@ impl CommandStates {
     }
 
     /// Commands `range` were reset by the CPU: each has no state, draws triangles or dispatches
-    /// nothing, binds no stride and has no barrier, but for those a command buffer not yet
-    /// committed reads, which keep theirs. A reset command's record runs nothing under any.
+    /// nothing, binds no stride and has no barrier, but for those a command buffer that may run after
+    /// it reads, which keep theirs. A reset command's record runs nothing under any.
     ///
     /// Where they are every command, and no command buffer that lets a function write them runs
     /// still, what functions encoded of them is gone too.

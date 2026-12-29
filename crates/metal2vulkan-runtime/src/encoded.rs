@@ -470,9 +470,9 @@ impl IndirectRenderCommand {
     /// the call, of a buffer made without `inheritPipelineState`. The buffer keeps the state until
     /// the command is given another or the CPU resets it, and a command buffer that executes the
     /// command keeps it until it completes. Metal draws with the state a command has when the GPU
-    /// reaches it, so the state of a command that a command buffer not yet committed executes or
-    /// copies does not change (the runtime README's known gaps). A reset or a draw a function or a
-    /// blit encodes leaves the command its state.
+    /// reaches it, so the state of a command that a command buffer that may run after the call
+    /// executes or copies does not change (the runtime README's known gaps). A reset or a draw a
+    /// function or a blit encodes leaves the command its state.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's state;
     /// [`Refusal::InheritedPipelineState`] for a buffer whose commands inherit the encoder's;
@@ -644,7 +644,7 @@ impl IndirectRenderCommand {
     /// `maxObjectThreadgroupMemoryBindCount` or 31; [`Refusal::CommandKind`] for a command of a
     /// buffer of other draws; [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::StateAfterExecution`] for another length than the index has while a
-    /// command buffer not yet committed executes or copies the command.
+    /// command buffer that may run after the call executes or copies the command.
     pub fn set_object_threadgroup_memory_length(
         &self,
         length: u32,
@@ -666,8 +666,8 @@ impl IndirectRenderCommand {
     ///
     /// Err: [`Refusal::CommandKind`] for a command of a buffer of other draws;
     /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for other
-    /// sizes of threadgroup than the command has while a command buffer not yet committed executes
-    /// or copies it.
+    /// sizes of threadgroup than the command has while a command buffer that may run after the call
+    /// executes or copies it.
     pub fn draw_mesh_threadgroups(
         &self,
         threadgroups_per_grid: [u32; 3],
@@ -725,7 +725,8 @@ impl IndirectRenderCommand {
     /// buffer of mesh draws alone, and plain Metal on any.
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for a
-    /// command without one while a command buffer not yet committed executes or copies it.
+    /// command without one while a command buffer that may run after the call executes or copies
+    /// it.
     pub fn set_barrier(&self) -> Result<(), Error> {
         self.barrier(true)
     }
@@ -754,8 +755,8 @@ impl IndirectRenderCommand {
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for
     /// another primitive type than the command draws (triangles, until a call names another) while
-    /// a command buffer not yet committed executes or copies it; [`Refusal::CommandKind`] for a
-    /// command of a buffer of mesh draws.
+    /// a command buffer that may run after the call executes or copies it; [`Refusal::CommandKind`]
+    /// for a command of a buffer of mesh draws.
     pub fn draw_primitives(
         &self,
         primitive_type: PrimitiveType,

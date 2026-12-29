@@ -262,8 +262,11 @@ impl SharedEvent {
     ///
     /// Those segments see what the host wrote before the call, their command buffer's commit
     /// before the write or after it: a `replaceRegion:`, a new texture, and the commands of an
-    /// indirect command buffer, encoded or reset. Where the memory for them fails, those commands
-    /// wait for the next commit instead.
+    /// indirect command buffer, encoded or reset, but for a pipeline state, primitive type,
+    /// threadgroup size or barrier given to a command behind the commit of one that executes it,
+    /// which is refused where it is given
+    /// ([`IndirectCommandsKind::StateAfterExecution`](crate::IndirectCommandsKind::StateAfterExecution)).
+    /// Where the memory for them fails, those commands wait for the next commit instead.
     pub fn set_signaled_value(&self, value: u64) {
         self.event.restore_signaled_value(value);
     }

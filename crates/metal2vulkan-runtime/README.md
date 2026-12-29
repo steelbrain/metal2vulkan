@@ -11585,14 +11585,20 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   commit, and every program that executes commands would pay for it: an execution of dispatches
   takes twice the CPU instructions there and more GPU time (its cost is below), and one of
   draws would split its render pass too. It refuses the
-  change instead, so that no command runs as it was: a command that a command buffer not yet
-  committed executes, copies or copies over takes no other of these until that command buffer is
-  committed or dropped (`IndirectCommandsKind::StateAfterExecution`). The state it has, set again, is
-  taken. Behind the commit the CPU may give a command others, though the command buffer still waits for
-  an event's value the host sets later: its executions draw with what the command had at their call. A
-  changed count, buffer, offset or attribute stride, and a reset, are read as the GPU reaches them. Two
-  command buffers of which one copies commands and the other executes the copies are taken to run in
-  the order they were encoded in.
+  change instead, so that no command runs as it was: a command that a command buffer executes, copies
+  or copies over takes no other of these until that command buffer is dropped, or committed and waiting
+  for nothing the program has not done yet (`IndirectCommandsKind::StateAfterExecution`): an event's
+  value that neither the host has set nor a command buffer that can run signals, before the execution,
+  or a command buffer ahead of it in its queue that waits so or is enqueued and not committed. The host
+  that changes a command behind the commit and then sets the value the command buffer waits for, which
+  Metal defines, meets that refusal (the conformance cases
+  `indirect-commands-changed-behind-the-commit`, `indirect-dispatches-changed-behind-the-commit` and
+  `indirect-commands-changed-together-behind-the-commit`). The state a command has, set again, is
+  taken. A changed count, buffer, offset or attribute stride, and a reset, are read as the GPU reaches
+  them. So a program that goes on past the refusal of a new state, and gave the command new buffers
+  too, runs the state the command had with the buffers it holds as the GPU gets there, where Metal
+  runs the new state with them. Two command buffers of which one copies commands and
+  the other executes the copies are taken to run in the order they were encoded in.
 - A function that copies render commands (`render_command::copy_command`) leaves out what no record
   holds of them: the pipeline state itself, the primitive type and the barrier the CPU set. The runtime
   takes those from the buffers the function's encoder declares (`useResource:usage:`): the ones it

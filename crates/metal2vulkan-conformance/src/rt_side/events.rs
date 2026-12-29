@@ -394,7 +394,7 @@ impl RtSide<'_> {
         let draw = |instance: u32| {
             (commands.indirect_render_command(instance))
                 .and_then(|command| {
-                    command.draw_primitives(rt::PrimitiveType::Point, 0, 3, 1, instance)
+                    command.draw_primitives(rt::PrimitiveType::Triangle, 0, 3, 1, instance)
                 })
                 .map_err(of_rt)
         };
@@ -413,6 +413,7 @@ impl RtSide<'_> {
                 let params = PARAMS.map(u32::to_le_bytes).concat();
                 render.set_vertex_bytes(&params, 0).map_err(of_rt)?;
                 (render.set_vertex_buffer(Some(&drawn), 0, 1)).map_err(of_rt)?;
+                (render.draw_primitives(rt::PrimitiveType::Triangle, 3, 3, 1, 1)).map_err(of_rt)?;
                 self.ahead_of_a_draw(queue, held, &mut render)?;
                 (render.execute_commands_in_buffer(&commands, 0..2)).map_err(of_rt)?;
                 render.end_encoding();

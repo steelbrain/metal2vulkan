@@ -619,9 +619,10 @@ mod on_device {
         });
     }
 
-    /// A command buffer keeps the states its executions draw with until it completes: held at an
-    /// event with both runs before it, it draws with the first states though the program then set
-    /// others and dropped its handles of the first.
+    /// A command buffer keeps the states its executions draw with until it completes. Held at a value
+    /// the host has yet to set, it takes no others: the program may give them and set the value
+    /// then, and Metal would draw with those. With the value set it can run, and draws with the
+    /// first states though the program then set others and dropped its handles of the first.
     #[test]
     fn every_device_keeps_the_states_of_an_execution_until_it_completes() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
@@ -661,13 +662,24 @@ mod on_device {
                 masked(name, &device, &indexed, ColorWriteMask::GREEN),
                 masked(name, &device, &indexed, ColorWriteMask::BLUE),
             ];
+            let own = ok(name, commands.indirect_render_command(0));
+            match own.set_render_pipeline_state(&others[0]) {
+                Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                    kind: IndirectCommandsKind::StateAfterExecution,
+                })) => {}
+                other => panic!("{name}: a state behind the commit: {other:?}"),
+            }
+            ok(name, own.set_render_pipeline_state(&first[0]));
+            let work = &device.core().work;
+            work.pause();
+            release.set_signaled_value(1);
             set(name, &commands, &others, &of);
             drop(first);
             assert!(
                 held.iter().all(|state| state.strong_count() > 0),
                 "{name}: the command buffer keeps the states it draws with"
             );
-            release.set_signaled_value(1);
+            work.resume();
             finished(name, &command_buffer);
             assert_eq!(command_buffer.error(), None, "{name}");
             assert_eq!(read(&color, 16), wanted, "{name}: the first states' draws");
