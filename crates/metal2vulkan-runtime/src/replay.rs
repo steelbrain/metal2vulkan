@@ -26,13 +26,13 @@ use crate::memory::BlockCaptureInfo;
 /// (`crate::floor::choose`). A capture's word for buffers alone needs no version of its own: a
 /// capture kept without it means a block for anything, as before the word was. And it covers the
 /// bytes the runtime itself writes into a block the consumer named, which come back with the
-/// block's: an indirect command buffer's records (`metal2vulkan::pipeline::IndirectDrawLayout` and
-/// `IndirectDispatchLayout`, with [`crate::pipeline::address_word`] and the zeros they name,
+/// block's: an indirect command buffer's records (`metal2vulkan::pipeline::IndirectDrawLayout`,
+/// `IndirectMeshLayout` and `IndirectDispatchLayout`, with [`crate::pipeline::address_word`] and the zeros they name,
 /// [`crate::indirect::ZEROS`]) and a visible function table's words
 /// (`metal2vulkan::bind::function_table_header`). Bump it with any of them, and with nothing else:
 /// a test pins them beside it (`crate::tests::capture_replay`). No other version of the runtime's
 /// is in the identity.
-pub(crate) const CAPTURE_VERSION: u32 = 3;
+pub(crate) const CAPTURE_VERSION: u32 = 4;
 
 /// The flags of the pool's `VkBuffer`s on a device with capture and replay.
 pub(crate) const POOL_BUFFER: vk::BufferCreateFlags =

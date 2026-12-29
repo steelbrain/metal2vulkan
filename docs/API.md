@@ -457,9 +457,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   control-point indices' address past that place), its `reset` and its `copy_command` (another
   command's record, where both buffers' commands hold the same slots) write them, each only where
   the command's index is below the buffer's capacity (a copy's source too); a function that copies
-  states `RuntimeFact::CommandCopies`, as a record holds no pipeline state, and one that draws states
-  each type it names, or that it finds one as it runs (`RuntimeFact::EncodedDraw`), as a pipeline draws
-  one topology. A kernel's
+  states `RuntimeFact::CommandCopies`, as a record names its pipeline state by a number alone, and one
+  that draws states each type it names, or that it finds one as it runs (`RuntimeFact::EncodedDraw`),
+  as a pipeline draws one topology. A kernel's
   `compute_command`, its `set_kernel_buffer`, `set_threadgroup_memory_length`,
   `concurrent_dispatch_threadgroups`, `concurrent_dispatch_threads`, `set_stage_in_region`,
   `set_barrier`, `clear_barrier`, `set_compute_pipeline_state`, `copy_command` and `reset` write the
@@ -471,9 +471,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   consumer gives each state, never 0, of which it finds the pipeline. A kernel that writes one
   states `RuntimeFact::EncodedDispatchState`. A kernel that copies dispatches states
   `RuntimeFact::DispatchCopies`: the consumer gives the copy what it keeps of the source beside its
-  record. Any other
-  indirect-command operation, a render command's pipeline state and a vertex or fragment
-  function's compute command among them, is
+  record. A function's `set_render_pipeline_state` writes the same of a `render_pipeline_state` member,
+  at `IndirectDrawLayout::state`, or `IndirectMeshLayout::state` for a mesh draw, past the last
+  command, and states `RuntimeFact::EncodedDrawState`. Any other
+  indirect-command operation, a vertex or fragment function's compute command among them, is
   `Unsupported{GpuEncodedIndirectCommands}`. A render pipeline state made with
   `support_indirect_command_buffers` compiles its vertex function under
   `LoweringInputs::indirect_range`: it reads the execution's range at `PushField::IndirectRange`
@@ -4196,6 +4197,12 @@ named states the rule in full.
   words from before both in each of 30 runs, and a device that finishes the first draw first reads
   the first one's. The conformance case `mesh-commands-unordered-draws` compares every word but the
   target's under this entry; those with a barrier compare all of them.
+- **A function that gives a command a pipeline state its pass does not take ends the execution, and
+  nothing else.** Metal leaves a draw whose state has other attachment formats or another sample
+  count than the pass undefined, and draws the execution's other commands. Here none of that
+  execution draws, the rest of the pass and of the command buffer does, and
+  `CommandBuffer::take_refused_executions` answers why. A word that names no live state draws
+  nothing, where Metal reads a state that is gone.
 - **A `Boolean` visibility result is any nonzero word.** Metal documents a
   nonzero result where a sample passed the depth and stencil tests and 0 where none did
   (`MTLVisibilityResultModeBoolean`); an Apple M3 Max writes 1. Here a `Boolean` mode writes what

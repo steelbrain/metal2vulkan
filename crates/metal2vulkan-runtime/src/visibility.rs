@@ -13,7 +13,9 @@
 //! (`Metrics::visibility_queries_split`). Before a by-region barrier the encoder records inside
 //! the rendering, which orders a read at the fragments' own pixels, the query that counts ends too,
 //! and the reading draw begins the next, so no query spans a barrier inside the rendering. The last query ends as the segment ends; a segment with
-//! no draw begins and ends its query as it ends, which counts no sample.
+//! no draw begins and ends its query as it ends, which counts no sample. In a pass that goes on in
+//! another rendering behind commands recorded later (`crate::render_encoder::chosen_states`), each
+//! piece writes its own queries' sum, the first in the word's place and the others added to it.
 //!
 //! The segment's result is the sum of its queries' counts, which Metal's one count is; a
 //! `Boolean` segment's queries, which are not precise, each give 0 where no sample passed and else
@@ -249,11 +251,20 @@ impl Results {
         self.segment.is_none() && self.copied.is_empty() && self.sums.is_none()
     }
 
-    /// The results of an encoder that goes on in another command buffer, with no mode set
-    /// (`RenderCommandEncoder::continue_in`): none yet, every offset taken still taken.
+    /// The results of an encoder that goes on in another rendering behind this one's end: none yet,
+    /// every offset taken still taken. The mode set, whose result this one's end writes summed
+    /// ([`split`](Self::split)), goes on: its next draw takes a query, whose count is added to the
+    /// word.
     pub(crate) fn continued(&self) -> Results {
         Results {
             accumulate: self.accumulate,
+            segment: (self.segment.as_ref()).map(|segment| Segment {
+                offset: segment.offset,
+                counted: segment.counted,
+                query: None,
+                handed: None,
+                summed: true,
+            }),
             taken: self.taken.clone(),
             ..Results::default()
         }

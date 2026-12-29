@@ -3853,6 +3853,12 @@ counted! {
     /// every one, of dispatches, every one, each of commands of one pipeline, and of commands that
     /// inherit the encoder's, those of an execution of more than one. Metal counts none.
     indirect_state_runs: u64 = IndirectStateRuns,
+    /// The times a command buffer waits for its own part so far, for the CPU to read which pipeline
+    /// states a function gave the draws it executes next
+    /// ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer)):
+    /// one for all executions with no write of their commands in between, and none for commands whose
+    /// states the CPU set. Metal counts none.
+    indirect_state_trips: u64 = IndirectStateTrips,
     /// Those of dispatches whose range held a command with no dispatch yet, left to be recorded as
     /// their command buffer commits, or ahead of a copy over their commands, with what each command
     /// holds then: each in a `VkCommandBuffer` of its own. Metal counts none.

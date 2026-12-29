@@ -150,6 +150,12 @@ impl IndirectMeshLayout {
         self.strips(capacity, capacity)
     }
 
+    /// The offset in the memory of a buffer of `capacity` commands of the word of command `command`'s
+    /// pipeline state, as [`IndirectDrawLayout::state`] has it.
+    pub fn state(self, capacity: u32, command: u32) -> u64 {
+        self.strips(capacity, command) + u64::from(IndirectDrawLayout::STATE_OF_STRIPS)
+    }
+
     /// The header of a buffer of `capacity` commands whose nil buffer's address is `nil_address`.
     pub fn header(self, capacity: u32, nil_address: u64) -> [u8; Self::HEADER_BYTES as usize] {
         let mut header = [0; Self::HEADER_BYTES as usize];
@@ -220,8 +226,9 @@ mod tests {
         assert_eq!((layout.draw(true), layout.draw(false)), (140, 152));
         assert_eq!((layout.grid(true), layout.grid(false)), (140, 164));
         assert_eq!(layout.command(2), 32 + 2 * 176);
-        assert_eq!(layout.strips(2, 1), 32 + 2 * 176 + 8);
-        assert_eq!(layout.bytes(2), 32 + 2 * 184);
+        assert_eq!(layout.strips(2, 1), 32 + 2 * 176 + 16);
+        assert_eq!(layout.state(2, 1), layout.strips(2, 1) + 8);
+        assert_eq!(layout.bytes(2), 32 + 2 * 192);
         assert_eq!(layout.push_word(false), 1 | 2 << 8 | 3 << 16);
         assert_eq!(layout.push_word(true), 0);
         let most = IndirectMeshLayout::MAX_SLOTS;

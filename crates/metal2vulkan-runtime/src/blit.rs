@@ -1700,6 +1700,9 @@ impl BlitCommandEncoder {
         if building.defers(destination) {
             self.record_deferred()?;
         }
+        // The copy takes the words that name the commands' states, over the destination's.
+        source.names_states();
+        destination.names_states();
         let building = self.building();
         let by = building.uncommitted();
         let into = (destination.states(), destination.size());
@@ -1779,7 +1782,7 @@ impl BlitCommandEncoder {
             copies.map(|(first, into, size)| buffer_to_buffer(from, first, to, into, size, false));
         let [of_records, of_strips] = copies;
         let copies = [of_records?, of_strips?];
-        commands.states().drawn_alike(&range)?;
+        let drawn = (commands.states().chosen(&range)?).then(|| commands.drawn_states());
         let runs = (commands.states()).snapshot(building.uncommitted(), range.clone());
         let mut named = Vec::new();
         for dispatches in runs.iter().filter_map(|run| run.dispatches()) {
@@ -1787,7 +1790,7 @@ impl BlitCommandEncoder {
                 encoded.known_lengths()?;
                 encoded.states_of(&dispatches.dispatched, &dispatches.strides, &[])?;
                 if named.is_empty() && encoded.names_states() {
-                    named = commands.named_states().live();
+                    named = commands.named_states().0;
                 }
             }
         }
@@ -1795,7 +1798,7 @@ impl BlitCommandEncoder {
             (commands.layout(), commands.draws(), commands.nil()),
             commands.threadgroup_slots(),
             (range, runs),
-            named,
+            (named, drawn),
         );
         if copies.iter().any(Option::is_some) {
             building.keep_commands(commands);
@@ -1807,6 +1810,41 @@ impl BlitCommandEncoder {
             unsafe { self.copy_into(None, destination, &sides, chunks)? };
         }
         Ok(read)
+    }
+
+    /// Copies what lies past the records of `commands`' render commands
+    /// ([`Records::strips`](crate::indirect::Records::strips)), as every command before this one left
+    /// it, to `destination`, which it fills.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    pub(crate) fn copy_strips(
+        &mut self,
+        commands: &IndirectCommandBuffer,
+        destination: &Buffer,
+    ) -> Result<(), Error> {
+        let (layout, capacity) = (commands.layout(), commands.size());
+        let (records, base) = commands.records();
+        let from = Span {
+            buffer: records,
+            base,
+            len: layout.bytes(capacity),
+        };
+        let (reached, at) = destination.device_range();
+        let to = Span {
+            buffer: reached,
+            base: at,
+            len: destination.length(),
+        };
+        let size = u64::from(capacity) * u64::from(layout.strip_bytes());
+        let chunks = buffer_to_buffer(from, layout.strips(capacity, 0), to, 0, size, false)?;
+        self.building().keep_commands(commands);
+        if let Some(chunks) = chunks {
+            let sides = reaches((records, reached), chunks);
+            // SAFETY: each chunk's region lies in the records' block and in the buffer's device
+            // range, two buffers (`buffer_to_buffer`).
+            unsafe { self.copy_into(None, destination, &sides, chunks)? };
+        }
+        Ok(())
     }
 
     /// `optimizeIndirectCommandBuffer:withRange:`: records nothing, the commands already in the

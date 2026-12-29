@@ -175,6 +175,11 @@ pub enum RuntimeFact {
     /// the commands the kernel may write once under each state whose ID it answered, each run the
     /// commands whose record holds its word.
     EncodedDispatchState,
+    /// The function gives a render command its pipeline state
+    /// (`render_command::set_render_pipeline_state`): it writes the low 32 bits of the state's
+    /// `gpuResourceID` in the command's record (`IndirectDrawLayout::state`). Which state that is only
+    /// the GPU knows.
+    EncodedDrawState,
     /// The kernel encodes a dispatch (`compute_command::concurrent_dispatch_threadgroups`, or
     /// `concurrent_dispatch_threads` where `threads`) at a threadgroup size of `size`, one fact for
     /// each size it names as a constant, or of one it finds as it runs (`None`). A command's record
@@ -254,6 +259,7 @@ impl RuntimeFact {
             RuntimeFact::CommandCopies => "CommandCopies",
             RuntimeFact::DispatchCopies => "DispatchCopies",
             RuntimeFact::EncodedDispatchState => "EncodedDispatchState",
+            RuntimeFact::EncodedDrawState => "EncodedDrawState",
             RuntimeFact::EncodedDispatch { .. } => "EncodedDispatch",
             RuntimeFact::EncodedThreadgroupMemory { .. } => "EncodedThreadgroupMemory",
             RuntimeFact::EncodedDraw { .. } => "EncodedDraw",

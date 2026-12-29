@@ -28,8 +28,10 @@
 //!
 //! A function copies draws so too (`render_command::copy_command`,
 //! [`Written::copies_draws`]): the types, the barriers and the pipeline states of the ones it may
-//! copy go to the buffers it may write, and an execution of commands that may be of several states
-//! is refused ([`CommandStates::drawn_alike`]).
+//! copy go to the buffers it may write. It gives one a state too
+//! (`render_command::set_render_pipeline_state`, [`Types::states`]). Draws keep their order, so
+//! commands that may be of several states are not run once under each: an execution of them is
+//! recorded once the GPU wrote which is whose (`crate::render_encoder::chosen_states`).
 //!
 //! A draw's primitive type is the one thing of a function's draw that a pipeline is made for: the
 //! types ([`Types`], `RuntimeFact::EncodedDraw`) join a buffer of draws the same way, and an
@@ -41,7 +43,6 @@
 //! device runs each size the functions name, and gives each command the longest object threadgroup
 //! memory they set.
 //!
-//! [`CommandStates::drawn_alike`]: crate::command_states::CommandStates::drawn_alike
 //! [`CommandStates::join`]: crate::command_states::CommandStates::join
 //! [`CommandStates::reset`]: crate::command_states::CommandStates::reset
 
@@ -55,21 +56,28 @@ use crate::command_states::{Dispatched, HeldDraws, Uncommitted};
 use crate::device::lock;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
 use crate::indirect::{IndirectCommandBuffer, Records};
-use crate::pipeline::{ComputePipelineState, PipelineInner};
+use crate::pipeline::ComputePipelineState;
 
 /// The primitive types functions may give the draws of a buffer: a bit for each
-/// `MTLPrimitiveType`.
+/// `MTLPrimitiveType`. And whether they may give one its pipeline state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Types(u8);
 
 impl Types {
     /// The bit of triangles, the type of a command nothing else is known of.
     const TRIANGLES: u8 = 1 << PrimitiveType::Triangle as u8;
+    /// The bit of a pipeline state, past every type's.
+    const STATE: u8 = 1 << 7;
 
     /// Takes `fact`, of a function. Answers whether it is of a draw the function encodes.
     pub(crate) fn state(&mut self, fact: RuntimeFact) -> bool {
-        let RuntimeFact::EncodedDraw { primitive_type, .. } = fact else {
-            return false;
+        let primitive_type = match fact {
+            RuntimeFact::EncodedDraw { primitive_type, .. } => primitive_type,
+            RuntimeFact::EncodedDrawState => {
+                self.0 |= Self::STATE;
+                return true;
+            }
+            _ => return false,
         };
         for of in PrimitiveType::ALL {
             if primitive_type.is_none_or(|own| own == *of) {
@@ -87,6 +95,21 @@ impl Types {
     /// Takes `primitive_type` too.
     pub(crate) fn add(&mut self, primitive_type: PrimitiveType) {
         self.0 |= 1 << primitive_type.as_raw();
+    }
+
+    /// Whether a function may give a draw its pipeline state.
+    pub(crate) fn states(self) -> bool {
+        self.0 & Self::STATE != 0
+    }
+
+    /// Whether a function may give a draw its pipeline state, and none of the types.
+    fn states_alone(self) -> Types {
+        Types(self.0 & Self::STATE)
+    }
+
+    /// The types alone.
+    pub(crate) fn without_states(self) -> Types {
+        Types(self.0 & !Self::STATE)
     }
 
     /// Those that are not triangles.
@@ -162,8 +185,17 @@ impl Stated {
         self.draws = self.draws.joined(other.draws);
     }
 
-    /// `commands`, which `by` lets functions write that encode these, take those of their kind.
-    fn joins(&self, by: &Arc<Uncommitted>, commands: &IndirectCommandBuffer) -> Result<(), Error> {
+    /// `commands`, which `building`'s command buffer lets functions write that encode these, take
+    /// those of their kind.
+    fn joins(
+        &self,
+        building: &mut Building,
+        commands: &IndirectCommandBuffer,
+    ) -> Result<(), Error> {
+        if self.draws.states() && commands.dispatches().is_err() {
+            building.chooses(commands);
+        }
+        let by = building.uncommitted();
         let named = match commands.layout() {
             Records::Draws(_) => {
                 let first = commands.states().join_draws(by, self.draws)?;
@@ -171,7 +203,13 @@ impl Stated {
                 return Ok(());
             }
             Records::Dispatches(_) => &self.dispatches,
-            Records::Meshes(_) => &self.meshes,
+            Records::Meshes(_) => {
+                if self.draws.states() {
+                    let states = self.draws.states_alone();
+                    commands.keeps(commands.states().join_draws(by, states)?);
+                }
+                &self.meshes
+            }
         };
         match named {
             Some(named) => commands.states().join(by, &Encoded::of(named)),
@@ -208,8 +246,8 @@ impl Written {
         if !commands.is_of(building.device.core()) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
+        self.stated.joins(building, commands)?;
         let by = building.uncommitted();
-        self.stated.joins(by, commands)?;
         if !self.buffers.iter().any(|written| written.is(commands)) {
             self.buffers.push(commands.clone());
         }
@@ -242,7 +280,7 @@ impl Written {
     /// Err: as [`encode`](Self::encode).
     pub(crate) fn again(&self, building: &mut Building) -> Result<(), Error> {
         for commands in &self.buffers {
-            self.stated.joins(building.uncommitted(), commands)?;
+            self.stated.joins(building, commands)?;
         }
         self.copied(building.uncommitted())
     }
@@ -299,6 +337,7 @@ impl Written {
             let draws = |of: &&IndirectCommandBuffer| of.check_draws().is_ok();
             let mut held = HeldDraws::default();
             for commands in self.buffers.iter().chain(&self.read).filter(draws) {
+                commands.names_states();
                 held.join(&commands.states().draws_copied_from(by));
             }
             for commands in self.buffers.iter().filter(draws) {
@@ -325,23 +364,23 @@ impl Written {
     /// Functions the encoder that records into `building` runs encode `stated`.
     ///
     /// Err: [`IndirectCommandsKind::UndeclaredCommands`] where the encoder declares no buffer of
-    /// their kind written, but for draws of triangles; as
+    /// their kind written, but for draws of triangles that keep their state; as
     /// [`CommandStates::join`](crate::command_states::CommandStates::join) and
     /// [`CommandStates::join_draws`](crate::command_states::CommandStates::join_draws).
     pub(crate) fn encode(&mut self, building: &mut Building, stated: &Stated) -> Result<(), Error> {
         let declares = |of: fn(&IndirectCommandBuffer) -> bool| self.buffers.iter().any(of);
         if stated.dispatches.is_some() && !declares(|own| own.dispatches().is_ok())
             || stated.meshes.is_some() && !declares(|own| own.meshes().is_ok())
-            || !stated.draws.beyond_triangles().is_empty()
+            || !stated.draws.without_states().beyond_triangles().is_empty()
                 && !declares(|own| own.check_draws().is_ok())
+            || stated.draws.states() && !declares(|own| own.dispatches().is_err())
         {
             return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::UndeclaredCommands,
             }));
         }
-        let by = building.uncommitted();
         for commands in &self.buffers {
-            stated.joins(by, commands)?;
+            stated.joins(building, commands)?;
         }
         self.stated.join(stated);
         Ok(())
@@ -369,23 +408,22 @@ pub(crate) struct Named {
     state: bool,
 }
 
-/// The compute pipeline states whose ID the program asked for
-/// ([`ComputePipelineState::gpu_resource_id`]): the ones a kernel can give a command, as an ID is
-/// all it can take one by. Kept by nothing here: as with Metal, the program keeps the state of a
-/// command until the command buffers that run it have completed.
-#[derive(Default)]
-pub(crate) struct NamedStates(Mutex<Asked>);
+/// The pipeline states whose ID the program asked for
+/// ([`ComputePipelineState::gpu_resource_id`], `RenderPipelineState::gpu_resource_id`): the ones a
+/// function can give a command, as an ID is all it can take one by. And the render states the CPU
+/// gave a command, which a copy may give another. Kept by nothing here: as with Metal, the program
+/// keeps the state of a command until the command buffers that run it have completed.
+pub(crate) struct NamedStates<T>(Mutex<Asked<T>>);
 
 /// What [`NamedStates`] holds.
-#[derive(Default)]
-struct Asked {
+struct Asked<T> {
     /// In the order they were asked for.
-    states: Vec<Weak<PipelineInner>>,
+    states: Vec<Weak<T>>,
     /// One of them lives no more.
     gone: bool,
 }
 
-impl Asked {
+impl<T> Asked<T> {
     /// Leaves those that live.
     fn sweep(&mut self) {
         let asked = self.states.len();
@@ -394,19 +432,36 @@ impl Asked {
     }
 }
 
-impl NamedStates {
+impl<T> Default for NamedStates<T> {
+    fn default() -> Self {
+        NamedStates(Mutex::new(Asked {
+            states: Vec::new(),
+            gone: false,
+        }))
+    }
+}
+
+impl<T> NamedStates<T> {
     /// The program has the ID of `state`, from now on.
-    pub(crate) fn add(&self, state: &ComputePipelineState) {
+    pub(crate) fn add(&self, state: &Arc<T>) {
         let mut asked = lock(&self.0);
-        asked.sweep();
-        asked.states.push(Arc::downgrade(&state.inner));
+        // As the list would grow: it then holds twice as many as lived together, at most.
+        if asked.states.len() == asked.states.capacity() {
+            asked.sweep();
+        }
+        asked.states.push(Arc::downgrade(state));
+    }
+
+    /// For the device tests: how many it holds, those that live and those that do not.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn held_for_test(&self) -> usize {
+        lock(&self.0).states.len()
     }
 
     /// Those that live, in the order they were asked for.
-    pub(crate) fn live(&self) -> Vec<ComputePipelineState> {
+    pub(crate) fn live(&self) -> Vec<Arc<T>> {
         (lock(&self.0).states.iter())
             .filter_map(Weak::upgrade)
-            .map(|inner| ComputePipelineState { inner })
             .collect()
     }
 

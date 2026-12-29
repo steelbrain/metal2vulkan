@@ -87,9 +87,10 @@
 //!
 //! A kernel's `set_compute_pipeline_state` writes the low 32 bits of the state's word, its
 //! `gpuResourceID`, in the command's record, and states that it does
-//! (`RuntimeFact::EncodedDispatchState`).
+//! (`RuntimeFact::EncodedDispatchState`). A `set_render_pipeline_state` does the same in the bytes of
+//! the command past the last one ([`Records::state`], `RuntimeFact::EncodedDrawState`).
 //!
-//! Every other indirect-command operation (a render command's pipeline and render state setters, a
+//! Every other indirect-command operation (a render command's render state setters, a
 //! dispatch's imageblock size, a render command's barrier, and a compute command of a vertex or
 //! fragment function) is
 //! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A vertex or fragment function on a
@@ -198,6 +199,8 @@ pub enum Write {
     ResetDispatch,
     /// A dispatch's pipeline state, by its word.
     DispatchState { state: Addr },
+    /// A draw's pipeline state, by its word.
+    DrawState { state: Addr },
     /// Nothing: the kernel's facts state it ([`dispatch`]).
     Stated,
     /// A copy of command `index` (`i32`, read as unsigned) of the buffer of word `records`: a
@@ -291,6 +294,7 @@ impl Command {
             Write::Dispatch { .. } => "access.commands.dispatch".into(),
             Write::StageIn { .. } => "access.commands.stage_in_region".into(),
             Write::DispatchState { .. } => "access.commands.dispatch_state".into(),
+            Write::DrawState { .. } => "access.commands.draw_state".into(),
             Write::Stated => "access.commands.stated".into(),
             Write::Copy { .. } => "access.commands.copy".into(),
         }
@@ -593,6 +597,12 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             cx.facts.insert(RuntimeFact::EncodedDispatchState);
             Write::DispatchState { state }
         }
+        IndirectCommand::SetRenderPipeline => {
+            needs(cx)?;
+            let state = word(cx, arg(2)?)?;
+            cx.facts.insert(RuntimeFact::EncodedDrawState);
+            Write::DrawState { state }
+        }
         _ => return Err(unbuilt()),
     };
     Ok(Some(Command {
@@ -780,6 +790,12 @@ fn strips_at(
     fb.binary(BinOp::IAdd, past, own)
 }
 
+/// The low 32 bits of a pipeline state's word `state` (a `u64`).
+fn state_word(fb: &mut FunctionBuilder<'_>, state: SValue) -> BResult<SValue> {
+    let u32_ = fb.uint_ty(32)?;
+    fb.convert(ConvOp::UConvert, state, u32_)
+}
+
 /// Emit the copy of `bytes` (a `u32`, a multiple of 8) bytes, eight at a time, from the address
 /// `from` to the address `to` (each a `u64`, a multiple of 8).
 fn copy_bytes(
@@ -822,7 +838,7 @@ fn copy_bytes(
 }
 
 /// Emit the copy of command `source` over command `target` (each a buffer's word and a command's
-/// index): `stride` bytes and the strips' words, eight at a time, where both indices lie below their buffer's capacity
+/// index): `stride` bytes and those past the last command, eight at a time, where both indices lie below their buffer's capacity
 /// and the two buffers' commands hold as many vertex slots and bytes, so the same fields.
 fn emit_copy(
     cx: &mut EmitCx<'_>,
@@ -855,10 +871,15 @@ fn emit_copy(
         };
         let from = strips_at(fb, source.0, source.1, (read, from_stride))?;
         let to = strips_at(fb, target.0, target.1, (written, stride))?;
-        let from = fb.device_place(from, u64_)?;
-        let strips = fb.load(from, word)?;
-        let to = fb.device_place(to, u64_)?;
-        fb.store(to, strips, word)?;
+        for at in (0..Records::STRIP_BYTES).step_by(8) {
+            let at = fb.u64_value(at.into())?;
+            let from = fb.binary(BinOp::IAdd, from, at)?;
+            let from = fb.device_place(from, u64_)?;
+            let held = fb.load(from, word)?;
+            let to = fb.binary(BinOp::IAdd, to, at)?;
+            let to = fb.device_place(to, u64_)?;
+            fb.store(to, held, word)?;
+        }
         Ok(ArmEnd::FallThrough(Vec::new()))
     });
     fb.if_(&mut (), valid, copy, None)?;
@@ -940,7 +961,8 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
         Write::Dispatch { .. }
         | Write::StageIn { .. }
         | Write::ResetDispatch
-        | Write::DispatchState { .. } => &[],
+        | Write::DispatchState { .. }
+        | Write::DrawState { .. } => &[],
         Write::Copy { .. } | Write::Stated => {
             return Err(cx.fail("a command's copy past its own emission"))
         }
@@ -1004,7 +1026,19 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
         Write::ResetDispatch => dispatch::put_reset(fb, token, &mut stores)?,
         Write::DispatchState { state } => {
             let state = emit_address(cx, fb, state)?;
+            let state = state_word(fb, state)?;
             dispatch::put_state(fb, token, state, &mut stores)?;
+        }
+        Write::DrawState { state } => {
+            let state = emit_address(cx, fb, state)?;
+            let state = state_word(fb, state)?;
+            let strips = strips_at(fb, records, index, (capacity, stride))?;
+            put_words(
+                fb,
+                &mut stores,
+                (strips, Records::STATE_OF_STRIPS),
+                &[state],
+            )?;
         }
         Write::Buffer {
             fragment,

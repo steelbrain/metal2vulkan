@@ -458,6 +458,10 @@ struct States {
     running: Vec<(Weak<Running>, bool)>,
     /// The length of the list at which it is next swept.
     sweep_running: usize,
+    /// How often a command buffer let something write the commands.
+    writes: u64,
+    /// The commands' records name the states the CPU set ([`CommandStates::name`]).
+    named: bool,
     /// The runs last gathered, until a command changes ([`change`](States::change)): an execution
     /// of a range each frame looks at its commands once.
     gathered: Option<Gathered>,
@@ -471,7 +475,7 @@ struct States {
 #[derive(Clone, Default)]
 pub(crate) struct Copied {
     /// The commands' pipeline states, in the order they were found: two say all that is asked, that
-    /// there are several.
+    /// there are several, of which a command's record names its own ([`CommandStates::chosen`]).
     states: [Option<RenderPipelineState>; 2],
     /// One of them has a barrier.
     barrier: bool,
@@ -598,6 +602,8 @@ impl States {
             held: None,
             running: Vec::new(),
             sweep_running: SWEEP,
+            writes: 0,
+            named: false,
             gathered: None,
             #[cfg(test)]
             looked: 0,
@@ -668,6 +674,7 @@ impl States {
     /// `by` executes or copies the commands, or lets something write them where `writes`. The list
     /// is swept as the reads' is.
     fn runs_with(&mut self, by: &Arc<Uncommitted>, writes: bool) {
+        self.writes += u64::from(writes);
         let running = &by.running;
         let last = self.running.last();
         let same = |(of, wrote): &(Weak<Running>, bool)| {
@@ -860,19 +867,45 @@ impl CommandStates {
     }
 
     /// Sets the pipeline state of `command`, one of the buffer's, whose commands set their own.
+    /// Answers whether their records name the states ([`name`](Self::name)), as the caller then
+    /// writes the command's: `name` has written its own by then.
     ///
     /// Err: [`IndirectCommandsKind::StateAfterExecution`].
-    pub(crate) fn set(&self, command: u32, state: &RenderPipelineState) -> Result<(), Error> {
+    pub(crate) fn set(&self, command: u32, state: &RenderPipelineState) -> Result<bool, Error> {
         let mut states = lock(&self.states);
         let at = command as usize;
         if states.of[at].as_ref().is_some_and(|set| set.is(state)) {
-            return Ok(());
+            return Ok(states.named);
         }
         if !states.change(&(command..command + 1), None) {
             return after_execution();
         }
         states.of[at] = Some(state.clone());
-        Ok(())
+        Ok(states.named)
+    }
+
+    /// The commands' records name the pipeline states the CPU set, from here on: a function may give
+    /// a command its state, or something copies commands with theirs, and past that the record alone
+    /// says which command has which. The first call has `write` write those set so far; each set
+    /// later is written as it is set ([`set`](Self::set)). A program that does neither pays nothing
+    /// for the word.
+    ///
+    /// It comes before what may read or write the words is encoded. `write` runs under the lock, so
+    /// that another thread's `set` of a command either is among those it writes or writes behind it.
+    pub(crate) fn name(&self, write: impl FnOnce(&[Option<RenderPipelineState>])) {
+        if self.inherits {
+            return;
+        }
+        let mut states = lock(&self.states);
+        if !states.named {
+            states.named = true;
+            write(&states.of);
+        }
+    }
+
+    /// Whether the commands' records name the pipeline states the CPU set.
+    pub(crate) fn names(&self) -> bool {
+        !self.inherits && lock(&self.states).named
     }
 
     /// Changes what `command`, one of a buffer's dispatches, dispatches. A change of its workgroups
@@ -1048,13 +1081,18 @@ impl CommandStates {
         }
     }
 
-    /// `by` lets a function write the commands that encodes draws of `types` of them, for every
+    /// `by` lets a function write the commands that encodes draws of `types` of them, or gives them
+    /// pipeline states where they do not inherit the encoder's, for every
     /// execution encoded after this call. Answers whether it is the first the buffer keeps anything
     /// for.
     ///
     /// Err: [`IndirectCommandsKind::StateAfterExecution`], as [`join`](Self::join): an execution
     /// encoded where nothing said what the commands draw drew triangles.
     pub(crate) fn join_draws(&self, by: &Arc<Uncommitted>, types: Types) -> Result<bool, Error> {
+        let types = match self.inherits {
+            true => types.without_states(),
+            false => types,
+        };
         let mut states = lock(&self.states);
         let (held, joined) = (states.types, states.types.joined(types));
         if joined != held {
@@ -1156,30 +1194,37 @@ impl CommandStates {
         Ok(!self.kept.swap(true, Ordering::Relaxed))
     }
 
-    /// Checks that commands `range`, draws, each have one pipeline state, theirs or the one a
-    /// function may have copied over it, and that none is a copy of an indexed strip.
+    /// Whether the pipeline state of one of commands `range`, draws, is one a function chose, which
+    /// its record's word alone names: a function may have given it one, or copied over it a command
+    /// of another state than its own or one of several.
     ///
-    /// Err: [`IndirectCommandsKind::CommandCopies`].
-    pub(crate) fn drawn_alike(&self, range: &Range<u32>) -> Result<(), Error> {
+    /// Err: [`IndirectCommandsKind::CommandCopies`] where one may be a copy of an indexed strip.
+    pub(crate) fn chosen(&self, range: &Range<u32>) -> Result<bool, Error> {
         if !self.kept() {
-            return Ok(());
+            return Ok(false);
         }
         let states = lock(&self.states);
+        let given = states.types.states();
         let Some(copied) = states.copied.as_deref() else {
-            return Ok(());
+            return Ok(given);
         };
-        let of = states.of.get(places(range)).unwrap_or_default();
-        let one = match &copied.states {
-            [None, _] => true,
-            [Some(copied), None] => of.iter().flatten().all(|own| own.is(copied)),
-            [Some(_), Some(_)] => false,
-        };
-        match one && !copied.strips {
-            true => Ok(()),
-            false => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+        if copied.strips {
+            return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::CommandCopies,
-            })),
+            }));
         }
+        let of = states.of.get(places(range)).unwrap_or_default();
+        Ok(given
+            || match &copied.states {
+                [None, _] => false,
+                [Some(copied), None] => of.iter().flatten().any(|own| !own.is(copied)),
+                [Some(_), Some(_)] => true,
+            })
+    }
+
+    /// How often a command buffer let something write the commands, so far.
+    pub(crate) fn writes(&self) -> u64 {
+        lock(&self.states).writes
     }
 
     /// `by` lets a function write the dispatches, or the mesh draws, that encodes `encoded` of
@@ -1305,8 +1350,9 @@ impl CommandStates {
         // Commands with a state of their own and nothing else differ in that alone.
         let states_alone = states.states_alone() && states.copied.is_none();
         let encoded = states.encoded.clone();
-        // What a function may have copied over any of them (`drawn_alike`): its state is theirs,
-        // and where one it copied has a barrier each waits for the ones before it.
+        // What a function may have copied over any of them: its state is theirs, where they are not
+        // of several (`chosen`), and where one it copied has a barrier each waits for the ones
+        // before it.
         let copied = states.copied.clone();
         let copied = copied.as_deref();
         let copied_state = copied.and_then(|copied| copied.states[0].as_ref());
@@ -1432,7 +1478,11 @@ impl CommandStates {
                 first |= !destination.kept.swap(true, Ordering::Relaxed);
             }
         }
-        lock(&destination.states).holds(by, into, false);
+        {
+            let mut states = lock(&destination.states);
+            states.holds(by, into, false);
+            states.writes += 1;
+        }
         lock(&source.states).reads(by, range);
         Ok(first)
     }

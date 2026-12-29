@@ -29,7 +29,6 @@ use crate::render::{Draws, MeshThreads, FRAGMENT, MESH, OBJECT};
 use crate::ring::Placed;
 use ash::vk;
 use metal2vulkan::pipeline::{total_count, IndirectMeshLayout, OwnKernel, Stage};
-use std::ops::Range;
 
 /// What the CPU encoded of a run's commands, and what functions may have.
 type Meshes<'a> = (&'a Meshed, Option<&'a Encoded>);
@@ -113,24 +112,22 @@ impl MeshCommand<'_> {
 }
 
 impl RenderCommandEncoder {
-    /// Draws commands `range` of `buffer`, of mesh draws whose records lie as `layout` says, or,
-    /// where a buffer holds the range (`held`, its offset beside it), those of `range` in it.
+    /// Draws `runs`, of `buffer`, of mesh draws whose records lie as `layout` says, or, where a
+    /// buffer holds the range (`held`, its offset beside it), those of them in it.
     ///
     /// Err: as [`execute_commands_in_buffer_with_range`](Self::execute_commands_in_buffer_with_range).
     pub(super) fn execute_meshes(
         &mut self,
         (buffer, layout): (&IndirectCommandBuffer, IndirectMeshLayout),
-        range: Range<u32>,
+        runs: &[Run],
         held: Option<(&Buffer, u64)>,
     ) -> Result<(), Error> {
-        let sequences = range.end - range.start;
-        let runs = (buffer.states()).runs(self.building().uncommitted(), range);
         // The counts of every run first, so that the rendering ends once for all of them.
         let mut counts = Vec::new();
         if let Some((range_buffer, offset)) = held {
             let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
             let mut dispatches = Vec::new();
-            self.each_run(&runs, |encoder, _, run| {
+            self.each_run(runs, |encoder, _, run| {
                 let (threads, _) = encoder.mesh_run(run)?;
                 let at = u64::from(layout.draw(threads.object.is_some()));
                 let from = |command| buffer.gpu_resource_id() + layout.command(command) + at;
@@ -155,12 +152,9 @@ impl RenderCommandEncoder {
         if !runs.is_empty() {
             self.building().keep_commands(buffer);
         }
-        self.each_run(&runs, |encoder, at, run| {
+        self.each_run(runs, |encoder, at, run| {
             encoder.draw_mesh_run((buffer, layout), run, counts.get(at))
-        })?;
-        self.count_runs(buffer, &runs);
-        self.count_execution(sequences);
-        Ok(())
+        })
     }
 
     /// What the commands of `run` ask of the encoder's pipeline state, checked as a direct mesh

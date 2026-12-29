@@ -1,18 +1,18 @@
 //! Indirect-command objects and the encoder operations that take them (`lower::access::object`).
 //!
-//! A kernel gives a compute command a pipeline state through its argument buffer's command-buffer
-//! member, and a render command's is refused, `Unsupported{GpuEncodedIndirectCommands,
-//! NotImplemented}` (the other encoder operations' forms are `tests::engine_identity_icb`'s). A kernel whose
+//! A kernel gives a compute command and a render command a pipeline state through its argument
+//! buffer (the other encoder operations' forms are `tests::engine_identity_icb`'s). A kernel whose
 //! argument buffer holds a `depth_stencil_state` compiles with it unread and is refused
 //! `NotImplemented(IndirectRenderState)` where it reads it.
 
 use crate::error::{Error, Feature, Needs};
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::testing::{compile, llvm_assemble_text, profile, DATALAYOUT};
+use crate::pipeline::testing::{compile, llvm_assemble_text, DATALAYOUT};
+use crate::pipeline::IndirectDrawLayout;
 use crate::spirv::testing::committed_profiles;
 
 use super::engine_identity_dispatches::{encoded_by, records};
-use super::engine_identity_icb::RECORDS;
+use super::engine_identity_icb::{NIL, RECORDS};
 
 fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
@@ -118,26 +118,6 @@ fn state_setter(op: &str, meta: &str) -> Vec<u8> {
     assemble(&encoder_kernel(op, args, types, true, meta))
 }
 
-/// Under the identity domains, the runtime's, a render command's pipeline setter
-/// (`render_command::set_render_pipeline_state`, through a pipeline state the argument buffer
-/// holds) is `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
-#[test]
-fn a_render_commands_pipeline_setter_is_refused_under_the_identity_domains() {
-    let meta = COMPUTE_META.replace("compute_pipeline_state", "render_pipeline_state");
-    let bc = state_setter("set_pipeline_state_render_command", &meta);
-    for stem in ["lavapipe", "moltenvk-m3"] {
-        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
-        match compile(&bc, "encode", &p) {
-            Err(Error::Unsupported(u)) => assert_eq!(
-                (u.feature, u.needs),
-                (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
-                "{stem}"
-            ),
-            other => panic!("{stem}: {other:?}"),
-        }
-    }
-}
-
 /// A kernel's `compute_command::set_compute_pipeline_state` writes the low 32 bits of the state's
 /// `gpuResourceID` beside the counts of either form of the command's dispatch, and nothing else,
 /// and the kernel states that it gives commands states; through a nil command buffer it writes
@@ -162,32 +142,63 @@ fn a_kernels_pipeline_setter_writes_the_states_word_in_the_record() {
     }
 }
 
+/// A kernel's `render_command::set_render_pipeline_state` writes the low 32 bits of the state's
+/// `gpuResourceID` at the command's place past the last one, and nothing else, and the kernel states
+/// that it gives draws states; through a nil command buffer it writes nothing.
+#[test]
+fn a_kernels_pipeline_setter_of_a_draw_writes_the_states_word_past_the_records() {
+    let meta = COMPUTE_META.replace("compute_pipeline_state", "render_pipeline_state");
+    let bc = state_setter("set_pipeline_state_render_command", &meta);
+    let layout = IndirectDrawLayout::new(2, 1).expect("a layout");
+    let mut before = vec![0xABu8; layout.bytes(3) as usize];
+    let header = layout.header(3, NIL, NIL);
+    before[..header.len()].copy_from_slice(&header);
+    let slots = [vec![0; 16], vec![0; 16], vec![0; 32]];
+    for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+        for (commands, state) in [(RECORDS, 7u64), (RECORDS, 0x1_0000_0002), (0, 7)] {
+            let encoder = [commands, state];
+            let (after, facts) = encoded_by((&bc, "encode"), stem, (&encoder, &slots), &before);
+            let mut want = before.clone();
+            if commands != 0 {
+                let at = layout.state(3, 0) as usize;
+                want[at..at + 4].copy_from_slice(&(state as u32).to_le_bytes());
+            }
+            assert!(after == want, "{stem}: state {state:#x} in {commands:#x}");
+            assert!(facts.contains(&RuntimeFact::EncodedDrawState), "{stem}");
+        }
+    }
+}
+
 /// A kernel that gives a command the state of an array it indexes by a value it reads writes that
 /// state's word, as one of a member of its own does.
 #[test]
 fn a_kernel_chooses_a_pipeline_state_of_an_array() {
-    let (class, setter) = (
-        "compute_pipeline_state",
-        "set_pipeline_state_compute_command",
-    );
-    let one = format!("i32 8, i32 8, i32 0, !\"{class}\"");
-    let array = format!("i32 8, i32 16, i32 0, !\"array<{class}, 2>\"");
-    assert!(COMPUTE_META.contains(&one));
-    let meta = (COMPUTE_META.replace(&one, &array))
-        .replace(
-            "i32 1, i32 1, !\"air.arg_type_name\"",
-            "i32 1, i32 2, !\"air.arg_type_name\"",
-        )
-        .replace(
-            "i32 16, !\"air.location_index\"",
-            "i32 24, !\"air.location_index\"",
-        )
-        .replace(
-            "!\"air.arg_type_size\", i32 16",
-            "!\"air.arg_type_size\", i32 24",
-        );
-    let body = format!(
-        r#"%enc = type {{ ptr addrspace(1), [2 x ptr addrspace(1)] }}
+    for (class, setter) in [
+        (
+            "compute_pipeline_state",
+            "set_pipeline_state_compute_command",
+        ),
+        ("render_pipeline_state", "set_pipeline_state_render_command"),
+    ] {
+        let one = format!("i32 8, i32 8, i32 0, !\"{class}\"");
+        let array = format!("i32 8, i32 16, i32 0, !\"array<{class}, 2>\"");
+        let meta = COMPUTE_META.replace("compute_pipeline_state", class);
+        assert!(meta.contains(&one));
+        let meta = (meta.replace(&one, &array))
+            .replace(
+                "i32 1, i32 1, !\"air.arg_type_name\"",
+                "i32 1, i32 2, !\"air.arg_type_name\"",
+            )
+            .replace(
+                "i32 16, !\"air.location_index\"",
+                "i32 24, !\"air.location_index\"",
+            )
+            .replace(
+                "!\"air.arg_type_size\", i32 16",
+                "!\"air.arg_type_size\", i32 24",
+            );
+        let body = format!(
+            r#"%enc = type {{ ptr addrspace(1), [2 x ptr addrspace(1)] }}
 
 define void @encode(ptr addrspace(1) %enc, ptr addrspace(1) %data, ptr addrspace(2) %consts, ptr addrspace(1) %params, i32 %t) {{
 entry:
@@ -202,23 +213,36 @@ entry:
 
 declare void @air.{setter}(ptr addrspace(1), i32, ptr addrspace(1))
 {meta}"#
-    );
-    let bc = assemble(&body);
-    let (layout, before) = records();
-    let command = layout.command(0) as usize;
-    let places = [true, false].map(|tiles| command + layout.state(tiles) as usize);
-    for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
-        for (chosen, state) in [(0u32, 5u32), (1, 9)] {
-            let mut data = vec![0; 16];
-            data[..4].copy_from_slice(&chosen.to_le_bytes());
-            let slots = [data, vec![0; 16], vec![0; 32]];
-            let encoder = [RECORDS, 5, 9];
-            let (after, _) = encoded_by((&bc, "encode"), stem, (&encoder, &slots), &before);
-            let mut want = before.clone();
-            for at in places {
-                want[at..at + 4].copy_from_slice(&state.to_le_bytes());
+        );
+        let bc = assemble(&body);
+        let draws = IndirectDrawLayout::new(2, 1).expect("a layout");
+        let (dispatches, of_dispatches) = records();
+        let (before, places) = match class {
+            "compute_pipeline_state" => {
+                let command = dispatches.command(0);
+                let at = |tiles| command as usize + dispatches.state(tiles) as usize;
+                (of_dispatches, vec![at(true), at(false)])
             }
-            assert!(after == want, "{stem}: state {chosen}");
+            _ => {
+                let mut before = vec![0xABu8; draws.bytes(3) as usize];
+                let header = draws.header(3, NIL, NIL);
+                before[..header.len()].copy_from_slice(&header);
+                (before, vec![draws.state(3, 0) as usize])
+            }
+        };
+        for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+            for (chosen, state) in [(0u32, 5u32), (1, 9)] {
+                let mut data = vec![0; 16];
+                data[..4].copy_from_slice(&chosen.to_le_bytes());
+                let slots = [data, vec![0; 16], vec![0; 32]];
+                let encoder = [RECORDS, 5, 9];
+                let (after, _) = encoded_by((&bc, "encode"), stem, (&encoder, &slots), &before);
+                let mut want = before.clone();
+                for &at in &places {
+                    want[at..at + 4].copy_from_slice(&state.to_le_bytes());
+                }
+                assert!(after == want, "{stem}: {class} {chosen}");
+            }
         }
     }
 }

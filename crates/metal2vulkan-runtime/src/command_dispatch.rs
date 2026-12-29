@@ -440,10 +440,7 @@ impl ComputeCommandEncoder {
         // Those a kernel may have given them, one for every run.
         let encoded = (runs.iter()).find_map(|run| run.dispatches()?.encoded.as_deref());
         let (named, outlived) = match encoded.is_some_and(Encoded::names_states) {
-            true => {
-                let named = buffer.named_states();
-                (named.live(), named.outlived())
-            }
+            true => buffer.named_states(),
             false => (Vec::new(), false),
         };
         let mut of = Vec::with_capacity(runs.len());

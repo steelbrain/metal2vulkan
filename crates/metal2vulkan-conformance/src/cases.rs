@@ -90,6 +90,7 @@ pub mod command_edits_by_lot;
 pub mod command_frames;
 pub mod command_pipelines;
 pub mod command_queues;
+pub mod command_state_orders;
 pub mod commands_behind_draws;
 pub mod compositor_frames;
 pub mod compositor_layers;
@@ -581,6 +582,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(bindings_by_lot::all()),
         boxed(command_edits_by_lot::all()),
         boxed(payloads_by_lot::all()),
+        boxed(command_state_orders::all()),
         boxed(meshes_by_lot::all()),
         boxed(dynamic_libraries::all()),
         boxed(compute_pipeline_descriptors::all()),

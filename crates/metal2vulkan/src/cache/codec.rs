@@ -1167,6 +1167,7 @@ codec_enum! {
         EncodedMeshThreadgroup { stage, size },
         EncodedObjectMemory { index, length },
         EncodedDispatchState,
+        EncodedDrawState,
     }
 }
 

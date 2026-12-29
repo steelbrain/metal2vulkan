@@ -350,16 +350,13 @@ pub(super) fn put_stage_in(
     put_words(fb, stores, at, &[x, y, z, w, h, d])
 }
 
-/// Puts in `stores` the word of the pipeline state of word `state` (a `u64`), beside the counts of
-/// each form.
+/// Puts in `stores` the pipeline state's word `state` (a `u32`), beside the counts of each form.
 pub(super) fn put_state(
     fb: &mut FunctionBuilder<'_>,
     past_slots: SValue,
     state: SValue,
     stores: &mut Vec<(SValue, SValue, u8)>,
 ) -> BResult<()> {
-    let u32_ = fb.uint_ty(32)?;
-    let state = fb.convert(ConvOp::UConvert, state, u32_)?;
     for counts in [Records::TILES_PAST_SLOTS, Records::GROUPS_PAST_SLOTS] {
         let at = (past_slots, counts + Records::STATE_PAST_COUNTS);
         put_words(fb, stores, at, &[state])?;

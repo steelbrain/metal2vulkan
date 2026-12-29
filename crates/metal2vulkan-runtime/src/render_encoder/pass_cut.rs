@@ -25,7 +25,7 @@ pub enum PassCut {
 }
 
 /// Why a render pass is not cut ([`RenderCommandEncoder::pass_kept_whole`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum KeptWhole {
     /// An attachment or a resolve texture is of `Memoryless` storage, whose contents last for one
@@ -121,6 +121,14 @@ impl RenderCommandEncoder {
         if self.results.open() {
             return Some(KeptWhole::Visibility);
         }
+        self.whole_in_place()
+    }
+
+    /// Why the pass does not go on in another rendering of its own command buffer, with commands no
+    /// one has recorded yet between the two: `None` where it does. A `Memoryless` attachment keeps
+    /// its contents there, as it does where a rendering is interrupted.
+    pub(super) fn whole_in_place(&self) -> Option<KeptWhole> {
+        let pass = &self.pass;
         if !self.moved.is_empty() || !self.shadowed.is_empty() {
             return Some(KeptWhole::AttachmentRead);
         }
@@ -134,7 +142,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: [`Error::Vulkan`] where a heap's textures need a segment the command buffer cannot
     /// begin; as `Written::again`.
-    fn carry(&mut self, from: &mut RenderCommandEncoder) -> Result<(), Error> {
+    pub(super) fn carry(&mut self, from: &mut RenderCommandEncoder) -> Result<(), Error> {
         let RenderCommandEncoder {
             building: before,
             tables,
@@ -247,6 +255,10 @@ impl RenderCommandEncoder {
         };
         for &heap in &declared.heaps {
             self.read_heap(heap)?;
+        }
+        if self.results.open() {
+            // Its result is written at this piece's end too.
+            self.results_owed()?;
         }
         let building = super::recording(&mut self.building);
         declared.all.commands_again(building)?;

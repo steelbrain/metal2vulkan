@@ -5,12 +5,14 @@
 //! copies the records of a range of commands into a buffer of the program's, and answers a
 //! [`CommandRecords`], which reads those bytes once the command buffer completed. The records hold a
 //! command's draws, their primitive type and the addresses and strides of its buffers, or its
-//! dispatch, the addresses of its buffers, its stage-in region and the word of its pipeline state.
-//! What they do not hold is the CPU's (`crate::command_states`): a draw's pipeline state, a
-//! command's barrier, and of a dispatch its strides, its threadgroup memory lengths and its
-//! imageblock's size; and what functions encode of a dispatch that no record holds is known of the
-//! buffer's commands together (`crate::command_functions`). The [`CommandRecords`] keeps all of it
-//! as it was when the copy was encoded.
+//! dispatch, the addresses of its buffers and its stage-in region, and the word of its pipeline
+//! state. What they do not hold is the CPU's (`crate::command_states`): a command's barrier, and of
+//! a dispatch its strides, its threadgroup memory lengths and its imageblock's size; and what
+//! functions encode of a dispatch that no record holds is known of the buffer's commands together
+//! (`crate::command_functions`). The [`CommandRecords`] keeps all of it as it was when the copy was
+//! encoded.
+
+use std::collections::HashMap;
 
 use metal2vulkan::metal::{IndexType, PrimitiveType};
 use metal2vulkan::pipeline::{IndirectDispatchLayout, IndirectDrawLayout, NONUNIFORM};
@@ -41,6 +43,9 @@ pub struct CommandRecords {
     runs: Runs,
     /// The states a kernel may have given them, where one may have.
     named: Vec<ComputePipelineState>,
+    /// The states the draws may have, by the word each one's record names it by, where which it has
+    /// the record alone says.
+    drawn: Option<HashMap<u32, RenderPipelineState>>,
 }
 
 /// One command of an indirect command buffer, as [`CommandRecords::commands`] reads it: what its
@@ -225,12 +230,16 @@ fn axes(record: &[u8], at: u32) -> [u32; 3] {
 impl CommandRecords {
     /// Those of commands `range` of a buffer of `layout` and `draws`, whose nil slot is `nil`, with
     /// `threadgroup_slots` threadgroup memory slots, and `runs` of what the records do not hold, to
-    /// which a kernel may have given one of the states `named`.
+    /// which a kernel may have given one of the states `named`, or, where which state a draw has
+    /// its record alone names, a function one of `drawn`, by its word.
     pub(crate) fn new(
         (layout, draws, nil): (Records, CommandDraws, u64),
         threadgroup_slots: u32,
         (range, runs): (std::ops::Range<u32>, Runs),
-        named: Vec<ComputePipelineState>,
+        (named, drawn): (
+            Vec<ComputePipelineState>,
+            Option<HashMap<u32, RenderPipelineState>>,
+        ),
     ) -> CommandRecords {
         CommandRecords {
             layout,
@@ -240,6 +249,7 @@ impl CommandRecords {
             range,
             runs,
             named,
+            drawn,
         }
     }
 
@@ -404,7 +414,13 @@ impl CommandRecords {
             vertex_buffers: buffers(layout.vertex_slots(), IndirectDrawLayout::vertex_slot),
             vertex_strides,
             fragment_buffers: buffers(layout.fragment_slots(), IndirectDrawLayout::fragment_slot),
-            render_pipeline_state: run.and_then(|(run, _)| run.state.clone()),
+            render_pipeline_state: match &self.drawn {
+                Some(drawn) => {
+                    let at = place(layout.state(self.count(), n));
+                    drawn.get(&word(&bytes[at..], 0)).cloned()
+                }
+                None => run.and_then(|(run, _)| run.state.clone()),
+            },
             barrier: run.is_some_and(|(run, first)| run.barrier && first),
         }
     }

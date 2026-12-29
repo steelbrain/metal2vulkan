@@ -33,7 +33,8 @@
 //! an indexed draw's encoding write a word (a `u32`) for each primitive type, 1 for the one the
 //! draw names ([`IndirectDrawLayout::draws`]): the lists' in the places of the control-point
 //! indices and of the factor scale, and the strips' past the last command, where the
-//! [`IndirectDrawLayout::STRIP_BYTES`] of each command follow one another.
+//! [`IndirectDrawLayout::STRIP_BYTES`] of each command follow one another. The word of a command's
+//! pipeline state ([`IndirectDrawLayout::state`]) lies there too.
 //! Every field an execution reads as a token lies before the draw, which a command layout's token
 //! order asks (each token's offset at or past the one before it,
 //! `VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11103`, the draw token last,
@@ -108,8 +109,8 @@ impl IndirectDrawLayout {
     /// The bytes of a slot's word.
     pub const SLOT_BYTES: u32 = 8;
     /// The bytes that each command has past the last one: the words of its line and its triangle
-    /// strips ([`Self::draws`]).
-    pub const STRIP_BYTES: u32 = 8;
+    /// strips ([`Self::draws`]), the word of its pipeline state ([`Self::state`]) and one of 0.
+    pub const STRIP_BYTES: u32 = 16;
     /// The most buffer slots of a stage a command holds: Metal's buffer indices below 31.
     pub const MAX_SLOTS: u32 = 31;
     /// `VkIndexType`'s `VK_INDEX_TYPE_UINT16` and `VK_INDEX_TYPE_UINT32`, as the index token holds them.
@@ -119,6 +120,8 @@ impl IndirectDrawLayout {
 
     /// The bytes of a command past its slots' words.
     pub(crate) const TAIL_BYTES: u32 = TAIL_BYTES;
+    /// The offset in a command's [`Self::STRIP_BYTES`] of the word of its pipeline state.
+    pub(crate) const STATE_OF_STRIPS: u32 = 8;
     /// The offset past a command's slot words of its factor scale.
     pub(crate) const FACTOR_SCALE_PAST_SLOTS: u32 = 24;
     /// The offset past a command's slot words of its indexed draw's first instance.
@@ -259,6 +262,15 @@ impl IndirectDrawLayout {
         }
     }
 
+    /// The offset in the memory of a buffer of `capacity` commands of the word of command `command`'s
+    /// pipeline state: the low 32 bits of the state's `gpuResourceID`, which the consumer numbers its
+    /// states by, none of them 0. The consumer's encoding or a function's
+    /// (`render_command::set_render_pipeline_state`) writes it, a copy takes it along, and a
+    /// function's reset leaves it as it is.
+    pub fn state(self, capacity: u32, command: u32) -> u64 {
+        self.strips(capacity, command) + u64::from(Self::STATE_OF_STRIPS)
+    }
+
     /// The offset in the memory of a buffer of `capacity` commands of command `command`'s
     /// [`Self::STRIP_BYTES`], past the last command, a multiple of 8.
     pub fn strips(self, capacity: u32, command: u32) -> u64 {
@@ -370,7 +382,7 @@ mod tests {
         );
         assert_eq!(layout.command(0), 32);
         assert_eq!(layout.command(3), 32 + 3 * 176);
-        assert_eq!(layout.bytes(2), 32 + 2 * (176 + 8));
+        assert_eq!(layout.bytes(2), 32 + 2 * (176 + 16));
         let widest =
             IndirectDrawLayout::new(IndirectDrawLayout::MAX_SLOTS, IndirectDrawLayout::MAX_SLOTS)
                 .expect("a layout");
@@ -415,11 +427,12 @@ mod tests {
             let word = |of| layout.draws(3, command, of);
             let free = layout.command(command) + u64::from(layout.control_point_indices());
             assert_eq!(lists.map(word), [0, 4, 8].map(|at| free + at));
-            let past = layout.command(3) + 8 * u64::from(command);
+            let past = layout.command(3) + 16 * u64::from(command);
             assert_eq!(strips.map(word), [past, past + 4]);
+            assert_eq!(layout.state(3, command), past + 8);
         }
         assert_eq!(layout.sequence(), layout.control_point_indices() + 8);
-        assert_eq!(layout.draws(3, 2, strips[1]) + 4, layout.bytes(3));
+        assert_eq!(layout.state(3, 2) + 8, layout.bytes(3));
     }
 
     /// The pushed word holds the slot words, the slots a command binds itself, and whether its

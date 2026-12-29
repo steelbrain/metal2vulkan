@@ -32,7 +32,7 @@ use ash::vk;
 use metal2vulkan::{
     bind::{function_table_entry_offset, function_table_header},
     metal::PrimitiveType,
-    pipeline::{FunctionHandle, IndirectDispatchLayout, IndirectDrawLayout},
+    pipeline::{FunctionHandle, IndirectDispatchLayout, IndirectDrawLayout, IndirectMeshLayout},
 };
 
 /// An identity is another's where any byte of it differs, and names the version before the device
@@ -97,7 +97,7 @@ fn an_identity_names_the_part_that_differs() {
 /// a capture, and what a replay makes from them that the fields do not say. A change of any of it
 /// is another version: add a line, and never edit one a build was released with.
 #[cfg(unix)]
-const MEANT: [(u32, &str); 3] = [
+const MEANT: [(u32, &str); 4] = [
     (
     1,
     "BlockCaptureInfo { class: Private, alloc_len: 1, offset: 2, len: 3, gpu_address: 4, \
@@ -128,6 +128,19 @@ const MEANT: [(u32, &str); 3] = [
      1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], draws at 0x2c, 0x40 typed at [90, 94, 118, 98, 11c], \
      patches at 0x10, 0x18, 0x20 scaled at 0x28, strides at 0x8 before 0x10 of 0x58, zeros 0x10000 less 0x80000000; dispatches [3, 1, 0, 80, b, 0, b, 0], slots at 0x0, counts at 0x8, \
      0x18, regions at 0x28, 0x48, 0x68; table [1, 3], entries from 0x8 by 0x4, null 0",
+    ),
+    // A render command holds the word of its pipeline state, past the last command. Mesh draws are
+    // written down too.
+    (
+    4,
+    "BlockCaptureInfo { class: Private, alloc_len: 1, offset: 2, len: 3, gpu_address: 4, \
+     opaque_buffer_address: 5, opaque_memory_address: 6, imported: true }; unit 0x1000000, granule \
+     0x10000; pool buffer 0x201ff flags 0x10, memory flags 0x6; import buffer 0x201ff flags 0x11; \
+     types 0 and 2, 1 and 3; commands [3, 1, 1, 50, a, 0, b, 0] 0x20, command [c, 0, c, 0, a, 0, 0, \
+     1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], draws at 0x2c, 0x40 typed at [90, 94, 120, 98, 124], \
+     patches at 0x10, 0x18, 0x20 scaled at 0x28, strides at 0x8 before 0x10 of 0x58, zeros 0x10000 less 0x80000000; dispatches [3, 1, 0, 80, b, 0, b, 0], slots at 0x0, counts at 0x8, \
+     0x18, regions at 0x28, 0x48, 0x68; table [1, 3], entries from 0x8 by 0x4, null 0; \
+     states at 0x128, of dispatches at 0x14, 0x24, of meshes [3, 0, 1, 98, 10101, 0, b, 0] at 0x200",
     ),
 ];
 
@@ -172,6 +185,7 @@ fn a_capture_s_version_moves_with_what_it_means() {
     let commands = IndirectDrawLayout::new(1, 1).expect("a layout");
     let strided = commands.with_strides(true);
     let dispatches = IndirectDispatchLayout::new(1).expect("a layout");
+    let meshes = IndirectMeshLayout::new([1; 3]).expect("a layout");
     let typed: Vec<u64> = (PrimitiveType::ALL.iter())
         .map(|&of| commands.draws(3, 1, of))
         .collect();
@@ -180,7 +194,8 @@ fn a_capture_s_version_moves_with_what_it_means() {
         "commands {} {:#x}, command {}, draws at {:#x}, {:#x} typed at {typed:x?}, patches at {:#x}, \
          {:#x}, {:#x} scaled at {:#x}, strides at {:#x} before {:#x} of {:#x}, zeros {:#x} less \
          {:#x}; dispatches {}, slots at {:#x}, counts at {:#x}, {:#x}, regions at {:#x}, {:#x}, \
-         {:#x}; table {:x?}, entries from {:#x} by {:#x}, null {:x}",
+         {:#x}; table {:x?}, entries from {:#x} by {:#x}, null {:x}; states at {:#x}, of dispatches \
+         at {:#x}, {:#x}, of meshes {} at {:#x}",
         words(&commands.header(3, 0xa, 0xb)),
         commands.command(0),
         words(&commands.reset_command(0xc, 0xa)),
@@ -206,6 +221,11 @@ fn a_capture_s_version_moves_with_what_it_means() {
         entry(0),
         entry(1) - entry(0),
         FunctionHandle::NULL_WORD,
+        commands.state(3, 1),
+        dispatches.state(true),
+        dispatches.state(false),
+        words(&meshes.header(3, 0xb)),
+        meshes.state(3, 1),
     );
     let ring = Flags::DEVICE_LOCAL | Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
     let cached = Flags::HOST_VISIBLE | Flags::HOST_CACHED;

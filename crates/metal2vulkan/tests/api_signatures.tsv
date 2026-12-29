@@ -291,7 +291,7 @@ assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::NIL_AT	24
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::RESET_INDEX_AT	16
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::SLOT_BYTES	8
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	12
-assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::STRIP_BYTES	8
+assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::STRIP_BYTES	16
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::VERTEX_SLOTS_AT	4
 assoc-const-value	metal2vulkan::pipeline::IndirectMeshLayout::COUNT_BYTES	COUNT_BYTES
 assoc-const-value	metal2vulkan::pipeline::IndirectMeshLayout::HEADER_BYTES	IndirectDrawLayout::HEADER_BYTES
@@ -663,7 +663,7 @@ enum	metal2vulkan-runtime::GpuProgress	#[derive(Clone, Copy, Debug, PartialEq, E
 enum	metal2vulkan-runtime::ImportHandle	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum ImportHandle
 enum	metal2vulkan-runtime::IndexClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum IndexClass
 enum	metal2vulkan-runtime::IndirectCommandsKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum IndirectCommandsKind
-enum	metal2vulkan-runtime::KeptWhole	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum KeptWhole
+enum	metal2vulkan-runtime::KeptWhole	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum KeptWhole
 enum	metal2vulkan-runtime::KernelInputKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum KernelInputKind
 enum	metal2vulkan-runtime::Limit	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Limit
 enum	metal2vulkan-runtime::LoadAction	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LoadAction
@@ -3335,6 +3335,7 @@ macro-member	metal2vulkan-runtime::Metrics::indirect_executions	indirect_executi
 macro-member	metal2vulkan-runtime::Metrics::indirect_record_draws	indirect_record_draws: u64 = IndirectRecordDraws,
 macro-member	metal2vulkan-runtime::Metrics::indirect_refused_executions	indirect_refused_executions: u64 = IndirectRefusedExecutions,
 macro-member	metal2vulkan-runtime::Metrics::indirect_state_runs	indirect_state_runs: u64 = IndirectStateRuns,
+macro-member	metal2vulkan-runtime::Metrics::indirect_state_trips	indirect_state_trips: u64 = IndirectStateTrips,
 macro-member	metal2vulkan-runtime::Metrics::indirect_unsupported_executions	indirect_unsupported_executions: u64 = IndirectUnsupportedExecutions,
 macro-member	metal2vulkan-runtime::Metrics::kernel_makes_dropped	kernel_makes_dropped: u64 = KernelMakesDropped,
 macro-member	metal2vulkan-runtime::Metrics::level_field_commands	level_field_commands: u64 = LevelFieldCommands,
@@ -7101,6 +7102,7 @@ method	metal2vulkan::pipeline::IndirectDrawLayout::plain_draw	pub fn plain_draw(
 method	metal2vulkan::pipeline::IndirectDrawLayout::push_word	pub fn push_word(self, inherits_buffers: bool, indexed: bool) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::reset_command	pub fn reset_command(self, slot_word: u64, reset_index_address: u64) -> Vec<u8>
 method	metal2vulkan::pipeline::IndirectDrawLayout::sequence	pub fn sequence(self) -> u32
+method	metal2vulkan::pipeline::IndirectDrawLayout::state	pub fn state(self, capacity: u32, command: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::stride	pub fn stride(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::strips	pub fn strips(self, capacity: u32, command: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::vertex_slot	pub fn vertex_slot(self, slot: u32) -> u32
@@ -7120,6 +7122,7 @@ method	metal2vulkan::pipeline::IndirectMeshLayout::region_bytes	pub fn region_by
 method	metal2vulkan::pipeline::IndirectMeshLayout::reset_command	pub fn reset_command(self, slot_word: u64) -> Vec<u8>
 method	metal2vulkan::pipeline::IndirectMeshLayout::slot	pub fn slot(self, of: usize, slot: u32) -> u32
 method	metal2vulkan::pipeline::IndirectMeshLayout::slots	pub fn slots(self) -> [u32; 3]
+method	metal2vulkan::pipeline::IndirectMeshLayout::state	pub fn state(self, capacity: u32, command: u32) -> u64
 method	metal2vulkan::pipeline::IndirectMeshLayout::stride	pub fn stride(self) -> u32
 method	metal2vulkan::pipeline::IndirectMeshLayout::strips	pub fn strips(self, capacity: u32, command: u32) -> u64
 method	metal2vulkan::pipeline::LinkedFunction::name	pub fn name(&self) -> &str
@@ -9275,6 +9278,7 @@ variant	metal2vulkan-runtime::IndexClass::Sampler	Sampler
 variant	metal2vulkan-runtime::IndexClass::Texture	Texture
 variant	metal2vulkan-runtime::IndirectCommandsKind::BindCount	BindCount
 variant	metal2vulkan-runtime::IndirectCommandsKind::Capacity	Capacity
+variant	metal2vulkan-runtime::IndirectCommandsKind::ChosenStates	ChosenStates(KeptWhole)
 variant	metal2vulkan-runtime::IndirectCommandsKind::CommandCopies	CommandCopies
 variant	metal2vulkan-runtime::IndirectCommandsKind::CommandTypes	CommandTypes { types: IndirectCommandType }
 variant	metal2vulkan-runtime::IndirectCommandsKind::DispatchCounts	DispatchCounts
@@ -10939,6 +10943,7 @@ variant	metal2vulkan::pipeline::RuntimeFact::EncodedBarrier	EncodedBarrier
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedDispatch	EncodedDispatch { size: Option<[u32; 3]>, threads: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedDispatchState	EncodedDispatchState
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedDraw	EncodedDraw { primitive_type: Option<PrimitiveType>, indexed: bool }
+variant	metal2vulkan::pipeline::RuntimeFact::EncodedDrawState	EncodedDrawState
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedMeshThreadgroup	EncodedMeshThreadgroup { stage: Stage, size: Option<[u32; 3]> }
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedObjectMemory	EncodedObjectMemory { index: Option<u32>, length: Option<u32> }
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedThreadgroupMemory	EncodedThreadgroupMemory { index: Option<u32>, length: Option<u32> }

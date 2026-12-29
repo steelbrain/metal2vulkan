@@ -6,9 +6,9 @@ use std::convert::Infallible;
 
 fn rows() -> Vec<Row> {
     let row = |at: u32| Row::new(&mut Lot::of_row(at), at < 64, KINDS[at as usize % 4], false);
-    let set = |at: u32| Row::new(&mut Lot::of_row(at), false, OWN[at as usize % 2], true);
+    let set = |at: u32| Row::new(&mut Lot::of_row(at), at < 192, OWN[at as usize % 2], true);
     let edits = (0..24).chain(64..80).map(row);
-    edits.chain((192..204).map(set)).collect()
+    edits.chain((128..144).chain(192..204).map(set)).collect()
 }
 
 /// What an edit is, in a word.

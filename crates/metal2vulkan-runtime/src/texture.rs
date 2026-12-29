@@ -9613,6 +9613,15 @@ impl TextureInner {
 }
 
 impl Texture {
+    /// The same texture, held with `device`: a recording that outlives its command buffer's commit
+    /// holds it with one of the runtime's own ([`Device::aside`]).
+    pub(crate) fn held_with(&self, device: &Device) -> Texture {
+        Texture {
+            inner: Arc::clone(&self.inner),
+            device: device.clone(),
+        }
+    }
+
     /// Of a texture buffer ([`Buffer::new_texture`] of a [`TextureType::TextureBuffer`]): a
     /// handle of the buffer whose bytes its texels are, and its first texel's offset there. `None`
     /// for any other texture.

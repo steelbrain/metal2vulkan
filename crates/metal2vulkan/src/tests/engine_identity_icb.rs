@@ -826,7 +826,7 @@ fn a_kernels_command_names_a_buffer_the_kernel_reads_past_its_first_byte() {
 }
 
 /// A kernel's copy of a render command, run on the CPU interpreter: command 2 of three over
-/// command 0 writes command 0's every byte as command 2's, its strips' words among them, and no
+/// command 0 writes command 0's every byte as command 2's, those past the last command among them, and no
 /// other byte; a copy from or to a
 /// command past the capacity, or of a command buffer whose word is 0 on either side, writes
 /// nothing (the interpreter traps on an address no buffer holds, address 0 among them).

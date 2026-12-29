@@ -9,7 +9,7 @@
 use super::compute::usage;
 use super::{keep, on_a_thread, waited_for, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle, PassOutcome, Side};
-use crate::compute_pass::{ComputePass, ComputeStep, PassResource, USAGE_WRITE};
+use crate::compute_pass::{ComputePass, ComputeStep, PassResource, USAGE_READ, USAGE_WRITE};
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::render::{
     let_go, AttachmentPlace, BlitStep, BufferRows, CommitsAt, MeshPipelineSpec, NewFunctions,
@@ -695,8 +695,27 @@ impl RtSide<'_> {
     /// The indirect command buffers whose commands `piece` changes as the command buffer runs: those
     /// a kernel is given to write, and the one a blit copies commands into.
     fn changed(&self, piece: &RenderWork) -> Vec<Handle> {
-        let written = |resource: &PassResource, usage: &u64| match resource {
-            PassResource::Commands(commands) if usage & USAGE_WRITE != 0 => Some(*commands),
+        match piece {
+            RenderWork::CopyCommands { into, .. } => vec![*into],
+            RenderWork::Fenced(fenced) => self.changed(&fenced.command),
+            _ => self.given(piece, USAGE_WRITE),
+        }
+    }
+
+    /// Those whose commands `piece` may copy as the command buffer runs: those a kernel is given at
+    /// all, and the one a blit copies commands from.
+    fn copied(&self, piece: &RenderWork) -> Vec<Handle> {
+        match piece {
+            RenderWork::CopyCommands { from, .. } => vec![*from],
+            RenderWork::Fenced(fenced) => self.copied(&fenced.command),
+            _ => self.given(piece, USAGE_READ | USAGE_WRITE),
+        }
+    }
+
+    /// Those a kernel of `piece` is given for one of `usages`, or in an argument buffer.
+    fn given(&self, piece: &RenderWork, usages: u64) -> Vec<Handle> {
+        let given = |resource: &PassResource, usage: &u64| match resource {
+            PassResource::Commands(commands) if usage & usages != 0 => Some(*commands),
             _ => None,
         };
         match piece {
@@ -707,24 +726,23 @@ impl RtSide<'_> {
             RenderWork::Compute { steps, .. } => (steps.iter())
                 .flat_map(|step| match step {
                     ComputeStep::UseResource { resource, usage } => {
-                        Vec::from_iter(written(resource, usage))
+                        Vec::from_iter(given(resource, usage))
                     }
                     ComputeStep::UseResources { usage, resources } => (resources.iter())
-                        .filter_map(|resource| written(resource, usage))
+                        .filter_map(|resource| given(resource, usage))
                         .collect(),
                     _ => Vec::new(),
                 })
                 .collect(),
-            RenderWork::CopyCommands { into, .. } => vec![*into],
-            RenderWork::Fenced(fenced) => self.changed(&fenced.command),
             _ => Vec::new(),
         }
     }
 
     /// Whether the GPU changes, from the piece `at` of `work` on, indirect commands that it executes
-    /// ahead of them or in that piece itself.
+    /// ahead of them or in that piece itself, or copies in a piece before it.
     fn changes_what_ran(&self, work: &[RenderWork], at: usize) -> bool {
-        let ran = Vec::from_iter(work[..=at].iter().flat_map(executed));
+        let mut ran = Vec::from_iter(work[..=at].iter().flat_map(executed));
+        ran.extend(work[..at].iter().flat_map(|piece| self.copied(piece)));
         !ran.is_empty()
             && (work[at..].iter())
                 .any(|piece| (self.changed(piece).iter()).any(|commands| ran.contains(commands)))

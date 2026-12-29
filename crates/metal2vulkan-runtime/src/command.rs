@@ -33,7 +33,7 @@ use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::render::RenderPipelineState;
-use crate::render_encoder::InlineBarriers;
+use crate::render_encoder::{Chosen, InlineBarriers};
 use crate::ring::{Placed, Reserved, Writes};
 use crate::sampler::SamplerState;
 use crate::texture::{Attachment, Image, Texture, TextureInner, TextureObject};
@@ -524,6 +524,9 @@ pub(crate) struct Building {
     /// The indirect command buffers its commands use, until its commit, whose upload writes what
     /// the CPU set of their commands (`crate::encoded`).
     commands: Vec<IndirectCommandBuffer>,
+    /// The buffers of draws whose pipeline states a function of it may choose, or that it executed
+    /// with chosen ones (`crate::render_encoder`).
+    pub(crate) chosen: Vec<Chosen>,
     /// The executions of indirect command buffers its commit records, in order
     /// (`crate::deferred`).
     deferred: VecDeque<Deferred>,
@@ -1193,6 +1196,7 @@ impl CommandBuffer {
                         uncommitted: None,
                         queue: number,
                         commands: Vec::new(),
+                        chosen: Vec::new(),
                         deferred: VecDeque::new(),
                         depths_cleared: Vec::new(),
                     })),
@@ -1259,6 +1263,18 @@ impl CommandBuffer {
 
     fn state(&self) -> MutexGuard<'_, CbState> {
         lock(&self.inner.state)
+    }
+
+    /// Its recording broke off, of `error`, past the call that found it: the commit answers a
+    /// Vulkan error of it.
+    pub(crate) fn fails(&self, error: &Error) {
+        let result = match error {
+            Error::Vulkan { result, .. } => *result,
+            _ => vk::Result::ERROR_OUT_OF_HOST_MEMORY,
+        };
+        if let Some(building) = &mut self.state().building {
+            building.end_error.get_or_insert(result);
+        }
     }
 
     /// Runs `f` on what is being recorded. Err: [`Refusal::Committed`];
@@ -4326,6 +4342,14 @@ impl Building {
     ///   address and states the runtime resolves, which no encoder call named.
     pub(crate) fn reaches_unbound(&mut self) {
         self.gpu.unbound = true;
+    }
+
+    /// Commands recorded behind its commit may reach anything, for any use: what they take no
+    /// command so far names.
+    pub(crate) fn reaches_anything(&mut self) {
+        self.reaches_unbound();
+        self.note_reads_unbound();
+        self.note_writes_unbound();
     }
 
     /// Copies `bytes` into the parameter ring, returning their address.

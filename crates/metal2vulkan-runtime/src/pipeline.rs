@@ -3153,7 +3153,9 @@ impl ComputePipelineState {
     fn name(&self) {
         let inner = &self.inner;
         if let (Some(_), Some(indirect)) = (&inner.command, &inner.core().indirect) {
-            inner.named.get_or_init(|| indirect.named_states.add(self));
+            inner
+                .named
+                .get_or_init(|| indirect.named_states.add(&self.inner));
         }
     }
 

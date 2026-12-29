@@ -14,9 +14,9 @@
 //!   and has a barrier where a command it could run beside shares a cell with it; some have one where none
 //!   does, and barriers are cleared again.
 //!
-//! - `kernel-command-states-drawn-by-lot`: twelve rows of dispatches whose commands bring pipelines of
-//!   their own. The editing kernel chooses them too, by the states' resource IDs, and copies commands
-//!   of several.
+//! - `command-states-drawn-by-lot` and `kernel-command-states-drawn-by-lot`: sixteen and twelve rows of
+//!   both whose commands bring pipelines of their own, which the kernels choose too, by the states'
+//!   resource IDs, and which their copies of commands of several take along.
 //!
 //! An encoder's draws have a row of texels of their own, one for each triangle: what the functions read,
 //! the instance, the base and the pipeline of the last draw there, and how many instances drew, which
@@ -69,6 +69,8 @@ pub fn all() -> Vec<Scene> {
         // Row: Indirect command buffers (compute), from Apple3
         // Row: Indirect command buffer support for memory barriers (compute), from Apple3
         Scene::new("kernel-command-edits-drawn-by-lot", dispatches),
+        // Row: Indirect command buffers (rendering), from Apple3
+        Scene::new("command-states-drawn-by-lot", draws_of_states),
         // Row: Indirect command buffers (compute), from Apple3
         // Row: Indirect command buffer support for memory barriers (compute), from Apple3
         Scene::new("kernel-command-states-drawn-by-lot", dispatches_of_states),
@@ -76,7 +78,8 @@ pub fn all() -> Vec<Scene> {
 }
 
 const FIXTURE: &str = "shader_programs/command_edits_by_lot";
-/// The kernel that chooses pipelines too.
+/// The kernel that chooses pipelines too, of draws and of dispatches.
+const DRAW_STATES: &str = "shader_programs/command_draw_states_by_lot";
 const STATES: &str = "shader_programs/command_states_by_lot";
 /// Whether a row's commands inherit the pipeline, and the buffers.
 const KINDS: [[bool; 2]; 4] = [[false, false], [true, false], [false, true], [true, true]];
@@ -276,8 +279,10 @@ impl<'a> Objects<'a> {
             .map(|&commands| ArgumentSlot::Commands(commands))
             .collect();
         if row.sets {
-            let states = pipelines.run.iter();
-            held.extend(states.map(|&state| ArgumentSlot::ComputePipeline(state)));
+            held.extend(pipelines.run.iter().map(|&state| match row.draws {
+                true => ArgumentSlot::RenderPipeline(state),
+                false => ArgumentSlot::ComputePipeline(state),
+            }));
         }
         objects.held = b.arguments(&held)?;
         Ok(objects)
@@ -565,7 +570,7 @@ impl<'a> Objects<'a> {
     fn ran(&self, b: &mut Bench<'_>, turns: &[Turn]) -> Result<Vec<Vec<u32>>, Abort> {
         let (mut threads, mut passes) = (0, 0);
         for turns in turns.chunk_by(|_, next| !next.begins) {
-            let (host, pieces) = lot::pieces(turns);
+            let (host, pieces) = lot::pieces(self.row.draws, turns);
             let mut work = Vec::new();
             for edit in host {
                 match edit {
@@ -701,30 +706,42 @@ fn lines(row: &Row, turns: &[Turn], left: &[Vec<u32>], right: &[Vec<u32>]) -> Ve
 
 fn draws(b: &mut Bench<'_>) {
     for at in 0..24 {
-        b.row(&format!("edits-{at}"), |b| {
-            let row = Row::new(&mut Lot::of_row(at), true, KINDS[at as usize % 4], false);
-            let one = BlendFactor::One;
-            let colors = [
-                Some(ColorState::new(TARGETS[0])),
-                Some(ColorState::new(TARGETS[1])),
-                Some(ColorState::new(TARGETS[2]).blended(Blend::added(one, one))),
-            ];
-            let mut run = Vec::new();
-            for pipeline in 0..row.pipelines() {
-                let [vertex, fragment] = lot::functions(pipeline);
-                let vertex = format!("ce_vertex_{vertex}");
-                let fragment = format!("ce_fragment_{fragment}");
-                let spec = RenderPipelineSpec::new(&vertex, &fragment, &colors);
-                run.push(b.pipeline(FIXTURE, &spec.for_indirect_commands())?);
-            }
-            let edits = match row.copies {
-                true => "ce_edit_and_copy_draws",
-                false => "ce_edit_draws",
-            };
-            let edits = b.kernel(FIXTURE, edits)?;
-            shows(b, &row, &Pipelines { run, edits }, false)
-        });
+        let row = Row::new(&mut Lot::of_row(at), true, KINDS[at as usize % 4], false);
+        drawn(b, at, &row);
     }
+}
+
+fn draws_of_states(b: &mut Bench<'_>) {
+    for at in 0..16 {
+        let row = Row::new(&mut Lot::of_row(128 + at), true, OWN[at as usize % 2], true);
+        drawn(b, at, &row);
+    }
+}
+
+fn drawn(b: &mut Bench<'_>, at: u32, row: &Row) {
+    b.row(&format!("edits-{at}"), |b| {
+        let one = BlendFactor::One;
+        let colors = [
+            Some(ColorState::new(TARGETS[0])),
+            Some(ColorState::new(TARGETS[1])),
+            Some(ColorState::new(TARGETS[2]).blended(Blend::added(one, one))),
+        ];
+        let mut run = Vec::new();
+        for pipeline in 0..row.pipelines() {
+            let [vertex, fragment] = lot::functions(pipeline);
+            let vertex = format!("ce_vertex_{vertex}");
+            let fragment = format!("ce_fragment_{fragment}");
+            let spec = RenderPipelineSpec::new(&vertex, &fragment, &colors);
+            run.push(b.pipeline(FIXTURE, &spec.for_indirect_commands())?);
+        }
+        let (fixture, edits) = match (row.sets, row.copies) {
+            (true, _) => (DRAW_STATES, "cs_edit_draws"),
+            (_, true) => (FIXTURE, "ce_edit_and_copy_draws"),
+            (_, false) => (FIXTURE, "ce_edit_draws"),
+        };
+        let edits = b.kernel(fixture, edits)?;
+        shows(b, row, &Pipelines { run, edits }, false)
+    });
 }
 
 fn dispatches(b: &mut Bench<'_>) {

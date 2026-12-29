@@ -142,6 +142,19 @@ pub(super) struct Execution {
     pub(super) places: [usize; SLOTS],
 }
 
+impl Execution {
+    /// Whether both may lie in one render encoder. Of two that share a command and end at different
+    /// ones, Metal runs one to the other's end, which one by chance (Apple M3 Max and M4, macOS
+    /// 27.0.1): it has no answer to compare. A compute encoder runs each over its own.
+    fn draws_beside(&self, other: &Execution) -> bool {
+        let [own, others] = [self, other].map(|one| span(one.first, one.count));
+        self.first.0 != other.first.0
+            || own.end == others.end
+            || own.end <= others.start
+            || others.end <= own.start
+    }
+}
+
 pub(super) type Turn = by_lot::Turn<Edit, Execution>;
 
 /// What a command buffer holds behind the host's edits.
@@ -153,8 +166,9 @@ pub(super) enum Piece<'a> {
     Encoder(Vec<(u32, &'a Execution)>),
 }
 
-/// The host's edits ahead of the command buffer of `turns`, the resets first, and its pieces.
-pub(super) fn pieces(turns: &[Turn]) -> (Vec<&Edit>, Vec<Piece<'_>>) {
+/// The host's edits ahead of the command buffer of `turns`, of draws or of dispatches, the resets
+/// first, and its pieces.
+pub(super) fn pieces(draws: bool, turns: &[Turn]) -> (Vec<&Edit>, Vec<Piece<'_>>) {
     let mut host: Vec<&Edit> = Vec::new();
     let mut pieces = Vec::new();
     for turn in turns {
@@ -171,7 +185,12 @@ pub(super) fn pieces(turns: &[Turn]) -> (Vec<&Edit>, Vec<Piece<'_>>) {
             pieces.push(Piece::Range(turn.at));
         }
         match pieces.last_mut() {
-            Some(Piece::Encoder(before)) if execution.joins => before.push((turn.at, execution)),
+            Some(Piece::Encoder(before))
+                if execution.joins
+                    && (!draws || before.iter().all(|(_, one)| one.draws_beside(execution))) =>
+            {
+                before.push((turn.at, execution));
+            }
             _ => pieces.push(Piece::Encoder(vec![(turn.at, execution)])),
         }
     }
@@ -423,7 +442,7 @@ impl Row {
     pub(super) fn answers(&self, turns: &[Turn]) -> Option<Vec<Vec<u32>>> {
         let mut state = self.start();
         for turns in turns.chunk_by(|_, next| !next.begins) {
-            let (host, pieces) = pieces(turns);
+            let (host, pieces) = pieces(self.draws, turns);
             host.into_iter().for_each(|edit| state.edit(edit));
             for piece in pieces {
                 match piece {

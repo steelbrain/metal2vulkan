@@ -45,6 +45,7 @@
 //! ([`Device::replay_indirect_command_zeros`]), as it can the block a buffer's records lie in:
 //! the bytes of the records, which hold device addresses alone, are then the same buffer's.
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -69,9 +70,9 @@ use crate::floor::IndirectCommandLimits;
 use crate::kernel_map::Lru;
 use crate::memory::{self, Block, BlockCaptureInfo, BlockId};
 use crate::own_buffer::{OwnBuffer, OwnKind};
-use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
+use crate::pipeline::{address_word, ComputePipelineState, FieldValue, PipelineInner, PUSH_STAGES};
 use crate::record::{self, Reach};
-use crate::render::{DrawPlace, Draws, RenderCompiled, VERTEX};
+use crate::render::{DrawPlace, Draws, RenderCompiled, RenderInner, RenderPipelineState, VERTEX};
 use crate::ring::Placed;
 use crate::submit::Held;
 use crate::{Device, MemoryClass, SizeAndAlign};
@@ -357,13 +358,24 @@ impl Records {
     }
 
     /// The bytes that each command has past the last one ([`strips`](Self::strips)): its strips'
-    /// words, of a draw.
+    /// words, of a draw, and the word of a render command's pipeline state ([`state`](Self::state)).
     pub(crate) fn strip_bytes(self) -> u32 {
         match self {
             Records::Draws(_) => IndirectDrawLayout::STRIP_BYTES,
             Records::Dispatches(_) => 0,
             Records::Meshes(_) => IndirectMeshLayout::STRIP_BYTES,
         }
+    }
+
+    /// The offset from a render command's record, as if its [`strip_bytes`](Self::strip_bytes) lay
+    /// right behind it, of the word of its pipeline state.
+    pub(crate) fn state(self) -> u32 {
+        let past = match self {
+            Records::Draws(layout) => layout.state(1, 0) - layout.strips(1, 0),
+            Records::Meshes(layout) => layout.state(1, 0) - layout.strips(1, 0),
+            Records::Dispatches(_) => 0,
+        };
+        self.stride() + past as u32
     }
 
     /// The offset in the memory of a buffer of `capacity` commands of command `command`'s
@@ -706,11 +718,28 @@ impl IndirectCommandBuffer {
         &indirect.encoded
     }
 
-    /// The states a kernel can give one of its commands.
-    pub(crate) fn named_states(&self) -> &NamedStates {
+    /// The states a kernel can give one of its commands, dispatches, in the order their IDs were
+    /// asked for.
+    ///
+    /// With them, whether one may name a state that is not among them ([`NamedStates::outlived`]).
+    pub(crate) fn named_states(&self) -> (Vec<ComputePipelineState>, bool) {
         let indirect = (self.inner.core.indirect.as_ref())
             .expect("a device that made an indirect command buffer has a form of them");
-        &indirect.named_states
+        let named = (indirect.named_states.live().into_iter())
+            .map(|inner| ComputePipelineState { inner })
+            .collect();
+        (named, indirect.named_states.outlived())
+    }
+
+    /// The states a function can give one of its commands, draws, each by the word a record names it
+    /// by.
+    pub(crate) fn drawn_states(&self) -> HashMap<u32, RenderPipelineState> {
+        let indirect = (self.inner.core.indirect.as_ref())
+            .expect("a device that made an indirect command buffer has a form of them");
+        (indirect.named_draws.live().into_iter())
+            .map(|inner| RenderPipelineState { inner })
+            .map(|state| (state.command_word(), state))
+            .collect()
     }
 
     /// What the CPU set of its commands that their records do not hold.
@@ -842,7 +871,9 @@ pub(crate) struct Indirect {
     /// What the CPU set of buffers' commands since the last commit (`crate::encoded`).
     pub(crate) encoded: Encoded,
     /// The states a kernel can give a command (`crate::command_functions`).
-    pub(crate) named_states: NamedStates,
+    pub(crate) named_states: NamedStates<PipelineInner>,
+    /// The states a function can give a render command, likewise.
+    pub(crate) named_draws: NamedStates<RenderInner>,
     /// The live buffers that keep something the CPU set of their commands apart from the records
     /// (`CommandStates::kept`, [`undeclared_copies`](Self::undeclared_copies)).
     kept_states: AtomicU32,
@@ -1044,6 +1075,7 @@ impl Indirect {
             shapes: Mutex::new(Lru::new(SHAPES)),
             encoded: Encoded::default(),
             named_states: NamedStates::default(),
+            named_draws: NamedStates::default(),
             kept_states: AtomicU32::new(0),
             regions: Mutex::new(Vec::new()),
             evicted_at: AtomicU64::new(0),
@@ -2099,12 +2131,15 @@ impl Device {
     /// at their addresses, makes the buffer with the same descriptor and count at the same offset,
     /// and copies the bytes back in a command buffer committed after the call, whose upload resets
     /// the commands. The commands then draw as they did, with a render pipeline state made again,
-    /// where every buffer they name is at its address again: a command holds device addresses, and
-    /// nothing else of the device that encoded it. Commands that dispatch hold more outside those
-    /// bytes than a pipeline state: the program encodes each again, before that command buffer's
-    /// commit, from the [`DispatchRecord`](crate::DispatchRecord) it read. The bytes mean the same
-    /// to the same build alone
-    /// ([`Device::replay_identity`]).
+    /// where every buffer they name is at its address again: a command holds device addresses and,
+    /// where a function or a copy may have given it its pipeline state, that state's number, and
+    /// nothing else of the device that encoded it. Where the commands set their own states, the
+    /// program sets each again before that command buffer's commit, whoever set it (the
+    /// [`CommandRecord`](crate::CommandRecord) read of it names it), one made with the number it
+    /// had ([`grant_pipeline_state_ids`](Self::grant_pipeline_state_ids)). Commands that dispatch
+    /// hold more outside those bytes than a pipeline state: the program encodes each again, before
+    /// that command buffer's commit, from the [`DispatchRecord`](crate::DispatchRecord) it read.
+    /// The bytes mean the same to the same build alone ([`Device::replay_identity`]).
     ///
     /// Err: as [`new_indirect_command_buffer`](Self::new_indirect_command_buffer), but what taking
     /// a block returns; [`Error::NoSuchBlock`]; [`Refusal::PlacedBlock`] for a block that is not a

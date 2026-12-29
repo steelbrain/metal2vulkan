@@ -54,6 +54,7 @@ use crate::texture::{
     barrier_layers, Attachment, AttachmentView, OverCopy, ResolveCopy, ResolvedDepth, Texture,
     TextureObject,
 };
+use crate::Device;
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation, WordAttachment};
 use metal2vulkan::metal::{PixelFormat, TextureType};
@@ -696,9 +697,9 @@ impl Resolve {
 impl Resolve {
     /// The resolve of a pass that goes on ([`Pass::continued`]), into the same level and layers,
     /// which are at home between the two.
-    fn continued(&self) -> Resolve {
+    fn continued(&self, device: &Device) -> Resolve {
         Resolve {
-            texture: self.texture.clone(),
+            texture: self.texture.held_with(device),
             attachment: self.attachment.clone(),
             copy: self.copy.clone(),
             stand_in: None,
@@ -991,12 +992,12 @@ impl Target {
 
     /// The attachment of a pass that goes on ([`Pass::continued`]): the same level and layers,
     /// loaded.
-    fn continued(&self) -> Target {
+    fn continued(&self, device: &Device) -> Target {
         Target {
-            texture: self.texture.clone(),
+            texture: self.texture.held_with(device),
             attachment: self.attachment.clone(),
             load: vk::AttachmentLoadOp::LOAD,
-            resolve: (self.resolve.as_deref()).map(|resolve| Box::new(resolve.continued())),
+            resolve: (self.resolve.as_deref()).map(|resolve| Box::new(resolve.continued(device))),
             stand_in: None,
             ycbcr: None,
             at_home: false,
@@ -1520,20 +1521,21 @@ impl Pass {
 
     /// The pass of a render encoder that goes on in another command buffer
     /// (`RenderCommandEncoder::continue_in`): the same attachments, areas and resolves, every
-    /// attachment loaded and none cleared. The pass has no attachment rendered through another
-    /// image (`YCbCrTarget`, [`StandIn`]), and moved none to the feedback layout.
-    pub(crate) fn continued(&self) -> Pass {
+    /// attachment loaded and none cleared, each held with `device`, of the command buffer it goes on
+    /// in. The pass has no attachment rendered through another image (`YCbCrTarget`, [`StandIn`]),
+    /// and moved none to the feedback layout.
+    pub(crate) fn continued(&self, device: &Device) -> Pass {
         let colors: Vec<_> = (self.colors.iter())
-            .map(|t| t.as_ref().map(Target::continued))
+            .map(|t| t.as_ref().map(|t| t.continued(device)))
             .collect();
-        let planes: Vec<_> = self.planes.iter().map(Target::continued).collect();
+        let planes: Vec<_> = self.planes.iter().map(|t| t.continued(device)).collect();
         let mut pass = Pass {
             clears_apart: false,
             formats: Formats::of(&colors, &planes),
             colors,
             planes,
-            depth: self.depth.as_ref().map(Target::continued),
-            stencil: self.stencil.as_ref().map(Target::continued),
+            depth: self.depth.as_ref().map(|t| t.continued(device)),
+            stencil: self.stencil.as_ref().map(|t| t.continued(device)),
             positions: self.positions.clone(),
             set_positions: self.set_positions.clone(),
             objects: None,
