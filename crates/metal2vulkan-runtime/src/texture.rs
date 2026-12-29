@@ -9812,8 +9812,8 @@ impl Texture {
     /// it as that the device holds in a viewed form of the image format's compatibility class: its
     /// sRGB sibling whatever its usage, and with `PixelFormatView` usage, or an empty usage
     /// (Metal's `MTLTextureUsageUnknown`, which the runtime takes as every usage), every
-    /// uncompressed colour format of the same bytes a texel; such an image is mutable, with that
-    /// format list. A view
+    /// uncompressed colour format of the same bytes a texel, or the signed or unsigned form of its
+    /// BC4, BC5 or BC6H; such an image is mutable, with that format list. A view
     /// of another format takes the image's usage that its format's features hold: it has no
     /// storage element where the image has no storage usage, and renders where its format holds
     /// an attachment, else [`Gap::TextureFormat`] at the pass. `index` is given exactly where shaders reach the view, as

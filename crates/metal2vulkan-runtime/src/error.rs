@@ -1114,9 +1114,10 @@ pub enum Refusal {
     },
     /// [`Texture::new_texture_view`](crate::Texture::new_texture_view) of a pixel format Metal does
     /// not view the texture as: with `PixelFormatView` usage, any but its own, its sRGB sibling, a
-    /// combined depth and stencil format's stencil and the uncompressed colour formats of the same
-    /// bytes a texel (`metal2vulkan::metal::format::views_with_usage`); without it, also those
-    /// colour formats but one held in the image's own Vulkan format, its component mapping alone
+    /// combined depth and stencil format's stencil, the uncompressed colour formats of the same
+    /// bytes a texel and the signed or unsigned form of a BC4, BC5 or BC6H one
+    /// (`metal2vulkan::metal::format::views_with_usage`); without it, also those
+    /// formats but one held in the image's own Vulkan format, its component mapping alone
     /// another, which Metal's validation stops and the runtime makes, as plain Metal makes it.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `texture_view_rules.m` in the

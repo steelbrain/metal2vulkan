@@ -3028,8 +3028,9 @@ fn an_srgb_sibling_is_mutual() {
 }
 
 /// Metal's view rules: the sRGB sibling and a combined format's stencil with no usage asked; with
-/// `PixelFormatView` usage, any uncompressed color format of the same bytes a texel too, and no
-/// compressed, depth or other-sized one.
+/// `PixelFormatView` usage, any uncompressed color format of the same bytes a texel too, and the
+/// signed and the unsigned form of BC4, BC5 and BC6H as each other, and no other compressed, depth
+/// or other-sized one.
 #[test]
 fn views_follow_metals_compatibility_rules() {
     use PixelFormat as P;
@@ -3047,6 +3048,12 @@ fn views_follow_metals_compatibility_rules() {
         (P::RGBA16Float, P::RG32Uint),
         (P::R8Unorm, P::R8Sint),
         (P::RGBA32Float, P::RGBA32Uint),
+        (P::BC4RUnorm, P::BC4RSnorm),
+        (P::BC4RSnorm, P::BC4RUnorm),
+        (P::BC5RGUnorm, P::BC5RGSnorm),
+        (P::BC5RGSnorm, P::BC5RGUnorm),
+        (P::BC6HRGBFloat, P::BC6HRGBUfloat),
+        (P::BC6HRGBUfloat, P::BC6HRGBFloat),
     ] {
         assert!(!views_without_usage(pf, view), "{pf:?} as {view:?}");
         assert!(views_with_usage(pf, view), "{pf:?} as {view:?}");
@@ -3057,6 +3064,9 @@ fn views_follow_metals_compatibility_rules() {
         (P::Depth32Float, P::R32Float),
         (P::RGBA8Unorm, P::BC1RGBA),
         (P::BC1RGBA, P::BC2RGBA),
+        (P::BC4RUnorm, P::BC1RGBA),
+        (P::BC4RUnorm, P::BC5RGSnorm),
+        (P::BC5RGUnorm, P::BC6HRGBFloat),
     ] {
         assert!(!views_with_usage(pf, view), "{pf:?} as {view:?}");
     }

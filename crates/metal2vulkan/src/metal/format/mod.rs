@@ -1782,18 +1782,38 @@ pub fn views_without_usage(pf: PixelFormat, view: PixelFormat) -> bool {
         )
 }
 
+/// The other form of a block format of one channel, of two or of half floats, signed or unsigned
+/// (`BC4_RUnorm` and `BC4_RSnorm`, and so BC5 and BC6H): one block, read by the other rule. `None`
+/// for any other format.
+fn sign_sibling(pf: PixelFormat) -> Option<PixelFormat> {
+    use PixelFormat as P;
+    Some(match pf {
+        P::BC4RUnorm => P::BC4RSnorm,
+        P::BC4RSnorm => P::BC4RUnorm,
+        P::BC5RGUnorm => P::BC5RGSnorm,
+        P::BC5RGSnorm => P::BC5RGUnorm,
+        P::BC6HRGBFloat => P::BC6HRGBUfloat,
+        P::BC6HRGBUfloat => P::BC6HRGBFloat,
+        _ => return None,
+    })
+}
+
 /// Whether Metal views a texture of `pf` made with `PixelFormatView` usage as `view`: as
-/// [`views_without_usage`], or both uncompressed color formats whose images hold Metal's bytes
+/// [`views_without_usage`]; or both uncompressed color formats whose images hold Metal's bytes
 /// ([`byte_format`]) with the same bytes a texel (Apple's `makeTextureView(pixelFormat:)`: "All
 /// 8-, 16-, 32-, 64-, and 128-bit color formats are compatible with other formats with the same
-/// bit length").
+/// bit length"); or the signed and the unsigned form of BC4, of BC5 or of BC6H, which that page
+/// does not list and Metal views as each other (an Apple M3 Max, macOS 27.0.1, its validation layer
+/// on as well).
 pub fn views_with_usage(pf: PixelFormat, view: PixelFormat) -> bool {
     let color = |pf| {
         let block = byte_format(pf)?.block()?;
         let color = block.texels == 1 && block.color.is_some();
         (color && block.depth.is_none() && block.stencil.is_none()).then_some(block.size)
     };
-    views_without_usage(pf, view) || color(pf).is_some_and(|size| color(view) == Some(size))
+    views_without_usage(pf, view)
+        || sign_sibling(pf) == Some(view)
+        || color(pf).is_some_and(|size| color(view) == Some(size))
 }
 
 /// The bit width of each channel of integer format `f`, red to alpha (a channel `f` lacks takes

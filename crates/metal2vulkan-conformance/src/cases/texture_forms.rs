@@ -4,6 +4,7 @@
 //! | case | what it holds |
 //! |---|---|
 //! | [`READ`] | a kernel's `read()` of every texel of a 4:2:2 texture swizzled and of each usage beside a read, of a two-plane `RGB10A8_2P_XR10` texture through a swizzled view and through an sRGB one and of one over a buffer, and of a `420f` surface's texture swizzled and through a view; and what `getBytes:` gives of the surface's |
+//! | [`BLOCKS`] | a kernel's `read()` of a block's texels through a BC4, BC5 and BC6H texture, signed and unsigned, and through the view of each in the other form |
 //! | [`WRITTEN`] | a kernel's `write()` through a texture of an argument buffer, declared to the encoder, of each format a device may write only through another format's view |
 //! | [`COPIED`] | blits: between a 1D and a 2D texture, of a compressed block a small level ends inside, the mip levels of a view in another format and of the extended-range formats, the samples of a multisample texture as bytes, and 1D and multisample textures viewed as arrays |
 //! | [`LEVELS`] | the mip levels of a `BGRA10_XR_sRGB` texture; of a `BGR10_XR_sRGB` one of render-target usage alone and through a swizzled view; and of an `RGBA8Unorm` one through a swizzled `RGBA8Unorm_sRGB` view, which a blit of the image would average as codes |
@@ -34,6 +35,7 @@ use metal2vulkan::metal::{PixelFormat, TextureSwizzle, TextureSwizzleChannels, T
 
 /// The cases' names.
 pub const READ: &str = "texture-forms-read";
+pub const BLOCKS: &str = "texture-forms-read-blocks";
 pub const WRITTEN: &str = "texture-forms-written-by-handle";
 pub const COPIED: &str = "texture-forms-copied";
 pub const LEVELS: &str = "texture-levels-of-encoded-values";
@@ -88,6 +90,8 @@ enum From {
     Buffer,
     /// The two planes of the `420f` surface it lies over.
     Surface,
+    /// `replaceRegion:` of the one block it holds.
+    Block(&'static [u8]),
 }
 
 /// The colour a texture of [`From::Clear`] is cleared to.
@@ -168,6 +172,82 @@ const ROWS: [Read; 11] = [
         .viewed(PixelFormat::YCBCR84202PSRGB, PLAIN),
 ];
 
+/// A block of one channel whose texels are its two ends by turns: 129 and 64 as codes, -127 and 64
+/// as signed ones.
+const ONE_CHANNEL: [u8; 8] = [0x81, 0x40, 0x08, 0x82, 0x20, 0x08, 0x82, 0x20];
+
+/// Two such blocks, the second channel's ends 32 and 192, or 32 and -64.
+const TWO_CHANNELS: [u8; 16] = [
+    0x81, 0x40, 0x08, 0x82, 0x20, 0x08, 0x82, 0x20, 0x20, 0xc0, 0x08, 0x82, 0x20, 0x08, 0x82, 0x20,
+];
+
+/// A block of half floats of one region and two ends of 10 bits a channel, whose texels are the two
+/// ends by turns. The top bit of three of the ends is set: as signed ends they are negative.
+const HALVES: [u8; 16] = half_block([[0x100, 0x200, 0x3c0], [0x001, 0x17f, 0x2aa]]);
+
+/// The BC6H block of mode 11 with these two ends, its indices 0 and 15 by turns.
+const fn half_block(ends: [[u128; 3]; 2]) -> [u8; 16] {
+    let (mut block, mut at) = (0b00011, 5);
+    while at < 65 {
+        let field = (at - 5) / 10;
+        block |= ends[field / 3][field % 3] << at;
+        at += 10;
+    }
+    // The first texel's index has three bits, the others' four.
+    let mut texel = 1;
+    while texel < 16 {
+        block |= 15 << (64 + 4 * texel);
+        texel += 2;
+    }
+    block.to_le_bytes()
+}
+
+const VIEWABLE: TextureUsage = READS.union(TextureUsage::PIXEL_FORMAT_VIEW);
+
+/// A row of [`BLOCKS`].
+const fn block(at: &'static str, format: PixelFormat, block: &'static [u8]) -> Read {
+    read(at, From::Block(block), format, VIEWABLE)
+}
+
+/// The rows of [`BLOCKS`]: a texture of each format, and the view of it in the other form.
+const BLOCK_ROWS: [Read; 12] = [
+    block("bc4-unorm", PixelFormat::BC4RUnorm, &ONE_CHANNEL),
+    block("bc4-unorm-as-snorm", PixelFormat::BC4RUnorm, &ONE_CHANNEL)
+        .viewed(PixelFormat::BC4RSnorm, PLAIN),
+    block("bc4-snorm", PixelFormat::BC4RSnorm, &ONE_CHANNEL),
+    block("bc4-snorm-as-unorm", PixelFormat::BC4RSnorm, &ONE_CHANNEL)
+        .viewed(PixelFormat::BC4RUnorm, PLAIN),
+    block("bc5-unorm", PixelFormat::BC5RGUnorm, &TWO_CHANNELS),
+    block("bc5-unorm-as-snorm", PixelFormat::BC5RGUnorm, &TWO_CHANNELS)
+        .viewed(PixelFormat::BC5RGSnorm, PLAIN),
+    block("bc5-snorm", PixelFormat::BC5RGSnorm, &TWO_CHANNELS),
+    block("bc5-snorm-as-unorm", PixelFormat::BC5RGSnorm, &TWO_CHANNELS)
+        .viewed(PixelFormat::BC5RGUnorm, PLAIN),
+    block("bc6h-ufloat", PixelFormat::BC6HRGBUfloat, &HALVES),
+    block("bc6h-ufloat-as-float", PixelFormat::BC6HRGBUfloat, &HALVES)
+        .viewed(PixelFormat::BC6HRGBFloat, PLAIN),
+    block("bc6h-float", PixelFormat::BC6HRGBFloat, &HALVES),
+    block("bc6h-float-as-ufloat", PixelFormat::BC6HRGBFloat, &HALVES)
+        .viewed(PixelFormat::BC6HRGBUfloat, PLAIN),
+];
+
+/// The texels a read-back holds: of a normalized block, whose two ends a device's decode may give a
+/// little off Metal's (`PrecisionNote::CompressedTexelDecode`), each channel to the nearest 64th,
+/// which tells the two forms' values apart; of any other texture its bytes.
+fn compared(format: PixelFormat, mut texels: Vec<u8>) -> Vec<u8> {
+    use PixelFormat as P;
+    if matches!(
+        format,
+        P::BC4RUnorm | P::BC4RSnorm | P::BC5RGUnorm | P::BC5RGSnorm
+    ) {
+        for channel in texels.as_chunks_mut::<4>().0 {
+            let value = f32::from_le_bytes(*channel);
+            *channel = ((value * 64.0).round() / 64.0).to_le_bytes();
+        }
+    }
+    texels
+}
+
 /// The bytes of the `420f` surface: [`H`] rows of luma, then one of chroma pairs.
 fn surface_bytes() -> Vec<u8> {
     let mut bytes = counting((ROW * (H + 1)) as usize);
@@ -203,12 +283,15 @@ fn textured(side: &mut dyn Side, sites: &mut Sites, row: &Read) -> Option<Handle
     let at = |call: &str| format!("{}/{call}", row.at);
     let none = |_: &Handle| Value::Absent;
     let bytes = counting(2 * TEXELS);
-    let whole = [Upload::level_0([W, H], 2 * W, H, &bytes)];
+    let whole = [match row.from {
+        From::Block(block) => Upload::level_0([W, H], block.len() as u32, 1, block),
+        _ => Upload::level_0([W, H], 2 * W, H, &bytes),
+    }];
     let mut request = TextureRequest::read_2d(row.format.as_raw(), W, H);
     request.usage = row.usage;
     request.swizzle = row.swizzle;
     match row.from {
-        From::Host => request.uploads = &whole,
+        From::Host | From::Block(_) => request.uploads = &whole,
         From::Clear => request.private = true,
         From::Buffer => {
             let bytes = counting((ROW * H) as usize);
@@ -273,7 +356,8 @@ fn read_row(
     let bytes = side.read_buffer(out, 0, 16 * TEXELS);
     let bytes = probe(sites, &at("read-back"), bytes, |_| Value::Absent)?;
     let layout = ByteLayout::rows(TEXELS as u32, Element::F32, 4, 16, Gaps::Ignored);
-    sites.push(Node::leaf(at("texels"), Observed::bytes(bytes, layout)));
+    let read = compared(row.view.map_or(row.format, |view| view.0), bytes);
+    sites.push(Node::leaf(at("texels"), Observed::bytes(read, layout)));
     Some(())
 }
 
@@ -860,6 +944,7 @@ fn plane_levels() -> Vec<(&'static str, Work)> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TextureForms {
     Read,
+    Blocks,
     Written,
     Copied,
     Levels,
@@ -867,9 +952,10 @@ pub enum TextureForms {
 }
 
 /// Every case of the family.
-pub fn all() -> [TextureForms; 5] {
+pub fn all() -> [TextureForms; 6] {
     [
         TextureForms::Read,
+        TextureForms::Blocks,
         TextureForms::Written,
         TextureForms::Copied,
         TextureForms::Levels,
@@ -884,7 +970,7 @@ impl TextureForms {
             TextureForms::Copied => copies(),
             TextureForms::Levels => encoded_levels(),
             TextureForms::PlaneLevels => plane_levels(),
-            TextureForms::Read | TextureForms::Written => Vec::new(),
+            TextureForms::Read | TextureForms::Blocks | TextureForms::Written => Vec::new(),
         }
     }
 }
@@ -893,6 +979,7 @@ impl Case for TextureForms {
     fn name(&self) -> &'static str {
         match self {
             TextureForms::Read => READ,
+            TextureForms::Blocks => BLOCKS,
             TextureForms::Written => WRITTEN,
             TextureForms::Copied => COPIED,
             TextureForms::Levels => LEVELS,
@@ -912,6 +999,7 @@ impl Case for TextureForms {
                 Degradation::BicubicFilterArithmetic,
                 Degradation::PlaneSampleConversion,
             ],
+            TextureForms::Blocks => &[Degradation::CompressedTexelDecode],
             TextureForms::Written | TextureForms::Levels | TextureForms::PlaneLevels => &[],
             TextureForms::Copied => &[
                 Degradation::CompressedTexelDecode,
@@ -925,7 +1013,7 @@ impl Case for TextureForms {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         match self {
-            TextureForms::Read => READER.shaders(&[READER.entry]),
+            TextureForms::Read | TextureForms::Blocks => READER.shaders(&[READER.entry]),
             TextureForms::Written => WRITER.shaders(&[WRITER.entry]),
             TextureForms::Copied | TextureForms::Levels | TextureForms::PlaneLevels => {
                 Ok(Vec::new())
@@ -935,7 +1023,7 @@ impl Case for TextureForms {
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let mut inputs = match self {
-            TextureForms::Read => READER.inputs()?,
+            TextureForms::Read | TextureForms::Blocks => READER.inputs()?,
             TextureForms::Written => WRITER.inputs()?,
             TextureForms::Copied | TextureForms::Levels | TextureForms::PlaneLevels => Vec::new(),
         };
@@ -955,6 +1043,20 @@ impl Case for TextureForms {
                 inputs.push(Input::bytes("surface", &surface_bytes()));
                 inputs.push(Input::bytes("bytes", &counting((ROW * H) as usize)));
             }
+            TextureForms::Blocks => {
+                for row in &BLOCK_ROWS {
+                    let From::Block(block) = row.from else {
+                        continue;
+                    };
+                    let view = row.view.map_or(row.format, |view| view.0);
+                    let mut words = [row.format, view]
+                        .map(|format| format.as_raw().to_le_bytes())
+                        .concat();
+                    words.extend(row.usage.as_raw().to_le_bytes());
+                    words.extend(block);
+                    inputs.push(Input::bytes(row.at, &words));
+                }
+            }
             TextureForms::Written => {
                 for (at, format, _) in HANDLED {
                     inputs.push(Input::bytes(at, &format.as_raw().to_le_bytes()));
@@ -972,15 +1074,19 @@ impl Case for TextureForms {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         match self {
-            TextureForms::Read => {
+            TextureForms::Read | TextureForms::Blocks => {
                 let library = READER.library(side, sites, "library")?;
                 let pipeline = side.compute_pipeline(library, READER.entry);
                 let pipeline = made(sites, "pipeline", pipeline)?;
                 let positions = made(sites, "positions", side.buffer(&positions()))?;
-                for row in &ROWS {
+                let read = matches!(self, TextureForms::Read);
+                let rows: &[Read] = if read { &ROWS } else { &BLOCK_ROWS };
+                for row in rows {
                     let _ = read_row(side, sites, row, (pipeline, positions));
                 }
-                let _ = surface_get_bytes(side, sites);
+                if read {
+                    let _ = surface_get_bytes(side, sites);
+                }
             }
             TextureForms::Written => {
                 let library = WRITER.library(side, sites, "library")?;
@@ -1022,7 +1128,7 @@ mod tests {
     /// Every row has a name of its own.
     #[test]
     fn every_row_has_a_name_of_its_own() {
-        let mut names: Vec<_> = ROWS.iter().map(|row| row.at).collect();
+        let mut names: Vec<_> = (ROWS.iter().chain(&BLOCK_ROWS)).map(|row| row.at).collect();
         names.extend(HANDLED.iter().map(|(at, ..)| *at));
         names.extend(all().iter().flat_map(TextureForms::works).map(|(at, _)| at));
         let distinct: BTreeSet<_> = names.iter().collect();

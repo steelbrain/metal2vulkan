@@ -3089,7 +3089,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` with a `VkImageFormatListCreateInfo`, its own format
   first): its sRGB sibling whatever its usage, as Metal views a texture as its sibling without
   `PixelFormatView` usage, and with that usage every uncompressed colour format of the same bytes
-  a texel. A texture of no such format is not mutable. A view of another format takes the image's
+  a texel, and the signed form of an unsigned BC4, BC5 or BC6H texture and the unsigned of a signed
+  one, which Apple's page for the call does not list and Metal takes, its validation layer on as
+  well (an Apple M3 Max, macOS 27.0.1). A texture of no such format is not mutable. A view of another format takes the image's
   usage that its format's features hold (`VkImageViewUsageCreateInfo`), and a pass's attachment
   view of it the attachment usages of those, with, where the image has the feedback usage, the
   feedback and sampled usages, which Vulkan asks of an attachment in the feedback layout
