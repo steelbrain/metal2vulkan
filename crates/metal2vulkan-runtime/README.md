@@ -5023,7 +5023,8 @@ same colour with the larger mantissas.
   format such as `R10Unorm_X6`, whose texels Metal's own bicubic filter reads as zero on an M3 Max,
   or a stencil or integer format, which no filter samples) is
   `Gap::BicubicTexels`, naming the slot and the format, found when the pipeline state or a binding
-  changes. Only a render state whose functions sample through a bicubic sampler lists a slot to
+  changes. An argument buffer's texture is sampled by the format its resource ID names, with nothing
+  pushed or checked. Only a render state whose functions sample through a bicubic sampler lists a slot to
   check and fill; a draw of any other state does neither. Basis: this is NOT documented Metal. The
   MSL spec lists only nearest and linear filters, and 'bicubic' appears nowhere in the spec or the
   feature-set tables. It is built because a guest already uses the bicubic constexpr sampler in
@@ -8257,12 +8258,12 @@ cache is answered compile-required on both.
     with a format), one read through another numeric type than its own or as the raw texels of an
     extended-range member, a read of one that decodes an extended-range member, and a handle that
     reads its table entry beyond its element.
-- A bicubic constexpr sampler's sample and gather of an argument buffer's texture are
-  `Error::Translation` of `Unsupported{SamplerBicubicFilter}`, not implemented: Metal filters a
-  32-bit float format bilinearly, clamps a normalized one's sum and rounds a small float's, and
-  refuses none, and what it does by format is pushed for a texture slot alone
-  (`PushField::BicubicTexels`). Metal's answers for a sample there are in the conformance case
-  `bicubic-samples-mirrored-and-held`.
+- A bicubic constexpr sampler's sample of an argument buffer's texture reads what Metal's filter
+  does with the texture's format from the format its resource ID names, so an ID that holds the
+  index alone filters without a clamp. Where the function takes the texture's handle out of a
+  struct it loaded whole, or makes it of merged integers, the sample is `Error::Translation` of
+  `Unsupported{SamplerBicubicFilter}`. The conformance case `bicubic-samples-mirrored-and-held`
+  holds Metal's answers.
 - A sequentially consistent fence (`atomic_thread_fence` of `memory_order_seq_cst` beyond the
   thread, at any scope, an LLVM `fence seq_cst`, or a `seq_cst` barrier whose memory scope is the
   device) costs one contended atomic: Vulkan has no sequentially consistent order, so each such

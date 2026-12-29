@@ -823,14 +823,16 @@ pub(super) fn sampled_value<'c>(
 }
 
 /// [`sampled_value`] of a sampling `s` as the device samples its image: of the null element where
-/// `s` may reach a padded plane and its handle names one.
+/// `s` may reach a padded plane and its handle names one (a bicubic sample's answer there, as
+/// Metal's is zero).
 fn sampled_native(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     s: &Sampling,
     grads: Option<(SValue, SValue)>,
 ) -> BResult<SValue> {
-    let (parts, image) = sampled_parts(cx, fb, s.source, s.padded.is_some())?;
+    let padded = s.padded.is_some() || matches!(&s.op, SampleOp::Bicubic(b) if b.padded);
+    let (parts, image) = sampled_parts(cx, fb, s.source, padded)?;
     let si = fb.sampled_image(parts.img, parts.sampler)?;
     if let SampleOp::QueryLevel { min } = &s.op {
         return query_level(cx, fb, si, *min);

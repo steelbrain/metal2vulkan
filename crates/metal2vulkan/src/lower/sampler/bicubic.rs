@@ -16,7 +16,8 @@
 //! sampler has no mip filter, so the level, bias, gradients, and fragment derivatives select
 //! nothing), a 2D array's layer is clamped into the array, and what is done with the sum depends on
 //! the bound format: the bits the slot's `PushField::BicubicTexels` carries, read at run time,
-//! select the bilinear inner 2x2 instead (32-bit float channels), clamps the sum into `[0, 1]` or
+//! or, of an argument buffer's texture, the ones a table of the module holds for the format the
+//! texture's resource ID names ([`treatments`]), select the bilinear inner 2x2 instead (32-bit float channels), clamps the sum into `[0, 1]` or
 //! `[-1, 1]` (normalized channels), or rounds it to `half` (half and small-float channels). A 1D
 //! texture is filtered bilinearly over taps `i` and `i + 1` whatever its format, with the same
 //! fraction.
@@ -80,12 +81,10 @@
 //! **Refused** (`NotImplemented(SamplerBicubicFilter)`): `min_lod_clamp` (Apple's device compiler
 //! fails to build a pipeline that samples a bicubic sampler with it, so Metal gives no reference);
 //! `mirrored_repeat` with pixel coordinates (Metal's front end takes none); a dynamic texel offset, a depth comparison, an LOD query, a 3D or
-//! cube texture, an integer texture, a heap texture (a sample's treatment is its slot's push
-//! field, computed from the bound format, and no reading covers a gather through a bicubic sampler
-//! on one), anisotropy above 1, and one sampler clamping to zero on one axis and to a
+//! cube texture, an integer texture, an argument buffer's texture whose resource ID is not kept
+//! where it is sampled (`access::handle::plan_treated`), anisotropy above 1, and one sampler clamping to zero on one axis and to a
 //! non-transparent-black border on another: none is measured. A gather through a bicubic sampler
-//! on a texture slot is an ordinary gather (measured), through the immutable sampler
-//! [`constexpr_desc`] makes.
+//! is an ordinary gather (measured), through the sampler [`constexpr_desc`] makes.
 //!
 //! [`constexpr_desc`]: super::constexpr_desc
 
@@ -93,19 +92,22 @@ use crate::air::abi::{AddressMode, BorderColor, Filter, SamplerState};
 use crate::air::intrinsics::ImageDim;
 use crate::error::{Error, Feature, Unsupported};
 use crate::lower::emit::EmitCx;
+use crate::lower::texture::chroma::Bound;
 use crate::lower::texture::extended_unorm::{self, decoded, Lanes, Source, Word};
 use crate::lower::texture::planes::{self, Flag};
 use crate::lower::texture::TexelConv;
 use crate::metal::bicubic::BicubicTexels;
+use crate::metal::resource_word::TextureWord;
 use crate::metal::sampler::SamplerWord;
-use crate::metal::{SamplerAddressMode, SamplerBorderColor};
+use crate::metal::{PixelFormat, SamplerAddressMode, SamplerBorderColor};
 use crate::pipeline::sym::PushField;
 use crate::spirv::builder::ops::arith::RemainderSign;
-use crate::spirv::builder::FunctionBuilder;
+use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, OperandRule};
-use crate::spirv::ids::{ConstId, TypeId, Value as SValue};
+use crate::spirv::ids::{ConstId, GlobalId, TypeId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, Constant, ConvOp, GlslOp, ImageOperands, ImageQuery, Type as SType, UnOp,
+    BinOp, Constant, ConvOp, GlslOp, ImageOperands, ImageQuery, MemAccess, StorageClass,
+    Type as SType, UnOp,
 };
 
 use super::{CombinedImage, SampleOp, Sampling};
@@ -135,9 +137,9 @@ pub enum TapAddress {
 /// docs state.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Bicubic {
-    /// The texture slot whose `BicubicTexels` specialization (under the identity domains, push
-    /// field) states the bound format's treatment.
-    pub texture: u32,
+    /// Where the texture is bound: a slot, whose `BicubicTexels` push field states the bound
+    /// format's treatment, or an argument buffer's member, whose resource ID names the format.
+    pub(crate) texture: Bound,
     /// The addressing of each plane axis (`s`, then `t` for a 2D texture).
     pub address: Vec<TapAddress>,
     /// The sampler's border color, which every axis clamping to zero or to the border reads.
@@ -149,6 +151,9 @@ pub struct Bicubic {
     /// The slot may hold a texture as its planes (`LoweringInputs::two_plane_slots`), whose taps
     /// are read of both (`super::planes::filtered`).
     pub planes: bool,
+    /// The handle may name a padded plane (`LoweringInputs::padded_handles`), whose texels Metal's
+    /// bicubic filter reads as zero: its taps are the null element's.
+    pub padded: bool,
 }
 
 impl Bicubic {
@@ -180,12 +185,16 @@ impl Bicubic {
             .filter(|a| **a == TapAddress::Mirror)
             .count() as u32;
         // Metal's offset rule on each axis the offset moves.
+        let format = match self.texture {
+            Bound::Slot(_) => 0,
+            Bound::Handle(_) => FORMAT_WORDS,
+        };
         let offset = self
             .offset
             .as_deref()
             .map_or(0, |o| o.iter().filter(|o| **o != 0).count() as u32)
             * super::position::OFFSET_RULE_WORDS;
-        base + position + mirrored * PINNED_WORDS + offset
+        base + position + mirrored * PINNED_WORDS + offset + format
     }
 
     /// The census words each tap's decode of an extended-range texture's codes and the sum's clamp
@@ -208,17 +217,16 @@ const SMALL_WORDS: u32 = 256;
 const PINNED_WORDS: u32 = 96;
 
 /// Whether a constexpr sampler's state has Metal's bicubic filter.
-pub(super) fn filters(s: &SamplerState) -> bool {
+pub(crate) fn filters(s: &SamplerState) -> bool {
     s.min_filter == Filter::Bicubic || s.mag_filter == Filter::Bicubic
 }
 
 /// The checks every operation through bicubic sampler `s` passes, on a texture of dimension
-/// `dim` (`depth`, `integer`: its kind; `heap`: an argument-buffer texture): what the module docs
-/// refuse of the sampler and the texture.
+/// `dim` (`depth`, `integer`: its kind): what the module docs refuse of the sampler and the texture.
 pub(super) fn check(
     s: &SamplerState,
     dim: ImageDim,
-    (depth, integer, heap): (bool, bool, bool),
+    (depth, integer): (bool, bool),
 ) -> Result<(), Error> {
     let axes = match dim {
         ImageDim::D1 => 1,
@@ -230,7 +238,7 @@ pub(super) fn check(
     let bicubic_only = s.min_filter == Filter::Bicubic
         && s.mag_filter == Filter::Bicubic
         && s.mip_filter == crate::air::abi::MipFilter::None;
-    if !bicubic_only || depth || integer || heap || s.max_anisotropy > 1 {
+    if !bicubic_only || depth || integer || s.max_anisotropy > 1 {
         return Err(refuse());
     }
     let modes = plane_modes(s, axes);
@@ -247,11 +255,11 @@ fn plane_modes(s: &SamplerState, axes: usize) -> Vec<AddressMode> {
     [s.address_s, s.address_t].into_iter().take(axes).collect()
 }
 
-/// The bicubic sample of texture slot `texture` (dimension `dim`) through sampler `s`, which
+/// The bicubic sample of the texture bound at `texture` (dimension `dim`) through sampler `s`, which
 /// passed [`check`], with constant texel offset `offset`.
 pub(super) fn plan(
     s: &SamplerState,
-    texture: u32,
+    texture: Bound,
     dim: ImageDim,
     offset: Option<Vec<i32>>,
 ) -> Result<Bicubic, Error> {
@@ -273,6 +281,7 @@ pub(super) fn plan(
         pixel: s.coordinates == crate::air::abi::Coordinates::Pixel,
         offset,
         planes: false,
+        padded: false,
     })
 }
 
@@ -313,8 +322,9 @@ pub(super) fn i32_value(fb: &mut FunctionBuilder<'_>, t: &Tys, x: i32) -> BResul
     fb.scalar_value(t.i32_, u64::from(x as u32))
 }
 
-/// A texture slot's format bits as an emulation reads them: the slot's pushed field
-/// (`PushField::BicubicTexels`), or, in the shared emulation of a switch-at-use (SEMANTICS 1012),
+/// A texture's format bits as an emulation reads them: the slot's pushed field
+/// (`PushField::BicubicTexels`), an argument buffer's texture's from the word of its resource ID
+/// ([`format_bits`]), or, in the shared emulation of a switch-at-use (SEMANTICS 1012),
 /// the bits of the candidate its handle names, which the switch's arms yield.
 #[derive(Clone, Copy)]
 pub(super) struct Bits(pub(super) SValue);
@@ -865,18 +875,18 @@ impl Footprint {
 /// a switch-at-use, each candidate's image in its own arm, or a 4:2:2 texture's bytes, each tap
 /// decoded (`super::chroma`). `Planes` is a texture held as its planes, its luma and its chroma
 /// image, each tap Metal's texel of both (`lower::texture::planes`). `Coded` is the own image of
-/// texture slot `.1`, which may hold the codes of an extended-range format, each tap decoded as the
-/// slot's word says (`lower::texture::extended_unorm`).
+/// the texture whose word is `.1`, which may hold the codes of an extended-range format, each tap
+/// decoded as the word says (`lower::texture::extended_unorm`).
 #[derive(Clone, Copy)]
 pub(super) enum Texels<'a> {
     Own(SValue),
-    Coded(SValue, u32),
+    Coded(SValue, Word),
     Candidates(&'a super::Candidates<'a>),
     Chroma(&'a crate::lower::texture::chroma::Image),
     Planes(&'a planes::Held, [SValue; 2]),
 }
 
-/// How a tap of a slot's coded texture is read: one texel, whose code is whole.
+/// How a tap of a coded texture is read: one texel, whose code is whole.
 const CODED: (Lanes, Source) = (Lanes::Texel, Source::Texel);
 
 impl Texels<'_> {
@@ -900,11 +910,11 @@ impl Texels<'_> {
                     out.push(post(cx, fb, v)?);
                 }
             }
-            Texels::Coded(img, slot) => {
+            Texels::Coded(img, word) => {
                 for site in sites {
                     let (at, inside) = fp.site(fb, site.as_ref())?;
                     let v = fp.read(fb, img, at)?;
-                    let v = decoded(cx, fb, Word::Slot(slot), v, CODED, false, None)?;
+                    let v = decoded(cx, fb, word, v, CODED, false, None)?;
                     let v = fp.border(fb, v, inside)?;
                     out.push(post(cx, fb, v)?);
                 }
@@ -1008,8 +1018,11 @@ fn coded_slot(cx: &EmitCx<'_>, s: &Sampling) -> Option<u32> {
     let SampleOp::Bicubic(b) = &s.op else {
         return None;
     };
-    let slot = cx.plan.families.texture.slots.get(&b.texture)?;
-    slot.coded.then_some(b.texture)
+    let Bound::Slot(index) = b.texture else {
+        return None;
+    };
+    let slot = cx.plan.families.texture.slots.get(&index)?;
+    slot.coded.then_some(index)
 }
 
 /// The plain data a footprint reads of its sample: what a sampling routine's call passes, or the
@@ -1234,19 +1247,122 @@ pub(super) fn word_field(
     fb.binary(BinOp::BitwiseAnd, f, m)
 }
 
-/// The bound format's treatment of texture slot `texture` under the bicubic filter: its push
-/// field, which the consumer writes from the bound texture, read in the open block.
+/// The treatment of the texture bound at `texture` under the bicubic filter, read in the open
+/// block: a slot's push field, which the consumer writes from the bound texture; or, of an argument
+/// buffer's texture, the bits [`treatments`] holds for the format its resource ID's word names, with
+/// the word's border texels, which are the ones the field holds (`docs/RESOURCE-ID.md`). Nil's word
+/// is 0, which names no format: no bit, and its element's texels are zero.
 pub(super) fn format_bits(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    texture: u32,
+    texture: Bound,
 ) -> BResult<Bits> {
-    let Some(slot) = cx.plan.families.texture.slots.get(&texture) else {
-        return Err(cx.fail(format!("texture slot {texture} is not planned")));
+    let handle = match texture {
+        Bound::Slot(texture) => {
+            let Some(slot) = cx.plan.families.texture.slots.get(&texture) else {
+                return Err(cx.fail(format!("texture slot {texture} is not planned")));
+            };
+            let field = PushField::BicubicTexels(slot.slot);
+            return Ok(Bits(cx.push_field(fb, field)?));
+        }
+        Bound::Handle(handle) => handle,
     };
-    Ok(Bits(
-        cx.push_field(fb, PushField::BicubicTexels(slot.slot))?,
-    ))
+    let Some(table) = cx.decl.families.sampler.treatments else {
+        return Err(cx.fail("the formats' bicubic treatments are not declared"));
+    };
+    let id = crate::lower::access::handle::heap_id(cx, fb, handle)?;
+    let word = fb.composite_extract(id, &[1])?;
+    let shift = fb.u32_value(TextureWord::PIXEL_FORMAT_SHIFT)?;
+    let format = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
+    // The program writes the ID: a format past the table's reads its last word's bits.
+    let four = fb.u32_value(TREATMENTS_PER_WORD.trailing_zeros())?;
+    let at = fb.binary(BinOp::ShiftRightLogical, format, four)?;
+    let last = fb.u32_value(TREATMENT_WORDS as u32 - 1)?;
+    let at = fb.glsl(GlslOp::UMin, &[at, last])?;
+    let table = fb.module().global_value(table)?;
+    let held = fb.access_chain(table, &[at])?;
+    let held = fb.load(held, MemAccess::default())?;
+    let lane = fb.u32_value(TREATMENTS_PER_WORD - 1)?;
+    let lane = fb.binary(BinOp::BitwiseAnd, format, lane)?;
+    let width = fb.u32_value(TREATMENT_BITS)?;
+    let shift = fb.binary(BinOp::IMul, lane, width)?;
+    let held = fb.binary(BinOp::ShiftRightLogical, held, shift)?;
+    let mask = fb.u32_value((1 << TREATMENT_BITS) - 1)?;
+    let class = fb.binary(BinOp::BitwiseAnd, held, mask)?;
+    // The classes' four bits are the field's own, and the two of an extended-range format its
+    // `EXTENDED` and `SRGB`.
+    let classes = fb.u32_value(CLASSES)?;
+    let own = fb.binary(BinOp::BitwiseAnd, class, classes)?;
+    let coded = fb.binary(BinOp::BitwiseXor, class, own)?;
+    let up = fb.u32_value(BicubicTexels::EXTENDED.trailing_zeros() - CLASSES.count_ones())?;
+    let coded = fb.binary(BinOp::ShiftLeftLogical, coded, up)?;
+    let bits = fb.binary(BinOp::BitwiseOr, own, coded)?;
+    let texels = fb.u32_value(TextureWord::BORDER_TEXELS)?;
+    let border = fb.binary(BinOp::BitwiseAnd, word, texels)?;
+    let up = fb.u32_value(BicubicTexels::BORDER)?;
+    let border = fb.binary(BinOp::ShiftLeftLogical, border, up)?;
+    Ok(Bits(fb.binary(BinOp::BitwiseOr, bits, border)?))
+}
+
+/// The bits of a class the filter tests by the format alone.
+const CLASSES: u32 =
+    BicubicTexels::LINEAR | BicubicTexels::UNORM | BicubicTexels::SNORM | BicubicTexels::HALF;
+
+/// The bits a format takes in [`treatments`], and how many formats a word holds.
+const TREATMENT_BITS: u32 = 8;
+const TREATMENTS_PER_WORD: u32 = 4;
+
+/// The words of [`treatments`]: every pixel format's raw value is below four times as many.
+const TREATMENT_WORDS: usize = 164;
+
+/// The census words of an argument buffer's texture's format bits: the ID, the table's read and
+/// the bits' arithmetic.
+const FORMAT_WORDS: u32 = 160;
+
+/// The census words of [`treatments`]' table: its elements, and at most so many different ones.
+pub(super) const TREATMENTS_TABLE_WORDS: u32 = 2 * TREATMENT_WORDS as u32 + 64;
+
+/// What Metal's bicubic filter does with each pixel format's texels
+/// (`metal::bicubic::texels`), four formats a word by their raw values: a format's bits 0 to 3 its
+/// class ([`CLASSES`]), 4 and 5 `EXTENDED` and `SRGB`. A format without a treatment has none, and
+/// its texels' sum is the answer.
+fn treatment_words() -> [u32; TREATMENT_WORDS] {
+    let mut words = [0; TREATMENT_WORDS];
+    for &pf in PixelFormat::ALL {
+        let Some(texels) = crate::metal::bicubic::texels(pf) else {
+            continue;
+        };
+        let coded = texels.0 & (BicubicTexels::EXTENDED | BicubicTexels::SRGB);
+        let up = BicubicTexels::EXTENDED.trailing_zeros() - CLASSES.count_ones();
+        let bits = texels.0 & CLASSES | coded >> up;
+        let raw = pf.as_raw();
+        let at = (raw / TREATMENTS_PER_WORD) as usize;
+        if let Some(word) = words.get_mut(at) {
+            *word |= bits << (raw % TREATMENTS_PER_WORD * TREATMENT_BITS);
+        }
+    }
+    words
+}
+
+/// [`treatment_words`] in private memory, which a sample of an argument buffer's texture reads.
+pub(super) fn treatments(mb: &mut ModuleBuilder) -> BResult<GlobalId> {
+    let u32_ = mb.uint_ty(32)?;
+    let words = treatment_words();
+    let mut parts = Vec::with_capacity(words.len());
+    for word in words {
+        parts.push(mb.scalar_const(u32_, u64::from(word))?);
+    }
+    let len = mb.scalar_const(u32_, words.len() as u64)?;
+    let ty = mb.ty(SType::Array {
+        elem: u32_,
+        len,
+        stride: None,
+    })?;
+    let init = mb.constant(Constant::Composite {
+        ty,
+        parts: parts.into(),
+    })?;
+    mb.plain_global(StorageClass::Private, ty, Some(init))
 }
 
 /// The `vec4` texel the bicubic sample `s` of sampled image `si` (image facts `image`) reads
@@ -1260,11 +1376,23 @@ pub(super) fn emit(
     b: &Bicubic,
 ) -> BResult<SValue> {
     let img = fb.image(si)?;
-    let coded = (cx.plan.families.texture.slots.get(&b.texture)).is_some_and(|slot| slot.coded);
-    let texels = match coded {
-        true => Texels::Coded(img, b.texture),
-        false => Texels::Own(img),
+    let coded = match b.texture {
+        Bound::Slot(index) => {
+            let slot = cx.plan.families.texture.slots.get(&index);
+            slot.is_some_and(|slot| slot.coded)
+                .then_some(Word::Slot(index))
+        }
+        // Depth and integer textures are no extended-range ones.
+        Bound::Handle(_) if s.depth || cx.plan.families.access.heap_uncoded => None,
+        Bound::Handle(handle) => Some(Word::Heap(crate::lower::access::handle::heap_value(
+            cx, fb, handle,
+        )?)),
     };
+    let texels = match coded {
+        Some(word) => Texels::Coded(img, word),
+        None => Texels::Own(img),
+    };
+    let coded = coded.is_some();
     summed(cx, fb, s, (img, image), b, (texels, coded))
 }
 
@@ -1588,17 +1716,37 @@ mod tests {
         // Bicubic min and mag, no mip filter, normalized, clamp to zero on every axis.
         let zero = SamplerState::from_words([0x007b_ff00_0008_1400, 0]).expect("decodes");
         assert_eq!(zero.address_s, AddressMode::ClampToZero);
-        assert!(check(&zero, ImageDim::D2, (false, false, false)).is_ok());
+        assert!(check(&zero, ImageDim::D2, (false, false)).is_ok());
         for border in [BorderColor::OpaqueBlack, BorderColor::OpaqueWhite] {
             let colored = SamplerState {
                 address_t: AddressMode::ClampToBorder,
                 border_color: border,
                 ..zero
             };
-            assert!(check(&colored, ImageDim::D2, (false, false, false)).is_ok());
-            let planned = plan(&colored, 0, ImageDim::D2, None).expect("planned");
+            assert!(check(&colored, ImageDim::D2, (false, false)).is_ok());
+            let slot = Bound::Slot(0);
+            let planned = plan(&colored, slot, ImageDim::D2, None).expect("planned");
             assert_eq!(planned.border, border);
             assert_eq!(planned.address, vec![TapAddress::Border; 2]);
         }
+    }
+
+    /// The table holds every pixel format, each as the word a texture slot of it pushes says.
+    #[test]
+    fn the_treatments_hold_every_format_as_a_slot_pushes_it() {
+        let words = treatment_words();
+        let mut treated = 0;
+        for &pf in PixelFormat::ALL {
+            let raw = pf.as_raw();
+            let word = words[(raw / TREATMENTS_PER_WORD) as usize];
+            let held = word >> (raw % TREATMENTS_PER_WORD * TREATMENT_BITS) & 0xff;
+            let up = BicubicTexels::EXTENDED.trailing_zeros() - CLASSES.count_ones();
+            let bits = held & CLASSES | (held & !CLASSES) << up;
+            let tested = CLASSES | BicubicTexels::EXTENDED | BicubicTexels::SRGB;
+            let pushed = crate::metal::bicubic::texels(pf).map_or(0, |t| t.0 & tested);
+            assert_eq!(bits, pushed, "{pf:?}");
+            treated += u32::from(bits != 0);
+        }
+        assert!(treated > 100, "{treated} formats have a treatment");
     }
 }

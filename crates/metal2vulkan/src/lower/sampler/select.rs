@@ -10,6 +10,7 @@ use crate::device::subgroup::OpBits;
 use crate::error::{Capability, Error, Feature, FormatCause, LowerFamily, Unsupported};
 use crate::lower::access::handle::{heap_target, static_target, HandleTarget};
 use crate::lower::select::SelectCx;
+use crate::lower::texture::chroma::Bound;
 use crate::lower::texture::{
     chosen_texture, texel_conv, AbsentArgument, ImageRef, NullArm, Prelude, Switch, TexelClass,
     TexelConv, TexelForm, TextureStrategy,
@@ -824,8 +825,8 @@ fn select_heap_switch(
 /// the set-1 sampler array of its use at the pushed index (`PushField::ConstexprSampler`) of the
 /// candidate the handle names (`emit::identity_element`), and only where the sampling reads a float
 /// class, without comparison and in normalized coordinates; the switch over the candidates stays
-/// for the rest. No emulation arises there through Metal's bicubic filter, which an argument
-/// buffer's texture refuses (`bicubic::check`).
+/// for the rest. Samples through Metal's bicubic filter differ by their samplers' addressing, which
+/// each states in its own operation, so candidates of different ones are the switch's.
 fn select_heap_array(
     cx: &mut SelectCx<'_>,
     call: Call<'_>,
@@ -1459,7 +1460,7 @@ fn select_extended(
         if form.bfloat() || form.padded() || gather.is_some() || shape.array || volume {
             return Err(bicubic_refused());
         }
-        super::bicubic::check(&s, shape.dim, (false, false, false))?;
+        super::bicubic::check(&s, shape.dim, (false, false))?;
         return Err(crate::lower::select::refuse_texture_state(slot));
     }
     // The one slot the identity arrays hold an element of (`texture::identity_class`).
@@ -1601,7 +1602,7 @@ fn plane_taps(op: &SampleOp, sampler: SamplerArg) -> Result<Option<PlaneTaps>, E
             }
             SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => PlaneTaps::Either,
         },
-        // A bicubic sampler reaches no handle's texture (`bicubic::check`).
+        // A bicubic sample reads zero there (`Bicubic::padded`).
         _ => return Ok(None),
     }))
 }
@@ -1720,7 +1721,7 @@ fn select_one(
             TexOp::Sample { compare: false, .. } | TexOp::SampleGrad { compare: false, .. }
         );
         let depth = shape.depth && !sampled;
-        super::bicubic::check(b, shape.dim, (depth, integer, image.heap()))?;
+        super::bicubic::check(b, shape.dim, (depth, integer))?;
     }
     let nearest = nearest_pixel(sampler, shape.dim, integer)?;
     // The consumer makes every sampler normalized, and the shader scales a pixel sampler's
@@ -1739,8 +1740,18 @@ fn select_one(
             compare: false,
             offset: has_offset,
         } if bicubic.is_some() => {
-            let (Some(state), ImageRef::Slot(index)) = (&bicubic, image) else {
+            let Some(state) = &bicubic else {
                 return Err(bicubic_refused());
+            };
+            let texture = match image {
+                ImageRef::Slot(index) => Bound::Slot(index),
+                // Its treatment is by the format its resource ID names.
+                ImageRef::Heap { handle, .. }
+                    if crate::lower::access::handle::keeps_id(cx, handle) =>
+                {
+                    Bound::Handle(handle)
+                }
+                ImageRef::Heap { .. } => return Err(bicubic_refused()),
             };
             if clamp_value(cx, &ops)?.is_some() {
                 return Err(bicubic_refused());
@@ -1750,7 +1761,8 @@ fn select_one(
                 Some(Offset::Const(k)) => Some(k),
                 Some(_) => return Err(bicubic_refused()),
             };
-            let b = super::bicubic::plan(state, index, shape.dim, offset)?;
+            let mut b = super::bicubic::plan(state, texture, shape.dim, offset)?;
+            b.padded = image.heap() && crate::lower::texture::padded_shape(cx.inputs, shape);
             let (form, class) = texel(t, if shape.depth { 1 } else { 4 })?;
             (SampleOp::Bicubic(b), Some(form), Some(class), false)
         }
@@ -2125,7 +2137,12 @@ fn select_one(
         s.compare |= compare;
     }
     if let SampleOp::Bicubic(b) = &op {
-        cx.families.sampler.bicubic.insert(b.texture);
+        match b.texture {
+            Bound::Slot(index) => {
+                cx.families.sampler.bicubic.insert(index);
+            }
+            Bound::Handle(_) => cx.families.sampler.bicubic_formats = true,
+        }
         // A 2D sample's level below four texels on an axis takes the linear 2D routines.
         let routines: &[_] = if shape.dim == ImageDim::D1 {
             &[super::bicubic::routines::Routine::Line]

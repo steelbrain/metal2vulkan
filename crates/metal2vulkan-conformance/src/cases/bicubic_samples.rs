@@ -9,6 +9,9 @@
 //! - `bicubic-samples-mirrored-and-held`: a 1D texture through a mirroring sampler, a sample with a
 //!   texel offset on a mirrored axis, a gather through one, and a texture an argument buffer holds,
 //!   each a kernel of `bicubic_asked`.
+//! - `bicubic-samples-of-other-forms`: a 3D texture, a texel offset each thread computes, and a
+//!   texture at a computed place of an argument buffer's array, each a kernel of
+//!   `bicubic_other_forms`.
 //! - `bicubic-samples-of-chroma-pairs`: a 4:2:2 texture through constexpr samplers that hold
 //!   the edge and that repeat.
 //!
@@ -16,7 +19,7 @@
 //! every texel is an integer below 4, and every point lies at a texel's center, half a texel from it
 //! on either axis, or a quarter on one. Each sum is then a number a `half` holds, which is what
 //! Metal rounds a sum of an `RGBA16Float` texture's texels to. The functions are the owned fixtures
-//! `bcu_forms`, `bcu_fragment`, `bcu_vertex` and `bicubic_asked`.
+//! `bcu_forms`, `bcu_fragment`, `bcu_vertex`, `bicubic_asked` and `bicubic_other_forms`.
 
 use crate::case::{Abort, ArgumentSlot, Case, Handle};
 use crate::cases::half_storage_writes::half_toward_zero;
@@ -48,6 +51,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new("bicubic-samples-by-form", by_form).announcing(NOTICE)),
         Box::new(Scene::new("bicubic-samples-in-a-draw", in_a_draw).announcing(DRAWN)),
         Box::new(Scene::new("bicubic-samples-mirrored-and-held", asked).announcing(ASKED)),
+        Box::new(Scene::new("bicubic-samples-of-other-forms", other_forms).announcing(ASKED)),
         Box::new(Scene::new("bicubic-samples-of-chroma-pairs", pairs).announcing(NOTICE)),
     ]
 }
@@ -181,6 +185,58 @@ fn asked(b: &mut Bench<'_>) {
                 Ok(())
             });
         }
+    }
+}
+
+fn other_forms(b: &mut Bench<'_>) {
+    const FORMAT: PixelFormat = PixelFormat::RGBA32Float;
+    const SLICES: u32 = 4;
+    for entry in ["bo_volume", "bo_offset", "bo_loaded"] {
+        b.row(&entry[3..], |b| {
+            let kernel = b.kernel("shader_programs/bicubic_other_forms", entry)?;
+            let length = 16 * POINTS.len();
+            let into = b.zeroed(length)?;
+            let mut buffers = vec![(coordinates(b)?, 0), (into, 0)];
+            let plane = (TextureType::Type2D, 1);
+            let mut textures = Vec::new();
+            match entry {
+                "bo_volume" => {
+                    let bytes: Vec<u8> = (0..SLICES)
+                        .flat_map(|slice| texels(FORMAT, SIZE, slice))
+                        .collect();
+                    let slice = bytes.len() as u32 / SLICES;
+                    let upload = Upload::level_0(SIZE, slice / SIZE[1], SIZE[1], &bytes);
+                    textures.push(b.texture(&TextureRequest {
+                        texture_type: TextureType::Type3D,
+                        size: [SIZE[0], SIZE[1], SLICES],
+                        uploads: &[Upload {
+                            size: [SIZE[0], SIZE[1], SLICES],
+                            rows: SIZE[1] * SLICES,
+                            image_pitch: slice,
+                            ..upload
+                        }],
+                        ..TextureRequest::read_2d(FORMAT.as_raw(), SIZE[0], SIZE[1])
+                    })?);
+                }
+                "bo_offset" => textures.push(texture(b, FORMAT, plane, SIZE, 0)?),
+                _ => {
+                    let held = [0, 1].map(|from| texture(b, FORMAT, plane, SIZE, from));
+                    let [first, second] = held;
+                    let held = [first?, second?].map(ArgumentSlot::Texture);
+                    buffers.push((b.arguments(&held)?, 0));
+                }
+            }
+            b.render(&[RenderWork::Dispatch(Dispatch {
+                pipeline: kernel,
+                buffers,
+                textures,
+                grid: [POINTS.len() as u32, 1, 1],
+                threads: [1, 1, 1],
+            })])?;
+            let bytes = b.read(into, length)?;
+            b.shows("points", bytes, Element::F32, 4);
+            Ok(())
+        });
     }
 }
 

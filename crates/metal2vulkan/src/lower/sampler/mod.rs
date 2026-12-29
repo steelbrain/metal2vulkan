@@ -129,7 +129,8 @@
 //! **Bicubic filtering**. A sample through a constexpr sampler with Metal's bicubic filter is
 //! [`SampleOp::Bicubic`]: Metal's measured filter emulated by fetches of the base level
 //! ([`bicubic`]), whose treatment of the bound format is the texture slot's
-//! `PushField::BicubicTexels`; a gather through one is an ordinary gather.
+//! `PushField::BicubicTexels`, or an argument buffer's texture's by the format its resource ID
+//! names; a gather through one is an ordinary gather.
 //!
 //! **The device's sampler**. Every other sample, gather and comparison of a format the device
 //! samples is the device's own (`VkProperty::DeviceSampling`, recorded as
@@ -710,7 +711,7 @@ impl Sampling {
         if b.planes {
             return None;
         }
-        b.texture = 0;
+        b.texture = crate::lower::texture::chroma::Bound::Slot(0);
         Some(k)
     }
 
@@ -1002,6 +1003,9 @@ pub struct SamplerPlan {
     pub merged_constexprs: BTreeMap<[u64; 2], Option<CombinedSampler>>,
     /// The texture slots a bicubic sample reads, each with its `PushField::BicubicTexels` field.
     pub bicubic: BTreeSet<u32>,
+    /// A bicubic sample reads an argument buffer's texture, whose treatment the module's table of
+    /// the formats' holds ([`bicubic::treatments`]).
+    pub bicubic_formats: bool,
     /// The bicubic routines the samples call, by dimension.
     pub bicubic_routines: BTreeSet<bicubic::routines::Routine>,
     /// The samples that filter a `BGR10_XR_sRGB` texture's decoded texels (`xr_srgb`), where the
@@ -1085,6 +1089,9 @@ pub struct Declared {
     pub bicubic_plane: Option<bicubic::routines::Plane>,
     /// The 1D bicubic samples' routine, when the module has one.
     pub bicubic_line: Option<bicubic::routines::Line>,
+    /// The formats' treatments under the bicubic filter, when a sample of an argument buffer's
+    /// texture reads them ([`bicubic::treatments`]).
+    pub treatments: Option<crate::spirv::ids::GlobalId>,
     /// The set-1 sampler array of each use.
     pub arrays: BTreeMap<SamplerUse, GlobalId>,
 }
@@ -1339,6 +1346,9 @@ pub fn declare(
         )?;
         d.arrays.insert(use_, g);
     }
+    if plan.families.sampler.bicubic_formats {
+        d.treatments = Some(bicubic::treatments(mb)?);
+    }
     for r in &plan.families.sampler.bicubic_routines {
         match r {
             bicubic::routines::Routine::Plane => {
@@ -1364,6 +1374,11 @@ pub fn routine_words(plan: &SamplerPlan) -> impl Iterator<Item = (&'static str, 
                 .iter()
                 .map(|r| (r.census_name(), u64::from(r.words()))),
         )
+        // And the formats' treatments, where a sample reads them.
+        .chain(plan.bicubic_formats.then_some((
+            "sampler.bicubic.formats",
+            u64::from(bicubic::TREATMENTS_TABLE_WORDS),
+        )))
 }
 
 /// Plan a used sampler parameter: a runtime sampler slot, or an array of `N` samplers in slots

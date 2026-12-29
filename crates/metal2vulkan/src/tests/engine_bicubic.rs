@@ -880,7 +880,8 @@ fn refused(e: &Error) -> bool {
 /// - a bicubic filter beside a linear one, or with a mip filter (Metal's front end admits
 ///   neither, so no reading exists).
 ///
-/// The heap texture is in `a_heap_texture_through_a_bicubic_sampler_is_refused`. One axis
+/// An argument buffer's texture is in
+/// `an_argument_buffers_texture_takes_the_filter_of_a_slot_of_its_format`. One axis
 /// clamping to zero and another to a colored border is in `lower::sampler::bicubic`'s tests,
 /// because AIR cannot spell it: every axis coded 0 takes the sampler's one border color. AIR
 /// samples no buffer texture.
@@ -967,19 +968,83 @@ fn bicubic_forms_without_a_metal_reference_are_refused() {
     }
 }
 
-/// A heap texture (an argument buffer's member) through a bicubic sampler is refused, by
-/// `check`'s heap term before the operation is chosen. `handles`' `argument_buffer_sample`
-/// samples a heap texture through a linear and a pixel nearest sampler, and compiles where the
-/// device has the heap. Two variants are refused there:
-/// - both samplers made bicubic (a sample, which the sample arm's slot guard also refuses: no
-///   texture slot specializes the bound format);
-/// - the linear sample turned into a gather and its sampler made bicubic. The heap term alone
-///   refuses this one: a gather through a bicubic sampler is otherwise an ordinary gather, and no
-///   reading covers it on a heap texture.
-///
-/// Each variant is compiled beside its control, the same module with the samplers' own words.
+/// An argument buffer's texture through a bicubic sampler takes the filter a texture slot of its
+/// format does, by the format its resource ID's word names: the kernel `ba_held` of the owned
+/// fixture `bicubic_asked` reads at every point what the slot's kernel reads, bit for bit, on the
+/// interpreter, for a format of each class and under each address mode, the border's texels (which
+/// differ by the format's channels) among them.
 #[test]
-fn a_heap_texture_through_a_bicubic_sampler_is_refused() {
+fn an_argument_buffers_texture_takes_the_filter_of_a_slot_of_its_format() {
+    let path = engine_dir().join("../shader_programs/bicubic_asked.ll");
+    let text = std::fs::read_to_string(path).expect("bicubic_asked.ll");
+    let edge = "@__air_sampler_state.1 = internal addrspace(2) constant [2 x i64] [i64 34901797601023049, i64 0]";
+    assert!(text.contains(edge), "bicubic_asked.ll's sampler moved");
+    let formats = [
+        PixelFormat::RGBA16Float,
+        PixelFormat::RGBA32Float,
+        PixelFormat::R8Unorm,
+        PixelFormat::A8Unorm,
+        PixelFormat::RGBA8Snorm,
+        PixelFormat::RG11B10Float,
+        PixelFormat::RGBA8UnormSRGB,
+    ];
+    let (w, h) = (12i64, 10i64);
+    let points = coordinates(w, h);
+    let p = moltenvk();
+    for (name, words) in [
+        ("edge", bicubic_words(1, false, 0)),
+        ("white", bicubic_words(0, false, 2)),
+        ("repeat", bicubic_words(2, false, 0)),
+        ("mirror", bicubic_words(3, false, 0)),
+    ] {
+        let state = format!(
+            "@__air_sampler_state.1 = internal addrspace(2) constant [2 x i64] [i64 {words}, i64 0]"
+        );
+        let held = llvm_assemble_text(&text.replace(edge, &state));
+        let a = compile(&held, "ba_held", &p).expect("compile");
+        let uses = |census: &str| a.strategies.entries.get(census).map(|u| u.uses);
+        assert_eq!(uses("sampler.heap.bicubic"), Some(1), "{name}");
+        let pushes = |f: &PushField| matches!(f, PushField::BicubicTexels(_));
+        assert!(
+            !(a.interface.push.fields.iter()).any(|f| pushes(&f.field)),
+            "{name}: the format comes from the resource ID"
+        );
+        link_and_validate(&a, &p).expect("L3");
+        let (held_plan, held) = typed_module(&held, "ba_held", &p).expect("typed module");
+        let slot = assemble(&kernel(words, Form::Plain { offset: (0, 0) }));
+        let (slot_plan, slot) = typed_module(&slot, "k", &p).expect("typed module");
+        for (seed, pf) in formats.iter().enumerate() {
+            let class = texels(*pf).expect("measured");
+            let tex = Texels::random(class, w, h, seed as u64 + 1);
+            let at = identity_harness::texture_slot(&slot_plan, 0);
+            let image = tex.image(at, 2, 1);
+            let buffers = [
+                coord_bytes(&points, (w as f64, h as f64)),
+                vec![0xab; 16 * points.len()],
+            ];
+            let bound = resources(&slot_plan, &buffers, class, *pf);
+            let want = run(&slot, &bound, &image, points.len() as u32);
+            let through = |id: u64| {
+                let [points_, out] = buffers.clone();
+                let init = [points_, out, id.to_le_bytes().to_vec()];
+                let res = resources(&held_plan, &init, class, *pf);
+                run(&held, &res, &image, points.len() as u32)
+            };
+            let bits = |out: &[[f32; 4]]| -> Vec<[u32; 4]> {
+                out.iter().map(|x| x.map(f32::to_bits)).collect()
+            };
+            let id = identity_harness::resource_id(0, identity_harness::word(*pf));
+            assert_eq!(bits(&through(id)), bits(&want), "{name} {pf:?}");
+        }
+    }
+}
+
+/// An argument buffer's texture is sampled, and gathered, through a bicubic sampler on every
+/// committed profile that samples it through another: `handles`' `argument_buffer_sample` with its
+/// samplers' words made bicubic, and its sample turned into a gather, each beside its control, the
+/// same module with the samplers' own words.
+#[test]
+fn an_argument_buffers_texture_through_a_bicubic_sampler_validates_on_every_profile() {
     let text = std::fs::read_to_string(engine_dir().join("handles.ll")).expect("handles.ll");
     let linear = "@__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 34901797601020489, i64 0]";
     let pixel = "@__air_sampler_state.1 = internal addrspace(2) constant [2 x i64] [i64 34901797601050697, i64 0]";
@@ -1017,20 +1082,17 @@ fn a_heap_texture_through_a_bicubic_sampler_is_refused() {
         ("gather", &gather, &bicubic_gather),
     ] {
         let (plain, bc) = (llvm_assemble_text(plain), llvm_assemble_text(bicubic));
-        let mut refused_on = 0;
+        let mut held_on = 0;
         for (stem, p) in &profiles {
             if compile(&plain, "argument_buffer_sample", p).is_err() {
                 continue;
             }
-            match compile(&bc, "argument_buffer_sample", p) {
-                Err(e) if refused(&e) => refused_on += 1,
-                other => panic!(
-                    "{name} on {stem}: {:?}",
-                    other.map(|a| a.strategies.clone())
-                ),
-            }
+            let a = compile(&bc, "argument_buffer_sample", p)
+                .unwrap_or_else(|e| panic!("{name} on {stem}: {e}"));
+            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{name} on {stem}: {e}"));
+            held_on += 1;
         }
-        assert!(refused_on > 0, "{name}: no committed profile has the heap");
+        assert!(held_on > 0, "{name}: no committed profile has the heap");
     }
 }
 

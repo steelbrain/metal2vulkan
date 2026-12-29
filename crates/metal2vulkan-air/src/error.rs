@@ -990,8 +990,9 @@ pub enum Feature {
     FunctionConstantArgument,
     /// A use of Metal's bicubic filter that no Metal reading establishes: `min_lod_clamp` (Apple's
     /// device compiler fails to build the pipeline), a dynamic offset, a
-    /// comparison, an LOD query, a 3D, cube, depth, integer, or heap texture, min/max reduction, or
-    /// anisotropy; at bind time, a bound pixel format of no measured family. Every other bicubic
+    /// comparison, an LOD query, a 3D, cube or integer texture, an argument buffer's texture whose
+    /// resource ID the function holds in a form it reads no format from, or anisotropy; at bind
+    /// time, a bound pixel format of no measured family. Every other bicubic
     /// sample is Metal's measured filter emulated by fetches (`lower::sampler::bicubic`).
     SamplerBicubicFilter,
     /// A ray intersection through intersection functions: an intersection function table bound, or

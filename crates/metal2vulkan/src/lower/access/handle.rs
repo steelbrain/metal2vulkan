@@ -93,6 +93,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::air::intrinsics::AirIntrinsic;
 use crate::air::ir::{AddrSpace, Body, CastOp, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
 use crate::error::{AccessCause, ArgumentBufferCause, Error, Feature, LowerFamily, Unsupported};
@@ -647,6 +648,7 @@ pub fn plan_words(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
 /// has no heap handle ([`side_id`]), is `StaticAndHeap`. One pass over the body, and one work unit
 /// per operand beside the candidates' walk.
 fn plan_sides(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
+    plan_treated(cx, m)?;
     let body = cx.body;
     let merge = tree_bytes(1, std::mem::size_of::<InstId>());
     for (id, inst) in body.insts.iter() {
@@ -681,6 +683,82 @@ fn plan_sides(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
         cx.families.access.heap_merges.insert(id);
     }
     plan_bits(cx, m)
+}
+
+/// Hold each argument buffer's texture that a sample reads through a constexpr sampler of Metal's
+/// bicubic filter as its resource ID ([`keep_id`]), whose word names the format the filter's
+/// treatment is by (`lower::sampler::bicubic::format_bits`). One pass over the body where the module
+/// has such a sampler.
+fn plan_treated(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
+    use crate::air::intrinsics::{TexOp, TexRole};
+    use crate::air::ir::Callee;
+    let filters = crate::lower::sampler::bicubic::filters;
+    if !(cx.entry.static_samplers.iter()).any(|(_, state)| filters(state)) {
+        return Ok(());
+    }
+    let body = cx.body;
+    for (_, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let InstKind::Call(call) = &inst.kind else {
+            continue;
+        };
+        let Callee::Air {
+            op: AirIntrinsic::Texture(t),
+            ..
+        } = &call.callee
+        else {
+            continue;
+        };
+        if !matches!(t.op, TexOp::Sample { .. } | TexOp::SampleGrad { .. }) {
+            continue;
+        }
+        let layout = t.layout();
+        let arg = |role| call.args.get(layout.index(role)?).copied();
+        let (Some(tex), Some(smp)) = (arg(TexRole::Texture), arg(TexRole::Sampler)) else {
+            continue;
+        };
+        if handles::heap_handle(cx.memory, tex) != Some(HandleClass::Texture)
+            || handles::heap_handle(cx.memory, smp).is_some()
+            || handles::null_or_undef(cx.entry, smp)
+        {
+            continue;
+        }
+        let cands = handles::candidates(cx.entry, cx.memory, smp, HandleClass::Sampler, m)?;
+        let filtered = cands.iter().any(|c| {
+            let Candidate::Constexpr { global, .. } = c else {
+                return false;
+            };
+            (cx.entry.static_samplers.iter()).any(|(g, state)| g == global && filters(state))
+        });
+        if filtered {
+            keep_id(cx, tex, m)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether the resource ID of the heap handle of texture handle value `v` is known where the
+/// handle is used ([`heap_id`]).
+pub(crate) fn keeps_id(cx: &SelectCx<'_>, v: ValueId) -> bool {
+    let access = &cx.families.access;
+    access.heap_sides.contains_key(&v)
+        || matches!(cx.values.value(v), Some(Value::Inst(id)) if access.kept_ids.contains(&id))
+}
+
+/// The resource ID (a `uvec2`, low word first) of the heap handle of texture handle value `v`, in
+/// the open block ([`keeps_id`]).
+pub(crate) fn heap_id(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    v: ValueId,
+) -> BResult<SValue> {
+    if cx.plan.families.access.heap_sides.contains_key(&v) {
+        return emit_side(cx, fb, v, true);
+    }
+    match kept(cx, v) {
+        true => cx.operand(fb, v),
+        false => Err(cx.fail("a heap handle whose resource ID is not kept")),
+    }
 }
 
 /// Plan the `ptrtoint`s of handles whose every use is a store that writes the handle
@@ -877,7 +955,8 @@ fn stored_side(
     Ok(())
 }
 
-/// Hold argument buffers' texture `v` as its resource ID, for a store of it to write, and with it
+/// Hold argument buffers' texture `v` as its resource ID, for a store of it to write or for its
+/// word's format where it is used ([`plan_treated`]), and with it
 /// every handle of its group (`HeapGroups`): the loads of its members, and the `phi`s, `select`s and
 /// copies that merge them; whether they are. Each is made the heap handle of its ID where an
 /// operation uses it ([`heap_value`]). A group one of whose handles is made or kept otherwise (of

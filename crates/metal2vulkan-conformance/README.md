@@ -665,7 +665,7 @@ one.
 | `whole_copy_pairs` | Which levels and slices `copyFromTexture:toTexture:` moves between textures of unlike sizes, level counts, slice counts and types | run on Metal |
 | `target_views` | What passes and copies reach through views of some slices of a multisample and of a 1D array | run on Metal |
 | `bicubic_formats` | Metal's bicubic filter by the texture's format: ordinary, sRGB, packed, extended-range, compressed and depth ones, and textures over the two planes of a surface | run on Metal |
-| `bicubic_samples` | Metal's bicubic filter by each form of a sample, over a 2D array and a 1D texture, and in a fragment and a vertex function, and a 4:2:2 texture | run on Metal |
+| `bicubic_samples` | Metal's bicubic filter by each form of a sample, over a 2D array, a 1D and a 3D texture and textures an argument buffer holds, and in a fragment and a vertex function, and a 4:2:2 texture | run on Metal |
 | `drawn_textures` | A mip chain, a cube and a depth array that passes drew a part at a time, multisampled integer words, and a texture buffer read in another format | run on Metal |
 | `encoder_defaults` | The state a render encoder begins with after another encoder of the command buffer set its own | run on Metal |
 | `buffer_hand_overs` | A buffer or a texture one render pass writes and the next pass's vertex function, vertex fetch, index fetch or indirect draw reads, with no barrier stated | run on Metal |

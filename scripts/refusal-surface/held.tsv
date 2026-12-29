@@ -65,7 +65,7 @@ feature	SamplerAddressMode	host	The runtime's floor requires `samplerMirrorClamp
 feature	AlphaToOne	host	Every test device has `alphaToOne`
 feature	StageStoresAndAtomics	host	The runtime's floor requires `fragmentStoresAndAtomics` and `vertexPipelineStoresAndAtomics`
 feature	FunctionConstantArgument	no-oracle
-feature	SamplerBicubicFilter	case bicubic-samples-mirrored-and-held
+feature	SamplerBicubicFilter	case bicubic-samples-of-other-forms
 feature	IntersectionFunctionTable	none	The runtime asks no device for ray queries, so every function that traces a ray is `RayTracing` first
 feature	IndependentBlending	host	The runtime's floor requires `independentBlend`
 feature	RasterSampleCount	lacks sample-positions-8x-default

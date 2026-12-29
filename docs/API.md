@@ -360,7 +360,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   `metal::format::bicubic_texels_word` of the bound texture's format and swizzle,
   `metal::format::BICUBIC_TEXELS_UNBOUND` for a slot bound to nothing). `bicubic_texels_word` has no word for a
   padded plane format (`R10Unorm_X6` and its kind), a stencil format or an integer one, so such a
-  texture has no bicubic sample there (the runtime refuses the dispatch, `Gap::BicubicTexels`). Its
+  texture has no bicubic sample there (the runtime refuses the dispatch, `Gap::BicubicTexels`). A
+  sample of an argument buffer's texture pushes nothing: the shader takes the same treatment from a
+  table of its own by the format the texture's resource ID names, a padded plane format's texels
+  as zero, as Metal's filter reads them. Its
   arithmetic is noted `PrecisionNote::BicubicFilterArithmetic`. The bicubic filter is not
   documented Metal, in 1D or in 2D: what the sample does is Metal's measured answer on an Apple M3
   Max. A 2D texture's is the Catmull-Rom filter (`a = -1/2`) of 4 by 4 taps, bilinear over the

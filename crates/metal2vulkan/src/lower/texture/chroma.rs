@@ -88,7 +88,7 @@ fn of_format(fb: &mut FunctionBuilder<'_>, format: SValue) -> BResult<(SValue, S
 
 /// Where a site's texture is bound: texture slot `index`, or the heap element whose handle is
 /// the IR value `handle`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Bound {
     Slot(u32),
     Handle(ValueId),
