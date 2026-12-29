@@ -214,6 +214,11 @@ pub(crate) struct Stands {
 }
 
 impl Stands {
+    /// Whether something leaves the encoder settled ([`left_settled`](Self::left_settled)).
+    pub(crate) fn leaves_any(&self) -> bool {
+        self.left_settled.load(Ordering::Relaxed) != 0
+    }
+
     /// Whether `by` leaves the encoder settled ([`left_settled`](Self::left_settled)).
     pub(crate) fn leaves_settled(&self, by: crate::render_encoder::Unsettles) -> bool {
         self.left_settled.load(Ordering::Relaxed) == by as u32 + 1

@@ -10,12 +10,19 @@
 //! indirect command buffer, draws of every topology, none and refused ones, in passes with a
 //! stencil attachment and without; draws of no instance, behind an empty scissor, and of a state
 //! that rasterizes nothing; passes that render into a texture over a buffer in an image of its own
-//! while they read the buffer, one behind another; and, between draws, textures made and dropped on
+//! while they read the buffer, one behind another; passes that read their own depths and stencils,
+//! and their colour, at every level and slice of the textures they attach one of, under depth and
+//! stencil states that write them and that do not; and, between draws, textures made and dropped on
 //! the device that alias one another or lie over a buffer in an image of their own, bound and not.
 //! The states write memory, read through a pointer, spill their arguments out of the push range,
 //! and fetch or sample the pass's own colour, some of them writing none. Each of what has a draw
 //! ask again (`RenderCommandEncoder::unsettle`) is left out in turn, and some encoder then records
-//! other commands.
+//! other commands. Every call an encoder has is among them, but for those
+//! `the_calls_between_draws_are_every_call_an_encoder_has` names, each with why.
+//!
+//! No step binds a texture of `Memoryless` storage, a read of which fails the command buffer, and no
+//! pass is multisampled or renders into two planes. What such passes alone ask is settled as they
+//! begin, or asked by each draw that reads an attachment, behind which the next draw asks all.
 //!
 //! A command names its bytes by their place in a Vulkan buffer that blocks of the device share, so two
 //! recordings are alike where what each makes lies in the same place. So a recording holds every block
@@ -38,14 +45,14 @@ use crate::tests::small_draws::on_device::{
 };
 use crate::texture::TextureObject as _;
 use crate::{
-    Block, Buffer, ClearColor, CommandQueue, CullMode, DepthClipMode, DepthStencilDescriptor,
-    DepthStencilState, Device, Error, Fence, FunctionDescriptor, HeapRange, IndexBuffer,
-    IndexClass, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
+    BarrierScope, Block, Buffer, ClearColor, CommandQueue, CullMode, DepthClipMode,
+    DepthStencilDescriptor, DepthStencilState, Device, Error, Fence, FunctionDescriptor, HeapRange,
+    IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
     IndirectCommandType, Library, LoadAction, MemoryClass, PixelFormat, PrimitiveRestart,
     PrimitiveType, ProvokingVertexMode, RenderCommandEncoder, RenderPassDescriptor,
     RenderPipelineState, Resource, ResourceUsage, ScissorRect, StageSource, StencilOperation,
-    StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, TriangleFillMode, Viewport,
-    VisibilityResultMode, Winding,
+    StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
+    TriangleFillMode, Viewport, VisibilityResultMode, Winding,
 };
 use metal2vulkan::metal::{ColorWriteMask, CompareFunction, PrimitiveTopologyClass};
 use metal2vulkan::pipeline::VertexBufferLayoutDescriptor;
@@ -59,12 +66,15 @@ use std::time::Duration;
 const STEPS: u32 = 400;
 /// The steps of an encoder of one call: two draws, then the call, and draws last.
 const SCRIPTED: u32 = 20;
-const ENCODERS: u64 = 12;
+const ENCODERS: u64 = 16;
 const SEED: u64 = 0x9e37_79b9_7f4a_7c15;
 /// The line between an encoder's steps and its end.
 const END: &str = "the end";
 /// The texture indices of what the steps make and drop.
 const MADE: u32 = 6000;
+/// The first texture index of what a pass attaches one level and slice of, and their count.
+const PARTS: u32 = 6100;
+const PART_INDICES: u32 = 24;
 
 /// Fragment functions whose draws ask more than the small one's: one writes a word, one reads one
 /// through a pointer a buffer holds, and one adds to the colour the pass holds.
@@ -166,11 +176,17 @@ const FETCHES_ALONE: usize = 9;
 const SAMPLES_ALONE: usize = 10;
 const POINTS: usize = 11;
 const WORDED: usize = 12;
-const STATES: usize = 13;
+/// Ones that read a depth, or a stencil, at their own pixel, and one whose vertex function reads a
+/// depth.
+const READS_DEPTH: usize = 13;
+const READS_STENCIL: usize = 14;
+const READS_DEPTH_EARLY: usize = 15;
+const STATES: usize = 16;
 
 /// The calls that are each between the draws of encoders of their own, twice.
-const SCRIPTS: [usize; 21] = [
+const SCRIPTS: [usize; 25] = [
     34, 36, 42, 44, 46, 50, 51, 52, 53, 54, 55, 56, AHEAD, DROPPED, 59, 60, 61, 62, 63, 64, INTO,
+    DEEP, LEVELS, SETS, PLACED,
 ];
 /// The one of a buffer whose bytes a texture over it holds, rendered before the encoder.
 const AHEAD: usize = 57;
@@ -180,6 +196,15 @@ const DROPPED: usize = 58;
 const INTO: usize = 65;
 /// The random calls that reach such a buffer, or change what [`STRIDES`] fetches.
 const UNDER: usize = 66;
+/// The ones that read the depths and stencils the pass attaches a level and slice of, and its
+/// colour, and one of a part of either bound alone.
+const DEEP: usize = 80;
+const LEVELS: usize = 81;
+const PART: usize = 82;
+/// The one of each call that no other names ([`Scene::set`]).
+const SETS: usize = 83;
+/// The one of draws whose indices lie elsewhere than the last draw's.
+const PLACED: usize = 84;
 
 /// What the steps bind, set and draw.
 struct Scene {
@@ -188,8 +213,11 @@ struct Scene {
     /// Two buffers of the vertex function's blocks and two of the fragment function's.
     blocks: [[Buffer; 2]; 2],
     streams: [[Buffer; 3]; 2],
-    indices: [Buffer; 2],
-    /// An indexed indirect draw's arguments, then a plain one's.
+    /// Two in one Vulkan buffer and one in another: 16-bit indices, then 32-bit ones, at each of
+    /// [`PLACES`].
+    indices: [Buffer; 3],
+    /// An indexed indirect draw's arguments, a plain one's, and an indexed one's whose first index
+    /// is its second.
     arguments: Buffer,
     /// What the writing state writes, and what the steps declare.
     words: Buffer,
@@ -202,8 +230,13 @@ struct Scene {
     color: Texture,
     /// Of `kinds`, the render target made without shader reads.
     unread: Texture,
-    /// A depth and stencil texture, and one of depth alone, each a pass's attachment.
-    depths: [Texture; 2],
+    /// A depth and stencil texture, and one of depth alone, each a pass's attachment by its first
+    /// level and slice.
+    depths: [Parts; 2],
+    /// The stencils of the first.
+    stencils: [Texture; PARTS_OF],
+    /// A colour texture attached so, by the passes that do not render into another.
+    colors: Parts,
     /// The address of `words`, which the state that reads through a pointer loads.
     held: Buffer,
     /// The small state; blended; one that writes memory; one with no fragment function; one that
@@ -211,7 +244,8 @@ struct Scene {
     /// the pass's colour, and writes it or none; and the small one that writes none: for each of
     /// the passes.
     states: [[RenderPipelineState; STATES]; 2],
-    tests: [DepthStencilState; 3],
+    /// Ones that write no depth and no stencil, the depth, the stencil, and both.
+    tests: [DepthStencilState; 4],
     fence: Fence,
     /// Commands that draw nothing, where the device takes them: some with the encoder's buffers,
     /// and some with their own, behind which the encoder's are bound again.
@@ -236,6 +270,67 @@ struct Made {
     over: Option<(Texture, Buffer, Block)>,
     /// What the recording's passes render into, where that is such a texture: held to its end.
     into: Option<Into>,
+}
+
+/// Where three indices of 0 to 2 begin in each of [`Scene::indices`], and their type.
+const PLACES: [(IndexType, u64); 7] = [
+    (IndexType::UInt16, 0),
+    (IndexType::UInt16, 2),
+    (IndexType::UInt16, 6),
+    (IndexType::UInt16, 16),
+    (IndexType::UInt32, 32),
+    (IndexType::UInt32, 36),
+    (IndexType::UInt32, 44),
+];
+/// Places that are no whole number of indices, which a draw refuses.
+const REFUSED: [(IndexType, u64); 2] = [(IndexType::UInt16, 3), (IndexType::UInt32, 34)];
+
+/// The views of [`Parts`].
+const PARTS_OF: usize = 4;
+
+/// A texture of two levels and two slices, of which passes attach the first of each, and views of
+/// its first slice's first level, of that slice's second level, of the second slice's first, and of
+/// the first slice whole.
+struct Parts {
+    texture: Texture,
+    views: [Texture; PARTS_OF],
+}
+
+impl Parts {
+    /// One of `format`, whose views begin at texture index `index`.
+    fn new(device: &Device, format: PixelFormat, index: u32) -> Result<Parts, Error> {
+        let mut d = TextureDescriptor::new(TextureType::Type2DArray, format, SIDE, SIDE);
+        d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+        d.storage_mode = StorageMode::Private;
+        (d.mipmap_level_count, d.array_length) = (2, 2);
+        let texture = device.new_texture(&d, Some(index))?;
+        let views = Parts::views(&texture, format, index + 1)?;
+        Ok(Parts { texture, views })
+    }
+
+    /// The views of `texture` as `format`, at `index` and the next.
+    fn views(
+        texture: &Texture,
+        format: PixelFormat,
+        index: u32,
+    ) -> Result<[Texture; PARTS_OF], Error> {
+        let view = |at: u32, levels, slice: u32| {
+            let slices = slice..slice + 1;
+            texture.new_texture_view(
+                format,
+                TextureType::Type2D,
+                levels,
+                slices,
+                Some(index + at),
+            )
+        };
+        Ok([
+            view(0, 0..1, 0)?,
+            view(1, 1..2, 0)?,
+            view(2, 0..1, 1)?,
+            view(3, 0..2, 0)?,
+        ])
+    }
 }
 
 /// A texture over a buffer in an image of its own that passes render into, another over the same
@@ -335,12 +430,14 @@ impl Scene {
             .clone();
         (device.grant_indices(IndexClass::Texture, MADE, 13)).unwrap_or_else(|e| ok(e));
         let formats = [PixelFormat::Depth32FloatStencil8, PixelFormat::Depth32Float];
-        let depths = formats.map(|format| {
-            let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
-            d.usage = TextureUsage::RENDER_TARGET;
-            d.storage_mode = StorageMode::Private;
-            device.new_texture_for_views(&d).unwrap_or_else(|e| ok(e))
+        (device.grant_indices(IndexClass::Texture, PARTS, PART_INDICES)).unwrap_or_else(|e| ok(e));
+        let depths = [0, 1].map(|at| {
+            Parts::new(&device, formats[at], PARTS + 8 * at as u32).unwrap_or_else(|e| ok(e))
         });
+        let stencils = Parts::views(&depths[0].texture, PixelFormat::X32Stencil8, PARTS + 20);
+        let stencils = stencils.unwrap_or_else(|e| ok(e));
+        let colors = Parts::new(&device, PixelFormat::RGBA8Unorm, PARTS + 14);
+        let colors = colors.unwrap_or_else(|e| ok(e));
         let library = functions();
         let more = fragments();
         let of = |name| {
@@ -349,6 +446,12 @@ impl Scene {
         };
         let engine =
             crate::tests::draw::on_device::library(&engine_dir().join("tb_word_formats.ll"));
+        let attached =
+            crate::tests::draw::on_device::library(&engine_dir().join("attached_depth_reads.ll"));
+        let attached = |entry| {
+            let function = attached.function(entry).expect("the function");
+            StageSource::Function(FunctionDescriptor::new(function))
+        };
         let made = |which, format: PixelFormat| {
             let mut d = small_descriptor(&library, which == 1);
             d.depth_format = Some(format);
@@ -373,6 +476,13 @@ impl Scene {
                     let function = FunctionDescriptor::new(function);
                     d.fragment = Some(StageSource::Function(function));
                 }
+                READS_DEPTH => d.fragment = Some(attached("adr_depth")),
+                READS_STENCIL => d.fragment = Some(attached("adr_stencil")),
+                READS_DEPTH_EARLY => {
+                    d.vertex = attached("adr_depth_vertex");
+                    d.vertex_descriptor = None;
+                    d.fragment = Some(attached("adr_flat"));
+                }
                 _ => {}
             }
             if let (FETCHES_ALONE | SAMPLES_ALONE, Some(color)) =
@@ -391,13 +501,13 @@ impl Scene {
                 "{name}: a state whose arguments spill"
             );
         }
-        let tests = [0, 1, 2].map(|which| {
+        let tests = [0, 1, 2, 3].map(|which| {
             let mut d = DepthStencilDescriptor::default();
             if which > 0 {
                 d.depth_compare_function = CompareFunction::LessEqual;
-                d.depth_write_enabled = which == 1;
+                d.depth_write_enabled = which != 2;
             }
-            if which == 2 {
+            if which > 1 {
                 for face in [&mut d.front_face_stencil, &mut d.back_face_stencil] {
                     face.stencil_compare_function = CompareFunction::GreaterEqual;
                     face.depth_stencil_pass_operation = StencilOperation::Replace;
@@ -435,7 +545,30 @@ impl Scene {
                 .flat_map(|w| w.to_le_bytes())
                 .collect::<Vec<_>>()
         };
-        let indices: Vec<u8> = [0u16, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect();
+        let mut indices: Vec<u8> = (0..12u16).flat_map(|i| (i % 3).to_le_bytes()).collect();
+        indices.resize(32, 0);
+        indices.extend((0..9u32).flat_map(|i| (i % 3).to_le_bytes()));
+        let queue = device.new_command_queue(4).unwrap_or_else(|e| ok(e));
+        let len = indices.len() as u64;
+        let private = (device.take_block(MemoryClass::Private, len)).unwrap_or_else(|e| ok(e));
+        let private = (device.new_buffer(private.id, 0, len, Some(0))).unwrap_or_else(|e| ok(e));
+        let indices = [0, 1].map(|_| buffers.of(&device, &indices));
+        let command_buffer = queue.command_buffer().unwrap_or_else(|e| ok(e));
+        let mut blit = (command_buffer.blit_command_encoder()).unwrap_or_else(|e| ok(e));
+        (blit.copy_from_buffer_to_buffer(&indices[0], 0, &private, 0, len))
+            .unwrap_or_else(|e| ok(e));
+        blit.end_encoding();
+        ran(name, &command_buffer);
+        let [first, second] = indices;
+        let indices = [first, second, private];
+        let vulkan = (indices.each_ref()).map(|buffer| {
+            let place = buffer.argument_place(0, 4);
+            place.unwrap_or_else(|e| ok(e)).0
+        });
+        assert!(
+            vulkan[0] == vulkan[1] && vulkan[1] != vulkan[2],
+            "{name}: index buffers in two Vulkan buffers"
+        );
         let mut of = |bytes: &[u8]| buffers.of(&device, bytes);
         let written = of(&[0; 256]);
         let mut d =
@@ -446,18 +579,20 @@ impl Scene {
             held: of(&written.gpu_address().to_le_bytes()),
             blocks: [&pixels, &lights].map(|bytes| [(); 2].map(|()| of(bytes))),
             streams: [(); 2].map(|()| streams.each_ref().map(|bytes| of(bytes))),
-            indices: [(); 2].map(|()| of(&indices)),
-            arguments: of(&words(&[3, 1, 0, 0, 0, 3, 1, 0, 0])),
+            indices,
+            arguments: of(&words(&[3, 1, 0, 0, 0, 3, 1, 0, 0, 3, 1, 1, 0, 0])),
             words: written,
             alone: Buffers::sized(&device, 4).of(&device, &[0; 4]),
             worded: worded.unwrap_or_else(|e| ok(e)),
             counts: of(&vec![0; 8 * STEPS as usize]),
-            queue: device.new_command_queue(4).unwrap_or_else(|e| ok(e)),
+            queue,
             fence: device.new_fence(),
             kinds,
             color,
             unread,
             depths,
+            stencils,
+            colors,
             states,
             tests,
             commands,
@@ -468,9 +603,16 @@ impl Scene {
         }
     }
 
-    fn pass(&self, form: usize) -> RenderPassDescriptor {
-        let depth = &self.depths[form];
-        let mut d = pass(&self.color, (form == 0).then_some(depth));
+    /// The pass of `form` over the scene's own colour, or, where `parts`, over a level and slice
+    /// of a texture of several.
+    fn pass(&self, form: usize, parts: bool) -> RenderPassDescriptor {
+        let depth = &self.depths[form].texture;
+        let color = if parts {
+            &self.colors.texture
+        } else {
+            &self.color
+        };
+        let mut d = pass(color, (form == 0).then_some(depth));
         d.depth_attachment.texture = Some(depth.clone());
         d.depth_attachment.load_action = LoadAction::Clear;
         if form == 0 {
@@ -520,11 +662,23 @@ impl Scene {
             // A quarter of the random encoders are passes over a texture over a buffer, one behind
             // another.
             let into = script == Some(INTO) || script.is_none() && seed >> 32 & 3 == 0;
+            // Half the others read the levels and slices of what they attach one of.
+            let parts = match script {
+                Some(script) => matches!(script, DEEP | LEVELS | SETS),
+                None => !into && seed >> 35 & 1 > 0,
+            };
             if into {
                 made.into = Some(self.into(name));
             }
             let begin = |turn: usize, made: &Made| {
-                let mut d = self.pass(form);
+                let mut d = self.pass(form, parts);
+                if parts {
+                    // As below. Its depths and stencils are loaded, cleared or neither.
+                    d.visibility_result_buffer = None;
+                    let loads = [LoadAction::Load, LoadAction::Clear, LoadAction::DontCare];
+                    d.depth_attachment.load_action = loads[(turn + form) % 3];
+                    d.stencil_attachment.load_action = loads[(turn / 2 + form) % 3];
+                }
                 if let Some(into) = &made.into {
                     // The sums of a mode's queries, whose bytes the GPU has yet to write, go with
                     // the last pass alone.
@@ -548,7 +702,7 @@ impl Scene {
             };
             let mut encoder = begin(0, &made);
             for at in 0..script.map_or(STEPS, |_| SCRIPTED) {
-                if into && script.is_none() && random.below(24) == 0 {
+                if (into || parts) && script.is_none() && random.below(24) == 0 {
                     encoder.end_encoding();
                     encoder = begin(random.below(6), &made);
                 }
@@ -562,7 +716,7 @@ impl Scene {
                 let done = match call {
                     true => self.call(
                         &mut encoder,
-                        (name, at, (form, own), script),
+                        (name, at, (form, own, parts), script),
                         &mut random,
                         &mut made,
                     ),
@@ -668,7 +822,7 @@ impl Scene {
     fn call(
         &self,
         encoder: &mut RenderCommandEncoder,
-        (name, at, (form, own), script): (&str, u32, (usize, bool), Option<usize>),
+        (name, at, (form, own, parts), script): (&str, u32, (usize, bool, bool), Option<usize>),
         random: &mut Random,
         made: &mut Made,
     ) -> Result<&'static str, Error> {
@@ -693,7 +847,11 @@ impl Scene {
         };
         // Most calls move what a small draw moves alone, and the others bind plain textures again,
         // bind one of another kind, or are any, a third each.
-        let what = match random.below(8) {
+        let what = match random.below(if parts { 12 } else { 8 }) {
+            8 => DEEP,
+            9 => [PART, LEVELS][random.below(2)],
+            10 => 23,
+            11 => SETS,
             0..=4 => random.below(9),
             5 => 11,
             6 => 10,
@@ -839,7 +997,7 @@ impl Scene {
                 "a winding"
             }
             23 | 24 => {
-                e.set_depth_stencil_state(self.tests.get(random.below(4)))?;
+                e.set_depth_stencil_state(self.tests.get(random.below(5)))?;
                 "tests"
             }
             25 => {
@@ -1140,7 +1298,7 @@ impl Scene {
                     e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)?;
                 }
                 let other = self.queue.command_buffer()?;
-                let mut o = other.render_command_encoder(&self.pass(form))?;
+                let mut o = other.render_command_encoder(&self.pass(form, false))?;
                 self.bind(&mut o, &self.states[form])?;
                 let under = Resource::Texture(&theirs.textures[0]);
                 o.use_resource(under, ResourceUsage::WRITE)?;
@@ -1336,7 +1494,7 @@ impl Scene {
                 }
                 "draws into a texture over a buffer in an image of its own"
             }
-            UNDER.. => {
+            UNDER..DEEP => {
                 // Of the buffer the passes render over, or the words where they render elsewhere.
                 let into = made.into.as_ref();
                 let buffer = into.map_or(&self.words, |into| &into.buffer);
@@ -1365,8 +1523,209 @@ impl Scene {
                 e.use_resource(Resource::Buffer(&self.words), ResourceUsage::WRITE)?;
                 "the texture over a buffer dropped, and a buffer declared"
             }
+            DEEP => {
+                // What reads the pass's depths or stencils, at the part attached or another, then
+                // what does not, then what may write them, by the state of the tests alone.
+                let plain = Some(&self.kinds.textures[0].1);
+                let part = random.below(PARTS_OF as u64);
+                let (state, texture) = match random.below(if form == 0 { 4 } else { 3 }) {
+                    0 => (READS_DEPTH, &self.depths[form].views[part]),
+                    1 => (READS_DEPTH_EARLY, &self.depths[form].views[part]),
+                    2 => (SMALL, &self.depths[form].views[part]),
+                    _ => (READS_STENCIL, &self.stencils[part]),
+                };
+                let stays = [None, self.tests.first()][turn];
+                let writes = &self.tests[1 + random.below(if form == 0 { 3 } else { 1 })];
+                let state = &self.states[form][state];
+                let draw = |e: &mut RenderCommandEncoder| {
+                    e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                };
+                e.set_depth_stencil_state(stays)?;
+                e.set_render_pipeline_state(state)?;
+                e.set_vertex_texture(Some(texture), 0)?;
+                e.set_fragment_texture(Some(texture), 0)?;
+                let read = draw(e);
+                // Set back whatever that answers: no other state reads a depth or a stencil so.
+                e.set_render_pipeline_state(&self.states[form][SMALL])?;
+                e.set_vertex_texture(None, 0)?;
+                e.set_fragment_texture(plain, 0)?;
+                read?;
+                for _ in 0..random.below(3) {
+                    draw(e)?;
+                }
+                e.set_depth_stencil_state(Some(writes))?;
+                draw(e)?;
+                e.set_depth_stencil_state(stays)?;
+                draw(e)?;
+                "a read of the pass's depths, then a write of them"
+            }
+            LEVELS if own => {
+                // The same of the pass's colour, with a barrier between or none.
+                let part = &self.colors.views[random.below(PARTS_OF as u64)];
+                let which = [SMALL, SAMPLES_ALONE, FETCHES, FETCHES_ALONE][random.below(4)];
+                for (state, texture) in [
+                    (which, part),
+                    (SMALL, &self.kinds.textures[0].1),
+                    (SMALL, part),
+                ] {
+                    e.set_render_pipeline_state(&self.states[form][state])?;
+                    e.set_fragment_texture(Some(texture), 0)?;
+                    let drawn = (0..2)
+                        .try_for_each(|_| e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    if turn == 0 {
+                        e.memory_barrier()?;
+                    }
+                    drawn?;
+                }
+                e.set_fragment_texture(Some(&self.kinds.textures[0].1), 0)?;
+                "a read of a level or slice of the pass's colour"
+            }
+            PART => {
+                // Left bound: the draws behind sample it, whatever they are.
+                let parts = match own && random.below(2) == 0 {
+                    true => &self.colors,
+                    false => &self.depths[form],
+                };
+                let part = &parts.views[random.below(PARTS_OF as u64)];
+                e.set_fragment_texture(Some(part), turn as u32)?;
+                "a level or slice of what the pass attaches"
+            }
+            PLACED => {
+                // Each place behind each other's, in the same Vulkan buffer and in another, by a
+                // direct draw and an indirect one.
+                let mut refused = 0;
+                for (index_type, offset) in PLACES.into_iter().chain(REFUSED) {
+                    for buffer in &self.indices {
+                        let indices = IndexBuffer {
+                            buffer,
+                            offset,
+                            index_type,
+                        };
+                        let triangle = PrimitiveType::Triangle;
+                        let direct = e.draw_indexed_primitives(triangle, 3, indices, 1, 0, 0);
+                        let first = [0, 36][turn];
+                        let arguments = &self.arguments;
+                        let indirect =
+                            e.draw_indexed_primitives_indirect(triangle, indices, arguments, first);
+                        refused += u32::from(direct.is_err()) + u32::from(indirect.is_err());
+                    }
+                }
+                assert_eq!(refused, 12, "{name}: draws whose indices begin within one");
+                "indices at each place"
+            }
+            SETS => {
+                let all = match script {
+                    Some(_) => 0..Scene::SETS,
+                    None => {
+                        let one = random.below(Scene::SETS as u64);
+                        one..one + 1
+                    }
+                };
+                for which in all {
+                    let set = self.set(e, which, (turn, form));
+                    if script.is_some() {
+                        set.unwrap_or_else(|error| panic!("{name}: call {which}: {error}"));
+                        for _ in 0..2 {
+                            e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)?;
+                        }
+                    } else {
+                        set?;
+                    }
+                }
+                "what no other call sets"
+            }
             _ => "nothing",
         })
+    }
+
+    /// The calls of [`set`](Self::set).
+    const SETS: usize = 18;
+
+    /// Call `which` of those no other step makes, or none of such a texture.
+    fn set(
+        &self,
+        e: &mut RenderCommandEncoder,
+        which: usize,
+        (turn, form): (usize, usize),
+    ) -> Result<(), Error> {
+        let texture = [&self.kinds.textures[0].1, &self.depths[form].views[turn]][turn];
+        let sampler = Some(&self.kinds.samplers[turn]);
+        let (buffer, bytes) = (Some(&self.words), [0; 16]);
+        // A slot no function names, but for a stream's.
+        let slot = 9;
+        match which {
+            0 => e.set_color_store_action(StoreAction::Store, 0),
+            1 => e.set_depth_store_action(StoreAction::Store),
+            2 => e.set_stencil_store_action(StoreAction::Store),
+            3 => {
+                e.set_stencil_front_back_reference_value(turn as u32, 1 - turn as u32);
+                Ok(())
+            }
+            4 => {
+                let scopes = [BarrierScope::BUFFERS, BarrierScope::RENDER_TARGETS];
+                e.memory_barrier_with_scope(scopes[turn])
+            }
+            5 => {
+                let texture = Resource::Texture(&self.depths[form].texture);
+                e.memory_barrier_with_resources(&[Resource::Buffer(&self.words), texture][turn..])
+            }
+            6 => {
+                e.barrier_after_queue_stages();
+                Ok(())
+            }
+            7 => e.update_fence(&self.fence),
+            8 => e.set_vertex_texture(Some(texture), 0),
+            9 => {
+                e.set_vertex_sampler_state(sampler, 0)?;
+                e.set_vertex_sampler_state_with_lod_clamps(sampler, 0.0, 1.0, 1)
+            }
+            10 => {
+                e.set_vertex_buffer(Some(&self.streams[turn][0]), 0, 0)?;
+                e.set_vertex_buffer_offset_with_attribute_stride(0, 16, 0)
+            }
+            11 => {
+                let stream = [
+                    -1.0, -1.0, 0.0, 1.0, 3.0, -1.0, 0.0, 1.0, -1.0, 3.0, 0.0, 1.0,
+                ];
+                e.set_vertex_bytes_with_attribute_stride(&floats(&stream), 16, 0)
+            }
+            12 => {
+                e.set_tessellation_factor_scale(turn as f32);
+                e.set_tessellation_factor_buffer(buffer, 0, 0)
+            }
+            13 => {
+                e.set_vertex_visible_function_table(None, slot)?;
+                e.set_fragment_visible_function_table(None, slot)
+            }
+            14 => {
+                e.set_mesh_buffer(buffer, 0, slot)?;
+                e.set_mesh_buffer_offset(16, slot)?;
+                e.set_mesh_bytes(&bytes, slot)?;
+                e.set_mesh_texture(Some(texture), slot)?;
+                e.set_mesh_sampler_state(sampler, slot)?;
+                e.set_mesh_sampler_state_with_lod_clamps(sampler, 0.0, 1.0, slot)
+            }
+            // These ask more of every draw to the pass's end, so they come last.
+            16 => {
+                let of = Resource::Texture(&self.depths[form].views[turn]);
+                e.use_resource(of, ResourceUsage::READ)
+            }
+            17 => {
+                let mut kinds = self.kinds.textures.iter();
+                let alias = kinds.find(|(kind, ..)| *kind == "a storage alias");
+                let of = Resource::Texture(&alias.expect("the kind").1);
+                e.use_resource(of, ResourceUsage::WRITE)
+            }
+            _ => {
+                e.set_object_buffer(buffer, 0, slot)?;
+                e.set_object_buffer_offset(16, slot)?;
+                e.set_object_bytes(&bytes, slot)?;
+                e.set_object_texture(Some(texture), slot)?;
+                e.set_object_sampler_state(sampler, slot)?;
+                e.set_object_sampler_state_with_lod_clamps(sampler, 0.0, 1.0, slot)?;
+                e.set_object_threadgroup_memory_length(16 << turn, slot)
+            }
+        }
     }
 
     /// A texture in an image of its own over a buffer, a Managed one where `managed` and the device
@@ -1454,10 +1813,14 @@ impl Scene {
         runs: bool,
     ) -> Result<&'static str, Error> {
         let triangle = PrimitiveType::Triangle;
+        // Half the draws' indices lie where the most do, and some where a draw refuses them.
+        let places = [&PLACES[..], &REFUSED].concat();
+        let place = places.get(random.below(2 * places.len() as u64));
+        let (index_type, offset) = *place.unwrap_or(&PLACES[0]);
         let indices = IndexBuffer {
-            buffer: &self.indices[random.below(2)],
-            offset: 0,
-            index_type: IndexType::UInt16,
+            buffer: &self.indices[random.below(3)],
+            offset,
+            index_type,
         };
         let base = random.below(2) as u32;
         Ok(match random.below(24) {
@@ -1471,7 +1834,8 @@ impl Scene {
             }
             17 => {
                 let arguments = &self.arguments;
-                encoder.draw_indexed_primitives_indirect(triangle, indices, arguments, 0)?;
+                let first = [0, 36][random.below(2)];
+                encoder.draw_indexed_primitives_indirect(triangle, indices, arguments, first)?;
                 "an indexed indirect draw"
             }
             18 => {
@@ -1566,6 +1930,49 @@ fn every_device_records_a_draw_after_another_as_one_that_asks_everything() {
     });
 }
 
+/// The steps make every call an encoder has, but for these: a call an encoder gains is made between
+/// draws too, or stands here with why it leaves the next draw nothing to ask.
+#[test]
+fn the_calls_between_draws_are_every_call_an_encoder_has() {
+    // These record through `RenderCommandEncoder::draw`, as an execution does, which has the draw
+    // behind them ask all.
+    let draws = [
+        "draw_patches",
+        "draw_patches_indirect",
+        "draw_indexed_patches",
+        "draw_indexed_patches_indirect",
+        "draw_mesh_threadgroups",
+        "draw_mesh_threadgroups_indirect",
+        "draw_mesh_threads",
+        "execute_commands_in_buffer_with_range",
+    ];
+    // The one makes an encoder of its own, whose first draw asks all, and the other reads alone.
+    let others = ["continue_in", "pass_kept_whole"];
+    let steps = include_str!("drawn_again.rs");
+    let sources = [
+        include_str!("../render_encoder.rs"),
+        include_str!("../render_encoder/mesh_commands.rs"),
+        include_str!("../render_encoder/pass_cut.rs"),
+    ];
+    let mut calls = 0;
+    for source in sources {
+        for of_encoder in source.split("\nimpl RenderCommandEncoder {\n").skip(1) {
+            let body = of_encoder.split("\n}").next().expect("the block's end");
+            for call in body.split("\n    pub fn ").skip(1) {
+                let name = call.split(['(', '<']).next().expect("a name");
+                calls += 1;
+                let made = steps.contains(&format!(".{name}("));
+                let left = draws.contains(&name) || others.contains(&name);
+                assert!(
+                    made != left,
+                    "{name}: made between draws {made}, left out {left}"
+                );
+            }
+        }
+    }
+    assert!(calls > 60, "{calls} calls found");
+}
+
 /// A buffer put at a slot its draws write counts as written ([`CommandBuffer::wrote_block`]) behind
 /// the next draw, and not before: that draw takes no other's facts for it.
 ///
@@ -1592,8 +1999,9 @@ fn every_device_counts_a_buffer_put_at_a_slot_drawn_to_as_written() {
                 };
                 let written = [false, true].map(|draws| {
                     let command_buffer = scene.queue.command_buffer().expect("a command buffer");
-                    let mut encoder = (command_buffer.render_command_encoder(&scene.pass(form)))
-                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    let mut encoder = (command_buffer
+                        .render_command_encoder(&scene.pass(form, false)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
                     calls(&mut encoder, draws).unwrap_or_else(|error| panic!("{name}: {error}"));
                     encoder.end_encoding();
                     let written = command_buffer.wrote_block(scene.alone.held().0.memory.id);
@@ -1662,7 +2070,7 @@ fn every_device_draws_again_past_a_swizzle_and_a_texture_no_function_reads() {
                 ("a storage alias", 0, 2 - u64::from(alias)),
             ] {
                 let command_buffer = scene.queue.command_buffer().expect("a command buffer");
-                let mut e = (command_buffer.render_command_encoder(&scene.pass(1)))
+                let mut e = (command_buffer.render_command_encoder(&scene.pass(1, false)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 ok(scene.bind(&mut e, &scene.states[1]));
                 for _ in 0..2 {

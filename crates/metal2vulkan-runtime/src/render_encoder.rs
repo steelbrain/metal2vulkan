@@ -8011,8 +8011,13 @@ impl RenderCommandEncoder {
             unsized_memory: _,
             blocks: _,
         } = self;
+        // But for an encoder that a test keeps from asking.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let kept = self.core.stands.leaves_any();
+        #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+        let kept = false;
         debug_assert!(
-            !chroma.any(),
+            kept || !chroma.any(),
             "a draw of a texture's kind has the next ask all"
         );
         !took_back && shadowed.is_empty() && !pass.boxes_draws
@@ -11396,7 +11401,8 @@ impl RenderCommandEncoder {
             let word = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
             match value {
                 // Of an image an earlier pass left in the feedback layout, a texture that reaches
-                // none of this pass's attachments is read there with none set.
+                // none of this pass's attachments is read there with none set, until a draw of this
+                // pass reads an attachment of it through the loop.
                 FieldValue::TextureId(slot) => {
                     (self.tables[table].texture(slot)).is_some_and(|texture| {
                         let left = || {
@@ -11409,7 +11415,9 @@ impl RenderCommandEncoder {
                             a.image == texture.image()
                                 && texture.reaches(a.level, a.layer, a.layers)
                         };
-                        second(texture, word) && (!left() || self.pass.targets().any(attached))
+                        let read = || self.moves(&[], texture.image());
+                        second(texture, word)
+                            && (!left() || read() || self.pass.targets().any(attached))
                     })
                 }
                 FieldValue::FetchedColor(color) => (self.pass.colors.get(color as usize))
