@@ -4656,7 +4656,9 @@ named states the rule in full.
   the only view of such an argument is not decorated `Aliased` (the views of two element widths of
   one buffer are), so a dispatch that binds one memory to two arguments and writes it through one of
   them may read the other's bytes as they were before its own writes, unless the kernel loads or
-  stores a pointer that may be the argument's own address.
+  stores a pointer that may be the argument's own address. An argument the kernel does not write and
+  reads with an atomic, a volatile or a coherent load keeps `Aliased`, since another dispatch or draw
+  may write it meanwhile.
   Loads that one block of any function makes at neighbouring constant offsets of such an argument,
   reached by its device address, are read together, up to 64 bytes from one pointer: from the first
   word they read to the last, with any words between them. So are those at neighbouring offsets of

@@ -1266,6 +1266,67 @@ fn an_unaliased_buffer_with_one_view_is_not_aliased() {
     }
 }
 
+/// A buffer that a kernel reads with an atomic, a volatile or a coherent load and never writes stays
+/// `Aliased`, though the AIR declares it unaliased: another dispatch may write it meanwhile. One
+/// that an atomic of the kernel writes, and one it reads plainly, are not.
+#[test]
+fn a_buffer_another_dispatch_may_write_stays_aliased() {
+    let base = summing_kernel("looked_at", 2);
+    let plain = "  %o = load i32, ptr addrspace(1) %2, align 4\n";
+    assert!(base.contains(plain), "the load of slot 2");
+    let load = |call: &str, declared: &str| {
+        let text = base.replace(plain, &format!("  %o = {call}\n"));
+        format!("{text}\ndeclare i32 {declared}\n")
+    };
+    let cases: [(&str, String, &[u32]); 5] = [
+        ("plain", base.clone(), &[]),
+        (
+            "atomic",
+            load(
+                "call i32 @air.atomic.global.load.i32(ptr addrspace(1) %2, i32 0, i32 2, i1 true)",
+                "@air.atomic.global.load.i32(ptr addrspace(1), i32, i32, i1)",
+            ),
+            &[2],
+        ),
+        (
+            "volatile",
+            base.replace(plain, &plain.replace("load i32", "load volatile i32")),
+            &[2],
+        ),
+        (
+            "coherent",
+            load(
+                "call i32 @air.load.device_coherent.i32.p1i32(ptr addrspace(1) %2)",
+                "@air.load.device_coherent.i32.p1i32(ptr addrspace(1))",
+            ),
+            &[2],
+        ),
+        (
+            "written",
+            load(
+                "call i32 @air.atomic.global.or.u.i32(ptr addrspace(1) %2, i32 0, i32 0, i32 2, i1 true)",
+                "@air.atomic.global.or.u.i32(ptr addrspace(1), i32, i32, i32, i1)",
+            ),
+            &[],
+        ),
+    ];
+    let mut seen = 0;
+    for (case, text, want) in &cases {
+        let bc = llvm_assemble_text(text);
+        for (what, p) in super::engine_word_phases::bound_identity_profiles() {
+            if !p.binds_kernel_buffers() {
+                continue;
+            }
+            let what = format!("{what} {case}");
+            let a = compile(&bc, "looked_at", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert_eq!(slots_decorated(&a, ALIASED, &what), *want, "{what}");
+            seen += 1;
+        }
+    }
+    assert!(seen > 0, "a committed profile binds a kernel's buffers");
+}
+
 /// The bind offsets the 16-byte leaves are checked at, each inside the 48-byte buffer: zero, below
 /// 16, a multiple of 16, and past 32.
 const VEC4_RESIDUALS: [u32; 5] = [0, 4, 12, 16, 36];

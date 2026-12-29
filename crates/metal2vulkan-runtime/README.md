@@ -7918,6 +7918,21 @@ cache is answered compile-required on both.
   at 26.2.6). A product by a smaller constant is as it was, and could be taken wrong there only
   where it wrapped to one of the last 2^16 numbers below 2^32. Mesa 26.2.7, 26.3.1 and later
   releases are without the row.
+- The same two drivers, from Mesa 26.2.0 to 26.2.8 and from 26.3.0 to 26.3.2, may drop a comparison or
+  a mask of a negative number shifted right with its sign, by their source: the compiler takes the
+  number's own upper bound for that of the result, though `0xfffffffe >> 1` is `0xffffffff`. It takes
+  an `int` whose low bits a mask has cleared, shifted right, read as a `uint` and compared with a
+  number at least as large as that mask. Mesa 26.3.3 mends it. No fixture of this repository is met by
+  it: of each it could touch, 26.3.2 and 26.3.3 make the same code for a Radeon.
+- The same two drivers, from Mesa 26.2.0 to 26.2.2, may answer `x` for `max(x, c)` where the compiler
+  has found that `x` never passes the constant `c`, by their source: the answer is always `c`. Mesa
+  26.2.3 mends it. No fixture of this repository is met by it: of each it could touch, 26.2.2 and
+  26.2.3 make the same code for a Radeon.
+- On Mesa's Radeon (RADV) and Intel (ANV) drivers a function that writes no buffer and looks more than
+  once with atomic loads at a word that another dispatch or draw writes meanwhile may get one answer
+  for all its looks. By their source, from 19.3.0 on and still in 26.3.3, their compiler takes every
+  buffer of such a shader for one nobody writes, whatever its decorations say. Metal shows the later
+  word. A function that writes any buffer is not met by it, nor are `coherent(device)` loads.
 - A state of a kernel whose function was specialized with a required function constant left
   without a value is refused (`Error::Translation`) where the translator's reading of that
   constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose
