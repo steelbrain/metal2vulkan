@@ -40,6 +40,14 @@ fn begun(queue: &CommandQueue) -> CommandBuffer {
 /// ring keeps the block ahead, is the host's timing, as a wait returns before its recorder goes
 /// back: those two are held to a few more, where one left behind a round would be 100 recorders or
 /// some ring blocks.
+///
+/// The gauges are read once the submit thread has written that nothing waits for it, and the
+/// block-maker that no release waits behind such work: each writes its gauge as it last looked, the
+/// submit thread at the end of its pass, by when a fast GPU has run what the pass submitted and the
+/// test goes on. They are read once the completion side is two threads again too, whichever two: on
+/// a loaded host a handler runs for long enough that a standby leads in its thread's place, and one
+/// of the three ends a second later. So the threads are held by how many the device lists, not by
+/// their ids.
 pub(crate) fn rounds_hold_alike(name: &str, device: &Device, mut round: impl FnMut(u32)) {
     let core = device.core();
     let held = stocked(core);
@@ -47,6 +55,7 @@ pub(crate) fn rounds_hold_alike(name: &str, device: &Device, mut round: impl FnM
         let all = core.counters.gauges();
         let turns = (all.ring_blocks, all.idle_recorder_command_buffers);
         let rest = Gauges {
+            threads: all.threads.map(|id| u64::from(id != 0)),
             blocks: all.blocks - all.ring_blocks,
             ring_blocks: 0,
             recorder_command_buffers: all.recorder_command_buffers - turns.1,
@@ -63,7 +72,9 @@ pub(crate) fn rounds_hold_alike(name: &str, device: &Device, mut round: impl FnM
         if at % 100 == 0 {
             within("what the rounds held to go back", || {
                 let all = core.counters.gauges();
-                (all.command_buffers, all.unfreed_bytes) == (0, 0)
+                (all.command_buffers, all.unsubmitted_command_buffers) == (0, 0)
+                    && (all.releases_behind_unsubmitted, all.unfreed_bytes) == (0, 0)
+                    && all.completion_threads == 2
                     && core.recorders.idle_buffers().len() as u64 == core.recorders.made()
             });
         }

@@ -13,7 +13,6 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::loops::LOOPS;
-    use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, private_heap, ran};
     use crate::tests::draw::on_device::{
         examples, floats, kernel_state, library, state, Buffers, BLUE, GREEN,
@@ -22,18 +21,18 @@ mod on_device {
         blue, copy, done, first, pipeline, read_last, texel, FORMAT, GREEN8, LONG,
     };
     use crate::tests::indirect::on_device::{commands, descriptor};
+    use crate::tests::later::rounds_hold_alike;
     use crate::tests::layouts::{feedback_moves, left_in_feedback, named, Recording};
     use crate::tests::passes_apart::on_device::{Kit, BLUE8, TRIANGLE};
     use crate::texture::TextureObject;
     use crate::{
-        ClearColor, CommandBuffer, DispatchType, Gauges, IndirectCommandType, LoadAction, PassCut,
+        ClearColor, CommandBuffer, DispatchType, IndirectCommandType, LoadAction, PassCut,
         RenderCommandEncoder, Resource, ResourceUsage, StorageMode, StoreAction, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
     use std::sync::atomic::Ordering::Relaxed;
-    use std::time::Instant;
 
     /// The left half of clip space, as `var_rect` takes it, which holds a target's first texel.
     const LEFT: [f32; 4] = [-1.0, -1.0, 0.0, 1.0];
@@ -853,51 +852,13 @@ mod on_device {
                     spread(kit, cb, texture);
                 }
             });
-            // Again and again: what lives after 100 such command buffers lives after 200. A wait
-            // returns before its recorder goes back, so how many recorders take turns, and whether
-            // the ring keeps the block ahead, is the host's timing: those two are held to no more
-            // than that, where one left behind a round would be 100 recorders or three ring blocks.
-            // `the_ring_frees_a_burst_s_blocks_past_the_first_once_passed_over` and
-            // `every_device_s_commit_and_wait_takes_two_recorders_and_one_pair` hold them exactly.
-            let live = || {
-                let all = kit.device.counters().gauges();
-                let turns = (all.ring_blocks, all.idle_recorder_command_buffers);
-                let rest = Gauges {
-                    blocks: all.blocks - all.ring_blocks,
-                    ring_blocks: 0,
-                    idle_recorder_command_buffers: 0,
-                    shared_idle_age_nanos: 0,
-                    private_idle_age_nanos: 0,
-                    ..all
-                };
-                (rest, turns)
-            };
-            let mut hundredth = None;
-            for round in 1..=200 {
+            rounds_hold_alike(name, kit.device, |_| {
                 let cb = kit.queue.command_buffer().expect("a command buffer");
                 for texture in &many {
                     spread(kit, &cb, texture);
                 }
                 ran(name, &cb);
-                drop(cb);
-                if round == 100 {
-                    settled(kit.device);
-                    hundredth = Some(live());
-                }
-            }
-            let (at_100, (rings, recorders)) = hundredth.expect("100 rounds");
-            let since = Instant::now();
-            while live().0 != at_100 && since.elapsed().as_secs() < 20 {
-                std::thread::yield_now();
-            }
-            let (at_200, turns) = live();
-            assert_eq!(at_200, at_100, "{name}: gauges of rounds 200 and 100");
-            assert!(
-                turns.0 <= rings + 1 && turns.1 <= recorders + 4,
-                "{name}: ring blocks and idle command buffers of rounds 200 and 100: {turns:?}, \
-                 {:?}",
-                (rings, recorders)
-            );
+            });
             let (_block, heap) = private_heap(name, kit.device);
             let mut d = *many[0].descriptor();
             let placed = done(name, kit.device.new_heap_texture(&d, kit.index(), heap, 0));
