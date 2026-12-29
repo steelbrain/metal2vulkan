@@ -117,6 +117,7 @@ pub mod depth_clear_codes;
 pub mod depth_colour_reads;
 pub mod depth_hand_overs;
 pub mod depth_layers;
+pub mod depth_level_writes;
 pub mod depth_past_range;
 pub mod depth_past_unit;
 pub mod depth_pyramids;
@@ -968,6 +969,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(made_patches::all()),
         boxed(stored_fragments::all()),
         boxed(depth_layers::all()),
+        boxed([depth_level_writes::DepthLevelWrites]),
         boxed(buffer_texture_turns::all()),
         boxed(large_overs::all()),
         boxed(asked_more::all()),
