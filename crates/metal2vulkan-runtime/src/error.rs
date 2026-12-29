@@ -2324,7 +2324,7 @@ pub enum IndirectCommandsKind {
     /// (`render_command::set_render_pipeline_state`, or `render_command::copy_command` of commands of
     /// several), or of which it may have encoded or copied an indexed strip
     /// (`render_command::draw_indexed_primitives`), in a pass that does not go on in another
-    /// rendering, for the reason given ([`KeptWhole::AttachmentRead`], [`KeptWhole::Planes`]): the
+    /// rendering, for the reason given ([`KeptWhole::AttachmentRead`]): the
     /// commands are drawn once the CPU read which state and which index buffer each has, in a
     /// rendering of their own.
     ChosenStates(KeptWhole),

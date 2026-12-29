@@ -38,7 +38,9 @@ pub enum KeptWhole {
     /// memory barrier between. It holds until the encoder ends.
     AttachmentRead,
     /// An attachment is rendered through another image, which its two planes or its linear
-    /// surface plane take at the pass's end and may not hold as it is.
+    /// surface plane take at the pass's end and may not hold as it is. An execution of indirect
+    /// commands whose states a function chose parts such a pass all the same, in its own command
+    /// buffer.
     Planes,
     /// The command buffer has failed already
     /// ([`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource)), and a
@@ -120,20 +122,19 @@ impl RenderCommandEncoder {
         if self.results.open() {
             return Some(KeptWhole::Visibility);
         }
+        let planes = pass.colors.iter().flatten().any(|t| t.ycbcr.is_some())
+            || pass.stand_ins().next().is_some();
         self.whole_in_place()
+            .or(planes.then_some(KeptWhole::Planes))
     }
 
     /// Why the pass does not go on in another rendering of its own command buffer, with commands no
     /// one has recorded yet between the two: `None` where it does. A `Memoryless` attachment keeps
-    /// its contents there, as it does where a rendering is interrupted.
+    /// its contents there, as it does where a rendering is interrupted, and so does the image an
+    /// attachment is rendered through ([`Pass::ahead`](crate::pass::Pass::ahead)).
     pub(super) fn whole_in_place(&self) -> Option<KeptWhole> {
-        let pass = &self.pass;
-        if !self.moved.is_empty() || !self.shadowed.is_empty() {
-            return Some(KeptWhole::AttachmentRead);
-        }
-        let planes = pass.colors.iter().flatten().any(|t| t.ycbcr.is_some())
-            || pass.stand_ins().next().is_some();
-        planes.then_some(KeptWhole::Planes)
+        let read = !self.moved.is_empty() || !self.shadowed.is_empty();
+        read.then_some(KeptWhole::AttachmentRead)
     }
 
     /// Takes over what `from`, the pass's piece before, holds, for this one's command buffer to
@@ -173,6 +174,7 @@ impl RenderCommandEncoder {
             declared,
             object_lengths,
             undefined,
+            planes_late,
             // Every other field is named, with no `..`: the runtime does not compile with a new one
             // until it is said here whether the next piece takes it. The encoder's making gives
             // these: its command buffer and pass, whose attachments it loads, the visibility
@@ -222,7 +224,7 @@ impl RenderCommandEncoder {
             inputs_bound: _,
             // What the draws so far leave owed in their rendering: this piece's end orders them
             // before every command of the next, and moves home what they moved. A pass that holds
-            // an image moved or read through a shadow, or a plane it stores, is not cut.
+            // an image moved or read through a shadow is not cut.
             wrote: _,
             drew: _,
             pass_drew: _,
@@ -236,7 +238,6 @@ impl RenderCommandEncoder {
             away: _,
             shadowed: _,
             planes_read: _,
-            planes_late: _,
             contents_ordered: _,
             pixel_owed: _,
             first: _,
@@ -275,6 +276,7 @@ impl RenderCommandEncoder {
         building.unordered().read_any();
         self.memoryless = *memoryless;
         self.undefined = *undefined;
+        self.planes_late = *planes_late;
         self.samples_away = *samples_away;
         self.factors = (factors.as_ref()).map(|(buffer, offset)| {
             // SAFETY: as above.

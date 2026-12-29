@@ -11899,9 +11899,12 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   offer.
 - Such an execution is refused at its call (`ChosenStates`), with why its pass cannot be parted there: a
   draw of the pass read an attachment through a texture, in a layout the pass moved it to or from a copy
-  that lies in the part before (`AttachmentRead`); or an attachment is a texture of two planes, drawn
-  through targets that stand in for them until the pass ends (`Planes`). Metal takes both. A depth or
-  stencil attachment that no draw of the pass writes is read where it lies: such a pass is parted.
+  that lies in the part before (`AttachmentRead`). Metal takes it. On a device without the attachment
+  feedback loop a fragment function that reads a colour at its own pixel reads the pass's input
+  attachment, which moves nothing, and on every device a depth or stencil attachment that no draw of
+  the pass writes is read where it lies: such a pass is parted. So is one with an attachment drawn
+  through another image, a texture of two planes or a linear plane beside another attachment: the
+  image goes from part to part, and the planes take it once, as the pass ends.
 - A command of such an execution to which the function gave a state the pass does not take, of other
   attachment formats or another sample count, has the whole execution refused as it is recorded, which
   `CommandBuffer::take_refused_executions` answers; the rest of the pass draws. Metal leaves such a

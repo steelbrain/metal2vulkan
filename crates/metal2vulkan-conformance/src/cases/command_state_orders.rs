@@ -18,6 +18,12 @@
 //! `command-states-behind-a-slice-read` executes them in a pass over one slice of a texture, behind a
 //! draw of the encoder's own whose fragment function reads the other slice (`another-slice`).
 //!
+//! `command-states-behind-an-attachment-read` executes them in a pass that loads its target, behind a
+//! draw of the encoder's own whose fragment function reads the target itself (`the-target`). That
+//! draw's state writes nothing, as Metal's validation layer warns of a draw that writes the attachment
+//! it reads, so the texels it read are not seen. What the row shows is that commands behind such a
+//! draw draw in their order over what the pass loaded, as they do behind any other.
+//!
 //! Every command covers the target with numbers of its own (`shader_programs/indirect_draw_states`),
 //! of 0 to 63 of a channel's 255, which each state adds, subtracts or writes exactly.
 //!
@@ -55,6 +61,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("command-states-beside-two-planes", beside_planes)
             .announcing(&[Degradation::PlaneSampleConversion]),
         Scene::new("command-states-behind-a-slice-read", behind_a_slice),
+        Scene::new("command-states-behind-an-attachment-read", behind_its_own),
     ]
 }
 
@@ -370,6 +377,43 @@ fn behind_a_slice(b: &mut Bench<'_>) {
         ]);
         let pass = objects.pass(true, steps);
         objects.shows(b, &[RenderWork::Pass(before), chosen, pass])
+    });
+}
+
+fn behind_its_own(b: &mut Bench<'_>) {
+    const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
+    b.row("the-target", |b| {
+        let mut objects = Objects::new(b, 12)?;
+        objects.target = b.target(&TargetSpec::read(FORMAT, SIZE))?;
+        // The draw writes nothing: Metal's validation layer warns of one that writes what it reads.
+        let colors = [Some(ColorState::new(FORMAT).masked(ColorWriteMask::NONE))];
+        let reads = RenderPipelineSpec::new("lrd_plain_vertex", "lrd_plane", &colors);
+        let reads = b.pipeline("layer_reads/layer_reads", &reads)?;
+        let mut color = PassColor::cleared(objects.target, [0.25, 0.5, 0.75, 1.0]);
+        let before = RenderWork::Pass(RenderPass::clearing(vec![color]));
+        color.load = LoadAction::Load;
+        let chosen = objects.choose(b, &in_turn())?;
+        let one = || RenderStep::DrawInstanced {
+            primitive: PrimitiveType::Triangle,
+            first: 0,
+            count: 3,
+            instances: 1,
+        };
+        let steps = vec![
+            RenderStep::Pipeline(reads),
+            RenderStep::FragmentTexture {
+                texture: objects.target,
+                index: 0,
+            },
+            one(),
+            // A draw of the encoder's own that reads its fragment buffer, as `another-slice`'s.
+            RenderStep::fragment_buffer(objects.seed, 0),
+            RenderStep::Pipeline(objects.states[ADDS as usize]),
+            one(),
+            objects.executes(0, COMMANDS),
+        ];
+        let pass = RenderWork::Pass(RenderPass::clearing(vec![color]).drawing(steps));
+        objects.shows(b, &[before, chosen, pass])
     });
 }
 

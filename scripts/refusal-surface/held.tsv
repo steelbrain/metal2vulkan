@@ -175,7 +175,7 @@ rt:Limit	TextureSamples	case buffer-colour-samples-r8u-2
 rt:Limit	TextureContentsSamples	consumer
 rt:Limit	NoCaptureReplay	consumer
 rt:Limit	ReplayAddress	consumer
-rt:Gap	IndirectCommandBuffers:ChosenStates	case command-states-beside-two-planes
+rt:Gap	IndirectCommandBuffers:ChosenStates	case command-states-behind-an-attachment-read
 rt:Gap	IndirectCommandBuffers:Extension	host	Every test device has `VK_EXT_device_generated_commands`, or `multiDrawIndirect` and `drawIndirectCount`
 rt:Gap	IndirectCommandBuffers:CommandTypes	no-oracle	`MTLIndirectCommandBuffer.h` says that dispatches cannot be mixed with any other command type
 rt:Gap	IndirectCommandBuffers:DrawsAndMeshDraws	case indirect-command-buffer-descriptor-properties

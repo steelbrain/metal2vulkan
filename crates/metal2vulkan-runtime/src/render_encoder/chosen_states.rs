@@ -15,7 +15,9 @@
 //! ones a function can have named, and a strip's indices by their address, among the device's buffers
 //! in use, and draws the range as it draws commands the CPU encoded, in runs of neighbours alike. The
 //! encoder goes on in the third piece. The pieces go on with one another as those of
-//! [`RenderCommandEncoder::continue_in`] do.
+//! [`RenderCommandEncoder::continue_in`] do, and as they are of one command buffer an image the pass
+//! renders in an attachment's place, a texture's of two planes or a linear surface plane's, goes from
+//! one to the next as it is: the first loads it and the last stores it.
 //!
 //! What the execution needs of every buffer that functions of the command buffer may have written so
 //! is copied at once, so that several executions with no write of their commands in between wait once
@@ -161,6 +163,7 @@ impl RenderCommandEncoder {
         }
         // Of a pass that would discard the samples it resolved, the next piece loads them.
         self.discard = false;
+        (self.pass.behind, piece.pass.behind) = (true, true);
         self.end();
         let command_buffer = self.command_buffer.clone();
         let next = match next_piece(&command_buffer, &copies, &mut piece) {
@@ -174,6 +177,7 @@ impl RenderCommandEncoder {
         };
         let (left, next) = next;
         *self = next;
+        self.boxes_execution();
         let building = self.building();
         let waits = !copies.is_empty();
         for (commands, copy) in copies {
@@ -211,6 +215,23 @@ impl RenderCommandEncoder {
         let later = Later::new(waits, command_types, aside, Box::new(record));
         building.leave_later(left, later);
         Ok(())
+    }
+}
+
+impl RenderCommandEncoder {
+    /// Takes the pixels the commands of the piece ahead may draw, which it records later, as those
+    /// of a draw of this piece: of a pass that stores a converted attachment's box
+    /// (`YCbCrTarget::drew`).
+    fn boxes_execution(&mut self) {
+        if !self.pass.boxes_draws {
+            return;
+        }
+        let drawn = self.drawn_over(self.viewports.len());
+        for t in self.pass.colors.iter_mut().flatten() {
+            if let Some(y) = t.ycbcr.as_deref_mut() {
+                y.drew(drawn);
+            }
+        }
     }
 }
 

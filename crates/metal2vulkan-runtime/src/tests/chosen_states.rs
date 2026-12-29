@@ -38,17 +38,19 @@ mod on_device {
     use crate::tests::command::on_device::{
         fill, finished, ran, shared_event, within, Arena, Busy,
     };
-    use crate::tests::draw::on_device::{library, pass, read, stage, state, target, Buffers, SIDE};
+    use crate::tests::draw::on_device::{
+        bytes_of, library, pass, read, stage, state, target, write, Buffers, SIDE,
+    };
     use crate::tests::indirect::on_device::{commands, each_form, kernel, ok, words};
     use crate::tests::later::rounds_hold_alike;
     use crate::{
         ColorAttachmentDescriptor, CommandBuffer, CommandBufferStatus, CommandQueue,
         CompareFunction, ComputePipelineState, DepthStencilDescriptor, Device, DispatchType, Error,
         Gap, IndexClass, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
-        IndirectCommandType, IndirectCommandsKind, KeptWhole, Library, LoadAction, MemoryClass,
-        PixelFormat, PrimitiveType, RefusedExecution, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, StorageMode,
-        StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage, TriangleFillMode,
+        IndirectCommandType, Library, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
+        RefusedExecution, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, Resource, ResourceUsage, ScissorRect, StorageMode, StoreAction,
+        Texture, TextureDescriptor, TextureType, TextureUsage, TriangleFillMode,
         VisibilityResultMode, VisibilityResultType, YCbCrMatrix, YCbCrRange,
     };
     use metal2vulkan::metal::{
@@ -743,30 +745,100 @@ mod on_device {
                 scene.direct(name, e, &[0, 0]);
             });
             assert_eq!(read(&color, 4), want, "{name}: none of the execution");
+        });
+    }
 
-            // A target of two planes: at the call, which records nothing.
+    /// A pass whose first or second attachment is a texture of two planes or, of a linear surface
+    /// plane beside another attachment, a stand-in: the planes hold what the draws of the states
+    /// leave there, whether the pass loads them or clears them, draws ahead of the execution,
+    /// behind it, or both, and in a part of the target alone, whose other texels keep their bytes
+    /// where the pass loads them.
+    #[test]
+    fn every_device_parts_a_pass_that_renders_in_two_planes() {
+        each_form(|name, _, device| {
+            let Some(mut scene) = Scene::new(name, &device, 3) else {
+                return;
+            };
+            ok(name, device.grant_indices(IndexClass::Texture, 4096, 64));
+            let mut index = 4096..;
             let length = 256 * u64::from(SIDE);
-            let block = ok(name, device.take_block(MemoryClass::Shared, 2 * length));
-            let surface = ok(name, device.new_buffer(block.id, 0, 2 * length, Some(0)));
-            let mut d =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGB84202P, SIDE, SIDE);
-            d.usage = TextureUsage::RENDER_TARGET;
             let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt709);
-            let planes = [(0, 256), (length, 256)];
-            let grant = device.grant_indices(IndexClass::Texture, 4096, 1);
-            ok(name, grant);
-            let planes = surface.new_ycbcr_texture(&d, Some(4096), planes, conversion);
-            let command_buffer = scene.begun();
-            scene.choose(name, &command_buffer, &states, &[0, 1, 1]);
-            pass_of(name, &command_buffer, &pass(&ok(name, planes), None), |e| {
-                let refused = e.execute_commands_in_buffer(&scene.commands, 0..3);
-                let Err(Error::Unsupported(Gap::IndirectCommandBuffers { kind })) = refused else {
-                    panic!("{name}: {refused:?}");
-                };
-                let want = IndirectCommandsKind::ChosenStates(KeptWhole::Planes);
-                assert_eq!(kind, want, "{name}");
-            });
-            ran(name, &command_buffer);
+            for format in [PixelFormat::RGB84202P, PixelFormat::YCBCR84202P] {
+                let states: Vec<_> = (descriptors(&scene.library, 1, None).iter())
+                    .map(|d| {
+                        let mut d = d.clone();
+                        let color = d.color_attachments[0].as_mut().expect("a colour");
+                        color.pixel_format = format;
+                        state(name, &device, &d)
+                    })
+                    .collect();
+                for (load, scissored) in [
+                    (LoadAction::Clear, false),
+                    (LoadAction::Load, false),
+                    (LoadAction::Load, true),
+                ] {
+                    for (ahead, behind) in
+                        [(true, true), (false, true), (true, false), (false, false)]
+                    {
+                        let what =
+                            format!("{name}: {format:?} {load:?} {scissored} {ahead} {behind}");
+                        let mut leaves = |scene: &mut Scene, direct: bool| {
+                            let bytes = vec![0x5a; 2 * length as usize];
+                            let block = device.take_block(MemoryClass::Shared, 2 * length);
+                            let block = ok(&what, block);
+                            let surface = device.new_buffer(block.id, 0, 2 * length, Some(0));
+                            let surface = ok(&what, surface);
+                            write(&surface, &bytes);
+                            let kind = TextureType::Type2D;
+                            let mut d = TextureDescriptor::new(kind, format, SIDE, SIDE);
+                            d.usage = TextureUsage::RENDER_TARGET;
+                            let planes = [(0, 256), (length, 256)];
+                            let made =
+                                surface.new_ycbcr_texture(&d, index.next(), planes, conversion);
+                            let planes = ok(&what, made);
+                            let command_buffer = scene.begun();
+                            scene.choose(&what, &command_buffer, &states, &[0, 1, 2]);
+                            let mut pass = pass(&planes, None);
+                            pass.color_attachments[0].load_action = load;
+                            pass_of(&what, &command_buffer, &pass, |e| {
+                                if scissored {
+                                    e.set_scissor_rect(ScissorRect {
+                                        x: 2,
+                                        y: 2,
+                                        width: u64::from(SIDE - 4),
+                                        height: u64::from(SIDE - 4),
+                                    });
+                                }
+                                let own = std::mem::replace(&mut scene.states, states.clone());
+                                if ahead {
+                                    scene.direct(&what, e, &[0, 0]);
+                                }
+                                match direct {
+                                    true => scene.direct(&what, e, &[0, 1, 2]),
+                                    false => execute(&what, e, &scene.commands),
+                                }
+                                if behind {
+                                    scene.direct(&what, e, &[1, 3]);
+                                }
+                                scene.states = own;
+                            });
+                            ran(&what, &command_buffer);
+                            assert!(
+                                command_buffer.take_refused_executions().is_empty(),
+                                "{what}"
+                            );
+                            bytes_of(&surface)
+                        };
+                        let before = trips(&device);
+                        let drew = leaves(&mut scene, false);
+                        assert_eq!(trips(&device) - before, 1, "{what}");
+                        let want = leaves(&mut scene, true);
+                        assert_eq!(trips(&device) - before, 1, "{what}");
+                        assert!(drew == want, "{what}: other bytes than the direct draws'");
+                        assert!(want.iter().any(|&byte| byte != 0x5a), "{what}: drawn");
+                    }
+                }
+            }
         });
     }
 

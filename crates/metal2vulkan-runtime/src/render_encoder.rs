@@ -2444,12 +2444,17 @@ fn begin(
     // destination layout where the pass loads the plane into it, else to the attachment layout
     // (each the general layout under unified image layouts).
     let into = |s: &StandIn| s.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
+    // One the piece ahead rendered stays where that left it, and its writes are ordered.
     away.extend(pass.stand_ins().map(|s| {
         let to = match s.copy_in {
             true => into(s),
             false => s.layout,
         };
-        s.barrier(vk::ImageLayout::UNDEFINED, to)
+        let from = match pass.ahead {
+            true => s.layout,
+            false => vk::ImageLayout::UNDEFINED,
+        };
+        s.barrier(from, to)
     }));
     let device = &core.device;
     // Each attachment is in its home layout between commands, which the barrier moves to the
@@ -4946,7 +4951,7 @@ impl RenderCommandEncoder {
     /// query pool or the ring takes no page for a split query; [`Error::Translation`] or
     /// [`Error::Vulkan`] where the visibility results' sum kernel cannot be made.
     pub fn memory_barrier(&mut self) -> Result<(), Error> {
-        self.planes_late |= self.pass_drew;
+        self.planes_late |= self.planes_drawn();
         self.order_draws()
     }
 
@@ -4963,7 +4968,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`memory_barrier`](Self::memory_barrier).
     pub fn memory_barrier_with_scope(&mut self, scope: BarrierScope) -> Result<(), Error> {
-        self.planes_late |= self.pass_drew && scope.contains(BarrierScope::RENDER_TARGETS);
+        self.planes_late |= self.planes_drawn() && scope.contains(BarrierScope::RENDER_TARGETS);
         self.order_draws()
     }
 
@@ -4993,8 +4998,14 @@ impl RenderCommandEncoder {
                 return Err(Error::Refused(Refusal::OtherDevice));
             }
         }
-        self.planes_late |= self.pass_drew && rendered;
+        self.planes_late |= self.planes_drawn() && rendered;
         self.order_draws()
+    }
+
+    /// Whether a draw of the pass so far may have rendered an attachment whose planes its end alone
+    /// writes: one of this rendering, or of a piece ahead of it.
+    fn planes_drawn(&self) -> bool {
+        self.pass_drew || self.pass.ahead
     }
 
     /// Orders the encoder's draws so far before its later ones, as
@@ -11117,7 +11128,9 @@ impl RenderCommandEncoder {
         // unified image layouts, it orders the pass's writes before the store's reads, each of
         // its renderings' for `RGB8_420_2P` (luma, then chroma).
         let begun = self.begun;
-        let stored = |t: &Target| begun && t.ycbcr.as_deref().is_some_and(|y| y.store);
+        // The last piece of a parted pass stores what the ones ahead rendered, begun or not.
+        let stores = (begun || self.pass.ahead) && !self.pass.behind;
+        let stored = |t: &Target| stores && t.ycbcr.as_deref().is_some_and(|y| y.store);
         let mut back = InlineBarriers::new();
         // The same walk notes what the rendering wrote, as `rendered` does. It ends below, and no
         // barrier is recorded before it does.
@@ -11159,9 +11172,10 @@ impl RenderCommandEncoder {
         // Each stand-in the pass stores from moves to the transfer source layout, for its copy
         // into the plane: a barrier of the general layout alone under unified image layouts.
         let out = |s: &StandIn| s.copy_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL);
+        let copies_out = |s: &&StandIn| s.copy_out && !self.pass.behind;
         back.extend(
             (self.pass.stand_ins())
-                .filter(|s| s.copy_out)
+                .filter(copies_out)
                 .map(|s| s.barrier(s.layout, out(s))),
         );
         let device = &core.device;
@@ -11274,7 +11288,7 @@ impl RenderCommandEncoder {
         // Each stand-in the pass stores from copies its render area into the plane, after the
         // barrier that moved it: a copy Metal does not make. The barrier that orders the copy
         // before later commands is owed.
-        for s in self.pass.stand_ins().filter(|s| s.copy_out) {
+        for s in self.pass.stand_ins().filter(copies_out) {
             // SAFETY: the command buffer records outside any rendering and keeps the plane's
             // texture, which holds the stand-in, until it retires; the stand-in is in the
             // transfer source layout and the plane in its home layout, general; the region, the
@@ -11303,7 +11317,7 @@ impl RenderCommandEncoder {
         // nothing Metal defines (`Metrics::renderings_not_begun`), stores nothing: its image of
         // floats holds what a `Load` loaded, the planes' own texels, and a `Clear` always begins
         // the rendering.
-        if self.begun {
+        if stores {
             let shader = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
             let attachment = vk::ImageLayout::ATTACHMENT_OPTIMAL;
             for t in self.pass.colors.iter().flatten() {
