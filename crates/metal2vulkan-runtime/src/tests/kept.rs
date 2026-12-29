@@ -288,6 +288,84 @@ fn a_set_of_numbers_answers_as_the_standard_library_s() {
     }
 }
 
+/// A set past the bound is freed at its clear, and the next recording's takes the places that one
+/// needed as it passes the bound, once: up to the bound it grows as ever, so a small recording
+/// behind a large one takes no more than it needs, and so does the one after a recording that passed
+/// the bound by little.
+#[test]
+fn a_set_past_the_bound_takes_the_last_one_s_room_at_once() {
+    use crate::kept::Numbers;
+    let bound = u64::try_from(KEPT_BOUND).expect("a small bound");
+    let mut set = Numbers::default();
+    // The set's room after each number that changed it, for a recording of `count` numbers.
+    let mut recording = |count: u64| {
+        let mut rooms = Vec::new();
+        for number in 1..=count {
+            assert!(set.insert(number), "{number}: once");
+            if rooms.last() != Some(&set.capacity()) {
+                rooms.push(set.capacity());
+            }
+        }
+        assert!((1..=count).all(|number| set.contains(number)), "each held");
+        set.clear();
+        assert!((1..=count).all(|number| !set.contains(number)), "none held");
+        rooms
+    };
+    assert_eq!(recording(1000), [16, 32, 64, 128, 256, 512, 1024]);
+    assert_eq!(recording(1000), [16, 32, 64, 128, 1024], "at once");
+    assert_eq!(recording(bound), [16, 32, 64, 128], "a small one's own");
+    assert_eq!(
+        recording(bound + 1),
+        [128, 1024],
+        "the last past the bound's"
+    );
+    assert_eq!(recording(1000), [16, 32, 64, 128, 256, 512, 1024]);
+    assert_eq!(
+        recording(5000).last(),
+        Some(&8192),
+        "past the last one's room"
+    );
+}
+
+/// A recording of a thousand objects keeps each for no more than a few instructions past what one
+/// of a hundred spends on it: the list of the hundred kept its room from the recording before, and
+/// the thousand's set takes the room of the one before it at once. Counted, and held, in an
+/// optimised build where the kernel offers the counter (`crate::tests::budget`).
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+#[test]
+fn a_recording_keeps_a_thousand_objects_within_the_instruction_budget() {
+    const HOST: &str = "the host";
+    let Some(mut counter) = crate::tests::budget::counter(HOST) else {
+        return;
+    };
+    let each = [100, 1000].map(|count| {
+        let objects: Vec<_> = (0..count)
+            .map(|_| Arc::new(Noted(KeptBy::default())))
+            .collect();
+        let mut kept = Kept::default();
+        let mut least = u64::MAX;
+        for _ in 0..16 {
+            let ((), counted) = (counter.measure(|| {
+                for object in &objects {
+                    kept.hold(object);
+                }
+            }))
+            .expect("a count");
+            assert_eq!(kept.len(), count);
+            kept.clear();
+            least = least.min(counted / count as u64);
+        }
+        least
+    });
+    println!(
+        "{HOST}: user-space instructions a recording keeps an object new to it: {} of 100 objects, \
+         {} of 1000 (the bar 112)",
+        each[0], each[1]
+    );
+    crate::tests::budget::measured(HOST);
+    assert!(each[1] <= 112, "{} instructions an object", each[1]);
+}
+
 /// The address hasher (`kept::AddressHasher`) spreads integer keys over a set's buckets, which
 /// a hash's low bits pick: 256 block numbers from 1 land in at least 128 of the 256 buckets of a
 /// set of that many. A hasher that took each integer byte by byte leaves the

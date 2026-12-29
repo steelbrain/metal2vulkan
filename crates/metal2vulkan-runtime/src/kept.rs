@@ -224,6 +224,10 @@ pub(crate) const KEPT_BOUND: usize = 128;
 pub(crate) struct Numbers {
     places: Vec<u64>,
     len: usize,
+    /// The places of the last recording's set past [`KEPT_BOUND`] numbers, which was freed: where
+    /// this one passes the bound too it takes as many at once, and not twice its own again and
+    /// again, each time with every number moved.
+    had: usize,
 }
 
 impl Numbers {
@@ -257,21 +261,39 @@ impl Numbers {
 
     /// [`insert`](Self::insert) of a number that is not at the place its hash picks.
     fn add(&mut self, number: u64) -> bool {
-        if self.contains(number) {
-            return false;
-        }
-        if 2 * (self.len + 1) > self.places.len() {
-            let mut places = vec![0; (2 * self.places.len()).max(Self::LEAST)];
-            for &held in self.places.iter().filter(|&&held| held != 0) {
-                let at = Self::find(&places, held);
-                places[at] = held;
+        if !self.places.is_empty() {
+            let at = Self::find(&self.places, number);
+            if self.places[at] == number {
+                return false;
             }
-            self.places = places;
+            if 2 * (self.len + 1) <= self.places.len() {
+                self.places[at] = number;
+                self.len += 1;
+                return true;
+            }
         }
+        self.grow();
         let at = Self::find(&self.places, number);
         self.places[at] = number;
         self.len += 1;
         true
+    }
+
+    /// Takes twice the places, or as many as the last set past the bound had, and moves each number
+    /// to its new one.
+    #[cold]
+    fn grow(&mut self) {
+        let twice = (2 * self.places.len()).max(Self::LEAST);
+        let room = match twice > 2 * KEPT_BOUND {
+            true => twice.max(self.had),
+            false => twice,
+        };
+        let mut places = vec![0; room];
+        for &held in self.places.iter().filter(|&&held| held != 0) {
+            let at = Self::find(&places, held);
+            places[at] = held;
+        }
+        self.places = places;
     }
 
     /// Whether the set holds `number`.
@@ -279,6 +301,7 @@ impl Numbers {
         !self.places.is_empty() && self.places[Self::find(&self.places, number)] == number
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.len
     }
@@ -289,9 +312,15 @@ impl Numbers {
         self.places.len() / 2
     }
 
-    /// Takes every number out and keeps the room.
+    /// Takes every number out. The room is kept for up to [`KEPT_BOUND`] numbers and freed past
+    /// them.
     pub(crate) fn clear(&mut self) {
-        if self.len != 0 {
+        if self.places.len() > 2 * KEPT_BOUND {
+            // What these numbers needed, which may be less than the set had.
+            self.had = (2 * self.len).next_power_of_two();
+            self.places = Vec::new();
+            self.len = 0;
+        } else if self.len != 0 {
             self.places.fill(0);
             self.len = 0;
         }
@@ -411,6 +440,7 @@ impl<T: Handle> Kept<T> {
     }
 
     /// The objects the list has room for.
+    #[cfg(test)]
     pub(crate) fn capacity(&self) -> usize {
         self.list.capacity()
     }
@@ -418,15 +448,11 @@ impl<T: Handle> Kept<T> {
     /// Releases every object. A list with room for more than [`KEPT_BOUND`] is freed, with its
     /// address set; one within it keeps its room and its set's for the next recording.
     pub(crate) fn clear(&mut self) {
-        if self.capacity() > KEPT_BOUND {
-            *self = Kept::default();
-        } else {
-            self.list.clear();
-            self.addresses.clear();
-            self.recording += 1;
-            if self.recording.is_multiple_of(RECORDINGS) {
-                self.recording = first_recording();
-            }
+        empty(&mut self.list, KEPT_BOUND);
+        self.addresses.clear();
+        self.recording += 1;
+        if self.recording.is_multiple_of(RECORDINGS) {
+            self.recording = first_recording();
         }
     }
 }
@@ -585,11 +611,7 @@ impl ByKind {
         self.variants.clear();
         self.contents.clear();
         empty(&mut self.managed, KEPT_BOUND);
-        if self.wrote_blocks.len() > KEPT_BOUND {
-            self.wrote_blocks = Numbers::default();
-        } else {
-            self.wrote_blocks.clear();
-        }
+        self.wrote_blocks.clear();
         empty(&mut self.handed, KEPT_BOUND);
         self.running = None;
         self.ranges.retire();
