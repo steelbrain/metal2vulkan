@@ -1815,11 +1815,13 @@ pub(crate) struct StandIns {
     made: Mutex<Vec<StandIn>>,
 }
 
-/// One stand-in of a marked plane: a 2D optimal image of one level and layer, of the format and
-/// size of the plane's attachment, with the colour attachment and both transfer usages, and its
+/// One attachment stand-in: a 2D optimal image of one level and layer, of the format and
+/// size of the attachment, with the attachment and both transfer usages, and its
 /// attachment view.
 struct StandIn {
     core: Arc<Core>,
+    /// A pass in another command buffer can draw into another layer between two pieces.
+    part: [u32; 2],
     format: vk::Format,
     image: vk::Image,
     backing: Backing,
@@ -4194,7 +4196,15 @@ impl Device {
             usage: made_usage,
             view_formats: plan.view_formats.clone(),
             cube: plan.cube,
-            stand_ins: None,
+            // The attachment's own level is copied in and out in the general layout.
+            // The stand-in itself is made only when a pass first needs that level and layer.
+            stand_ins: (d.mipmap_level_count > 1
+                && made_usage.contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)
+                && plan
+                    .aspects
+                    .contains(vk::ImageAspectFlags::STENCIL | vk::ImageAspectFlags::DEPTH)
+                && home == vk::ImageLayout::GENERAL)
+                .then(Box::default),
             depth_resolved: OnceLock::new(),
             first,
             imported,
@@ -9647,6 +9657,16 @@ impl TextureInner {
         self.imaged().positions
     }
 
+    /// A combined image prepared to render a nonzero stencil level in a separate image.
+    /// A stencil-only view of another format must not stand in for that combined format.
+    pub(crate) fn separate_stencil_level(&self) -> bool {
+        self.image_of().is_some_and(|image| {
+            image.stand_ins.is_some()
+                && image.format == self.format
+                && image.aspects.contains(vk::ImageAspectFlags::STENCIL)
+        })
+    }
+
     /// Whether passes may render its image as a depth or stencil attachment.
     pub(crate) fn renders_depth_or_stencil(&self) -> bool {
         let attached = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
@@ -12696,7 +12716,7 @@ pub(crate) trait TextureObject {
         Ok((attachment, Some(copy)))
     }
 
-    /// The stand-in of the texture's marked plane image for its attachment `a`, of `a`'s format
+    /// The stand-in of a marked plane or a combined stencil level, of the attachment's format
     /// and its level's size, and the stand-in's attachment view: the optimal image a pass that
     /// mixes the plane with another attachment renders or resolves into in the plane's place
     /// (`crate::pass`), made at the first such pass in that format (counted in
@@ -12711,9 +12731,11 @@ pub(crate) trait TextureObject {
         let object = self.object();
         let stand_ins = (object.image_of())
             .and_then(|image| image.stand_ins.as_deref())
-            .expect("a stand-in is asked only of a marked plane's attachment");
+            .expect("a stand-in needs a marked plane or a combined stencil image");
         let mut made = lock(&stand_ins.made);
-        let kept = made.iter().find(|kept| kept.format == a.format);
+        let kept = made
+            .iter()
+            .find(|kept| kept.format == a.format && kept.part == [a.level, a.layer]);
         if let Some((view, kept)) = kept.and_then(|kept| Some((kept.view.as_ref()?, kept))) {
             return Ok((Arc::clone(view), kept.image));
         }
@@ -12744,6 +12766,7 @@ pub(crate) trait TextureObject {
         core.counters.rise_by(Gauge::PlaneStandInBytes, bytes);
         let mut stand_in = StandIn {
             core: Arc::clone(core),
+            part: [a.level, a.layer],
             format: plan.format,
             image,
             backing,
@@ -12751,7 +12774,7 @@ pub(crate) trait TextureObject {
             view: None,
         };
         let range = vk::ImageSubresourceRange {
-            aspect_mask: vk::ImageAspectFlags::COLOR,
+            aspect_mask: a.aspects,
             base_mip_level: 0,
             level_count: 1,
             base_array_layer: 0,
@@ -12917,7 +12940,7 @@ pub(crate) trait TextureObject {
             format,
             word,
             samples: vk::SampleCountFlags::from_raw(d.sample_count),
-            linear: image.stand_ins.is_some(),
+            linear: image.stand_ins.is_some() && image.aspects == vk::ImageAspectFlags::COLOR,
             view_usage: usage.unwrap_or(image.usage),
         };
         if kept.get().is_none() {

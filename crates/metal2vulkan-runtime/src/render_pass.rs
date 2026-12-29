@@ -1100,9 +1100,9 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
                     store,
                     stencil_load,
                     stencil_store,
-                    layout: t.layout,
+                    layout: t.stand_in.as_ref().map_or(t.layout, |s| s.layout),
                 },
-                view: view(a),
+                view: t.stand_in.as_ref().map_or_else(|| view(a), |s| &s.view),
                 clear,
             }))
         }
