@@ -3587,6 +3587,12 @@ impl Building {
         ([self.segment, self.number], marks)
     }
 
+    /// For the device tests: how many buffers its command buffer keeps.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn buffers_kept_for_test(&self) -> usize {
+        self.gpu.kept.buffers.len()
+    }
+
     /// The number the current segment began with, and its next command's ([`number`](Self::number)).
     pub(crate) fn numbers(&mut self) -> [u64; 2] {
         let number = self.number();

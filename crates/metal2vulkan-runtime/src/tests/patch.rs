@@ -26,10 +26,9 @@
 //!   index size, and a patch draw whose state's control-point index type does not match it
 //!   (`drawPatches` with one, `drawIndexedPatches` without). What the runtime does not build is a
 //!   gap: a per-instance factor step and an enabled factor scale.
-//! - the user-space instructions a patch draw retires against a plain draw's, printed per draw
-//!   in an optimised build where the kernel offers the counter (Linux), under the validation
-//!   layer the device tests load: a patch draw that changes nothing records what a plain draw
-//!   records.
+//! - the user-space instructions a patch draw retires, and against a plain draw's, printed per draw
+//!   in an optimised build where the kernel offers the counter (Linux), without the validation
+//!   layer: a patch draw that changes nothing records what a plain draw records.
 //! - the owned fixture `engine/tess_draw_bases.ll`'s `draw_bases_after_tessellation`, its state's
 //!   rasterization disabled: each patch of each instance of a draw from a base instance of 3,
 //!   direct and indirect, writes its patch id, its instance id and the draw's base instance.
@@ -53,7 +52,8 @@ pub(crate) mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{
-        each_device, each_device_and_without, each_device_with, push_window_128, Options, Without,
+        each_device, each_device_and_without, each_device_with, on_each_device, push_window_128,
+        Options, Without,
     };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, state, target, texels, vertices,
@@ -61,6 +61,7 @@ pub(crate) mod on_device {
     };
     use crate::tests::no_constexpr_samplers;
     use crate::tests::skips::skipped;
+    use crate::tests::small_draws::on_device::a_cpu;
     use crate::{
         Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap,
         Library, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, RenderPipelineDescriptor,
@@ -340,7 +341,7 @@ BUFFER_META"#;
     const FOUR: u16 = 0x4400;
 
     /// The fixture's post-tessellation function and the fragment function.
-    fn libraries() -> (Library, Library) {
+    pub(crate) fn libraries() -> (Library, Library) {
         let vertex = library(&engine_dir().join("tessellation.ll"));
         let fragment =
             Library::from_air(&llvm_assemble_text(FRAGMENT)).expect("the fragment library");
@@ -350,7 +351,7 @@ BUFFER_META"#;
     /// `tess_triangle_points` with the fragment function into one RGBA8 attachment: control
     /// points of a position, a `half2` and a `uchar4` 24 bytes apart in buffer 0, a tint per patch
     /// in buffer 1; fractional odd up to 64, counter-clockwise, factors per patch.
-    fn patches(libraries: &(Library, Library)) -> RenderPipelineDescriptor {
+    pub(crate) fn patches(libraries: &(Library, Library)) -> RenderPipelineDescriptor {
         let (vertex, fragment) = libraries;
         let function = |library: &Library, name| {
             StageSource::Function(FunctionDescriptor::new(
@@ -388,14 +389,17 @@ BUFFER_META"#;
     }
 
     /// The tessellation state of `d`, a state of [`patches`].
-    fn tessellation(d: &mut RenderPipelineDescriptor) -> &mut TessellationDescriptor {
+    pub(crate) fn tessellation(d: &mut RenderPipelineDescriptor) -> &mut TessellationDescriptor {
         d.tessellation.as_mut().expect("a tessellation state")
     }
 
     /// The two patches' control points and tints, and their factor buffer: the top half of clip
     /// space (y up) in green, factors 3, 5, 7 and 4, then the whole of it in blue with a first
     /// edge factor of 0; the factors 8 bytes past bytes of zero.
-    fn patch_buffers(device: &Device, buffers: &mut Buffers) -> (Buffer, Buffer, Buffer) {
+    pub(crate) fn patch_buffers(
+        device: &Device,
+        buffers: &mut Buffers,
+    ) -> (Buffer, Buffer, Buffer) {
         let top = [[-1.0, 0.0], [3.0, 0.0], [-1.0, 4.0]];
         let whole = [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]];
         let points: Vec<u8> = [top, whole]
@@ -1727,12 +1731,24 @@ BUFFER_META"#;
         });
     }
 
-    /// The user-space instructions a draw retires on the encoding thread, per draw of 512 in one
-    /// encoder that change nothing between them: a plain draw of two buffers' triangle, and a
-    /// patch draw of two buffers' patches and their factors. Printed per draw, under the
-    /// validation layer the device tests load, in an optimised build where the kernel offers the
-    /// counter (Linux; `crate::tests::budget`). A patch draw records what a plain draw records, so
-    /// it is held within a quarter of one.
+    /// The most user-space instructions a draw may retire on a device whose type is a CPU's, each
+    /// behind another like it: of a plain draw and of patches between whose draws nothing changes,
+    /// of patches whose factors move and whose patch indices do. Lavapipe's counts in the lavapipe
+    /// image, and 50.
+    const DRAWN: [(&str, u64); 4] = [
+        ("a plain draw", 344),
+        ("a patch draw", 502),
+        ("a patch draw, its factors elsewhere", 1_543),
+        ("a patch draw, its patch indices elsewhere", 1_561),
+    ];
+
+    /// The user-space instructions each draw of [`DRAWN`] retires on the encoding thread, per draw
+    /// of 512 in one encoder: a plain draw of two buffers' triangle, and a patch draw of two
+    /// buffers' patches and their factors. Printed per draw in an optimised build where the kernel
+    /// offers the counter (Linux; `crate::tests::budget`), the device opened without the validation
+    /// layer, whose own work would hide the draws'. A patch draw that changes nothing records what a
+    /// plain draw records, and looks at its factors and its index buffers beside, so on every device
+    /// it is held within twice one.
     #[test]
     fn every_device_counts_a_patch_draw_s_instructions() {
         const DRAWS: u32 = 512;
@@ -1740,7 +1756,8 @@ BUFFER_META"#;
         let examples = examples();
         let d = patches(&libraries);
         let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(|name, _, device| {
+        let layerless = crate::tests::validation::unlayered();
+        on_each_device(&layerless, |name, instance, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -1749,6 +1766,7 @@ BUFFER_META"#;
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
             let (points, tints, factors) = patch_buffers(&device, &mut buffers);
+            let indices = buffers.of(&device, &words(&[0, 1, 0, 1]));
             let color = target(
                 &device,
                 PixelFormat::RGBA8Unorm,
@@ -1756,16 +1774,24 @@ BUFFER_META"#;
             );
             let queue = device.new_command_queue(4).expect("a queue");
             let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            let mut per_draw = Vec::new();
-            for patched in [false, true] {
+            let held = a_cpu(instance, &device);
+            let (mut per_draw, mut over) = (Vec::new(), Vec::new());
+            for (row, (what, bar)) in DRAWN.into_iter().enumerate() {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let one = |encoder: &mut crate::RenderCommandEncoder| match patched {
-                    false => encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0),
-                    true => encoder.draw_patches(3, 0, 2, None, 1, 0),
+                let one = |encoder: &mut crate::RenderCommandEncoder, at: u32| {
+                    let turn = u64::from(at % 2);
+                    let indices = (row == 3).then_some((&indices, 8 * turn));
+                    if row == 2 {
+                        draw(encoder.set_tessellation_factor_buffer(Some(&factors), 8 * turn, 0));
+                    }
+                    draw(match row {
+                        0 => encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0),
+                        _ => encoder.draw_patches(3, 0, 2, indices, 1, 0),
+                    });
                 };
-                if patched {
+                if row > 0 {
                     draw(encoder.set_render_pipeline_state(&patch_state));
                     draw(encoder.set_vertex_buffer(Some(&points), 0, 0));
                     draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
@@ -1775,27 +1801,31 @@ BUFFER_META"#;
                     draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
                     draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                 }
-                // One draw first, so the counted ones record what a draw records alone.
-                draw(one(&mut encoder));
-                let ((), counted) = (counter.measure(|| {
-                    for _ in 0..DRAWS {
-                        draw(one(&mut encoder));
-                    }
-                }))
+                // Two draws first, so the counted ones record what a draw behind another records.
+                (0..2).for_each(|at| one(&mut encoder, at));
+                let ((), counted) = (counter
+                    .measure(|| (0..DRAWS).for_each(|at| one(&mut encoder, at))))
                 .expect("a count");
                 encoder.end_encoding();
                 ran(name, &command_buffer);
-                per_draw.push(counted / u64::from(DRAWS));
+                let count = counted / u64::from(DRAWS);
+                println!(
+                    "{name}: user-space instructions a draw, {what}: {count}{}",
+                    match held {
+                        true => format!(" (the bar {bar})"),
+                        false => "; no bar on this device".to_owned(),
+                    }
+                );
+                if held && count > bar {
+                    over.push(format!("{what}: {count} over {bar}"));
+                }
+                per_draw.push(count);
             }
-            println!(
-                "{name}: user-space instructions a draw (validation layer loaded): {} a plain \
-                 draw, {} a patch draw",
-                per_draw[0], per_draw[1]
-            );
             crate::tests::budget::measured(name);
+            assert!(over.is_empty(), "{name}: {over:?}");
             assert!(
-                per_draw[1] * 4 <= per_draw[0] * 5,
-                "{name}: a patch draw records what a plain draw records ({} against {})",
+                per_draw[1] <= 2 * per_draw[0],
+                "{name}: a patch draw costs more than two plain ones ({} against {})",
                 per_draw[1],
                 per_draw[0]
             );

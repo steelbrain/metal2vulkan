@@ -757,8 +757,8 @@ pub(crate) struct Draws {
     /// [`BitDraws`](crate::depth_stencil::BitDraws), each pushing its bit there.
     pub(crate) stencil_bit: Option<u32>,
     /// Whether a draw of the content asks nothing that its base instance or the stencil reference
-    /// may change, and nothing each draw does again: it draws no patches, takes any base instance,
-    /// draws by no bits, copies no commands and pushes no level element
+    /// may change, and nothing each draw does again: it reads no patches' record, takes any base
+    /// instance, draws by no bits, copies no commands and pushes no level element
     /// (`crate::render_encoder`'s `settles`). What it may reach past its slots, each draw looks at
     /// ([`RenderCompiled::past_slots`]).
     pub(crate) lasts: bool,
@@ -2816,7 +2816,7 @@ fn draws(
     for &(table, slot, _) in &draws.textures {
         draws.texture_slots[table] |= 1 << slot;
     }
-    draws.lasts = !(draws.patches
+    draws.lasts = !(draws.patch_records
         || draws.first_instance_zero
         || draws.pushes_levels
         || draws.stencil_bit.is_some());

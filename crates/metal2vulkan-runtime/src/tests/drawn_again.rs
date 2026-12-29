@@ -40,6 +40,7 @@ use crate::render_encoder::Unsettles;
 use crate::tests::command::on_device::{each_device_in_both_forms, ran, within};
 use crate::tests::copy_over::on_device::{self as copies, copied_at};
 use crate::tests::draw::on_device::{floats, pass, state, Buffers, SIDE};
+use crate::tests::patch::on_device::{self as patch, patch_buffers};
 use crate::tests::small_draws::on_device::{
     functions, light, placement, small_descriptor, spaced, Kinds, Random, LIGHT, PLACEMENT, STEP,
 };
@@ -48,13 +49,16 @@ use crate::{
     BarrierScope, Block, Buffer, ClearColor, CommandQueue, CullMode, DepthClipMode,
     DepthStencilDescriptor, DepthStencilState, Device, Error, Fence, FunctionDescriptor, HeapRange,
     IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
-    IndirectCommandType, Library, LoadAction, MemoryClass, PixelFormat, PrimitiveRestart,
-    PrimitiveType, ProvokingVertexMode, RenderCommandEncoder, RenderPassDescriptor,
-    RenderPipelineState, Resource, ResourceUsage, ScissorRect, StageSource, StencilOperation,
-    StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
-    TriangleFillMode, Viewport, VisibilityResultMode, Winding,
+    IndirectCommandType, Library, LoadAction, MemoryClass, PatchIndexBuffers, PixelFormat,
+    PrimitiveRestart, PrimitiveType, ProvokingVertexMode, RenderCommandEncoder,
+    RenderPassDescriptor, RenderPipelineState, Resource, ResourceUsage, ScissorRect, StageSource,
+    StencilOperation, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
+    TextureUsage, TriangleFillMode, Viewport, VisibilityResultMode, Winding,
 };
-use metal2vulkan::metal::{ColorWriteMask, CompareFunction, PrimitiveTopologyClass};
+use metal2vulkan::metal::{
+    ColorWriteMask, CompareFunction, PrimitiveTopologyClass, TessellationControlPointIndexType,
+    TessellationFactorStepFunction,
+};
 use metal2vulkan::pipeline::VertexBufferLayoutDescriptor;
 use metal2vulkan_devtools::{engine_dir, llvm_assemble_text};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -181,12 +185,44 @@ const WORDED: usize = 12;
 const READS_DEPTH: usize = 13;
 const READS_STENCIL: usize = 14;
 const READS_DEPTH_EARLY: usize = 15;
-const STATES: usize = 16;
+/// Ones that draw patches: as they are, through 16-bit control-point indices, and with a set of
+/// factors for each instance, which the encoder's scale multiplies.
+const PATCHES: usize = 16;
+const PATCHES_INDEXED: usize = 17;
+const PATCHES_SCALED: usize = 18;
+const STATES: usize = 19;
 
 /// The calls that are each between the draws of encoders of their own, twice.
-const SCRIPTS: [usize; 25] = [
-    34, 36, 42, 44, 46, 50, 51, 52, 53, 54, 55, 56, AHEAD, DROPPED, 59, 60, 61, 62, 63, 64, INTO,
-    DEEP, LEVELS, SETS, PLACED,
+const SCRIPTS: [usize; 29] = [
+    34,
+    36,
+    42,
+    44,
+    46,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    AHEAD,
+    DROPPED,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    INTO,
+    DEEP,
+    LEVELS,
+    SETS,
+    PLACED,
+    PATCHED,
+    READ,
+    READ + 1,
+    READ + 2,
 ];
 /// The one of a buffer whose bytes a texture over it holds, rendered before the encoder.
 const AHEAD: usize = 57;
@@ -205,6 +241,11 @@ const PART: usize = 82;
 const SETS: usize = 83;
 /// The one of draws whose indices lie elsewhere than the last draw's.
 const PLACED: usize = 84;
+/// The one of draws of patches, and the ones of patches whose factors, patch indices or
+/// control-point indices lie under a texture that holds their bytes.
+const PATCHED: usize = 85;
+const READ: usize = 86;
+const READS: usize = READ + 2;
 
 /// What the steps bind, set and draw.
 struct Scene {
@@ -216,11 +257,13 @@ struct Scene {
     /// Two in one Vulkan buffer and one in another: 16-bit indices, then 32-bit ones, at each of
     /// [`PLACES`].
     indices: [Buffer; 3],
-    /// An indexed indirect draw's arguments, a plain one's, and an indexed one's whose first index
-    /// is its second.
+    /// An indexed indirect draw's arguments, a plain one's, an indexed one's whose first index is
+    /// its second, and one's of two patches.
     arguments: Buffer,
     /// What the writing state writes, and what the steps declare.
     words: Buffer,
+    /// The control points, tints and factors of two patches.
+    patches: (Buffer, Buffer, Buffer),
     /// A Shared buffer alone in its block.
     alone: Buffer,
     /// A texture buffer of a format every device but one that reads it holds as words.
@@ -448,6 +491,7 @@ impl Scene {
             crate::tests::draw::on_device::library(&engine_dir().join("tb_word_formats.ll"));
         let attached =
             crate::tests::draw::on_device::library(&engine_dir().join("attached_depth_reads.ll"));
+        let tessellation = patch::libraries();
         let attached = |entry| {
             let function = attached.function(entry).expect("the function");
             StageSource::Function(FunctionDescriptor::new(function))
@@ -482,6 +526,24 @@ impl Scene {
                     d.vertex = attached("adr_depth_vertex");
                     d.vertex_descriptor = None;
                     d.fragment = Some(attached("adr_flat"));
+                }
+                PATCHES | PATCHES_INDEXED | PATCHES_SCALED => {
+                    let (depth, stencil) = (d.depth_format, d.stencil_format);
+                    d = patch::patches(&tessellation);
+                    (d.depth_format, d.stencil_format) = (depth, stencil);
+                    let tessellation = patch::tessellation(&mut d);
+                    match which {
+                        PATCHES_INDEXED => {
+                            tessellation.control_point_index_type =
+                                TessellationControlPointIndexType::UInt16;
+                        }
+                        PATCHES_SCALED => {
+                            tessellation.factor_step_function =
+                                TessellationFactorStepFunction::PerInstance;
+                            tessellation.factor_scale_enabled = true;
+                        }
+                        _ => {}
+                    }
                 }
                 _ => {}
             }
@@ -569,6 +631,7 @@ impl Scene {
             vulkan[0] == vulkan[1] && vulkan[1] != vulkan[2],
             "{name}: index buffers in two Vulkan buffers"
         );
+        let patches = patch_buffers(&device, &mut buffers);
         let mut of = |bytes: &[u8]| buffers.of(&device, bytes);
         let written = of(&[0; 256]);
         let mut d =
@@ -580,7 +643,10 @@ impl Scene {
             blocks: [&pixels, &lights].map(|bytes| [(); 2].map(|()| of(bytes))),
             streams: [(); 2].map(|()| streams.each_ref().map(|bytes| of(bytes))),
             indices,
-            arguments: of(&words(&[3, 1, 0, 0, 0, 3, 1, 0, 0, 3, 1, 1, 0, 0])),
+            arguments: of(&words(&[
+                3, 1, 0, 0, 0, 3, 1, 0, 0, 3, 1, 1, 0, 0, 2, 1, 0, 0,
+            ])),
+            patches,
             words: written,
             alone: Buffers::sized(&device, 4).of(&device, &[0; 4]),
             worded: worded.unwrap_or_else(|e| ok(e)),
@@ -649,10 +715,10 @@ impl Scene {
         let mut made = Made::default();
         let steps = || {
             let mut random = Random(seed);
-            if let Some(54 | AHEAD | DROPPED) = script {
+            if let Some(54 | AHEAD | DROPPED | READ..=READS) = script {
                 made.over = Some(self.over(name, form == 0));
             }
-            if let (Some(AHEAD), Some((texture, ..))) = (script, &made.over) {
+            if let (Some(AHEAD | READ..=READS), Some((texture, ..))) = (script, &made.over) {
                 let mut d = pass(texture, None);
                 d.color_attachments[0].clear_color = ClearColor::new(0.0, 0.0, 0.0, 0.0);
                 (command_buffer.render_command_encoder(&d))
@@ -1613,6 +1679,41 @@ impl Scene {
                 assert_eq!(refused, 12, "{name}: draws whose indices begin within one");
                 "indices at each place"
             }
+            PATCHED => self.patched(e, (form, turn), made)?,
+            READ..=READS => {
+                // Behind a draw that settles, the first to read the bytes the image holds.
+                self.patch_state(e, (form, PATCHES))?;
+                let factors = &self.patches.2;
+                let Some((_, held, _)) = &made.over else {
+                    return Ok("nothing");
+                };
+                match script.unwrap_or(what) - READ {
+                    0 => {
+                        for (factors, offset) in [(factors, 8), (held, 0), (factors, 8)] {
+                            e.set_tessellation_factor_buffer(Some(factors), offset, 0)?;
+                            (0..2).try_for_each(|_| e.draw_patches(3, 0, 2, None, 1, 0))?;
+                        }
+                    }
+                    1 => {
+                        for indices in [None, Some((held, 0)), None] {
+                            (0..2).try_for_each(|_| e.draw_patches(3, 0, 2, indices, 1, 0))?;
+                        }
+                    }
+                    _ => {
+                        self.patch_state(e, (form, PATCHES_INDEXED))?;
+                        for buffer in [&self.indices[0], held, &self.indices[0]] {
+                            let indices = PatchIndexBuffers {
+                                patches: None,
+                                control_points: (buffer, 0),
+                            };
+                            (0..2)
+                                .try_for_each(|_| e.draw_indexed_patches(3, 0, 1, indices, 1, 0))?;
+                        }
+                    }
+                }
+                self.bind(e, &self.states[form])?;
+                "patches that read a buffer whose bytes a texture over it holds"
+            }
             SETS => {
                 let all = match script {
                     Some(_) => 0..Scene::SETS,
@@ -1636,6 +1737,188 @@ impl Scene {
             }
             _ => "nothing",
         })
+    }
+
+    /// Sets the state `which` of patches for a pass of `form`, and binds what they read.
+    fn patch_state(
+        &self,
+        e: &mut RenderCommandEncoder,
+        (form, which): (usize, usize),
+    ) -> Result<(), Error> {
+        let (points, tints, factors) = &self.patches;
+        e.set_render_pipeline_state(&self.states[form][which])?;
+        e.set_vertex_buffer(Some(points), 0, 0)?;
+        e.set_vertex_buffer(Some(tints), 0, 1)?;
+        e.set_tessellation_factor_scale(1.0);
+        e.set_tessellation_factor_buffer(Some(factors), 8, 0)
+    }
+
+    /// Draws of patches, each behind another, between which what they read changes, and ones
+    /// refused and of nothing. Binds what other draws read again.
+    fn patched(
+        &self,
+        e: &mut RenderCommandEncoder,
+        (form, turn): (usize, usize),
+        made: &mut Made,
+    ) -> Result<&'static str, Error> {
+        type Drawn = Result<(), Error>;
+        fn thrice(
+            e: &mut RenderCommandEncoder,
+            draw: impl Fn(&mut RenderCommandEncoder) -> Drawn,
+        ) -> Drawn {
+            (0..3).try_for_each(|_| draw(e))
+        }
+        // As a draw that asks all refuses it.
+        let refused = |drawn: Drawn, what: &str| match drawn {
+            Ok(()) => panic!("{what} is refused"),
+            Err(error) => note(|| format!("{what}: {error}")),
+        };
+        let (points, tints, factors) = &self.patches;
+        // Places of two patch indices, 0 and 1.
+        let [first, second] = [32, 44].map(|offset| Some((&self.indices[0], offset)));
+        let other = Some((&self.indices[1 + turn], 32));
+        let plain = |e: &mut RenderCommandEncoder| e.draw_patches(3, 0, 2, None, 1, 0);
+
+        self.patch_state(e, (form, PATCHES))?;
+        thrice(e, plain)?;
+        for indices in [first, second, other, None] {
+            thrice(e, |e| e.draw_patches(3, 0, 2, indices, 1, 0))?;
+            thrice(e, |e| {
+                e.draw_patches_indirect(3, indices, &self.arguments, 56)
+            })?;
+        }
+        let within = Some((&self.indices[0], 34));
+        refused(
+            e.draw_patches(3, 0, 2, within, 1, 0),
+            "a patch index buffer's place within an index",
+        );
+        for (count, start, patches, instances) in
+            [(4, 0, 2, 1), (3, 1, 1, 1), (3, 0, 0, 1), (3, 0, 2, 0)]
+        {
+            thrice(e, |e| {
+                e.draw_patches(count, start, patches, None, instances, 0)
+            })?;
+        }
+        // The factors, the buffers bound, and what a draw sets of the pass.
+        for (offset, stride) in [(0, 0), (8, 0), (8, 8)] {
+            e.set_tessellation_factor_buffer(Some(factors), offset, stride)?;
+            thrice(e, plain)?;
+        }
+        for (buffer, offset) in [(points, 24), (tints, 0), (points, 0)] {
+            e.set_vertex_buffer(Some(buffer), offset, 0)?;
+            thrice(e, plain)?;
+        }
+        e.set_cull_mode([CullMode::None, CullMode::Back][turn]);
+        plain(e)?;
+        // No factors, and draws and states that are not of one kind.
+        e.set_tessellation_factor_buffer(None, 0, 0)?;
+        refused(plain(e), "a draw of patches with no factors");
+        e.set_tessellation_factor_buffer(Some(factors), 8, 0)?;
+        thrice(e, plain)?;
+        let triangle =
+            |e: &mut RenderCommandEncoder| e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+        refused(triangle(e), "a triangle of a state of patches");
+        e.set_render_pipeline_state(&self.states[form][SMALL])?;
+        refused(plain(e), "a patch of a state of triangles");
+        thrice(e, triangle)?;
+        e.set_render_pipeline_state(&self.states[form][PATCHES])?;
+        refused(triangle(e), "a triangle behind triangles");
+        thrice(e, plain)?;
+        e.set_render_pipeline_state(&self.states[form][SMALL])?;
+        refused(plain(e), "a patch behind patches");
+        e.set_render_pipeline_state(&self.states[form][PATCHES])?;
+        thrice(e, plain)?;
+        e.set_render_pipeline_state(&self.states[form][SMALL])?;
+        refused(
+            e.draw_patches(3, 0, 2, within, 1, 0),
+            "a patch of a state of triangles, its patch indices within one",
+        );
+        // Factors for each instance, and their scale.
+        self.patch_state(e, (form, PATCHES_SCALED))?;
+        thrice(e, plain)?;
+        for scale in [0.0, 1.0, 2.0, -1.0, 1.0] {
+            e.set_tessellation_factor_scale(scale);
+            thrice(e, |e| e.draw_patches(3, 0, 1, None, 2, 0))?;
+        }
+        e.set_tessellation_factor_buffer(Some(factors), 8, 7)?;
+        refused(plain(e), "factors an odd stride apart");
+        // Control points through indices.
+        self.patch_state(e, (form, PATCHES_INDEXED))?;
+        refused(plain(e), "patches of no indices");
+        for (patches, offset) in [(None, 0), (None, 6), (first, 6), (second, 0), (other, 0)] {
+            let indices = PatchIndexBuffers {
+                patches,
+                control_points: (&self.indices[0], offset),
+            };
+            thrice(e, |e| e.draw_indexed_patches(3, 0, 1, indices, 1, 0))?;
+            thrice(e, |e| {
+                e.draw_indexed_patches_indirect(3, indices, &self.arguments, 56)
+            })?;
+        }
+        let indices = PatchIndexBuffers {
+            patches: None,
+            control_points: (&self.indices[0], 1),
+        };
+        refused(
+            e.draw_indexed_patches(3, 0, 1, indices, 1, 0),
+            "a control-point index buffer's place within an index",
+        );
+        // Each buffer a draw of patches reads beside those bound, over textures that alias one
+        // another: the draw is the first to name it, behind draws that do not.
+        if made.aliased.is_none() {
+            made.aliased = Some(self.aliased(MADE, false, |_| Ok(()))?);
+        }
+        if let Some(Aliased { block, .. }) = &made.aliased {
+            let len = (self.device).heap_texture_size_and_align(&heap_texture(false))?;
+            let heap = whole(block, len.size);
+            let placed = |at, len| self.device.new_heap_buffer(heap, at, len);
+            let buffers = [placed(256, 256)?, placed(512, 256)?, placed(768, 256)?];
+            // Filled through a buffer of its own, so no command has used the three yet.
+            let every = placed(256, 768)?;
+            let zeros = self.queue.command_buffer()?;
+            let mut blit = zeros.blit_command_encoder()?;
+            blit.fill_buffer(&every, 0..768, 0)?;
+            blit.end_encoding();
+            zeros.commit()?;
+            // What the command buffer keeps of them, and in all, behind each draw.
+            let noted = |e: &mut RenderCommandEncoder| {
+                let ([segment, _], marks) = e.aliases_for_test();
+                let kept = e.buffers_kept_for_test();
+                let used = buffers.each_ref().map(|buffer| {
+                    let place = buffer.object().placement().expect("a buffer of a heap");
+                    place.used_since(segment.max(1))
+                });
+                note(|| format!("{marks} {used:?} {kept}"));
+                used
+            };
+            fn reads<'a>(
+                which: usize,
+                points: &'a Buffer,
+                own: Option<&'a Buffer>,
+            ) -> PatchIndexBuffers<'a> {
+                let (patches, points) = match which {
+                    0 => (None, own.unwrap_or(points)),
+                    1 => (own, points),
+                    _ => (None, points),
+                };
+                PatchIndexBuffers {
+                    patches: patches.map(|own| (own, 0)),
+                    control_points: (points, 0),
+                }
+            }
+            for (which, own) in buffers.iter().enumerate() {
+                let of = |own| reads(which, &self.indices[0], own);
+                thrice(e, |e| e.draw_indexed_patches(3, 0, 1, of(None), 1, 0))?;
+                assert!(!noted(e)[which], "a draw that does not name the buffer");
+                if which == 2 {
+                    e.set_tessellation_factor_buffer(Some(own), 0, 0)?;
+                }
+                e.draw_indexed_patches(3, 0, 1, of(Some(own)), 1, 0)?;
+                assert!(noted(e)[which], "the draw that names the buffer");
+            }
+        }
+        self.bind(e, &self.states[form])?;
+        Ok("draws of patches")
     }
 
     /// The calls of [`set`](Self::set).
@@ -1890,6 +2173,10 @@ fn every_device_records_a_draw_after_another_as_one_that_asks_everything() {
                 let [_, (asked, none), (drawn, some)] =
                     [true, true, false].map(|ask| scene.encode(name, seed, (ask, None), script));
                 assert_eq!(none, 0, "{name}: draws that ask everything");
+                assert!(
+                    script != Some(PATCHED) || some > 200,
+                    "{name}: {some} short draws of patches alone"
+                );
                 let differs =
                     (0..asked.len().max(drawn.len())).find(|&at| asked.get(at) != drawn.get(at));
                 if let Some(at) = differs {
@@ -1937,10 +2224,6 @@ fn the_calls_between_draws_are_every_call_an_encoder_has() {
     // These record through `RenderCommandEncoder::draw`, as an execution does, which has the draw
     // behind them ask all.
     let draws = [
-        "draw_patches",
-        "draw_patches_indirect",
-        "draw_indexed_patches",
-        "draw_indexed_patches_indirect",
         "draw_mesh_threadgroups",
         "draw_mesh_threadgroups_indirect",
         "draw_mesh_threads",

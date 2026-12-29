@@ -6038,7 +6038,7 @@ impl RenderCommandEncoder {
             vertex_count,
         };
         let instances = Some([instance_count, base_instance]);
-        self.draw_plain(self.unindexed(primitive_type), call, instances)
+        self.draw_plain::<false>(self.unindexed(primitive_type), call, instances)
     }
 
     /// The topology of a draw of `primitive_type` without an index buffer, and whether it records
@@ -6071,7 +6071,7 @@ impl RenderCommandEncoder {
         indirect_buffer_offset: u64,
     ) -> Result<(), Error> {
         let call = self.indirect(indirect_buffer, indirect_buffer_offset, None, None)?;
-        self.draw_plain(self.unindexed(primitive_type), call, None)
+        self.draw_plain::<false>(self.unindexed(primitive_type), call, None)
     }
 
     /// `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:`
@@ -6141,7 +6141,7 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         match self.restart {
             PrimitiveRestart::AllOnes => {
-                self.draw_plain(primitives(primitive_type), call, instances)
+                self.draw_plain::<false>(primitives(primitive_type), call, instances)
             }
             restart => self.draw_restarting(restart, (primitive_type, index_type), call, instances),
         }
@@ -6163,7 +6163,7 @@ impl RenderCommandEncoder {
         let (topology, strip) = primitives(primitive_type);
         let restarts = restart.restarts(strip);
         if !restarts || restart.own(index_type).is_none() {
-            return self.draw_plain((topology, restarts), call, instances);
+            return self.draw_plain::<false>((topology, restarts), call, instances);
         }
         if self.core.restart_index.is_none() {
             return Err(Error::Unsupported(Gap::Draw {
@@ -6343,7 +6343,8 @@ impl RenderCommandEncoder {
         };
         self.factors = factors;
         self.factor_stride = instance_stride;
-        self.changed();
+        // The push bytes alone hold them: no fact of a draw is of the factors.
+        self.push_filled = false;
         Ok(())
     }
 
@@ -6404,7 +6405,7 @@ impl RenderCommandEncoder {
             },
         };
         let patches = (vk::PrimitiveTopology::PATCH_LIST, false);
-        self.draw::<true>(patches, call, Some([instance_count, base_instance]))
+        self.draw_plain::<true>(patches, call, Some([instance_count, base_instance]))
     }
 
     /// `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:`,
@@ -6432,7 +6433,7 @@ impl RenderCommandEncoder {
         };
         let call = self.indirect(indirect_buffer, indirect_buffer_offset, None, Some(reads))?;
         let patches = (vk::PrimitiveTopology::PATCH_LIST, false);
-        self.draw::<true>(patches, call, None)
+        self.draw_plain::<true>(patches, call, None)
     }
 
     /// `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:`
@@ -6470,7 +6471,7 @@ impl RenderCommandEncoder {
             },
         };
         let patches = (vk::PrimitiveTopology::PATCH_LIST, false);
-        self.draw::<true>(patches, call, Some([instance_count, base_instance]))
+        self.draw_plain::<true>(patches, call, Some([instance_count, base_instance]))
     }
 
     /// `drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:`:
@@ -6494,7 +6495,7 @@ impl RenderCommandEncoder {
         };
         let call = self.indirect(indirect_buffer, indirect_buffer_offset, None, Some(reads))?;
         let patches = (vk::PrimitiveTopology::PATCH_LIST, false);
-        self.draw::<true>(patches, call, None)
+        self.draw_plain::<true>(patches, call, None)
     }
 
     /// The control points `count` of each patch of the draw that follows, which a function that
@@ -6648,16 +6649,8 @@ impl RenderCommandEncoder {
         // what the commit names of it and of a Shared one, and the copies its textures owe reach
         // every offset, a buffer bound was kept at its bind, and what a draw looks at again it
         // looks at below. A slot the draw writes finds its again.
-        if self.dirty_offsets != [0; TABLES] {
-            let patches = matches!(
-                call,
-                Call::Direct { .. } | Call::Indexed { .. } | Call::Indirect { patches: None, .. }
-            );
-            if !(patches && self.take_offsets()) {
-                self.dirty_offsets = [0; TABLES];
-                self.facts.held = false;
-                self.push_filled = false;
-            }
+        if self.dirty_offsets != [0; TABLES] && !(PLAIN && self.take_offsets()) {
+            self.changed();
         }
         // A state that may reach a 4:2:2 texture through a handle draws through its content for
         // one while one lives on the device, and so for a texture held in two planes, one of
@@ -6705,11 +6698,7 @@ impl RenderCommandEncoder {
             }
         }
         #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
-        if std::mem::take(&mut self.patched)
-            && self.facts.held
-            && self.push_filled
-            && matches!(call, Call::Direct { .. } | Call::Indexed { .. })
-        {
+        if std::mem::take(&mut self.patched) && self.facts.held && self.push_filled && PLAIN {
             self.check_patched(binds);
         }
         if !self.facts.held {
@@ -7120,6 +7109,7 @@ impl RenderCommandEncoder {
             && (commands
                 || (self.pipeline.as_ref())
                     .is_some_and(|state| state.inner.compiled.draws.reads_unbound));
+        self.push_patch_indices(patch_reads);
         let building = recording(&mut self.building);
         if unslotted {
             building.count(Metric::UnslottedAttachmentReads);
@@ -7151,20 +7141,6 @@ impl RenderCommandEncoder {
             .flatten()
         {
             building.keep(buffer);
-        }
-        // The push bytes hold the patch draw's index buffers' addresses: other ones fill them
-        // again.
-        let addresses = match patches {
-            true => patch_reads.map(|read| {
-                read.map_or(0, |(buffer, offset)| {
-                    buffer.gpu_address().wrapping_add(offset)
-                })
-            }),
-            false => [0; 2],
-        };
-        if addresses != self.patch_indices {
-            self.patch_indices = addresses;
-            self.push_filled = false;
         }
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
@@ -7807,13 +7783,16 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// Finds the facts of a draw again after the pipeline state or a binding changed, where they
-    /// are all that changed: the draw goes on as one of the last one's kind. False where the state
+    /// Finds the facts of a draw, one of `patches` or not, again after the pipeline state or a
+    /// binding changed, where they are all that changed: the draw goes on as one of the last one's
+    /// kind. False where the state
     /// or what is bound may ask more of the pass, the segment or the device, and
     /// [`draw`](Self::draw) finds them.
     ///
     /// Err: as [`draw`](Self::draw).
-    fn facts_again(&mut self) -> Result<bool, Error> {
+    // Inlined: as `taken_pipeline`.
+    #[inline(always)]
+    fn facts_again(&mut self, patches: bool) -> Result<bool, Error> {
         // An odd texture at a slot that no function of the state names asks nothing. Of one over a
         // buffer the facts say whether an attachment of the pass lies over the same bytes, and the
         // copies between the two are asked for after.
@@ -7831,8 +7810,9 @@ impl RenderCommandEncoder {
         };
         let compiled = &state.inner.compiled;
         // Such a content reads no input attachment, so the pass begins no other form for it, and
-        // plain textures ask it no map of theirs.
-        if !compiled.draws.plain {
+        // plain textures ask it no map of theirs. A state of patches refuses a draw of another
+        // kind, and any other one of patches.
+        if !compiled.draws.plain || compiled.draws.patches != patches {
             return Ok(false);
         }
         let past = compiled.looks_again && compiled.past_slots;
@@ -7853,6 +7833,78 @@ impl RenderCommandEncoder {
             false => Settled::Yes,
         };
         Ok(!past || self.handles_stand())
+    }
+
+    /// The index buffers `reads` names of a draw of patches behind another, whose addresses the push
+    /// bytes hold beside the encoder's factors': others fill them again. None where the draw asks
+    /// all: the state set draws no patches, or the encoder's factors, their stride or their scale
+    /// have it refused or draw nothing.
+    ///
+    /// Err: as [`patch_reads`].
+    #[inline(never)]
+    fn patches_again<'a>(
+        &mut self,
+        reads: PatchReads<'a>,
+    ) -> Result<Option<[Option<&'a Buffer>; 2]>, Error> {
+        let Some(state) = &self.pipeline else {
+            return Ok(None);
+        };
+        let draws = &state.inner.compiled.draws;
+        if !draws.patches
+            || self.factors.is_none()
+            || (draws.factor_stride && !self.factor_stride.is_multiple_of(2))
+            || (draws.factor_scale && self.factor_scale == 0.0)
+        {
+            return Ok(None);
+        }
+        let reads = patch_reads(&self.core, reads, draws.control_point_index_type)?;
+        self.push_patch_indices(reads);
+        Ok(Some(reads.map(|read| read.map(|(buffer, _)| buffer))))
+    }
+
+    /// [`overs_stand`](Self::overs_stand) and [`placed_apart`](Self::placed_apart), each where it is
+    /// asked (`overs`, `linked`), of what a draw of patches alone reads: its index buffers `patched`
+    /// and the encoder's factors.
+    #[inline(never)]
+    fn patches_stand(
+        &mut self,
+        patched: [Option<&Buffer>; 2],
+        (overs, linked): (bool, bool),
+    ) -> bool {
+        let factors = self.factors.as_ref().map(|(buffer, _)| &**buffer);
+        let named = patched.into_iter().flatten().map(BufferObject::object);
+        let named = named.chain(factors);
+        let building = recording(&mut self.building);
+        let read = |buffer: &Arc<BufferInner>| (Reached::Buffer(buffer.span()), Access::Read);
+        if overs
+            && building.overs_ahead()
+            && !building.overs_stand(named.clone().map(read), Outside::Nothing)
+        {
+            return false;
+        }
+        if linked {
+            let now = building.number();
+            for place in named.filter_map(|buffer| buffer.placement()) {
+                place.used_by(now, false);
+            }
+        }
+        true
+    }
+
+    /// Takes the index buffers `reads` of a draw of patches, or none of any other: the push bytes
+    /// hold their addresses, and others than the last draw's fill them again.
+    // Inlined: as `taken_pipeline`.
+    #[inline(always)]
+    fn push_patch_indices(&mut self, reads: [Option<(&Buffer, u64)>; 2]) {
+        let addresses = reads.map(|read| {
+            read.map_or(0, |(buffer, offset)| {
+                buffer.gpu_address().wrapping_add(offset)
+            })
+        });
+        if addresses != self.patch_indices {
+            self.patch_indices = addresses;
+            self.push_filled = false;
+        }
     }
 
     /// Notes what the state set, one that may reach more than its slots hold, may reach. False
@@ -8054,7 +8106,7 @@ impl RenderCommandEncoder {
             inputs: _,
             inputs_bound: _,
             listed: _,
-            // A patch draw's, which asks all it draws with again.
+            // A patch draw's, which the next one looks at itself (`patches_again`).
             factors: _,
             factor_stride: _,
             factor_scale: _,
@@ -8137,7 +8189,7 @@ impl RenderCommandEncoder {
     /// through [`draw_again`](Self::draw_again) where the last draw left it nothing to find.
     // Inlined: as `taken_pipeline`.
     #[inline(always)]
-    fn draw_plain(
+    fn draw_plain<const PATCHES: bool>(
         &mut self,
         (topology, restart): (vk::PrimitiveTopology, bool),
         call: Call<'_>,
@@ -8147,7 +8199,7 @@ impl RenderCommandEncoder {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let again =
             again && !(self.core.stands.draws_ask).load(std::sync::atomic::Ordering::Relaxed);
-        if again && self.draw_again(call, instances.unwrap_or([1, 0]))? {
+        if again && self.draw_again::<PATCHES>(call, instances.unwrap_or([1, 0]))? {
             #[cfg(m2v_draws_checked)]
             self.check_drawn_again((topology, restart), call, instances);
             return Ok(());
@@ -8162,7 +8214,7 @@ impl RenderCommandEncoder {
     /// ([`facts_again`](Self::facts_again)): [`draw`](Self::draw) records it.
     ///
     /// Err: as [`draw`](Self::draw).
-    fn draw_again(
+    fn draw_again<const PATCHES: bool>(
         &mut self,
         call: Call<'_>,
         [instance_count, base_instance]: [u32; 2],
@@ -8170,7 +8222,8 @@ impl RenderCommandEncoder {
         if self.settled != Settled::Yes && !self.settled_first() {
             return Ok(false);
         }
-        // Vertices or indices none, an index buffer, and the buffer of an indirect draw's arguments.
+        // Vertices, indices or patches none, an index buffer, and the buffer of an indirect draw's
+        // arguments.
         let (none, indexed, arguments) = match call {
             Call::Direct { vertex_count, .. } => (vertex_count == 0, None, None),
             Call::Indexed {
@@ -8179,15 +8232,21 @@ impl RenderCommandEncoder {
                 ..
             } => (index_count == 0, Some((indices, index_count)), None),
             Call::Indirect {
-                arguments,
-                indices,
-                patches: None,
-                ..
+                arguments, indices, ..
             } => (false, indices.map(|indices| (indices, 1)), Some(arguments)),
+            Call::Patches { patch_count, .. } if PATCHES => (patch_count == 0, None, None),
             _ => return Ok(false),
         };
         if self.asks_more() {
             return Ok(false);
+        }
+        // The index buffers of a draw of patches, which any other has none of.
+        let mut patched = [None; 2];
+        if let Some(reads) = call.patches().filter(|_| PATCHES) {
+            match self.patches_again(reads)? {
+                None => return Ok(false),
+                Some(read) => patched = read,
+            }
         }
         // Once a pass's every stage waits, each of its barriers does (`order_rendering`), and the
         // draw that settled the encoder found none before it that does not (`early_ordered`).
@@ -8210,7 +8269,7 @@ impl RenderCommandEncoder {
         if none || instance_count == 0 {
             return Ok(self.facts.held);
         }
-        if !self.facts.held && !self.facts_again()? {
+        if !self.facts.held && !self.facts_again(PATCHES)? {
             return Ok(false);
         }
         if self.core.tracks_no_copies() {
@@ -8221,6 +8280,7 @@ impl RenderCommandEncoder {
             if looks_managed(building, &self.facts, || {
                 (index.is_some_and(|(buffer, _)| buffer.managed_overs().is_some()))
                     || arguments.is_some_and(|buffer| buffer.managed_overs().is_some())
+                    || PATCHES && patches_managed(patched, self.factors.as_ref())
             }) {
                 return Ok(false);
             }
@@ -8228,6 +8288,9 @@ impl RenderCommandEncoder {
             if overs || linked {
                 let named = [index.map(|(buffer, _)| buffer), arguments];
                 if overs && !self.overs_stand(named) || linked && !self.placed_apart(named) {
+                    return Ok(false);
+                }
+                if PATCHES && !self.patches_stand(patched, (overs, linked)) {
                     return Ok(false);
                 }
             }
@@ -8274,6 +8337,12 @@ impl RenderCommandEncoder {
         }
         if let Some(arguments) = arguments {
             building.keep(arguments);
+        }
+        // The factors the command buffer keeps since they were set.
+        if PATCHES {
+            for buffer in patched.into_iter().flatten() {
+                building.keep(buffer);
+            }
         }
         // SAFETY: as [`draw`](Self::draw)'s: the command buffer is inside the pass's rendering, with
         // the last draw's pipeline and sets bound, and keeps every buffer named until it retires;
@@ -10532,6 +10601,12 @@ impl RenderCommandEncoder {
         self.building().aliases_for_test()
     }
 
+    /// For the device tests: how many buffers its command buffer keeps.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn buffers_kept_for_test(&mut self) -> usize {
+        self.building().buffers_kept_for_test()
+    }
+
     /// For the device tests: whether a command of its command buffer since the last barrier that
     /// reaches the host wrote memory the host may read.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -11559,6 +11634,15 @@ unsafe fn record_reference(device: &ash::Device, command: vk::CommandBuffer, ref
         // SAFETY: by the caller.
         unsafe { device.cmd_set_stencil_reference(command, *face, reference) };
     }
+}
+
+/// Whether a Managed buffer with a texture over it is among `patched`, a patch draw's index buffers,
+/// or is the encoder's `factors`.
+#[inline(never)]
+fn patches_managed(patched: [Option<&Buffer>; 2], factors: Option<&(Lent<Buffer>, u64)>) -> bool {
+    let factors = factors.map(|(buffer, _)| &**buffer);
+    (patched.into_iter().flatten()).any(|buffer| buffer.managed_overs().is_some())
+        || factors.is_some_and(|buffer| buffer.managed_overs().is_some())
 }
 
 /// A patch draw's patch index buffer and control-point index buffer, each with its offset, as
