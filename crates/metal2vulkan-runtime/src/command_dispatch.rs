@@ -385,8 +385,7 @@ impl ComputeCommandEncoder {
         if !buffer.inherits_buffers() && states.awaits(&range) && self.may_defer() {
             // What the others hold is refused here where the commit would refuse it.
             self.passes(buffer, &states.now(range.clone()))?;
-            let state = states.inherits().then(|| self.pipeline.as_deref().cloned());
-            let heaps = self.heaps;
+            let encoder = self.left(states.inherits());
             let building = self.building();
             let segment = building.leaves_segment()?;
             states.defer(building.uncommitted(), range.clone());
@@ -397,8 +396,7 @@ impl ComputeCommandEncoder {
                 commands: buffer.clone(),
                 range,
                 held: held.map(|(buffer, offset)| (buffer.clone(), offset)),
-                state: state.flatten(),
-                heaps,
+                encoder,
             });
             self.last = None;
             self.changed();
@@ -412,11 +410,7 @@ impl ComputeCommandEncoder {
 
     /// Runs the commands of `left`, with what they hold now.
     pub(crate) fn run_deferred(&mut self, left: &Deferred) -> Result<(), Error> {
-        self.heaps = left.heaps;
-        self.pipeline = None;
-        if let Some(state) = &left.state {
-            self.set_compute_pipeline_state(state)?;
-        }
+        self.go_on_as(&left.encoder)?;
         let buffer = &left.commands;
         let layout = buffer.dispatches()?;
         let runs = buffer.states().now(left.range.clone());

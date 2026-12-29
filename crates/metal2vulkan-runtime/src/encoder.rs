@@ -275,6 +275,17 @@ pub(crate) enum Launch {
     Indirect(vk::Buffer, u64),
 }
 
+/// What an execution takes of the encoder that leaves it for the commit (`crate::deferred`,
+/// [`ComputeCommandEncoder::left`]).
+pub(crate) struct Left {
+    /// The pipeline state, for commands that inherit it.
+    state: Option<ComputePipelineState>,
+    /// A heap was declared.
+    heaps: bool,
+    /// What it takes of the declarations.
+    declared: DeclaredResources,
+}
+
 /// `MTLComputeCommandEncoder`: records each dispatch into its command buffer at once.
 ///
 /// What a dispatch touches is its pipeline's bound slots, with the access the translator states
@@ -793,6 +804,59 @@ impl ComputeCommandEncoder {
 
     pub(crate) fn building(&mut self) -> &mut Building {
         recording(&mut self.building)
+    }
+
+    /// What an execution it leaves for the commit takes of it; its state where the commands inherit
+    /// one.
+    pub(crate) fn left(&self, inherits: bool) -> Left {
+        // Every field is named, with no `..`: the runtime does not compile with a new one until it is
+        // said here whether such an execution takes it.
+        let ComputeCommandEncoder {
+            pipeline,
+            heaps,
+            declared,
+            // The late encoder is one of the same command buffer.
+            command_buffer: _,
+            core: _,
+            building: _,
+            // The commands bind their own buffers, or none is left, reach no texture and no sampler
+            // slot, and have threadgroup memory, an imageblock and a stage-in region of their own.
+            tables: _,
+            past: _,
+            threadgroup_lengths: _,
+            imageblock: _,
+            stage_in_region: _,
+            // No execution is left while an image is away ([`may_defer`](Self::may_defer)).
+            away: _,
+            // Everything before the execution and behind it waits at its segment's barriers.
+            serial: _,
+            wrote: _,
+            over: _,
+            // Found again as each command is recorded.
+            last: _,
+            twin: _,
+            parameters: _,
+            facts: _,
+        } = self;
+        Left {
+            state: (pipeline.as_deref().cloned()).filter(|_| inherits),
+            heaps: *heaps,
+            declared: declared.left(),
+        }
+    }
+
+    /// Runs what comes as the encoder that `left` is of would, and no other.
+    ///
+    /// Err: as [`set_compute_pipeline_state`](Self::set_compute_pipeline_state).
+    pub(crate) fn go_on_as(&mut self, left: &Left) -> Result<(), Error> {
+        self.heaps = left.heaps;
+        self.declared = DeclaredResources::again(left.declared.each.clone(), &left.declared);
+        self.changed();
+        self.pipeline = None;
+        match &left.state {
+            Some(state) => self.set_compute_pipeline_state(state),
+            None => Ok(()),
+        }
     }
 
     /// The kernel's argument table.

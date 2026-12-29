@@ -54,7 +54,8 @@
 mod on_device {
     use crate::hazard::Access;
     use crate::tests::command::on_device::{each_device, each_device_with, ran};
-    use crate::tests::draw::on_device::{fixture, put, texels_of, Buffers};
+    use crate::tests::draw::on_device::{fixture, put, stage, texels_of, Buffers};
+    use crate::tests::indirect::on_device::commands;
     use crate::tests::srgb_twin::on_device::{
         dispatch, draw, half, render_state, state, unhalf, WIDTH,
     };
@@ -62,9 +63,10 @@ mod on_device {
     use crate::tests::texture_buffers::on_device::described;
     use crate::texture::{StorageGap, TextureObject};
     use crate::{
-        ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, Library, PixelFormat,
-        Resource, ResourceUsage, StorageElementCase, StorageMode, Texture, TextureBacking,
-        TextureDescriptor, TextureType, TextureUsage,
+        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error, Gap,
+        IndexClass, IndirectCommandBufferDescriptor, IndirectCommandType, Library, Metrics,
+        PixelFormat, Resource, ResourceUsage, StorageElementCase, StorageMode, Texture,
+        TextureBacking, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::{DeviceDescription, FormatUsage, VkFeature};
     use metal2vulkan::metal::format::ExtendedRange;
@@ -782,6 +784,128 @@ mod on_device {
     fn every_device_lists_a_storage_alias_where_it_holds_the_format_through_one() {
         each_device_with(described(aliased), |name, _, device| images(name, &device));
         each_device_unextended(images);
+    }
+
+    /// The bytes level `level` of a texture of `format` holds, `len` a texel, where `kernels`'
+    /// `argument_write` wrote two texels of it through a handle, declared written: by a dispatch of
+    /// the encoder's own, and by an execution of two commands of which the second holds none, so the
+    /// commit records it (`crate::deferred`). `None` where the texture is not `made` for the test, or
+    /// the device has no indirect command buffers.
+    fn written_as_declared(
+        (name, device): (&str, &Device),
+        kernels: &Library,
+        (format, len, level): (PixelFormat, usize, u32),
+        made: impl FnOnce(&Texture) -> bool,
+    ) -> Option<[Vec<u8>; 2]> {
+        let mut d = IndirectCommandBufferDescriptor::new();
+        d.command_types = IndirectCommandType::CONCURRENT_DISPATCH;
+        d.max_kernel_buffer_bind_count = 1;
+        let commands = commands(name, device, &d, 2)?;
+        let mut d = ComputePipelineDescriptor::new(stage(kernels, "argument_write"));
+        d.support_indirect_command_buffers = true;
+        let state = (device.new_compute_pipeline_state(&d, |samplers| Ok(vec![0; samplers.len()])))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut d = descriptor(
+            format,
+            TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
+        );
+        d.mipmap_level_count = 1 + level;
+        let texture = (device.new_texture(&d, Some(1)))
+            .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+        if !made(&texture) {
+            return None;
+        }
+        let argument = Buffers::new(device).of(device, &[0; 8]);
+        place_id(&argument, &texture);
+        let length = (WIDTH >> level) as usize * len;
+        let before: Vec<u8> = (0..length).map(|i| i as u8 ^ 0x5a).collect();
+        let written = |executed: bool| {
+            put(&texture, level, 0, &before);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            let answered = (|| {
+                encoder.use_resource(Resource::Texture(&texture), ResourceUsage::WRITE)?;
+                if executed {
+                    let command = commands.indirect_compute_command(0)?;
+                    command.set_compute_pipeline_state(&state)?;
+                    command.set_kernel_buffer(Some(&argument), 0, 0)?;
+                    command.concurrent_dispatch_threadgroups([1; 3], [2, 1, 1])?;
+                    return encoder.execute_commands_in_buffer(&commands, 0..2);
+                }
+                encoder.set_buffer(Some(&argument), 0, 0)?;
+                encoder.set_compute_pipeline_state(&state)?;
+                encoder.dispatch_threadgroups([1; 3], [2, 1, 1])
+            })();
+            answered.unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+            encoder.end_encoding();
+            ran("a write through a handle", &command_buffer);
+            assert!(
+                command_buffer.take_refused_executions().is_empty(),
+                "{name}"
+            );
+            texels_of(&texture, level, 0, length)
+        };
+        commands.reset(0..2).expect("a reset");
+        let left = |m: Metrics| m.indirect_deferred_executions;
+        let counted = left(device.counters().metrics());
+        // The execution first: a dispatch may leave the texture what the execution needs.
+        let [executed, dispatched] = [true, false].map(written);
+        assert_eq!(
+            left(device.counters().metrics()) - counted,
+            1,
+            "{name}: left for the commit"
+        );
+        assert_ne!(dispatched, before, "{name}: {format:?}: the dispatch wrote");
+        Some([executed, dispatched])
+    }
+
+    /// An execution the commit records stores a texture held through its storage alias as a dispatch
+    /// of the encoder that declared it does.
+    #[test]
+    fn every_device_stores_through_an_alias_in_an_execution_left_for_the_commit() {
+        let library =
+            Library::from_air(&llvm_assemble_text(ARGUMENT_KERNELS)).expect("the library");
+        let mut run = 0;
+        let mut case = |name: &str, device: &Device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            for (format, len, _, alias) in CASES {
+                let aliased = |texture: &Texture| {
+                    texture.alias().is_some() && extends(name, device, texture, alias)
+                };
+                let of = (format, len, 0);
+                if let Some([got, want]) =
+                    written_as_declared((name, device), &library, of, aliased)
+                {
+                    assert_eq!(got, want, "{name}: {format:?}: the execution");
+                    run += 1;
+                }
+            }
+            println!("{name}: {run} textures so far, written by an execution left for the commit");
+        };
+        each_device(|name, _, device| case(name, &device));
+        each_device_with(described(aliased), |name, _, device| case(name, &device));
+    }
+
+    /// An execution the commit records writes a level of a texture that is not its first, through a
+    /// handle, as a dispatch of the encoder that declared the texture does.
+    #[test]
+    fn every_device_writes_a_later_level_in_an_execution_left_for_the_commit() {
+        let kernels = ARGUMENT_KERNELS.replace("i32 0, i32 2)", "i32 1, i32 2)");
+        assert_ne!(kernels, ARGUMENT_KERNELS, "the kernel's level");
+        let library = Library::from_air(&llvm_assemble_text(&kernels)).expect("the library");
+        each_device(|name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let of = (PixelFormat::RGBA8Unorm, 4, 1);
+            if let Some([got, want]) = written_as_declared((name, &device), &library, of, |_| true)
+            {
+                assert_eq!(got, want, "{name}: the execution");
+                println!("{name}: a second level written by an execution left for the commit");
+            }
+        });
     }
 
     #[test]

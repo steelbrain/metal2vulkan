@@ -197,6 +197,7 @@ pub mod half_storage_writes;
 pub mod half_texel_nans;
 pub mod half_write_nans;
 pub mod handle_levels;
+pub mod handle_writes_by_commands;
 pub mod handler_probes;
 pub mod handler_waits;
 pub mod heap_facts;
@@ -900,6 +901,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([sparse_read_through::SparseReadThrough]),
         boxed([srgb_storage_fragment_writes::SrgbStorageFragmentWrites]),
         boxed([storage_alias_writes::StorageAliasWrites]),
+        boxed(handle_writes_by_commands::all()),
         boxed(norm_specials::all()),
         norm_storage_writes::NormStorageWrites::all(),
         texel_swizzle_stages::all(),
