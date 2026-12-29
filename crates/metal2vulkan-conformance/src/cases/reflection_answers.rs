@@ -21,6 +21,7 @@
 //! | case | what its fixture is for |
 //! |---|---|
 //! | `reflection-annotations` | `[[user_annotation]]`, with and without |
+//! | `reflection-arrays-of-holders` | structures that hold pointers, references to arrays, a texture and a sampler, taken as an array of no length by reference, which AIR describes as plain data, and by a pointer and a plain reference, which it describes as argument buffers |
 //! | `reflection-buffers` | struct, matrix, atomic, packed and unused buffers; a gated one; bindings declared out of index order; threadgroup memory |
 //! | `reflection-constant-branches`, `-initializers`, `-loops`, `-pointers` | which functions list a constant that a module's initializer reads: by a branch, a definedness query, a loop, a stored pointer |
 //! | `reflection-encoders`, `reflection-encoder-reads` | buffers of each plain struct, argument buffers of a texture and each constant type, and argument buffers whose every member is read |
@@ -420,6 +421,20 @@ const PIXEL_TYPES: &[&str] = &[
     "reflection_pixel_threadgroup",
 ];
 
+/// The kernels that take structures of pointers.
+const HOLDER_KERNELS: &[&str] = &[
+    "ah_open",
+    "ah_open_device",
+    "ah_pointer",
+    "ah_reference",
+    "ah_rows",
+    "ah_shown",
+    "ah_alike",
+    "ah_alike_pointer",
+    "ah_objects",
+    "ah_rowed",
+];
+
 /// Every case of the family.
 pub fn all() -> Vec<ReflectionAnswersCase> {
     vec![
@@ -471,6 +486,14 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
             11,
             old_tables,
         ),
+        ReflectionAnswersCase {
+            pipelines: || kernels(HOLDER_KERNELS),
+            ..of_functions(
+                "reflection-arrays-of-holders",
+                "reflection/arrays_of_holders",
+                HOLDER_KERNELS,
+            )
+        },
         ReflectionAnswersCase {
             pipelines: || kernels(&["reflection_annotated", "reflection_unannotated"]),
             ..of_functions(

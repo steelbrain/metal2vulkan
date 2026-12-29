@@ -752,6 +752,15 @@ for info in sampling.functions() {
   none of the function's other arguments is answered, nor the pipeline's other stages. Apple's
   compiler gave every member an index in each shape measured. A library's answer has the same gap
   where a function constant computes an argument's index; the pipeline's answer gives that one.
+- A structure with pointers or resources in it that a function takes as a reference to an array of no
+  length (`constant T (&)[]`) is plain data to AIR, which states each such member's place and the
+  name of the type it leads to. The answer is Metal's: the member has that type (`device uint *` is
+  `DataType::UInt`), or `DataType::None` where the name is a structure's, an atomic's, `void`, a
+  texture's, a sampler's or a command buffer's, and no pointer, texture or argument index.
+  **Known gap:** what Metal answers for an acceleration structure, an intersection function table, a
+  pipeline or depth stencil state, a tensor, an `array<>` of anything but textures and samplers or a
+  C array of pointers to structures in such a structure was not recorded, and is
+  `Unsupported(Feature::Reflection)`.
 - `function.argument_buffer_layout(index, &constants, &budget)` gives the layout of the argument
   buffer the function takes at a buffer index, as `newArgumentEncoderWithBufferIndex:` encodes it:
   its length, alignment, and each argument's offset and type by `[[id(n)]]`. A pointer to an
