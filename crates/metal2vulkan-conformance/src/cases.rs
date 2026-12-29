@@ -499,6 +499,7 @@ pub mod visible_tables;
 pub mod volume_frames;
 pub mod whole_copy_aliases;
 pub mod whole_copy_pairs;
+pub mod whole_programs;
 pub mod wide_int_attributes;
 pub mod wide_points;
 pub mod words_and_slots;
@@ -991,6 +992,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(sampler_turns::all()),
         boxed(copies_between_draws::all()),
         seldom_forms::all(),
+        boxed(whole_programs::all()),
         quiet_words::all(),
         drawn_by_lot::all(),
         boxed(encoders_by_lot::all()),

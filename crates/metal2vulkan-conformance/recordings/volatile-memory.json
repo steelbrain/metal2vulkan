@@ -1,0 +1,830 @@
+{
+  "format": 1,
+  "case": "volatile-memory",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/volatile_memory.ll",
+      "entry": "vm_structure",
+      "source_sha256": "44e428db6e434b0e8eda6d847ff4cb68522ccb34f9d955cf02b0c62b180ff703"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory.air.ll",
+      "entry": "vm_structure",
+      "source_sha256": "f5284f6496d1bfd3d6daed148efadb1eab5fe179ec60656cf29be7c3aaff1c1b"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory.ll",
+      "entry": "vm_pointers",
+      "source_sha256": "44e428db6e434b0e8eda6d847ff4cb68522ccb34f9d955cf02b0c62b180ff703"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory.air.ll",
+      "entry": "vm_pointers",
+      "source_sha256": "f5284f6496d1bfd3d6daed148efadb1eab5fe179ec60656cf29be7c3aaff1c1b"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory_o0.ll",
+      "entry": "vm_structure",
+      "source_sha256": "c8ba2f00c7684120473a6fea78718f093abf7b08de6fedee813be0366dc0f594"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory_o0.air.ll",
+      "entry": "vm_structure",
+      "source_sha256": "972045a2a8bf660f6f1c0c91d1812cea732f363a98dbe13d7f17aff5a800345e"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory_o0.ll",
+      "entry": "vm_pointers",
+      "source_sha256": "c8ba2f00c7684120473a6fea78718f093abf7b08de6fedee813be0366dc0f594"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory_o0.air.ll",
+      "entry": "vm_pointers",
+      "source_sha256": "972045a2a8bf660f6f1c0c91d1812cea732f363a98dbe13d7f17aff5a800345e"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory.ll",
+      "entry": "vm_lists",
+      "source_sha256": "44e428db6e434b0e8eda6d847ff4cb68522ccb34f9d955cf02b0c62b180ff703"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory.air.ll",
+      "entry": "vm_lists",
+      "source_sha256": "f5284f6496d1bfd3d6daed148efadb1eab5fe179ec60656cf29be7c3aaff1c1b"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory_o0.ll",
+      "entry": "vm_lists",
+      "source_sha256": "c8ba2f00c7684120473a6fea78718f093abf7b08de6fedee813be0366dc0f594"
+    },
+    {
+      "fixture": "shader_programs/volatile_memory_o0.air.ll",
+      "entry": "vm_lists",
+      "source_sha256": "972045a2a8bf660f6f1c0c91d1812cea732f363a98dbe13d7f17aff5a800345e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "row:vm_structure",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c9957ed92102ae8141b3d6a0c4481323c8a46ebfb3431449b4b9b8d089c2f3e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:vm_pointers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9193e022cc92312fe8f186525b83ef01b6e3f72c472fa56da46db91a037d2bb7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:vm_structure without optimization",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b4701c99fd0ad88f8c860c55cf5f52eb5d64a8c02c63c37b491da7285abf4eee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:vm_pointers without optimization",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3fb03fa66ff56c92801088c0ccfc6eb8b3acf92f26a0af9951ee125ed2c5c294"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:vm_lists",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "27e12a29d9099ab62716ba7cf2d4efef60c9d51e3891b3bcec79a5731ae938af"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:vm_lists without optimization",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "00d952d41e8708c3e3bea389841b1ab89cc9e7d458264061fa68376c9f1956d3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Repeat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec8dd83adeba70bc4f7a692e25b17f82dc993c6411d35769d06f8f5b805ca11c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Clamp",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe49d153be76f3ad0f109b0e495a7b49d0623845e19205b2a23566bb876a677"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library/shader_programs/volatile_memory",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure/pipeline/vm_structure",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "PwMAAAEyAAAmNAAAAAAAABLlPABqMgAAwwEAAAEAAACSRgEAATIAAO40AAACAAAAIQIAAAEyAAACUwAAAwAAACaETQABMgEAwwEAAAQAAAAixwkAATIAAMpTAAAFAAAAchRxAAEyBQDDAQAABgAAAD2yNwABCgEAwwEAAAcAAABG9wAASDIAAMIBAAAIAAAAxTQAAAEyAACDLQAACQAAAGLmhgABMgAADjgAAAoAAAAqBgAAAZINAMIBAAALAAAAEhsCABoyAADCAQAADAAAAGJtAAABmAAAwwEAAA0AAADiEwEAnjIAAMIBAAAOAAAAYjUBAAEyAAD6GQAADwAAANaOAQABMgAAGgQAABAAAAAWETAAAYIIAMIBAAARAAAADT03AB8yAADCAQAAEgAAABwUAQABpAAAwgEAABMAAABiAwAAARUBAMIBAAAUAAAA0mY3AAEyAADDAQAAFQAAAF2fXABrMgAAwwEAABYAAABSzVoAqDIAAMMBAAAXAAAA2SAAAAHmAADCAQAAGAAAAKJbTwAB4QAAwgEAABkAAAC6AwAAjTIAAMIBAAAaAAAAZqkBAAEyAABHNwAAGwAAAK4VAQCMMgAAwgEAABwAAAAJAgAAAY8AAMIBAAAdAAAAnj4CAAEyAADXBgAAHgAAAOJ/YwD1MgAAwgEAAB8AAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "vm_pointers/pipeline/vm_pointers",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_pointers/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_pointers/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_pointers/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_pointers/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_pointers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "hcUvwIbFL8BeUKGNXE9eDWrZRCxr2UQs4JgYZP4aoXSHDAcAiAwHABSdwiIKnLwi1IpxzdWKcc2PcPdLb2/0sxNbdesUW3Xr6ZZrRQ0plJnWUsOs11LDrBsPpD+T7iM+U3fW/VR31v25+Re/PQaYQNpbQC/bW0AvTBUZgrLimH1IltodSZbaHT/Ubka/2I55dJukHHWbpBwAqKsc+JejHI9BXEiQQVxICN0AZfba+FTZNSJM2jUiTNZqwVbolAVnGrHIRRuxyEW3j9aBx+/mCWgHC/JpBwvyfhA5j3wOJW+e4Wldn+FpXa1X3DSxlx/HQpSYuEOUmLij7HX2I8xFhQpf4xoLX+MaBXfuWfFI6CWIkLsiiZC7IrH1tZzB9cngHzW74yA1u+NO7P/Pjg4AEHRaEFl1WhBZwfDqdjHMykTlqavb5qmr2yw+RJSoPTNjA+OeIwTjniNz4vk3c+QFOGsBZxRsAWcUL7vqb8+79I+oPh7EqT4exP5AFKAAvSgotuWFfrflhX4PVoc275WExrEECdeyBAnXvjbxWr424VSNBWHvjgVh7witiGksrkp2jdCDjo7Qg44XlrNOBxWsTozSe/CN0nvwS4k732suvB9fuo17YLqNewKc99j6W+QmEQkunRIJLp0Z7MzAGeqwvvXNHq72zR6udh9lXoagmp4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library/shader_programs/volatile_memory_o0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure without optimization/pipeline/vm_structure",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure without optimization/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure without optimization/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure without optimization/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure without optimization/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_structure without optimization",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "PwMAAAEyAAAmNAAAAAAAABLlPABqMgAAwwEAAAEAAACSRgEAATIAAO40AAACAAAAIQIAAAEyAAACUwAAAwAAACaETQABMgEAwwEAAAQAAAAixwkAATIAAMpTAAAFAAAAchRxAAEyBQDDAQAABgAAAD2yNwABCgEAwwEAAAcAAABG9wAASDIAAMIBAAAIAAAAxTQAAAEyAACDLQAACQAAAGLmhgABMgAADjgAAAoAAAAqBgAAAZINAMIBAAALAAAAEhsCABoyAADCAQAADAAAAGJtAAABmAAAwwEAAA0AAADiEwEAnjIAAMIBAAAOAAAAYjUBAAEyAAD6GQAADwAAANaOAQABMgAAGgQAABAAAAAWETAAAYIIAMIBAAARAAAADT03AB8yAADCAQAAEgAAABwUAQABpAAAwgEAABMAAABiAwAAARUBAMIBAAAUAAAA0mY3AAEyAADDAQAAFQAAAF2fXABrMgAAwwEAABYAAABSzVoAqDIAAMMBAAAXAAAA2SAAAAHmAADCAQAAGAAAAKJbTwAB4QAAwgEAABkAAAC6AwAAjTIAAMIBAAAaAAAAZqkBAAEyAABHNwAAGwAAAK4VAQCMMgAAwgEAABwAAAAJAgAAAY8AAMIBAAAdAAAAnj4CAAEyAADXBgAAHgAAAOJ/YwD1MgAAwgEAAB8AAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "vm_pointers without optimization/pipeline/vm_pointers",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_pointers without optimization/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_pointers without optimization/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_pointers without optimization/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_pointers without optimization/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_pointers without optimization",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "hcUvwIbFL8BeUKGNXE9eDWrZRCxr2UQs4JgYZP4aoXSHDAcAiAwHABSdwiIKnLwi1IpxzdWKcc2PcPdLb2/0sxNbdesUW3Xr6ZZrRQ0plJnWUsOs11LDrBsPpD+T7iM+U3fW/VR31v25+Re/PQaYQNpbQC/bW0AvTBUZgrLimH1IltodSZbaHT/Ubka/2I55dJukHHWbpBwAqKsc+JejHI9BXEiQQVxICN0AZfba+FTZNSJM2jUiTNZqwVbolAVnGrHIRRuxyEW3j9aBx+/mCWgHC/JpBwvyfhA5j3wOJW+e4Wldn+FpXa1X3DSxlx/HQpSYuEOUmLij7HX2I8xFhQpf4xoLX+MaBXfuWfFI6CWIkLsiiZC7IrH1tZzB9cngHzW74yA1u+NO7P/Pjg4AEHRaEFl1WhBZwfDqdjHMykTlqavb5qmr2yw+RJSoPTNjA+OeIwTjniNz4vk3c+QFOGsBZxRsAWcUL7vqb8+79I+oPh7EqT4exP5AFKAAvSgotuWFfrflhX4PVoc275WExrEECdeyBAnXvjbxWr424VSNBWHvjgVh7witiGksrkp2jdCDjo7Qg44XlrNOBxWsTozSe/CN0nvwS4k732suvB9fuo17YLqNewKc99j6W+QmEQkunRIJLp0Z7MzAGeqwvvXNHq72zR6udh9lXoagmp4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "vm_lists/pipeline/vm_lists",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_lists/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_lists/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_lists/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_lists/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_lists",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "FWpGJ5VMppYBAAAAAAAAAB6d9/XHvWIKAQAAAAEAAAByA7MVwYXUawMAAAACAAAAyNthXzMLSlIBAAAAAwAAAN7bP/OMujEfAQAAAAQAAADWajhfgV30zAEAAAAFAAAA3gvVY2Y4qiIBAAAABgAAABIOZ1t5mJYNAQAAAAcAAAD04RD2kEW7GwEAAAAIAAAARiLudOSYDfIBAAAACQAAAGVB9/tkKBk2AQAAAAoAAABrQjDLaFyATgEAAAALAAAAK9VLn9NAhjMDAAAADAAAAC6E1XFOw1E8AQAAAA0AAADSZyUDoEalCQEAAAAOAAAAo165BYEI9Q0DAAAADwAAAEIWsYku4BmlAQAAABAAAAB1mw+wSZhDbAMAAAARAAAAOp2ekx22/mMDAAAAEgAAACg5bf2ErdTzAQAAABMAAAC/+Fwx0VWOpwEAAAAUAAAA3s91CUxYwXwBAAAAFQAAAAiLpsW1MT4nAQAAABYAAACukkBwjdiLewEAAAAXAAAA/8IePen4HVkDAAAAGAAAAFOechTtRO5UAQAAABkAAAA9xL0b4IVIfwEAAAAaAAAAxIQgTlsQAJcBAAAAGwAAAIGRpPp3jOj5AwAAABwAAADXNv/jI+vgGAEAAAAdAAAAXlqkbxVLibgBAAAAHgAAAEUA+2y21/CxAQAAAB8AAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "vm_lists without optimization/pipeline/vm_lists",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_lists without optimization/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_lists without optimization/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_lists without optimization/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_lists without optimization/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vm_lists without optimization",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "FWpGJ5VMppYBAAAAAAAAAB6d9/XHvWIKAQAAAAEAAAByA7MVwYXUawMAAAACAAAAyNthXzMLSlIBAAAAAwAAAN7bP/OMujEfAQAAAAQAAADWajhfgV30zAEAAAAFAAAA3gvVY2Y4qiIBAAAABgAAABIOZ1t5mJYNAQAAAAcAAAD04RD2kEW7GwEAAAAIAAAARiLudOSYDfIBAAAACQAAAGVB9/tkKBk2AQAAAAoAAABrQjDLaFyATgEAAAALAAAAK9VLn9NAhjMDAAAADAAAAC6E1XFOw1E8AQAAAA0AAADSZyUDoEalCQEAAAAOAAAAo165BYEI9Q0DAAAADwAAAEIWsYku4BmlAQAAABAAAAB1mw+wSZhDbAMAAAARAAAAOp2ekx22/mMDAAAAEgAAACg5bf2ErdTzAQAAABMAAAC/+Fwx0VWOpwEAAAAUAAAA3s91CUxYwXwBAAAAFQAAAAiLpsW1MT4nAQAAABYAAACukkBwjdiLewEAAAAXAAAA/8IePen4HVkDAAAAGAAAAFOechTtRO5UAQAAABkAAAA9xL0b4IVIfwEAAAAaAAAAxIQgTlsQAJcBAAAAGwAAAIGRpPp3jOj5AwAAABwAAADXNv/jI+vgGAEAAAAdAAAAXlqkbxVLibgBAAAAHgAAAEUA+2y21/CxAQAAAB8AAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
