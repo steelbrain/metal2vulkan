@@ -1,0 +1,226 @@
+{
+  "format": 1,
+  "case": "drawn-nested-stage-members",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/nested_stage_members.ll",
+      "entry": "places_nested",
+      "source_sha256": "2f89c5a4d7eb4aaaaa4e03511bd78d34b11d2483e57415d9e82e9a4dc68a4fae"
+    },
+    {
+      "fixture": "forms/nested_stage_members.air.ll",
+      "entry": "places_nested",
+      "source_sha256": "f98e45b882615f6338dc279291558b1f30d0533af852c5bc29033c8cfd6b4315"
+    },
+    {
+      "fixture": "forms/nested_stage_members.ll",
+      "entry": "shows_nested",
+      "source_sha256": "2f89c5a4d7eb4aaaaa4e03511bd78d34b11d2483e57415d9e82e9a4dc68a4fae"
+    },
+    {
+      "fixture": "forms/nested_stage_members.air.ll",
+      "entry": "shows_nested",
+      "source_sha256": "f98e45b882615f6338dc279291558b1f30d0533af852c5bc29033c8cfd6b4315"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:forms/nested_stage_members",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f89c5a4d7eb4aaaaa4e03511bd78d34b11d2483e57415d9e82e9a4dc68a4fae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/nested_stage_members",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f98e45b882615f6338dc279291558b1f30d0533af852c5bc29033c8cfd6b4315"
+                        }
+                      }
+                    },
+                    {
+                      "name": "structs inside a stage's inputs and outputs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "57764a54ab9fb3d52b65d476acad600259baa57178798653c025d7f223443283"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library forms/nested_stage_members",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "structs inside a stage's inputs and outputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "QEngTYBPAFHASeBNgE8AUUBK4E2ATwBRwErgTYBPAFFASaBNgE8AUcBJoE2ATwBRQEqgTYBPAFHASqBNgE8AUUBJYE2ATwBRwElgTYBPAFFASmBNgE8AUcBKYE2ATwBRQEkgTYBPAFHASSBNgE8AUUBKIE2ATwBRwEogTYBPAFE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAAAAAAAAAAABwAAAGQAAAABAAAAAAAAAAcAAABkAAAAAgAAAAAAAAAHAAAAZAAAAAMAAAAAAAAABwAAAGQAAAAAAAAAAQAAAAcAAABkAAAAAQAAAAEAAAAHAAAAZAAAAAIAAAABAAAABwAAAGQAAAADAAAAAQAAAAcAAABkAAAAAAAAAAIAAAAHAAAAZAAAAAEAAAACAAAABwAAAGQAAAACAAAAAgAAAAcAAABkAAAAAwAAAAIAAAAHAAAAZAAAAAAAAAADAAAABwAAAGQAAAABAAAAAwAAAAcAAABkAAAAAgAAAAMAAAAHAAAAZAAAAAMAAAADAAAABwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

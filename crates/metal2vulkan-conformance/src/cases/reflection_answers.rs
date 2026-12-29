@@ -22,6 +22,7 @@
 //! |---|---|
 //! | `reflection-annotations` | `[[user_annotation]]`, with and without |
 //! | `reflection-arrays-of-holders` | structures that hold pointers, references to arrays, a texture and a sampler, taken as an array of no length by reference, which AIR describes as plain data, and by a pointer and a plain reference, which it describes as argument buffers |
+//! | `reflection-arrays-of-pointers` | arrays of pointers in the constant and the device space, whose metadata states a pointer's size beside the members of the structure it leads to |
 //! | `reflection-buffers` | struct, matrix, atomic, packed and unused buffers; a gated one; bindings declared out of index order; threadgroup memory |
 //! | `reflection-constant-branches`, `-initializers`, `-loops`, `-pointers` | which functions list a constant that a module's initializer reads: by a branch, a definedness query, a loop, a stored pointer |
 //! | `reflection-encoders`, `reflection-encoder-reads` | buffers of each plain struct, argument buffers of a texture and each constant type, and argument buffers whose every member is read |
@@ -435,6 +436,15 @@ const HOLDER_KERNELS: &[&str] = &[
     "ah_rowed",
 ];
 
+/// The kernels that take arrays of pointers.
+const POINTER_KERNELS: &[&str] = &[
+    "follows_wide",
+    "follows_wide_in_device",
+    "follows_holders",
+    "follows_twice",
+    "follows_numbers",
+];
+
 /// Every case of the family.
 pub fn all() -> Vec<ReflectionAnswersCase> {
     vec![
@@ -492,6 +502,14 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                 "reflection-arrays-of-holders",
                 "reflection/arrays_of_holders",
                 HOLDER_KERNELS,
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || kernels(POINTER_KERNELS),
+            ..of_functions(
+                "reflection-arrays-of-pointers",
+                "forms/arrays_of_pointers",
+                POINTER_KERNELS,
             )
         },
         ReflectionAnswersCase {
