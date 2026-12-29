@@ -433,6 +433,50 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/counter_sum_repro.rs",
     },
+    // Mesa's Intel (ANV) and Radeon (RADV) drivers: their common compiler takes the largest number an
+    // integer can be too low (`nir_unsigned_upper_bound`) and drops the masks, comparisons, minima
+    // and maxima that decides (`nir_opt_uub`). The bound of a product by a constant is the largest
+    // multiple of the constant below 2^32, though the product wraps. Measured on an Iris Xe of RPL-P
+    // at 26.2.6, where a hash table of a kernel's own is read and written past its end. RADV at 26.2.6
+    // drops the same masks and comparisons in the code it makes, read and not run; a Radeon 780M at
+    // 26.3.2 is right. By the source both drivers call the pass from 26.2.0 on, and the fault is
+    // reported and mended upstream, in 26.2.7 and 26.3.1: nothing is left to file. Where the low bound
+    // decides something wrongly the translator computes such a product in a form the compiler finds no
+    // bound of (`DeviceDescription::integer_bounds_misread`). The bound of a 16 or 8-bit number shifted
+    // right with its sign, mended one release later on the first branch, is no part of the row: the
+    // translator's modules compute those numbers in 32 bits.
+    DriverBug {
+        bug: DriverBug::IntegerBounds,
+        driver: vk::DriverId::INTEL_OPEN_SOURCE_MESA,
+        versions: 0x0680_2000..0x0680_2007,
+        repro: "crates/metal2vulkan-devtools/examples/integer_bounds_repro/main.rs",
+        report: "https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16740",
+        dies: "each_row_applies_to_its_own_driver_alone",
+    },
+    DriverBug {
+        bug: DriverBug::IntegerBounds,
+        driver: vk::DriverId::INTEL_OPEN_SOURCE_MESA,
+        versions: 0x0680_3000..0x0680_3001,
+        repro: "crates/metal2vulkan-devtools/examples/integer_bounds_repro/main.rs",
+        report: "https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16740",
+        dies: "each_row_applies_to_its_own_driver_alone",
+    },
+    DriverBug {
+        bug: DriverBug::IntegerBounds,
+        driver: vk::DriverId::MESA_RADV,
+        versions: 0x0680_2000..0x0680_2007,
+        repro: "crates/metal2vulkan-devtools/examples/integer_bounds_repro/main.rs",
+        report: "https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16740",
+        dies: "each_row_applies_to_its_own_driver_alone",
+    },
+    DriverBug {
+        bug: DriverBug::IntegerBounds,
+        driver: vk::DriverId::MESA_RADV,
+        versions: 0x0680_3000..0x0680_3001,
+        repro: "crates/metal2vulkan-devtools/examples/integer_bounds_repro/main.rs",
+        report: "https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16740",
+        dies: "each_row_applies_to_its_own_driver_alone",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

@@ -1947,6 +1947,7 @@ field	metal2vulkan::device::DeviceDescription.extensions	pub extensions: BTreeSe
 field	metal2vulkan::device::DeviceDescription.features	pub features: BTreeSet<VkFeature>
 field	metal2vulkan::device::DeviceDescription.float_controls	pub float_controls: FloatControls
 field	metal2vulkan::device::DeviceDescription.formats	pub formats: FormatSupport
+field	metal2vulkan::device::DeviceDescription.integer_bounds_misread	pub integer_bounds_misread: bool
 field	metal2vulkan::device::DeviceDescription.khr_format_feature_flags2	pub khr_format_feature_flags2: bool
 field	metal2vulkan::device::DeviceDescription.limits	pub limits: Limits
 field	metal2vulkan::device::DeviceDescription.quantize_to_f16_unusable	pub quantize_to_f16_unusable: bool
@@ -9807,6 +9808,7 @@ variant	metal2vulkan-runtime::floor::DriverBug::CounterSums	CounterSums
 variant	metal2vulkan-runtime::floor::DriverBug::DrawlessResolve	DrawlessResolve
 variant	metal2vulkan-runtime::floor::DriverBug::IndirectPatchInstances	IndirectPatchInstances
 variant	metal2vulkan-runtime::floor::DriverBug::InputAttachmentReads	InputAttachmentReads
+variant	metal2vulkan-runtime::floor::DriverBug::IntegerBounds	IntegerBounds
 variant	metal2vulkan-runtime::floor::DriverBug::LayeredInputReads	LayeredInputReads
 variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitch
 variant	metal2vulkan-runtime::floor::DriverBug::MultisampleFormatCopy	MultisampleFormatCopy

@@ -74,6 +74,14 @@ pub struct DeviceDescription {
     /// fingerprint where it is true alone.
     #[cfg_attr(feature = "serde", serde(default))]
     pub counter_sums_unusable: bool,
+    /// The driver's compiler takes the largest number an integer can be too low, for a product by
+    /// a constant that wraps, and drops a mask, a comparison, a minimum or a maximum by it: the
+    /// shader answers wrong. No Vulkan query says so, so it is false until a consumer that knows its
+    /// driver to have the fault sets it, as [`DeviceDescription::quantize_to_f16_unusable`] is. A
+    /// module compiled for the device then computes such products, where that decides something
+    /// wrongly, to the same bits in a form the compiler finds no bound of. It is part of the profile's fingerprint where it is true alone.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub integer_bounds_misread: bool,
 }
 
 /// A device's allocation sizes, [`DeviceDescription::allocation`]: device facts that size
@@ -121,6 +129,7 @@ impl DeviceDescription {
             allocation: AllocationLimits::default(),
             quantize_to_f16_unusable: false,
             counter_sums_unusable: false,
+            integer_bounds_misread: false,
         }
     }
 

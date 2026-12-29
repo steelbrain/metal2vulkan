@@ -162,3 +162,10 @@ name = "alias_compression_repro"
 # no part of this repository in it. Linux and Windows; elsewhere it says so and exits.
 [[example]]
 name = "counter_sum_repro"
+
+# A program, for the driver-bug table's rows of integers whose largest number Mesa's compiler takes too
+# low (`metal2vulkan-runtime/src/driver_bugs.rs`, their `repro`): a minimal repro of a compiler that
+# drops a mask by it, with no part of this repository in it. Linux and Windows; elsewhere it says so
+# and exits.
+[[example]]
+name = "integer_bounds_repro"

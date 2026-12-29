@@ -120,7 +120,7 @@ pub(super) fn emit(
             }
             plan.families.texture.in_place.insert(index, colors);
         }
-        let read = module_of(&analyzed, (plan, kernel), (bounds, before), m)?;
+        let read = module_of(&analyzed, p, (plan, kernel), (bounds, before), m)?;
         let (planned, emitted, weight) = read.planned(analyzed);
         return Ok((planned, emitted, weight, Some(own)));
     }
@@ -225,7 +225,7 @@ fn made(
 ) -> Result<Made, Error> {
     let before = m.ledger();
     let planned = analyzed.select(p, widest, m)?;
-    module_of(analyzed, planned, (bounds, before), m)
+    module_of(analyzed, p, planned, (bounds, before), m)
 }
 
 /// `plan` of `analyzed`, made since the ledger held `before`, emitted with its repeated regions
@@ -233,12 +233,13 @@ fn made(
 /// emitted without it.
 fn module_of(
     analyzed: &Analyzed,
+    p: &DeviceProfile,
     (mut plan, kernel): (Plan, KernelFacts),
     (bounds, before): (StageBounds, u64),
     m: &mut Meter,
 ) -> Result<Made, Error> {
     let planned = m.ledger();
-    let (mut emitted, mut weight) = weighed_module(analyzed, &plan, m)?;
+    let (mut emitted, mut weight) = weighed_module(analyzed, p, &plan, m)?;
     let unfiltered = weight > bounds.compiled && plan.families.sampler.decoded_filter.is_some();
     if unfiltered {
         // The module goes, and with it what it holds of the ledger.
@@ -246,7 +247,7 @@ fn module_of(
         let held = m.ledger().saturating_sub(planned);
         m.release(usize::try_from(held).unwrap_or(usize::MAX));
         let filter = plan.families.sampler.decoded_filter.take();
-        (emitted, weight) = weighed_module(analyzed, &plan, m)?;
+        (emitted, weight) = weighed_module(analyzed, p, &plan, m)?;
         plan.families.sampler.decoded_filter = filter;
     }
     Ok(Made {
@@ -260,9 +261,10 @@ fn module_of(
     })
 }
 
-/// `plan`'s module of the analyzed entry with its repeated regions rolled, and its weight.
+/// `plan`'s module of the analyzed entry for `p`, with its repeated regions rolled, and its weight.
 fn weighed_module(
     analyzed: &Analyzed,
+    p: &DeviceProfile,
     plan: &Plan,
     m: &mut Meter,
 ) -> Result<(Emitted, u64), Error> {
@@ -294,6 +296,10 @@ fn weighed_module(
     crate::spirv::unset::start_at_zero(&mut emitted.module, m)?;
     // A shared word loaded again behind the invocation's own atomic has a barrier before it.
     crate::spirv::reread::fence_rereads(&mut emitted.module, m)?;
+    // A product whose upper bound the driver's compiler takes too low is computed without one.
+    if p.integer_bounds_misread() {
+        crate::spirv::bounds::hide_misread(&mut emitted.module, m)?;
+    }
     let weight = crate::spirv::roll::bound_weight(&emitted.module, m)?;
     Ok((emitted, weight))
 }

@@ -187,8 +187,10 @@ fn each_kind_of_member_is_bounded_in_its_direction() {
     let mut faulty = device.clone();
     faulty.quantize_to_f16_unusable = true;
     faulty.counter_sums_unusable = true;
+    faulty.integer_bounds_misread = true;
     assert!(gaps(&|p| p.quantize_to_f16_unusable = true).is_empty());
     assert!(gaps(&|p| p.counter_sums_unusable = true).is_empty());
+    assert!(gaps(&|p| p.integer_bounds_misread = true).is_empty());
     assert!(exceeds(&device, &faulty).is_empty());
     assert!(differences(&device, &faulty).is_empty());
     // More is named.

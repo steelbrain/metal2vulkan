@@ -20,6 +20,10 @@
 //! - `the-compiler-s-own-integers`: counts, turns, overflows and choices under the compiler's names.
 //! - `a-kernel-beside-one-of-128-bits`: a library in which another kernel counts the zeros of 128 bits,
 //!   of which Metal makes no pipeline.
+//! - `integers-held-by-their-bounds`: products by a large constant, its own, a table's or a turn's,
+//!   whose bits wrap, shifted, masked, compared and held to a least or a most, and numbers of 16 and 8
+//!   bits shifted right with their sign: what a driver's compiler drops where it takes the largest such
+//!   number too low.
 //! - `structures-by-value`: lists, matrices, pointers and 40 numbers that functions take and hand back.
 //! - `memory-every-thread-sees`: coherent device memory, read by one thread as another wrote it.
 //!
@@ -40,7 +44,7 @@ use crate::transcript::Element::U32;
 const THREADS: u32 = 32;
 
 /// Every case of the family.
-pub fn all() -> [ShaderPrograms; 13] {
+pub fn all() -> [ShaderPrograms; 14] {
     let case = |name, rows| ShaderPrograms {
         name,
         rows,
@@ -203,6 +207,31 @@ pub fn all() -> [ShaderPrograms; 13] {
         }),
         case("a-kernel-beside-one-of-128-bits", || {
             each(["shader_programs/beside_wide_counts"], &[&["bw_words"]])
+        }),
+        case("integers-held-by-their-bounds", || {
+            each(
+                [
+                    "shader_programs/integer_bounds",
+                    "shader_programs/integer_bounds_o0",
+                ],
+                &[
+                    &["ib_golden"],
+                    &["ib_golden_even"],
+                    &["ib_prime"],
+                    &["ib_congruent"],
+                    &["ib_mixed"],
+                    &["ib_rounds"],
+                    &["ib_carried"],
+                    &["ib_table"],
+                    &["ib_twice"],
+                    &["ib_long"],
+                    &["ib_lanes"],
+                    &["ib_short_products"],
+                    &["ib_shorts"],
+                    &["ib_chars"],
+                    &["ib_short_lanes"],
+                ],
+            )
         }),
         case("structures-by-value", || {
             each(

@@ -31,14 +31,16 @@ metallib | AIR bitcode
   ── tidy ────────► single-store promotion, dead values removed,        structurize::promote, spirv::{dead, roll,
                     half values held at 16 bits under the 16-bit float   hoist, share, sink,
                     controls, repeated regions of large entries rolled    carry, unset, reread,
-                    into loops, loop-invariant loads of uniform views   half_hold}
+                    into loops, loop-invariant loads of uniform views   bounds, half_hold}
                     moved before their loops, one load of a storage
                     image for its accesses, loads of the parameter
                     block moved down to their first use, structurizer
                     variables no later trip reads ended at each loop
                     trip's top, variables a path reads before it stored
                     them started at 0, a barrier before a shared word
-                    loaded again behind the invocation's own atomic
+                    loaded again behind the invocation's own atomic,
+                    products whose bound the driver's compiler takes
+                    too low computed without one
   ── verify ──────► the full verifier; requirements within the profile  spirv::verify, spirv::requirements
   ── serialize ───► SPIR-V 1.5 words with typed relocations, held to    spirv::serialize
                     the word cap
@@ -83,7 +85,7 @@ rest is `crates/metal2vulkan/src/`.
 | `memory/` | Pointer provenance, the `MemoryPlan`, leaf access emitters, arenas, root and handle lookups, word composition, atomics; `memory::views`, a descriptor slot's views: a storage block or a uniform block |
 | `lower/` | `select` (routing every instruction, intrinsic and parameter into the `Plan`), `strategy`, `push` (push-constant placement), `specialized` (bound-texture values read as push data), and one module per family: `arith` (each float operation in the AIR's order, decorated by its own fast-math flags, so the device's compiler groups and fuses only what they allow; `half_chain`, a fast-math `half` chain held at `float` precision between its roundings where the device has no 16-bit floats), `access` (with `quad`: four word stores of one block at consecutive words of one slot are one 16-byte store where each invocation finds their address a multiple of 16, and, where the IR proves it safe on a bound buffer, one 16-byte store of the aligned unit a lane shares with its subgroup neighbour elsewhere; and `joined`: loads of one block at neighbouring constant offsets of a slot nothing writes, reached by its device address, are read from one pointer), `texture`, `sampler`, `simd`, `sync`, `fragment`, `stage_io`, `dispatch`, `tessellation`, `mesh`, `raytracing` |
 | `structurize/` | The structurizer over the AIR CFG, the emit walk that drives the families, and single-store promotion |
-| `spirv/` | The typed SPIR-V IR and interners, the module and function builders, dead-value removal, the roll pass, the move of loop-invariant loads of uniform views out of their loops (`hoist`), the one load of a storage image's handle for every access of a function that names that image (`share`), the move of the parameter block's loads out of the entry's first block to their first use (`sink`), the stores of a null at each loop trip's top that end the structurizer variables no later trip reads (`carry`), the initializers of the variables a path reads before it stored them (`unset`), the memory barriers before the shared words loaded again behind the invocation's own atomic (`reread`), the 16-bit holding of `half` values under the 16-bit float controls (`half_hold`), the verifier, requirement derivation and the serializer. `spirv::interp` is a CPU interpreter used only by tests |
+| `spirv/` | The typed SPIR-V IR and interners, the module and function builders, dead-value removal, the roll pass, the move of loop-invariant loads of uniform views out of their loops (`hoist`), the one load of a storage image's handle for every access of a function that names that image (`share`), the move of the parameter block's loads out of the entry's first block to their first use (`sink`), the stores of a null at each loop trip's top that end the structurizer variables no later trip reads (`carry`), the initializers of the variables a path reads before it stored them (`unset`), the memory barriers before the shared words loaded again behind the invocation's own atomic (`reread`), the form of the products whose upper bound a driver's compiler takes too low (`bounds`), the 16-bit holding of `half` values under the 16-bit float controls (`half_hold`), the verifier, requirement derivation and the serializer. `spirv::interp` is a CPU interpreter used only by tests |
 | `spv.rs` | The SPIR-V grammar's opcodes and enumerants the translator names, generated from Khronos's grammar (`scripts/regen-spirv-grammar/`) |
 | `spirv_binary/` | A reader of SPIR-V's binary form over the grammar's instruction table, used only by tests |
 | `device/` | `DeviceDescription` (from a Khronos profile, or from `ash`) and the derived `DeviceProfile` every decision reads |

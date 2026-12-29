@@ -57,6 +57,14 @@ const ARM_MALI_R49P1: u32 = 0x0c40_1000;
 /// NVIDIA's driver 580.0, the branch the alias compression row starts with.
 const NVIDIA_580: u32 = nvidia(580, 0, 0);
 
+/// Mesa 26.2.0, the first release whose Intel and Radeon drivers call the pass of the integer bounds
+/// row, up to 26.2.7, which mended the fault on that branch.
+const MESA_BOUNDS_26_2: std::ops::Range<u32> =
+    vk::make_api_version(0, 26, 2, 0)..vk::make_api_version(0, 26, 2, 7);
+
+/// Mesa 26.3.0, the one release of its branch with the fault of the integer bounds row.
+const MESA_26_3_0: u32 = vk::make_api_version(0, 26, 3, 0);
+
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
 /// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
@@ -68,9 +76,11 @@ const NVIDIA_580: u32 = nvidia(580, 0, 0);
 /// writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each at every
 /// version, and the input attachment reads row on Qualcomm's from [`QUALCOMM_512_800_64`] and the
 /// drawless resolve row from [`QUALCOMM_512_842_3`]; the layered input reads row on lavapipe at
-/// every version; and the shader tile-image colour read row on ARM's proprietary driver at every
-/// version.
+/// every version; the shader tile-image colour read row on ARM's proprietary driver at every
+/// version; and the integer bounds row on ANV and RADV in [`MESA_BOUNDS_26_2`] and at
+/// [`MESA_26_3_0`].
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
+    let bounds = MESA_BOUNDS_26_2.contains(&version) || version == MESA_26_3_0;
     match driver {
         vk::DriverId::NVIDIA_PROPRIETARY
             if NVIDIA_COMPRESSED.contains(&version) && version < NVIDIA_581_29 =>
@@ -126,7 +136,11 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
         }
         vk::DriverId::AMD_OPEN_SOURCE => &[DriverBug::PipelineLibraries],
         vk::DriverId::AMD_PROPRIETARY => &[DriverBug::PipelineLibraries, DriverBug::CaptureReplay],
+        vk::DriverId::MESA_RADV if bounds => {
+            &[DriverBug::LinearPlanePitch, DriverBug::IntegerBounds]
+        }
         vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch],
+        vk::DriverId::INTEL_OPEN_SOURCE_MESA if bounds => &[DriverBug::IntegerBounds],
         vk::DriverId::QUALCOMM_PROPRIETARY if version >= QUALCOMM_512_842_3 => &[
             DriverBug::RasterOrderWrites,
             DriverBug::InputAttachmentReads,
@@ -182,6 +196,12 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// The shader tile-image colour read row applies to ARM's proprietary driver at v1.r49p1
 /// (`0x0c401000`), where cross-format tile reads corrupted output, and at every version below and
 /// past it, and not to PanVK's ID, which drives the same GPUs.
+/// The integer bounds row applies to ANV and RADV at Mesa 26.2.6, where a kernel's hash table read
+/// wrong on an Iris Xe, from 26.2.0 on and at 26.3.0, and at neither 26.1.8, 26.2.7, 26.2.8, 26.3.1
+/// nor 26.3.2;
+/// and to no other driver ID: not Intel's driver for Windows or AMD's own, which drive the same GPUs,
+/// nor NVK, lavapipe or KosmicKrisp, which share Mesa's version and do not call the pass, nor Turnip
+/// and V3DV, which do from 26.0 on and are not measured.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -191,6 +211,14 @@ fn each_row_applies_to_its_own_driver_alone() {
         AMDVLK_2025_Q2_1 + 1,
         (2 << 22) | 400,
         (3 << 22) | 1,
+        vk::make_api_version(0, 26, 1, 8),
+        MESA_BOUNDS_26_2.start - 1,
+        MESA_BOUNDS_26_2.start,
+        vk::make_api_version(0, 26, 2, 6),
+        vk::make_api_version(0, 26, 2, 8),
+        MESA_BOUNDS_26_2.end,
+        MESA_26_3_0 - 1,
+        MESA_26_3_0,
         // Mesa 26.3.1, where the indirect patch instances row's repro ran.
         MESA_26_3_2 - 1,
         MESA_26_3_2,
@@ -328,7 +356,8 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// the drawless resolve row there from 512.842.3, the indirect
 /// patch instances row where it names KosmicKrisp, the layered input reads row where it names
 /// lavapipe, the shader tile-image colour read row and no tile-image colour reads where it names
-/// ARM's proprietary driver, and no row elsewhere. Its capabilities line is printed, for the leg's
+/// ARM's proprietary driver, the integer bounds row on ANV and RADV from Mesa 26.2.0 to 26.2.6 and at
+/// 26.3.0, and no row elsewhere. Its capabilities line is printed, for the leg's
 /// log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]

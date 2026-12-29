@@ -62,7 +62,8 @@ impl Device {
     /// No identity decides anything: the description's `driver_id`, `driver_version`,
     /// `vendor_id`, `device_id` and `device_name` are not read; a fault the consumer knows its
     /// driver to have it states as one ([`DeviceDescription::quantize_to_f16_unusable`],
-    /// [`DeviceDescription::counter_sums_unusable`]). The
+    /// [`DeviceDescription::counter_sums_unusable`],
+    /// [`DeviceDescription::integer_bounds_misread`]). The
     /// rasterizer splits clipped coverage and the tessellator orders triangles as the device does
     /// (each module records its static note, `PrecisionNote::ClippedCoverageSplit` and
     /// `PrecisionNote::TessellationTriangleOrder`), `InterpolateAtOffset` reads from the pixel's center as GLSL.std.450 states, and a thread's

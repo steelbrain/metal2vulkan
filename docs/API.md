@@ -72,15 +72,19 @@ driver's identity. Three ways to get one:
   device's version, to chain the create info.
 - Build one field by field.
 
-No Vulkan query states a driver's faults. One the translator can keep clear of is a field for the
-consumer that knows its driver to have it: `quantize_to_f16_unusable`, false unless set, says that
+No Vulkan query states a driver's faults. Those the translator can keep clear of are fields for the
+consumer that knows its driver to have them: `quantize_to_f16_unusable`, false unless set, says that
 a module holding `OpQuantizeToF16` may end the process in the driver's compiler (reported of
 NVIDIA's 528.24 and 536.25 on a Tesla P4, [issue
 154](https://github.com/steelbrain/metal2vulkan/issues/154)). A device without `shaderFloat16` then
 rounds a `half` by integer arithmetic. `counter_sums_unusable`, false unless set, says that a loop
 that only adds up 64-bit numbers which count up themselves (`s += i`) may end the process in the
 driver's compiler (NVIDIA's 615.71.09 on an RTX 5080 Laptop GPU). The two halves of such a sum are
-then added apart, to the same number. The runtime sets both by its driver-bug table.
+then added apart, to the same number. `integer_bounds_misread`, false unless set, says that the
+driver's compiler takes the largest number a product by a constant can be too low and drops a mask or a
+comparison by it (Mesa's Intel and Radeon drivers from 26.2.0 to 26.2.6 and at 26.3.0). A module then
+computes such a product, where the low bound decides something wrongly, in a form without one, to the
+same bits. The runtime sets the three by its driver-bug table.
 
 ```rust
 let description = DeviceDescription::from_khronos_json(&json, None)?;
@@ -640,8 +644,9 @@ println!("  Metal properties: {:?}", device.metal_properties());
 - `metal_properties()`: the answers to the guest's device queries (thread execution width,
   threadgroup limits, argument-buffer and read-write texture tiers, ...).
 - `profile().fingerprint()`: a hash of every profile field. Every cache key
-  includes it, so an artifact never serves another device; `quantize_to_f16_unusable` and
-  `counter_sums_unusable` each move it where they are true. Facts that follow the machine's memory
+  includes it, so an artifact never serves another device; `quantize_to_f16_unusable`,
+  `counter_sums_unusable` and `integer_bounds_misread` each move it where they are true. Facts that
+  follow the machine's memory
   (`DeviceDescription::allocation`: `maxMemoryAllocationSize`, `maxBufferSize`) are not profile
   fields, so two machines that differ only there share artifacts.
 - `profile().spirv_validation()`: the `spirv-val` environments and relaxations every module for

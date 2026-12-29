@@ -639,6 +639,9 @@ fn typed_module_of(
     crate::spirv::carry::end_dead_carries(&mut module, m)?;
     crate::spirv::unset::start_at_zero(&mut module, m)?;
     crate::spirv::reread::fence_rereads(&mut module, m)?;
+    if p.integer_bounds_misread() {
+        crate::spirv::bounds::hide_misread(&mut module, m)?;
+    }
     module.rederive()?;
     crate::spirv::verify::verify(&module, p, m)?;
     Ok((plan, module))

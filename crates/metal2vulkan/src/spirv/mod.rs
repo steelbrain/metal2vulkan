@@ -3,6 +3,7 @@
 // Panic-lint policy: product code in this tree may not unwrap or index unchecked; tests are exempt.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::indexing_slicing))]
 
+pub mod bounds;
 pub mod builder;
 pub mod carry;
 pub mod dead;

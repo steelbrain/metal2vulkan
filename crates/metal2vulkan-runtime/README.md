@@ -7870,6 +7870,16 @@ cache is answered compile-required on both.
   (0.221 against 0.184 ms), and one with three shifts and three exclusive ors beside the sum 6%
   longer (0.480 against 0.452 ms). A loop that adds up numbers read from memory, and one whose
   sum has 32 bits, are as they were.
+- On Mesa's Intel (ANV) and Radeon (RADV) drivers from Mesa 26.2.0 to 26.2.6 and at 26.3.0, a
+  product by a constant of 2^16 or more (a hash's), or by a number that may become one when a loop
+  is unrolled, takes two or three instructions more where the compiler would drop a mask, a
+  comparison, a minimum or a maximum wrongly, or take a place in an array or a factor for a smaller
+  one (the driver-bug row `floor::DriverBug::IntegerBounds`, `src/driver_bugs.rs`). Those releases
+  take the largest number such a product can be too low, so a hash's place in a table could lie past
+  the table's end (measured on an Iris Xe of RPL-P at 26.2.6; RADV's part read in the code it makes
+  at 26.2.6). A product by a smaller constant is as it was, and could be taken wrong there only
+  where it wrapped to one of the last 2^16 numbers below 2^32. Mesa 26.2.7, 26.3.1 and later
+  releases are without the row.
 - A state of a kernel whose function was specialized with a required function constant left
   without a value is refused (`Error::Translation`) where the translator's reading of that
   constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose

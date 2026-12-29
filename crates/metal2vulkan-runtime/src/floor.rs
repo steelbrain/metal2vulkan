@@ -1714,6 +1714,12 @@ pub enum DriverBug {
     /// the first kind. The translator's modules add the halves of such a sum apart there
     /// (`DeviceDescription::counter_sums_unusable`).
     CounterSums,
+    /// Mesa's Intel and Radeon drivers (`VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA`,
+    /// `VK_DRIVER_ID_MESA_RADV`), from 26.2.0 to 26.2.6 and at 26.3.0: the compiler takes the largest
+    /// number a product by a constant that wraps can be too low, and drops a mask or a comparison by
+    /// it. Measured on an Iris Xe at 26.2.6; the range is read in the source. The translator's modules
+    /// compute such products there in a form without a bound (`DeviceDescription::integer_bounds_misread`).
+    IntegerBounds,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.

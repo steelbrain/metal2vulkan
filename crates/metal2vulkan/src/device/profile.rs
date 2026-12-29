@@ -52,6 +52,8 @@ pub(crate) struct Faults {
     quantize_to_f16: bool,
     /// [`DeviceDescription::counter_sums_unusable`](crate::device::DeviceDescription::counter_sums_unusable).
     counter_sums: bool,
+    /// [`DeviceDescription::integer_bounds_misread`](crate::device::DeviceDescription::integer_bounds_misread).
+    integer_bounds: bool,
 }
 
 impl Faults {
@@ -60,6 +62,7 @@ impl Faults {
         Faults {
             quantize_to_f16: description.quantize_to_f16_unusable,
             counter_sums: description.counter_sums_unusable,
+            integer_bounds: description.integer_bounds_misread,
         }
     }
 }
@@ -126,6 +129,14 @@ impl DeviceProfile {
     /// a module compiled for the profile adds its halves apart.
     pub(crate) fn counter_sums_unusable(&self) -> bool {
         self.faults.counter_sums
+    }
+
+    /// Whether the device's compiler takes the largest number an integer can be too low, as its
+    /// description says
+    /// ([`DeviceDescription::integer_bounds_misread`](crate::device::DeviceDescription::integer_bounds_misread)):
+    /// a module compiled for the profile computes such products in another form.
+    pub(crate) fn integer_bounds_misread(&self) -> bool {
+        self.faults.integer_bounds
     }
 
     /// What the consumer enabled on the device, as the capability vocabulary
@@ -501,6 +512,9 @@ fn fingerprint_of(fields: &ProfileFields, faults: Faults) -> Hash256 {
     }
     if faults.counter_sums {
         h.0.update(b"\0counter-sums-unusable");
+    }
+    if faults.integer_bounds {
+        h.0.update(b"\0integer-bounds-misread");
     }
     h.0.finalize().into()
 }
