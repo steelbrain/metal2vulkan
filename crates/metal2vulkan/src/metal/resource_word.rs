@@ -331,7 +331,7 @@ mod tests {
             eight_word.ycbcr_conversion(),
             Ok(Some((YCbCrRange::Full, YCbCrMatrix::Bt601)))
         );
-        let unheld = PixelFormat::YCBCR84222P;
+        let unheld = PixelFormat::YCBCR104222PPACKED;
         let none = TextureWord::of_ycbcr(unheld, d, YCbCrRange::Video, YCbCrMatrix::Bt601);
         assert_eq!(none, None);
         assert_eq!(

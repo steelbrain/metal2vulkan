@@ -561,6 +561,45 @@ fn word_attachments_refuse_blends_and_other_maps() {
     }
 }
 
+/// A colour input records the conversion of its attachment's texel as a texture's read does, of a
+/// native attachment as of one held as its word, read through the feedback loop and in place: a
+/// `float` one the device's, a `half` one the `half` of it. One whose codes the function decodes
+/// (`BGR10_XR`) records neither.
+#[test]
+fn a_colour_input_notes_the_conversion_of_its_texel() {
+    let bc = llvm_assemble(&engine_dir().join("pfx_fetch.ll"));
+    let nvidia = venue("nvidia-rtx5080-laptop");
+    let native = [PixelFormat::BGRA8Unorm, PixelFormat::RGBA16Float];
+    let words = [PixelFormat::B5G6R5Unorm, PixelFormat::A1BGR5Unorm];
+    for pf in native
+        .into_iter()
+        .chain(words)
+        .chain([PixelFormat::BGR10XR])
+    {
+        let mut r = pipeline_of(pf, ColorWriteMask::ALL, false);
+        r.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
+        let converted = pf != PixelFormat::BGR10XR;
+        for (entry, half) in [("pfx_fetch_read", false), ("pfx_fetch_read_half", true)] {
+            for in_place in [false, true] {
+                let what = format!("{entry} {pf:?} in place {in_place}");
+                let mut inputs = fragment_inputs(&r, &nvidia);
+                if in_place {
+                    inputs.input_attachments =
+                        color_writes::input_attachments(&r.color_attachments, false, &nvidia);
+                }
+                let f = compile_with(&bc, entry, &nvidia, &inputs)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                for (note, noted) in [
+                    (PrecisionNote::DeviceTexelConversion, converted && !half),
+                    (PrecisionNote::HalfTexelConversion, converted && half),
+                ] {
+                    assert_eq!(f.precision.contains(&note), noted, "{what}: {note:?}");
+                }
+            }
+        }
+    }
+}
+
 /// A colour input of a word attachment (the module docs): the function's module samples floats, on
 /// a device that reads its colours through the feedback loop and on one that reads them in place,
 /// and notes the device's decode of `R8Unorm_sRGB`, whose attachment has the word's format.

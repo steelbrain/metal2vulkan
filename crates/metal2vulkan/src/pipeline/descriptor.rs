@@ -1000,30 +1000,46 @@ impl VertexDescriptor {
         VertexDescriptor::default()
     }
 
+    /// The attributes the descriptor sets, in attribute order: an attribute of format `Invalid`
+    /// is unset, whatever buffer it names.
+    fn set_attributes(&self) -> impl Iterator<Item = &VertexAttributeDescriptor> {
+        (self.attributes.values()).filter(|a| a.format != metal::VertexFormat::Invalid)
+    }
+
+    /// Whether Metal looks at the descriptor at all: it sets an attribute. One that sets none is
+    /// as no descriptor, whatever its layouts state ([`check_layouts`](Self::check_layouts)).
+    pub(crate) fn sets_an_attribute(&self) -> bool {
+        self.set_attributes().next().is_some()
+    }
+
     /// That the descriptor's layouts and set attributes agree as Metal requires, or the first
-    /// buffer where they do not as `InvalidDescriptor(VertexLayout)`. Metal stops pipeline creation
-    /// at an assertion from `newSerializedDescriptor`, with and without API validation, for:
+    /// buffer where they do not as `InvalidDescriptor(VertexLayout)`. Where the descriptor sets no
+    /// attribute, Metal makes the pipeline whatever its layouts state. Where it sets one, read by
+    /// the vertex function, declared unread, not declared, or beside a function that takes no
+    /// `[[stage_in]]`, Metal stops pipeline creation at an assertion from
+    /// `newSerializedDescriptor` for:
     ///
     /// - a set attribute whose buffer has no layout ("Attribute at index N references a buffer at
-    ///   index M that has no stride"), whether the vertex function reads it, declares it unread,
-    ///   or does not declare it; checked first, in attribute order;
+    ///   index M that has no stride"); checked first, in attribute order;
     /// - a layout of a nonzero or dynamic stride whose buffer no set attribute names ("None of
     ///   the attributes set bufferIndex to M, but MTLVertexDescriptor set buffer
     ///   layout\[M\].stride(S)"), whatever its step; a stride of 0 passes; then, in buffer order.
     ///
-    /// An attribute of format `Invalid` is unset, whatever buffer it names.
+    /// Measured under macOS 26.7.1 on a Mac's AMD GPU, with and without API validation, for vertex
+    /// functions with and without a `[[stage_in]]` and post-tessellation ones. The same Mac's Intel
+    /// GPU answers alike under API validation; without it, it stops at an ordinary vertex function
+    /// only where an attribute the function reads has no layout. Neither is an Apple GPU; of those,
+    /// an M3 Max and an M4 stop at the first alike beside a `[[stage_in]]`.
     pub(crate) fn check_layouts(&self) -> Result<(), crate::error::Error> {
-        let set = self
-            .attributes
-            .values()
-            .filter(|a| a.format != metal::VertexFormat::Invalid)
-            .map(|a| a.buffer_index);
         let strides = self.layouts.iter().map(|(&b, l)| (b, l.stride));
-        disagreeing(set, strides).map_or(Ok(()), |layout| {
-            Err(crate::error::Error::InvalidDescriptor(
-                crate::error::DescriptorError::VertexLayout { layout },
-            ))
-        })
+        disagreeing(self.set_attributes().map(|a| a.buffer_index), strides).map_or(
+            Ok(()),
+            |layout| {
+                Err(crate::error::Error::InvalidDescriptor(
+                    crate::error::DescriptorError::VertexLayout { layout },
+                ))
+            },
+        )
     }
 }
 
@@ -1031,12 +1047,15 @@ impl VertexDescriptor {
 /// attribute order) and its layouts (`layouts`, each one's buffer and stride, in buffer order;
 /// `None` the dynamic stride) disagree as Metal stops at ([`VertexDescriptor::check_layouts`]):
 /// an attribute's buffer without a layout, else a layout of a nonzero or dynamic stride that no
-/// attribute names.
+/// attribute names. None where no attribute is set.
 fn disagreeing(
     attributes: impl Iterator<Item = u32>,
     layouts: impl Iterator<Item = (u32, Option<u32>)>,
 ) -> Option<u32> {
     let attributes: Vec<u32> = attributes.collect();
+    if attributes.is_empty() {
+        return None;
+    }
     let strides: BTreeMap<u32, Option<u32>> = layouts.collect();
     attributes
         .iter()
@@ -1117,24 +1136,38 @@ impl StageInputDescriptor {
         }
     }
 
+    /// The attributes the descriptor sets, in attribute order: an attribute of format `Invalid`
+    /// is unset, whatever buffer it names.
+    fn set_attributes(&self) -> impl Iterator<Item = &StageInputAttributeDescriptor> {
+        (self.attributes.values()).filter(|a| a.format != metal::AttributeFormat::Invalid)
+    }
+
+    /// Whether Metal looks at the descriptor at all: it sets an attribute. One that sets none is
+    /// as no descriptor, whatever its layouts state ([`check_layouts`](Self::check_layouts)).
+    pub(crate) fn sets_an_attribute(&self) -> bool {
+        self.set_attributes().next().is_some()
+    }
+
     /// That the descriptor's layouts and set attributes agree as Metal requires, or the first
     /// buffer where they do not as `InvalidDescriptor(StageInputLayout)`: the rules of
     /// [`VertexDescriptor::check_layouts`], which Metal's assertions state alike for a kernel's
-    /// attributes (read, declared unread or not declared) and its layouts. Then, in buffer order,
+    /// attributes (read, declared unread, not declared, or beside a kernel that takes no
+    /// `[[stage_in]]`) and its layouts. Then, in buffer order,
     /// each layout but Metal's unset one whose step Metal's pipeline creation stops at an assertion
     /// for, with and without API validation: a vertex step function
     /// (`InvalidDescriptor(StageInputStepFunction)`, "invalid stepFunction value"), and a
     /// constant step at a step rate other than 0 (`InvalidDescriptor(StageInputStepRate)`,
-    /// "stepRate(1) must be zero if stepFunction is MTLStepFunctionConstant").
+    /// "stepRate(1) must be zero if stepFunction is MTLStepFunctionConstant"). Where the descriptor
+    /// sets no attribute, Metal makes the pipeline whatever its layouts and their steps state
+    /// (measured as [`VertexDescriptor::check_layouts`]' rules are; the Mac's two GPUs answer
+    /// alike for a kernel, with and without API validation).
     pub(crate) fn check_layouts(&self) -> Result<(), crate::error::Error> {
         use crate::error::{DescriptorError, Error};
-        let set = self
-            .attributes
-            .values()
-            .filter(|a| a.format != metal::AttributeFormat::Invalid)
-            .map(|a| a.buffer_index);
+        if !self.sets_an_attribute() {
+            return Ok(());
+        }
         let strides = self.layouts.iter().map(|(&b, l)| (b, l.stride));
-        if let Some(layout) = disagreeing(set, strides) {
+        if let Some(layout) = disagreeing(self.set_attributes().map(|a| a.buffer_index), strides) {
             return Err(Error::InvalidDescriptor(
                 DescriptorError::StageInputLayout { layout },
             ));

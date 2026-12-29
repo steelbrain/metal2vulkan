@@ -225,7 +225,10 @@ impl Default for RenderLinkInputs {
 impl From<&RenderPipelineDescriptor> for RenderLinkInputs {
     fn from(d: &RenderPipelineDescriptor) -> RenderLinkInputs {
         RenderLinkInputs {
-            vertex_descriptor: d.vertex_descriptor.clone(),
+            // One that sets no attribute is as none, to link and to the pipeline's key.
+            vertex_descriptor: (d.vertex_descriptor.as_ref())
+                .filter(|v| v.sets_an_attribute())
+                .cloned(),
             color_attachments: d.color_attachments,
             depth_format: d.depth_format,
             stencil_format: d.stencil_format,

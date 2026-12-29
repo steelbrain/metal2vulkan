@@ -1738,8 +1738,8 @@ BUFFER_META"#;
     const DRAWN: [(&str, u64); 4] = [
         ("a plain draw", 344),
         ("a patch draw", 502),
-        ("a patch draw, its factors elsewhere", 1_596),
-        ("a patch draw, its patch indices elsewhere", 1_615),
+        ("a patch draw, its factors elsewhere", 1_543),
+        ("a patch draw, its patch indices elsewhere", 1_561),
     ];
 
     /// The user-space instructions each draw of [`DRAWN`] retires on the encoding thread, per draw

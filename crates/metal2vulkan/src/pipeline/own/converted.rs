@@ -38,25 +38,36 @@ use crate::spirv::ir::{
 };
 
 /// The layout of a converted two-plane YCbCr format whose passes the runtime stores as Metal
-/// stores them (`bind::ycbcr_store`): `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` or the
-/// `_sRGB` twin of one.
+/// stores them (`bind::ycbcr_store`): `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`,
+/// `YCBCR10_420_2P`, `YCBCR10_422_2P`, `YCBCR10_444_2P` or the `_sRGB` twin of a 4:2:0 or a 4:4:4
+/// one.
 /// No Metal counterpart: the format's own facts ([`ycbcr_format`]).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ConvertedLayout {
     /// `YCBCR8_420_2P`: 8-bit codes, a chroma pair for each 2 x 2 texels.
     Ycbcr8420,
+    /// `YCBCR8_422_2P`: 8-bit codes, a chroma pair for each 2 x 1 texels.
+    Ycbcr8422,
     /// `YCBCR8_444_2P`: 8-bit codes, a chroma pair for each texel.
     Ycbcr8444,
     /// `YCBCR10_420_2P`: 10-bit codes in the high bits of 16-bit words, a chroma pair for each
     /// 2 x 2 texels.
     Ycbcr10420,
+    /// `YCBCR10_422_2P`: 10-bit codes as [`Ycbcr10420`](Self::Ycbcr10420)'s, a chroma pair for
+    /// each 2 x 1 texels.
+    Ycbcr10422,
+    /// `YCBCR10_444_2P`: 10-bit codes as [`Ycbcr10420`](Self::Ycbcr10420)'s, a chroma pair for
+    /// each texel.
+    Ycbcr10444,
     /// `YCBCR8_420_2P_sRGB`: [`Ycbcr8420`](Self::Ycbcr8420)'s planes, the colours encoded.
     Ycbcr8420Srgb,
     /// `YCBCR8_444_2P_sRGB`: [`Ycbcr8444`](Self::Ycbcr8444)'s planes, the colours encoded.
     Ycbcr8444Srgb,
     /// `YCBCR10_420_2P_sRGB`: [`Ycbcr10420`](Self::Ycbcr10420)'s planes, the colours encoded.
     Ycbcr10420Srgb,
+    /// `YCBCR10_444_2P_sRGB`: [`Ycbcr10444`](Self::Ycbcr10444)'s planes, the colours encoded.
+    Ycbcr10444Srgb,
 }
 
 impl ConvertedLayout {
@@ -71,11 +82,15 @@ impl ConvertedLayout {
         match (f.bits, f.subsampling, encoded) {
             _ if f.packed => None,
             (8, ChromaSubsampling::Chroma420, false) => Some(ConvertedLayout::Ycbcr8420),
+            (8, ChromaSubsampling::Chroma422, false) => Some(ConvertedLayout::Ycbcr8422),
             (8, ChromaSubsampling::Chroma444, false) => Some(ConvertedLayout::Ycbcr8444),
             (10, ChromaSubsampling::Chroma420, false) => Some(ConvertedLayout::Ycbcr10420),
+            (10, ChromaSubsampling::Chroma422, false) => Some(ConvertedLayout::Ycbcr10422),
+            (10, ChromaSubsampling::Chroma444, false) => Some(ConvertedLayout::Ycbcr10444),
             (8, ChromaSubsampling::Chroma420, true) => Some(ConvertedLayout::Ycbcr8420Srgb),
             (8, ChromaSubsampling::Chroma444, true) => Some(ConvertedLayout::Ycbcr8444Srgb),
             (10, ChromaSubsampling::Chroma420, true) => Some(ConvertedLayout::Ycbcr10420Srgb),
+            (10, ChromaSubsampling::Chroma444, true) => Some(ConvertedLayout::Ycbcr10444Srgb),
             _ => None,
         }
     }
@@ -83,8 +98,13 @@ impl ConvertedLayout {
     /// The bits of each code: 8 or 10.
     pub fn bits(self) -> u32 {
         match self {
-            ConvertedLayout::Ycbcr10420 | ConvertedLayout::Ycbcr10420Srgb => 10,
+            ConvertedLayout::Ycbcr10420
+            | ConvertedLayout::Ycbcr10422
+            | ConvertedLayout::Ycbcr10444
+            | ConvertedLayout::Ycbcr10420Srgb
+            | ConvertedLayout::Ycbcr10444Srgb => 10,
             ConvertedLayout::Ycbcr8420
+            | ConvertedLayout::Ycbcr8422
             | ConvertedLayout::Ycbcr8444
             | ConvertedLayout::Ycbcr8420Srgb
             | ConvertedLayout::Ycbcr8444Srgb => 8,
@@ -95,10 +115,7 @@ impl ConvertedLayout {
     pub(super) fn format(self) -> YCbCrFormat {
         YCbCrFormat {
             bits: self.bits(),
-            subsampling: match self.halved() {
-                true => ChromaSubsampling::Chroma420,
-                false => ChromaSubsampling::Chroma444,
-            },
+            subsampling: self.subsampling(),
             packed: false,
             reads: match self.encoded() {
                 true => YCbCrReads::Srgb,
@@ -114,15 +131,31 @@ impl ConvertedLayout {
             ConvertedLayout::Ycbcr8420Srgb
                 | ConvertedLayout::Ycbcr8444Srgb
                 | ConvertedLayout::Ycbcr10420Srgb
+                | ConvertedLayout::Ycbcr10444Srgb
         )
     }
 
-    /// Whether the chroma plane holds a pair for each 2 x 2 texels.
-    pub fn halved(self) -> bool {
-        !matches!(
-            self,
-            ConvertedLayout::Ycbcr8444 | ConvertedLayout::Ycbcr8444Srgb
-        )
+    /// How many luma texels share a chroma pair.
+    fn subsampling(self) -> ChromaSubsampling {
+        match self {
+            ConvertedLayout::Ycbcr8420
+            | ConvertedLayout::Ycbcr10420
+            | ConvertedLayout::Ycbcr8420Srgb
+            | ConvertedLayout::Ycbcr10420Srgb => ChromaSubsampling::Chroma420,
+            ConvertedLayout::Ycbcr8422 | ConvertedLayout::Ycbcr10422 => {
+                ChromaSubsampling::Chroma422
+            }
+            ConvertedLayout::Ycbcr8444
+            | ConvertedLayout::Ycbcr10444
+            | ConvertedLayout::Ycbcr8444Srgb
+            | ConvertedLayout::Ycbcr10444Srgb => ChromaSubsampling::Chroma444,
+        }
+    }
+
+    /// Whether the chroma plane is half as wide, and half as tall, as the texture: a pair for each
+    /// 2 x 2 texels of a 4:2:0 format, each 2 x 1 of a 4:2:2 one, each texel of a 4:4:4 one.
+    pub fn halved(self) -> [bool; 2] {
+        self.subsampling().halved()
     }
 }
 
@@ -141,11 +174,11 @@ pub struct ConvertedPlanes {
 
 /// The parameter block of [`OwnKernel::YCbCrStore`](super::OwnKernel::YCbCrStore): 4-byte
 /// aligned, [`BYTES`](Self::BYTES) bytes. The kernel stores the luma texels of the box
-/// `[x0, x1) x [y0, y1)` and the chroma pairs of the box, rounded out to whole 2 x 2 groups where
-/// the chroma plane holds a pair for each; a 4:2:0 pair's mean reads its group's four texels of
-/// the image of floats, inside the box or not. It is dispatched with `ceil(w / 8) x ceil(h / 8)`
-/// workgroups of [`WORKGROUP`](Self::WORKGROUP) x `WORKGROUP` invocations, `w x h` the box's
-/// chroma pairs, an invocation a pair.
+/// `[x0, x1) x [y0, y1)` and the chroma pairs of the box, rounded out to whole groups where the
+/// chroma plane holds a pair for each 2 x 2 or 2 x 1 texels; such a pair's mean reads its group's
+/// texels of the image of floats, inside the box or not. It is dispatched with `ceil(w / 8) x
+/// ceil(h / 8)` workgroups of [`WORKGROUP`](Self::WORKGROUP) x `WORKGROUP` invocations, `w x h` the
+/// box's chroma pairs, an invocation a pair.
 #[derive(Clone, Copy, Debug)]
 pub struct YCbCrStoreBlock;
 
@@ -442,13 +475,14 @@ impl Arith {
         self.unit(fb, code)
     }
 
-    /// `row`'s 4:2:0 code of a group's four texels' `steps`, as the plane's `float`: each sum
-    /// shifted right by `shift - f`, the four added, `(t + 2^(f + 1)) >> (f + 2)`.
+    /// `row`'s code of a group's `2^k` texels' `steps`, four of a 4:2:0 pair's and two of a 4:2:2
+    /// one's, as the plane's `float`: each sum shifted right by `shift - f`, the sums added,
+    /// `(t + 2^(f + k - 1)) >> (f + k)`.
     fn mean(
         &self,
         fb: &mut FunctionBuilder<'_>,
         row: StoreRow,
-        group: &[[Value; 3]; 4],
+        group: &[[Value; 3]],
     ) -> BResult<Value> {
         let f = mean_bits(self.bits);
         let down = self.k(fb, i64::from(row.shift - f))?;
@@ -458,7 +492,8 @@ impl Arith {
             let floored = fb.binary(BinOp::ShiftRightArithmetic, sum, down)?;
             total = fb.binary(BinOp::IAdd, total, floored)?;
         }
-        self.texel_value(fb, total, (1 << (f + 1), f + 2))
+        let k = group.len().ilog2();
+        self.texel_value(fb, total, (1 << (f + k - 1), f + k))
     }
 
     /// `ivec2(x, y)` of unsigned `x` and `y`.
@@ -568,20 +603,15 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
     }
     let [x0, y0, x1, y1] = corners;
     let one = fb.u32_value(1)?;
-    // The box's chroma pairs: the box rounded out to whole groups where a pair is a group's.
-    let (c0, c1) = match halved {
-        true => {
-            let mut c = [x0, y0, x1, y1];
-            for (k, v) in c.iter_mut().enumerate() {
-                if k >= 2 {
-                    *v = fb.binary(BinOp::IAdd, *v, one)?;
-                }
-                *v = fb.binary(BinOp::ShiftRightLogical, *v, one)?;
-            }
-            ([c[0], c[1]], [c[2], c[3]])
+    // The box's chroma pairs: the box rounded out to whole groups on each axis the plane halves.
+    let mut c = [x0, y0, x1, y1];
+    for (k, v) in c.iter_mut().enumerate().filter(|&(k, _)| halved[k % 2]) {
+        if k >= 2 {
+            *v = fb.binary(BinOp::IAdd, *v, one)?;
         }
-        false => ([x0, y0], [x1, y1]),
-    };
+        *v = fb.binary(BinOp::ShiftRightLogical, *v, one)?;
+    }
+    let (c0, c1) = ([c[0], c[1]], [c[2], c[3]]);
     let invocation = fb.module().global_value(invocation)?;
     let invocation = fb.load(invocation, MemAccess::default())?;
     let gx = fb.composite_extract(invocation, &[0])?;
@@ -628,18 +658,25 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
             fb.write(luma, xy, texel, &none, TexelMemory::PRIVATE)
         };
         let pair = match halved {
-            false => {
+            [false, false] => {
                 let n = steps(fb, cx, cy)?;
                 luma_write(fb, cx, cy, n)?;
                 [a.code(fb, a.chroma[0], n)?, a.code(fb, a.chroma[1], n)?]
             }
-            true => {
-                let tx0 = fb.binary(BinOp::ShiftLeftLogical, cx, one)?;
-                let ty0 = fb.binary(BinOp::ShiftLeftLogical, cy, one)?;
-                let tx1 = fb.binary(BinOp::IAdd, tx0, one)?;
-                let ty1 = fb.binary(BinOp::IAdd, ty0, one)?;
+            _ => {
+                // The group's columns, then its rows: the pair's own on an axis kept whole.
+                let mut lines = [vec![cx], vec![cy]];
+                for (line, _) in lines.iter_mut().zip(halved).filter(|(_, halved)| *halved) {
+                    line[0] = fb.binary(BinOp::ShiftLeftLogical, line[0], one)?;
+                }
+                for (line, _) in lines.iter_mut().zip(halved).filter(|(_, halved)| *halved) {
+                    let next = fb.binary(BinOp::IAdd, line[0], one)?;
+                    line.push(next);
+                }
+                let [columns, rows] = lines;
+                let texels = (rows.iter()).flat_map(|&ty| columns.iter().map(move |&tx| (tx, ty)));
                 let mut group = Vec::with_capacity(4);
-                for (tx, ty) in [(tx0, ty0), (tx1, ty0), (tx0, ty1), (tx1, ty1)] {
+                for (tx, ty) in texels {
                     let n = steps(fb, tx, ty)?;
                     group.push(n);
                     // A luma texel of the rounded box's edge, outside the box, keeps its code.
@@ -656,7 +693,6 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
                     });
                     fb.if_(&mut (), inside, write, None)?;
                 }
-                let group = [group[0], group[1], group[2], group[3]];
                 [
                     a.mean(fb, a.chroma[0], &group)?,
                     a.mean(fb, a.chroma[1], &group)?,
@@ -688,65 +724,45 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
 mod tests {
     use super::{last_step, ycbcr_store, ConvertedLayout, ConvertedPlanes};
     use crate::bind::ycbcr_store::{encoded_rows, mean_bits, store_rows, StoreRow};
-    use crate::metal::format::{ycbcr_format, YCbCrMatrix, YCbCrRange};
+    use crate::metal::format::{ycbcr_format, ChromaSubsampling, YCbCrMatrix, YCbCrRange};
     use crate::metal::PixelFormat;
     use crate::pipeline::{own_kernel, OwnKernel};
 
-    /// The three layouts and their `_sRGB` twins', and the formats that have none.
+    /// The six layouts and the 4:2:0 and 4:4:4 ones' `_sRGB` twins', and the formats that have
+    /// none.
     #[test]
-    fn the_converted_layouts_are_the_three_formats_and_their_twins() {
+    fn the_converted_layouts_are_the_six_formats_and_four_twins() {
+        use ChromaSubsampling::{Chroma420, Chroma422, Chroma444};
+        use ConvertedLayout as L;
+        use PixelFormat as P;
         let layouts = [
-            (
-                PixelFormat::YCBCR84202P,
-                ConvertedLayout::Ycbcr8420,
-                8,
-                true,
-            ),
-            (
-                PixelFormat::YCBCR84442P,
-                ConvertedLayout::Ycbcr8444,
-                8,
-                false,
-            ),
-            (
-                PixelFormat::YCBCR104202P,
-                ConvertedLayout::Ycbcr10420,
-                10,
-                true,
-            ),
-            (
-                PixelFormat::YCBCR84202PSRGB,
-                ConvertedLayout::Ycbcr8420Srgb,
-                8,
-                true,
-            ),
-            (
-                PixelFormat::YCBCR84442PSRGB,
-                ConvertedLayout::Ycbcr8444Srgb,
-                8,
-                false,
-            ),
-            (
-                PixelFormat::YCBCR104202PSRGB,
-                ConvertedLayout::Ycbcr10420Srgb,
-                10,
-                true,
-            ),
+            (P::YCBCR84202P, L::Ycbcr8420, 8, Chroma420),
+            (P::YCBCR84222P, L::Ycbcr8422, 8, Chroma422),
+            (P::YCBCR84442P, L::Ycbcr8444, 8, Chroma444),
+            (P::YCBCR104202P, L::Ycbcr10420, 10, Chroma420),
+            (P::YCBCR104222P, L::Ycbcr10422, 10, Chroma422),
+            (P::YCBCR104442P, L::Ycbcr10444, 10, Chroma444),
+            (P::YCBCR84202PSRGB, L::Ycbcr8420Srgb, 8, Chroma420),
+            (P::YCBCR84442PSRGB, L::Ycbcr8444Srgb, 8, Chroma444),
+            (P::YCBCR104202PSRGB, L::Ycbcr10420Srgb, 10, Chroma420),
+            (P::YCBCR104442PSRGB, L::Ycbcr10444Srgb, 10, Chroma444),
         ];
-        for (k, (pf, layout, bits, halved)) in layouts.into_iter().enumerate() {
+        for (k, (pf, layout, bits, subsampling)) in layouts.into_iter().enumerate() {
             assert_eq!(ConvertedLayout::of(pf), Some(layout), "{pf:?}");
-            assert_eq!((layout.bits(), layout.halved()), (bits, halved), "{pf:?}");
-            assert_eq!(layout.encoded(), k >= 3, "{pf:?}");
+            assert_eq!(layout.bits(), bits, "{pf:?}");
+            assert_eq!(layout.halved(), subsampling.halved(), "{pf:?}");
+            assert_eq!(layout.encoded(), k >= 6, "{pf:?}");
             assert_eq!(ycbcr_format(pf), Some(layout.format()), "{pf:?}");
         }
         for pf in [
-            PixelFormat::RGB84202P,
-            PixelFormat::YCBCR84222P,
-            PixelFormat::YCBCR104442P,
-            PixelFormat::YCBCR104202PPACKED,
-            PixelFormat::YCBCR84222PSRGB,
-            PixelFormat::YCBCR104442PSRGB,
-            PixelFormat::RGBA8Unorm,
+            P::RGB84202P,
+            P::RGB84222P,
+            P::YCBCR104202PPACKED,
+            P::YCBCR104222PPACKED,
+            P::YCBCR104442PPACKED,
+            P::YCBCR84222PSRGB,
+            P::YCBCR104222PSRGB,
+            P::RGBA8Unorm,
         ] {
             assert_eq!(ConvertedLayout::of(pf), None, "{pf:?}");
         }
@@ -763,7 +779,7 @@ mod tests {
 
     /// Every row the kernel works as it stands, each chroma row and a video-range luma row, keeps
     /// its products, partial sums and rounding term within an `i32`, and so does a 4:2:0 mean of
-    /// four of its sums.
+    /// four of its sums, and with it a 4:2:2 one of two.
     #[test]
     fn the_plain_rows_fit_an_i32() {
         for (bits, encoded) in [(8, false), (10, false), (8, true), (10, true)] {
@@ -862,11 +878,15 @@ mod tests {
         assert!(!profiles.is_empty(), "no committed profile");
         let layouts = [
             ConvertedLayout::Ycbcr8420,
+            ConvertedLayout::Ycbcr8422,
             ConvertedLayout::Ycbcr8444,
             ConvertedLayout::Ycbcr10420,
+            ConvertedLayout::Ycbcr10422,
+            ConvertedLayout::Ycbcr10444,
             ConvertedLayout::Ycbcr8420Srgb,
             ConvertedLayout::Ycbcr8444Srgb,
             ConvertedLayout::Ycbcr10420Srgb,
+            ConvertedLayout::Ycbcr10444Srgb,
         ];
         for layout in layouts {
             for range in [YCbCrRange::Video, YCbCrRange::Full] {

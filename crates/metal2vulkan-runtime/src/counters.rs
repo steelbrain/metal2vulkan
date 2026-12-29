@@ -883,6 +883,20 @@ struct Atomics {
     twin_runs: AtomicU64,
 }
 
+/// The gauges [`Gauge::AskingTextures`] sums: a texture one of them counted alone would be read
+/// through a handle by a content made for none of its kind.
+const ASKING: [Gauge; 9] = [
+    Gauge::ChromaTextures,
+    Gauge::TwoPlaneTextures,
+    Gauge::SrgbPlaneTextures,
+    Gauge::ExtendedPlaneTextures,
+    Gauge::XrSrgbTextures,
+    Gauge::CodedTextures,
+    Gauge::SwizzledTextureBuffers,
+    Gauge::R10X6Textures,
+    Gauge::Rg10X12Textures,
+];
+
 impl Counters {
     /// Counters at zero, for a new device.
     pub(crate) fn new() -> Counters {
@@ -1778,8 +1792,10 @@ impl Counters {
         self.atomics.twin_runs.load(Relaxed)
     }
 
-    /// One more live resource of `gauge`'s kind.
+    /// One more live resource of `gauge`'s kind, none of which asks
+    /// ([`rise_asking`](Self::rise_asking)).
     pub(crate) fn rise(&self, gauge: Gauge) {
+        debug_assert!(!ASKING.contains(&gauge), "`rise_asking` counts these");
         self.atomics.gauges[gauge].fetch_add(1, Relaxed);
     }
 
@@ -1809,7 +1825,24 @@ impl Counters {
 
     /// One fewer live resource of `gauge`'s kind.
     pub(crate) fn fall(&self, gauge: Gauge) {
+        debug_assert!(!ASKING.contains(&gauge), "`fall_asking` counts these");
         self.atomics.gauges[gauge].fetch_sub(1, Relaxed);
+    }
+
+    /// One more live texture that `gauge` counts, of a kind only a content made for it reads as
+    /// Metal does, where a function may reach it through a handle: [`Gauge::AskingTextures`]
+    /// counts it too.
+    pub(crate) fn rise_asking(&self, gauge: Gauge) {
+        debug_assert!(ASKING.contains(&gauge), "a kind that asks");
+        self.rise(Gauge::AskingTextures);
+        self.atomics.gauges[gauge].fetch_add(1, Relaxed);
+    }
+
+    /// One fewer that [`rise_asking`](Self::rise_asking) counted.
+    pub(crate) fn fall_asking(&self, gauge: Gauge) {
+        debug_assert!(ASKING.contains(&gauge), "a kind that asks");
+        self.atomics.gauges[gauge].fetch_sub(1, Relaxed);
+        self.fall(Gauge::AskingTextures);
     }
 
     /// `amount` more of `gauge`'s kind: bytes, for [`Gauge::SpilledBytes`] and the idle bytes.
@@ -2362,12 +2395,13 @@ counted! {
     /// ([`plane_copies_in`](Self::plane_copies_in)), the in-pass barriers of in-place reads and
     /// of reads through the feedback loop at the fragments' own pixels
     /// ([`in_pass_barriers`](Self::in_pass_barriers)), and a two-plane RGB or converted
-    /// attachment's (`RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_444_2P` or
-    /// `YCBCR10_420_2P` held as its planes): the one after its load's draw into its image of
-    /// floats ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of the band past a
-    /// smaller attachment of the pass, each before the pass's rendering, the two that move a
-    /// two-plane RGB attachment's planes to the attachment layout and back around its store's
-    /// draws ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is
+    /// attachment's (`RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_422_2P`,
+    /// `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` held as its planes):
+    /// the one after its load's draw into its image of floats
+    /// ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of the
+    /// band past a smaller attachment of the pass, each before the pass's rendering, the two that
+    /// move a two-plane RGB attachment's planes to the attachment layout and back around its
+    /// store's draws ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is
     /// shader-read-only. A converted attachment's planes are at home in the general layout, where
     /// its store's dispatch writes them, and take none.
     other_barriers: u64 = OtherBarriers,
@@ -3514,15 +3548,14 @@ counted! {
     /// Dispatches and draws that ran a content lowered for a 4:2:2 texture
     /// ([`chroma_contents`](Self::chroma_contents)). No Metal counterpart.
     chroma_launches: u64 = ChromaLaunches,
-    /// Contents lowered for a texture of a format Metal holds in two planes (`YCBCR10_420_2P`,
-    /// `RGB10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`,
-    /// `RGB10A8_2P_XR10`), whose second plane is its element of set 2: a compute or render
-    /// state's content made at the first dispatch or draw that binds one at a slot its functions
-    /// read, or that may reach one through a handle while one lives on the device
-    /// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`), each a
-    /// translation and its pipelines' compiles at encode, counted also in
-    /// [`translations_at_encode`](Self::translations_at_encode). No Metal counterpart: Metal's
-    /// functions read the format's planes directly.
+    /// Contents lowered for a texture of a format Metal holds in two planes (the formats
+    /// `metal::format::plane_formats` holds as their planes and `RGB10A8_2P_XR10`), whose second
+    /// plane is its element of set 2: a compute or render state's content made at the first
+    /// dispatch or draw that binds one at a slot its functions read, or that may reach one through
+    /// a handle while one lives on the device (`LoweringInputs::two_plane_slots`,
+    /// `LoweringInputs::two_plane_handles`), each a translation and its pipelines' compiles at
+    /// encode, counted also in [`translations_at_encode`](Self::translations_at_encode). No Metal
+    /// counterpart: Metal's functions read the format's planes directly.
     two_plane_contents: u64 = TwoPlaneContents,
     /// Dispatches and draws that ran a content lowered for a texture held in two planes
     /// ([`two_plane_contents`](Self::two_plane_contents)). No Metal counterpart.
@@ -3980,9 +4013,10 @@ counted! {
     /// counterpart.
     copies_ahead: u64 = CopiesAhead,
     /// The runtime's draws that load an `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`,
-    /// `YCBCR8_444_2P` or `YCBCR10_420_2P` attachment's planes into its image of floats
-    /// ([`Gauges::ycbcr_float_images`]), a converted one's converted as a read of it gives each
-    /// texel, before its pass renders: one for
+    /// `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P`
+    /// attachment's planes into its image of
+    /// floats ([`Gauges::ycbcr_float_images`]), a converted one's converted as a read of it gives
+    /// each texel, before its pass renders: one for
     /// each such attachment of a pass whose load action is `Load`, recorded as the pass begins.
     /// The clear of the image's band past a smaller attachment of the pass is a rendering with
     /// no draw, not counted here. Metal renders the planes' texels themselves.
@@ -3995,17 +4029,19 @@ counted! {
     /// planes as its pass ends.
     ycbcr_store_draws: u64 = YCbCrStoreDraws,
     /// The runtime's dispatches that store a converted attachment's image of floats into its
-    /// planes (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`), each texel's codes worked by
-    /// Metal's rule and written as the device rounds each code's value to the plane's code
-    /// (`PrecisionNote::DeviceColorConversion`): one a stored attachment of a pass that began its
-    /// rendering, over its store's reach where its load action is not `Load`, and over the box
-    /// its draws cover where it is, none where they cover nothing, recorded as the pass ends.
-    /// Metal stores the texels into the planes as its pass ends.
+    /// planes (`YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+    /// `YCBCR10_422_2P`, `YCBCR10_444_2P`), each texel's
+    /// codes worked by Metal's rule and written as the device rounds each code's value to the
+    /// plane's code (`PrecisionNote::DeviceColorConversion`): one a stored attachment of a pass
+    /// that began its rendering, over its store's reach where its load action is not `Load`, and
+    /// over the box its draws cover where it is, none where they cover nothing, recorded as the
+    /// pass ends. Metal stores the texels into the planes as its pass ends.
     ycbcr_store_dispatches: u64 = YCbCrStoreDispatches,
-    /// Converted textures (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`) of unknown usage
-    /// made on a device whose linear tiling of a plane's format lacks storage features that the
-    /// store needs and its optimal tiling has. Both planes are made without storage. A pass
-    /// into such a texture is refused
+    /// Converted textures (`YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+    /// `YCBCR10_422_2P`, `YCBCR10_444_2P`) of
+    /// unknown usage made on a device whose linear tiling of a plane's format lacks storage
+    /// features that the store needs and its optimal tiling has. Both planes are made without
+    /// storage. A pass into such a texture is refused
     /// ([`YCbCrPlanesGap::LinearStorage`](crate::YCbCrPlanesGap::LinearStorage)). Counted as each
     /// is made. Metal renders into the planes of each.
     ycbcr_unstored_textures: u64 = YCbCrUnstoredTextures,
@@ -4498,8 +4534,9 @@ counted! {
     /// The bytes of the plane stand-ins' memory.
     plane_stand_in_bytes: u64 = PlaneStandInBytes,
     /// Images of floats: one `RGBA16Float` image, 8 bytes a texel, for each texture of
-    /// `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` over a
-    /// surface's two planes ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) a
+    /// `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`,
+    /// `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` over a surface's two planes
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) a
     /// pass rendered, made at the first such pass and freed with the texture: the pass renders it
     /// in the texture's place ([`Metrics::ycbcr_load_draws`], [`Metrics::ycbcr_store_draws`],
     /// [`Metrics::ycbcr_store_dispatches`]). Metal renders into the planes and holds no such
@@ -4747,6 +4784,12 @@ counted! {
     /// and [`XrSrgbTextures`](Self::XrSrgbTextures) are those past whose edge the device blends a
     /// border in as a code.
     () => ExtendedPlaneTextures,
+    /// The textures of every kind that asks a content of its own of a function that reaches one
+    /// through a handle, once for each kind: 4:2:2 ones, those held in two planes, of an `_sRGB`
+    /// format or of extended-range codes there, `XrSrgbTextures`, `CodedTextures`, the padded 10-bit
+    /// planes and the texture buffers with a swizzle. Read inside the crate alone: while none lives,
+    /// a draw or dispatch looks at none of their gauges (`Kinds::asked`).
+    () => AskingTextures,
     /// The sampler states with an address mode that reads the border, read inside the crate alone:
     /// while one lives beside a texture of the three kinds above, a draw or dispatch of a stage
     /// that may sample through a handle's sampler (`PipelineInterface::handle_samplers`) runs the

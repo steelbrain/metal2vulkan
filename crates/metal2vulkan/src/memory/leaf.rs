@@ -209,6 +209,19 @@ impl Coherence {
             Coherence::Device => TexelMemory::made(fb.scope_id(Scope::Device)?, volatile || !store),
         })
     }
+
+    /// This coherence's texel operands for the fetch of a sampled image. SPIR-V has no
+    /// `MakeTexelVisible` for one, so a [`Coherence::Device`] fetch is `NonPrivateTexel`, which an
+    /// acquire fence that makes images visible orders behind another invocation's write, and
+    /// `VolatileTexel`, so that it is made where it stands. Mesa 26.3.2 passes both over
+    /// (`vtn_handle_texture`) and combines two such fetches. Any other fetch is private: nothing
+    /// Metal defines writes the texels of a sampled image while a function reads them.
+    pub fn fetched(self) -> TexelMemory {
+        match self {
+            Coherence::Device => TexelMemory::NonPrivate { volatile: true },
+            Coherence::Plain | Coherence::NonPrivate => TexelMemory::PRIVATE,
+        }
+    }
 }
 
 /// The memory operands of a word memory's loads and stores: its [`Coherence`], and `Volatile` on

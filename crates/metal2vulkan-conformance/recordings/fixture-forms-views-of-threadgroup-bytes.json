@@ -1,0 +1,359 @@
+{
+  "format": 1,
+  "case": "fixture-forms-views-of-threadgroup-bytes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/views_of_threadgroup_bytes.ll",
+      "entry": "takes_a_long_apart",
+      "source_sha256": "4700fb3f888cdeb00a53c2d435f3085c9658d0c3c1ddca42a7ca86877beafc66"
+    },
+    {
+      "fixture": "forms/views_of_threadgroup_bytes.air.ll",
+      "entry": "takes_a_long_apart",
+      "source_sha256": "b82fa80d8000a6d970a9cb9145ae7ce8291dc937cdfd11bb4bb5c5eaf57fb872"
+    },
+    {
+      "fixture": "forms/views_of_threadgroup_bytes.ll",
+      "entry": "takes_an_int_apart",
+      "source_sha256": "4700fb3f888cdeb00a53c2d435f3085c9658d0c3c1ddca42a7ca86877beafc66"
+    },
+    {
+      "fixture": "forms/views_of_threadgroup_bytes.air.ll",
+      "entry": "takes_an_int_apart",
+      "source_sha256": "b82fa80d8000a6d970a9cb9145ae7ce8291dc937cdfd11bb4bb5c5eaf57fb872"
+    },
+    {
+      "fixture": "forms/views_of_threadgroup_bytes.ll",
+      "entry": "joins_bytes_written_apart",
+      "source_sha256": "4700fb3f888cdeb00a53c2d435f3085c9658d0c3c1ddca42a7ca86877beafc66"
+    },
+    {
+      "fixture": "forms/views_of_threadgroup_bytes.air.ll",
+      "entry": "joins_bytes_written_apart",
+      "source_sha256": "b82fa80d8000a6d970a9cb9145ae7ce8291dc937cdfd11bb4bb5c5eaf57fb872"
+    },
+    {
+      "fixture": "forms/views_of_threadgroup_bytes.ll",
+      "entry": "blocks_and_their_sums",
+      "source_sha256": "4700fb3f888cdeb00a53c2d435f3085c9658d0c3c1ddca42a7ca86877beafc66"
+    },
+    {
+      "fixture": "forms/views_of_threadgroup_bytes.air.ll",
+      "entry": "blocks_and_their_sums",
+      "source_sha256": "b82fa80d8000a6d970a9cb9145ae7ce8291dc937cdfd11bb4bb5c5eaf57fb872"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4700fb3f888cdeb00a53c2d435f3085c9658d0c3c1ddca42a7ca86877beafc66"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b82fa80d8000a6d970a9cb9145ae7ce8291dc937cdfd11bb4bb5c5eaf57fb872"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a table of 64-bit words before a row of bytes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d1ebb5a62eb8a118409e7a2b81ccab73c16b6478d6ba454eb6973468267d7a21"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a table of 32-bit words before a row of bytes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4523d5163c23119a7717da73b6e56a8c549e42877ba94fc59e5aa3e9724fbf3c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "each of 32 threads writes one byte",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7e5da535798db200900585f18fac6212bb30ccd7a053a3f63c9dca8f51f0e53d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "two blocks of halves before eight sums",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2234af3847e61debd87ef4767ea21eb847cd9d33c0aa7f4e1578d99487b2a1b5"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a table of 64-bit words before a row of bytes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "Lvr//572//+iDwAACAMAAHgFAADA////kAIAAIb1//9I+///+gIAAAbx///CBAAA3vn//wTw//9OBAAAOgYAAMIFAACI/f//aP7//0AJAACQBgAAzv///yQHAACaAAAA5vr//zIEAAC++P//RPD//wD1//9aCAAA4gwAAGgPAADoBgAAwAIAAML+///uAQAAJAwAAIYAAADc+///kv7//54DAAAABAAAwP///3oMAAC89f//qAkAAGgGAABw9P//YgUAAA4IAAD4CAAAZgkAAFz0//+i////CgEAAAABAACA+v//igUAALzz///oCwAASvX///D4//8CDwAAaPf//w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a table of 32-bit words before a row of bytes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "2vr//4T9//8+BAAApPv//8z///+cBgAAIvv//1L////UAAAAdgUAAET7//8c+////AIAAOr7///K+v//7gIAAK4GAADk/P//lAEAAFwEAACy+v//vAIAAHYEAADmAwAAhPz//0QAAAC8BAAAevn//2wDAAD+AQAAHgYAABL////0BAAAHAMAACT9//8cAwAAhgEAAOoAAADqAAAApP///3wDAAAkAAAAzP///w4FAAAS////wv7//1QDAACmAwAAJAEAAHwCAADcAgAAOgAAAJoCAAB+/f//fv///yQAAAAs////3P///2L8//9yAgAApv3//1YDAAAkAgAAJAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "each of 32 threads writes one byte",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AzwRQCw9TEEDPBFAAzyt3gBggD8DPBFAAzwRQCw9TEEDPBFAAzyt3gBggD8DPBFAAzwRQCw9TEEDPBFAEUCt3gAgAkADPBFAAzwRQCw9TEEDPBFAEUCt3gAgAkADPBFAAzwRQCw9TEEsPUxBLD2t3gCApT8sPUxBAzwRQCw9TEEsPUxBLD2t3gCApT8sPUxBAzwRQCw9TEEsPUxBTEGt3gCAKUAsPUxBAzwRQCw9TEEsPUxBTEGt3gCAKUAsPUxBVT6HQn4/wkNVPodCVT6t3gCgyj9VPodCVT6HQn4/wkNVPodCVT6t3gCgyj9VPodCVT6HQn4/wkNVPodCh0Kt3gDgUEBVPodCVT6HQn4/wkNVPodCh0Kt3gDgUEBVPodCVT6HQn4/wkN+P8JDfj+t3gDA7z9+P8JDVT6HQn4/wkN+P8JDfj+t3gDA7z9+P8JDVT6HQn4/wkN+P8JDwkOt3gBAeEB+P8JDVT6HQn4/wkN+P8JDwkOt3gBAeEB+P8JDp0D9QNBBOEGnQP1Ap0Ct3gDgFECnQP1Ap0D9QNBBOEGnQP1Ap0Ct3gDgFECnQP1Ap0D9QNBBOEGnQP1A/UCt3gCgH0CnQP1Ap0D9QNBBOEGnQP1A/UCt3gCgH0CnQP1Ap0D9QNBBOEHQQThB0EGt3gAAOkDQQThBp0D9QNBBOEHQQThB0EGt3gAAOkDQQThBp0D9QNBBOEHQQThBOEGt3gAAJ0DQQThBp0D9QNBBOEHQQThBOEGt3gAAJ0DQQThB+UJzQiJDrkP5QnNC+UKt3gAgX0D5QnNC+UJzQiJDrkP5QnNC+UKt3gAgX0D5QnNC+UJzQiJDrkP5QnNCc0Kt3gBgTkD5QnNC+UJzQiJDrkP5QnNCc0Kt3gBgTkD5QnNC+UJzQiJDrkMiQ65DIkOt3gBAZEAiQ65D+UJzQiJDrkMiQ65DIkOt3gBAZEAiQ65D+UJzQiJDrkMiQ65DrkOt3gDAdUAiQ65D+UJzQiJDrkMiQ65DrkOt3gDAdUAiQ65D"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 768
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 192,
+                            "row_pitch": 768,
+                            "rows": 1,
+                            "image_pitch": 768,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "two blocks of halves before eight sums",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQwQAAgEEAACBBAAAQwQAAIEIAANxCAAAVQwAAcMIAAMBAAADIQQAAUEEAAABCAAAAwAAAAMEAAIhBAABwQQAAIEIAANxCAAAVQwAAcMIAAKBBAAAcQgAA2EEAAHBBAACgQAAAgL8AAODAAAAAQQAAIEIAANxCAAAVQwAAcMIAAMBAAADIQQAAUEEAAABCAABAQQAAwEAAAAAAAACAPwAAIEIAANxCAAAVQwAAcMIAAKBBAAAcQgAA2EEAAHBBAACYQQAAUEEAAOBAAADAwAAAAUMAADBCAAAgwQAAcEIAAMBAAADIQQAAUEEAAABCAACgwAAAoEEAAGBBAACQQQAAAUMAADBCAAAgwQAAcEIAAKBBAAAcQgAA2EEAAHBBAAAAQAAAgMAAAKhBAAAwQQAAAUMAADBCAAAgwQAAcEIAAMBAAADIQQAAUEEAAABCAAAQQQAAQEAAAEDAAACAQAAAAUMAADBCAAAgwQAAcEIAAKBBAAAcQgAA2EEAAHBB"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

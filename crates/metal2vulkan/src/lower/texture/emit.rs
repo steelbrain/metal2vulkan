@@ -2100,9 +2100,9 @@ fn read_as<'c>(
         ..ImageOperands::default()
     };
     // A storage read takes the function's coherence, or a device-coherent texture's; a sampled
-    // image is read-only.
+    // image is read-only to the function, so a device-coherent texture's alone.
     let mem = if sampled {
-        TexelMemory::PRIVATE
+        r.coherent.unwrap_or_default().fetched()
     } else {
         texel_memory(cx, fb, (&r.image, false), r.coherent)?
     };
@@ -2117,10 +2117,10 @@ fn read_as<'c>(
     let texel = match (sampled, in_place) {
         (true, Some((index, colors))) => {
             let word = in_place_word(cx, fb, index)?;
-            let fetch = move |fb: &mut FunctionBuilder<'_>| fb.fetch(img, coord, &ops);
+            let fetch = move |fb: &mut FunctionBuilder<'_>| fb.fetch_ordered(img, coord, &ops, mem);
             crate::lower::fragment::input::slot_texel(cx, fb, (word, &colors), fetch)?
         }
-        (true, None) => fb.fetch(img, coord, &ops)?,
+        (true, None) => fb.fetch_ordered(img, coord, &ops, mem)?,
         (false, _) => fb.read(img, coord, &ops, mem)?,
     };
     // A texel held as one word, as the two words of `RG32` it is.

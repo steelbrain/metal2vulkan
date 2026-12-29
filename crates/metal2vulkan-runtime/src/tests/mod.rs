@@ -428,6 +428,7 @@ mod write_after_read;
 mod xr_source_color;
 mod xr_srgb_filter;
 mod ycbcr_converted;
+mod ycbcr_layouts;
 mod ycbcr_planes;
 mod ycbcr_render;
 

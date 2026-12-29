@@ -293,29 +293,83 @@ impl Handles {
 
     /// Whether the functions map the border a sampler reads past the edge of an extended-range
     /// texture (`LoweringInputs::extended_borders`), as such a sampler and such a texture may meet in
-    /// one of their samples: a texture at a slot (`codes`) or one that lives, where they read one
-    /// through a handle, with a sampler at a slot or a constexpr one, of which `reads` answers
-    /// whether one reads a border; or any with a sampler state that lives and reads one, where they
-    /// sample through a handle's. And whether such a sampler, bound later or beside a texture made
-    /// later, may still ask it, for [`at_border`](Self::at_border): `reads` is not asked where no
-    /// such texture is reached now.
+    /// one of their samples: a texture at a slot (`codes`) or one that lives (`live`, looked at only
+    /// where a handle may reach it), where they read one through a handle, with a sampler at a slot
+    /// or a constexpr one, of which `reads` answers whether one reads a border; or any with a sampler
+    /// state that lives and reads one, where they sample through a handle's. And whether such a
+    /// sampler, bound later or beside a texture made later, may still ask it, for
+    /// [`at_border`](Self::at_border): `reads` is not asked where no such texture is reached now.
+    #[inline]
     pub(crate) fn borders(
         self,
         counters: &Counters,
         codes: bool,
+        live: impl FnOnce() -> bool,
         reads: impl FnOnce() -> bool,
     ) -> (bool, bool) {
-        // Looked at only where a handle may reach such a texture.
-        let live = (self.reads && !codes || self.samplers) && codes_live(counters);
+        let live = (self.reads && !codes || self.samplers) && live();
         let reached = codes || live && self.reads;
         let border = !reached || reads();
         let stated = self.samplers && live && counters.live(Gauge::BorderSamplers) > 0;
         (reached && border || stated, border)
     }
+
+    /// The kinds of texture that live on the device of `counters` now and that functions may reach
+    /// through a handle, with the map where one whose codes need it lives, and the map of the border
+    /// where [`borders`](Self::borders), of `codes` and `reads`, finds it asked, whose second answer
+    /// stands beside them. `aliased` is whether the encoder declared written one stored through its
+    /// storage alias. Each gauge is looked at once, and none where nothing asks
+    /// ([`Kinds::asked`]).
+    #[inline]
+    pub(crate) fn kinds(
+        self,
+        (counters, aliased): (&Counters, bool),
+        codes: bool,
+        reads: impl FnOnce() -> bool,
+    ) -> (Kinds, bool) {
+        match codes || self.any() && Kinds::asked(counters, aliased) {
+            true => self.look((counters, aliased), codes, reads),
+            false => (Kinds::default(), true),
+        }
+    }
+
+    /// [`kinds`](Self::kinds) where something asks.
+    ///
+    /// Out of line: every other draw and dispatch pays one look and nothing for the rest.
+    #[inline(never)]
+    fn look(
+        self,
+        (counters, aliased): (&Counters, bool),
+        codes: bool,
+        reads: impl FnOnce() -> bool,
+    ) -> (Kinds, bool) {
+        let live = |gauge| (self.reads || self.samplers) && counters.live(gauge) > 0;
+        let (coded, xr_srgb) = (live(Gauge::CodedTextures), live(Gauge::XrSrgbTextures));
+        let extended = || coded || xr_srgb || live(Gauge::ExtendedPlaneTextures);
+        let (borders, border) = self.borders(counters, codes, extended, reads);
+        let swizzled = self.texels && counters.live(Gauge::SwizzledTextureBuffers) > 0;
+        let kinds = Kinds::default().texels(swizzled).borders(borders);
+        if !(self.reads || self.writes) {
+            return (kinds, border);
+        }
+        let live = |gauge| self.reads && counters.live(gauge) > 0;
+        let padded = crate::texture::live_padded_plane(counters).is_some();
+        let of = Kinds::of(
+            live(Gauge::ChromaTextures),
+            live(Gauge::TwoPlaneTextures),
+            self.reads && xr_srgb,
+            padded,
+        );
+        let of = of
+            .extended(self.reads && coded)
+            .srgb_planes(live(Gauge::SrgbPlaneTextures))
+            .stored(self.writes && aliased);
+        (Kinds(of.0 | kinds.0), border)
+    }
 }
 
 /// Whether an extended-range texture shaders may read lives on the device.
-fn codes_live(counters: &Counters) -> bool {
+pub(crate) fn codes_live(counters: &Counters) -> bool {
     let live = |gauge| counters.live(gauge) > 0;
     live(Gauge::CodedTextures) || live(Gauge::XrSrgbTextures) || live(Gauge::ExtendedPlaneTextures)
 }
@@ -374,38 +428,19 @@ impl Kinds {
         )
     }
 
-    /// The kinds of texture that live on the device of `counters` now and that functions may reach
-    /// through a handle, as `through` says, with the map where one whose codes need it lives.
-    /// `aliased` is whether the encoder declared written one stored through its storage alias.
+    /// Whether anything that lives, or that the encoder declared written through a storage alias
+    /// (`aliased`), may ask a content of its own of a function that reaches it through a handle:
+    /// none does on a device without such a texture, which one look tells.
+    #[inline]
+    pub(crate) fn asked(counters: &Counters, aliased: bool) -> bool {
+        aliased || counters.live(Gauge::AskingTextures) > 0
+    }
+
+    /// Those of [`Handles::kinds`] for `through`, with no texture at a slot looked at and its
+    /// [`border`](Handles::border) as it was last found.
     #[inline]
     pub(crate) fn reached(counters: &Counters, through: Handles, aliased: bool) -> Kinds {
-        if !through.any() {
-            return Kinds::default();
-        }
-        let swizzled = through.texels && counters.live(Gauge::SwizzledTextureBuffers) > 0;
-        let Handles { reads, writes, .. } = through;
-        let live = |gauge| (reads || through.samplers) && counters.live(gauge) > 0;
-        let (coded, xr_srgb) = (live(Gauge::CodedTextures), live(Gauge::XrSrgbTextures));
-        // `Handles::borders`, of no texture at a slot.
-        let borders = (coded || xr_srgb || live(Gauge::ExtendedPlaneTextures))
-            && (reads && through.border
-                || through.samplers && counters.live(Gauge::BorderSamplers) > 0);
-        if !(reads || writes) {
-            return Kinds::default().texels(swizzled).borders(borders);
-        }
-        let live = |gauge| reads && counters.live(gauge) > 0;
-        let padded = crate::texture::live_padded_plane(counters).is_some();
-        let of = Kinds::of(
-            live(Gauge::ChromaTextures),
-            live(Gauge::TwoPlaneTextures),
-            reads && xr_srgb,
-            padded,
-        );
-        of.extended(reads && coded)
-            .srgb_planes(live(Gauge::SrgbPlaneTextures))
-            .stored(writes && aliased)
-            .texels(swizzled)
-            .borders(borders)
+        (through.kinds((counters, aliased), false, || through.border)).0
     }
 
     /// Whether a content of kinds `held` reads the textures of these kinds, reached now, as Metal

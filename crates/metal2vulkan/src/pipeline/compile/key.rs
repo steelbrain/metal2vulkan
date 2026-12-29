@@ -120,8 +120,8 @@ impl KeyHasher {
 
 /// `inputs` with each field that says nothing at its default, so that inputs a function compiles
 /// the same under are one: an empty vertex-fetch projection is none (a vertex function that reads
-/// no attribute compiles the same with or without a vertex descriptor), and the stage-input
-/// descriptor is canonical (`StageInputDescriptor::canonical`).
+/// no attribute compiles the same with or without a vertex descriptor), a stage-input descriptor
+/// that sets no attribute is none, and any other is canonical (`StageInputDescriptor::canonical`).
 pub fn canonical_inputs(inputs: &LowerInputs) -> LowerInputs {
     let mut out = inputs.clone();
     if out
@@ -134,6 +134,7 @@ pub fn canonical_inputs(inputs: &LowerInputs) -> LowerInputs {
     out.stage_input = inputs
         .stage_input
         .as_ref()
+        .filter(|s| s.sets_an_attribute())
         .map(StageInputDescriptor::canonical);
     // A depth of 0 is taken as 1, Metal's default, which is no depth at all.
     out.max_call_stack_depth = inputs.max_call_stack_depth.filter(|&k| k > 1);
@@ -281,9 +282,11 @@ pub fn pipeline_key(
 /// `Device::from_queries`' path (`Device::queried_render_descriptor_key`): each stage by `stage`'s
 /// kind and digest, then every other field of `d` as fixed-width little-endian words in a fixed
 /// order, each optional or repeated part after its tag or count, so no two descriptors write the
-/// same words. Every field of `d` and of each struct it holds is named here, so that a field added
-/// to any of them does not compile until the key writes it. The private state's one float is
-/// written by its bits, so `-0.0` and each NaN payload are told apart.
+/// same words but one without a vertex descriptor and one whose vertex descriptor sets no
+/// attribute, which make one pipeline. Every field of `d` and of each struct it holds is named
+/// here, so that a field added to any of them does not compile until the key writes it. The
+/// private state's one float is written by its bits, so `-0.0` and each NaN payload are told
+/// apart.
 pub(crate) fn queried_render_descriptor_key(
     profile: &Hash256,
     d: &RenderPipelineDescriptor,
@@ -349,7 +352,8 @@ pub(crate) fn queried_render_descriptor_key(
     }
     // The fields' words, hashed as one field.
     let mut w = Words(Vec::with_capacity(384));
-    match vertex_descriptor {
+    // One that sets no attribute is as none.
+    match (vertex_descriptor.as_ref()).filter(|v| v.sets_an_attribute()) {
         None => {
             w.u32(0);
         }

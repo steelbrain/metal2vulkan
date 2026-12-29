@@ -29,9 +29,15 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   a pass that renders several layers of a 2D array texture. A texture view can be one slice of a
   2D multisample array. A render pass into an `RGB8_444_2P` or `RGB8_420_2P` texture over a
   surface's two planes renders through an image of 16-bit floats. An explicit converted YCbCr
-  render target can store through a copy when a plane's linear tiling lacks storage. A texture of
+  render target can store through a copy when a plane's linear tiling lacks storage. Such a target
+  is a `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or
+  `YCBCR10_444_2P` texture, as over a `420v`, `422v`, `444v`, `x420`, `x422` or `x444` surface, or
+  one of an `_sRGB` twin of a 4:2:0 or 4:4:4 one. A texture of
   `RGB10_420_2P` over `x420` or `xf20` supports reads, samples and gathers of its 10-bit codes.
-  Render passes into it are refused.
+  Render passes into it are refused. Textures of `YCBCR8_422_2P`, `YCBCR10_422_2P`,
+  `YCBCR10_444_2P` and their `_sRGB` twins, as over `422v`, `x422`, `xf22`, `x444` and `xf44`
+  surfaces, support reads, samples and gathers; kernel writes into them, and render passes into the
+  4:2:2 twins, are refused.
   `atomic_min` and `atomic_max` of a `ulong` texture run on a device with
   `shaderImageInt64Atomics`, and those of a texture buffer at a slot on one with
   `shaderBufferInt64Atomics`; a texture buffer in an argument buffer refuses them.

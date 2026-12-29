@@ -3989,12 +3989,13 @@ same colour with the larger mantissas.
     buffer that is no surface, in which Metal lays both planes (`Gap::TextureOverBuffer`);
   - a blit between two two-plane YCbCr textures of a region that covers a part of a chroma pair's
     texels (`Gap::TextureBytes`).
-- A `memory_coherence_device` texture that a function declares `access::read` is a sampled image,
-  and SPIR-V has no word that makes another dispatch's write visible to a read of one. Where a
-  second dispatch writes a texel while the function runs, the function's read behind an acquire
-  fence may answer the texel it read before the fence. A Radeon 780M and an RX 550 (RADV, Mesa
-  26.3.2) answer so (`two-kernels-side-by-side`, `read-only-texels`), and Metal the texel written. A
-  texture declared `access::read_write` is a storage image and is read as Metal reads it.
+- A `memory_coherence_device` texture that a function declares `access::read` is a sampled image.
+  Its reads carry `NonPrivateTexel` and `VolatileTexel`, so by Vulkan's memory model a read behind
+  an acquire fence answers what a second dispatch wrote before its release. Mesa's SPIR-V front end
+  passes both operands over for a fetch, and RADV then makes one fetch of a function's two: a
+  Radeon 780M and an RX 550 (Mesa 26.3.2) answer behind the fence the texel read before it
+  (`two-kernels-side-by-side`, `read-only-texels`), and Metal the texel written. A texture declared
+  `access::read_write` is a storage image and is read as Metal reads it.
 - `generate_mipmaps` refuses an `RGB10A8_2P_XR10` texture (`Gap::MipmapFilter`). Metal takes the call
   (`texture-levels-of-two-planes`), but on an Apple M3 Max (macOS 27.0.1) a view of the second or
   third level of such a texture reads what no program wrote, even behind a clear of that level alone,
@@ -5126,8 +5127,9 @@ same colour with the larger mantissas.
   (`Metrics::aside_copies`), and what the bytes that two rows share hold is the device's own, as
   Metal states no order for them.
 - A texture of a two-plane YCbCr format held as its planes (`Buffer::new_ycbcr_texture`:
-  `YCBCR10_420_2P`, `RGB10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and
-  `YCBCR8_444_2P`) is two images over its surface's bytes. Its luma plane is at its index's
+  `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P`,
+  `YCBCR10_444_2P`, the `_sRGB` twins of these, `RGB8_420_2P`, `RGB8_444_2P` and `RGB10_420_2P`) is
+  two images over its surface's bytes. Its luma plane is at its index's
   element of set 1 and its chroma plane at the same element of set 2. Each is the image
   `Buffer::new_texture` makes of the plane's own format
   (`R16Unorm` and `RG16Unorm`, or `R8Unorm` and `RG8Unorm`) at the plane's start and pitch: in place
@@ -5168,13 +5170,23 @@ same colour with the larger mantissas.
   (Set 1 and index grants), never at the texture's index. Both planes of a texture made for shader
   writes so take the storage usage, and a plane whose linear tiling lacks it is the counted copy;
   of Metal's unknown usage they go without it there, and a write is `Gap::StorageElement`. So is,
-  of any of these textures, a slot declared `access::read_write`, and a write declared by
+  of any of these textures, a slot declared `access::read_write`, any write of a 4:2:2 or a 10-bit
+  4:4:4 one, not built (Metal leaves the texels of a 4:2:2 one as they are and stores the codes of a
+  4:4:4 one), and a write declared by
   `use_resource`, which reaches the texture by its resource ID. An
   `RGB8_420_2P` or `RGB10_420_2P` texture of an odd width or height is refused at its making where
   its usage has render target or is Metal's unknown usage (`Refusal::YCbCrTargetExtent`), as Metal
   makes neither and makes it for shader read alone (the conformance cases
   `ycbcr-plane-targets-odd-makes` and `ycbcr-plane-targets-odd-makes-codes10`, an Apple M3 Max,
   macOS 27.0.1).
+- A render pass into a `YCBCR8_422_2P_sRGB` or `YCBCR10_422_2P_sRGB` texture is refused at its start
+  (`YCbCrPlanesGap::RenderTarget`), its store not built: what Metal stores into one is not measured.
+  A texture of a 4:2:2 format is made of every usage and every size, one of an odd width or height
+  for rendering among them, as Metal makes a converted 4:2:0 one; its answer for these is not
+  recorded.
+- A texture of `RGB8_422_2P`, `RGB10_422_2P` or `RGB10_444_2P`, whose texels are their codes, and of
+  a packed two-plane format (`_PACKED`) is refused at its making (`Gap::TextureFormat`), as is one
+  of a two-plane format read through another curve (`_PQ`, `_HLG`, `_XR`).
 - A render pass into an `RGB10_420_2P` texture is refused at its start
   (`YCbCrPlanesGap::RenderTarget`), its store not built. Metal makes such a texture of an even size
   with render-target usage, and what a pass stores into one is not recorded. Its reads, samples and gathers are built: red, green and blue are Cr, Y and Cb, each the high ten
@@ -5223,14 +5235,17 @@ same colour with the larger mantissas.
   over render targets that follows a draw of the pass (`Gap::Draw` of `AttachmentRead`,
   `StoredPlane`). A pass into the texture is refused once a texture made later took its index
   (`YCbCrPlanesGap::Displaced`).
-- A texture of `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` held as its planes, of
-  render-target usage or Metal's unknown usage, renders through an image of floats as a two-plane
-  RGB texture does (above), its planes made for shader read and write, never as attachments. A
-  pass that loads it draws each texel's colour into the image as a read of the texture gives it:
-  the planes' codes converted by the texture's range and matrix to a step of 1/2048, which a
-  `half` holds exactly, a 4:2:0 texel's chroma by the 9, 3, 3 and 1 filter
-  (`Metrics::ycbcr_load_draws`). A pass that stores it, by an action other than `DontCare`, and
-  begins its rendering ends with one dispatch of the runtime's store kernel
+- A texture of `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+  `YCBCR10_422_2P` or `YCBCR10_444_2P` held as its planes, of render-target usage or Metal's unknown
+  usage, renders through an image of floats as a
+  two-plane RGB texture does (above), but that a `float` a fragment function writes into one of the
+  three 10-bit formats goes to its `half` toward zero, as Metal's tile takes it (an Apple M4, macOS
+  27.0.1; into the `_sRGB` twins, not measured, to the nearest-even `half`), its planes made for
+  shader read and write, never as attachments. A pass that loads it draws each texel's colour into
+  the image as a read of the texture gives it: the planes' codes converted by the texture's range
+  and matrix to a step of 1/2048, which a `half` holds exactly, a 4:2:0 texel's chroma by the 9, 3,
+  3 and 1 filter (`Metrics::ycbcr_load_draws`). A pass that stores it, by an action other than
+  `DontCare`, and begins its rendering ends with one dispatch of the runtime's store kernel
   (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes through
   storage views of their own, out of every resource ID's reach, each plane at home in the general
   layout. A plane already in the counted copy for another cause is at home in the general layout
@@ -5246,10 +5261,17 @@ same colour with the larger mantissas.
   surfaces under BT.601, BT.709 and BT.2020: every step of each channel alone and of gray, the
   values a store clamps, random colours, and colours chosen where another table that fits the
   sweeps stores another code; an Apple M3 Max, macOS 27.0.1), stores every code Metal stored
-  there; the device test `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
+  there. Of `YCBCR8_422_2P` and `YCBCR10_422_2P` it stores every code of our probe's draws over
+  `422v`, `x422` and `xf22`, a pair the mean of its 2 x 1 texels' sums, and of `YCBCR10_444_2P` of
+  its draws and clears over `x444` under BT.601 and `xf44` under BT.709 (an Apple M4, macOS 27.0.1:
+  random colours, most beside a tie, and a gray ramp; the translator's test
+  `the_rule_stores_every_code_of_our_probes_passes`); the loads
+  and blends of the three are the other formats', not recorded of them. The device test
+  `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
   checks the codes each device it runs on stores against it, under each range and matrix, its full-range BT.601
-  planes holding every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of `YCBCR10_420_2P` in
-  each channel. A pass whose load action is not
+  planes holding every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of `YCBCR10_420_2P`,
+  `YCBCR10_422_2P` and
+  `YCBCR10_444_2P` in each channel. A pass whose load action is not
   `Load` stores the store's reach, the pass's area rounded up to 32 pixels a side and clipped to
   the texture's size, as the two-plane RGB formats' does. A pass that loads stores the box its
   draws' scissors cover, clipped to its area, a 4:2:0 chroma plane over that box rounded out to
@@ -5260,11 +5282,11 @@ same colour with the larger mantissas.
   blend's result is the device's rounding into the `half`, which its pipeline notes
   (`PrecisionNote::DeviceColorConversion`). The image of floats, the load's draw and the store's
   dispatch are work Metal does not do. A pass into such a texture made for shader write alone, or
-  into a 4:2:0 one of an odd width or height, which is made, is `Gap::YCbCrPlanes` of
-  `RenderTarget` at the pass's start; Metal's answer to an odd 4:2:0 one is not recorded. On a
-  device whose linear tiling of a plane's format lacks what the store's storage view asks of it
-  that its optimal tiling has (the storage image, and its reads and writes without a format),
-  a texture made with explicit `RenderTarget` usage takes the counted copy for that plane
+  into a 4:2:0 one of an odd width or height or a 4:2:2 one of an odd width, which is made, is
+  `Gap::YCbCrPlanes` of `RenderTarget` at the pass's start; Metal's answer to an odd one is not
+  recorded. On a device whose linear tiling of a plane's format lacks what the store's storage view
+  asks of it that its optimal tiling has (the storage image, and its reads and writes without a
+  format), a texture made with explicit `RenderTarget` usage takes the counted copy for that plane
   (`Metrics::over_copies`). Its store writes the optimal image and the submission copies the
   result back to the buffer. A plane that can be written in place stays in place. That copy is
   a known gap: a store drawn into the plane's linear image as a colour attachment, as the
@@ -5278,12 +5300,13 @@ same colour with the larger mantissas.
   `nvidia-pascal-linux`) are unaudited, as their records hold the storage image in each plane
   format's linear tiling but no `VkFormatProperties3`, which carries the reads and writes without a
   format.
-- A texture of `YCBCR8_420_2P_sRGB`, `YCBCR8_444_2P_sRGB` or `YCBCR10_420_2P_sRGB` over a surface's
-  two planes is held and read as its base format's is (above), by functions lowered for one
-  (`LoweringInputs::two_plane_srgb`), so that no other function's module carries the curve: each
-  texel's converted steps go through the sRGB curve as Metal reads them, exactly, at a read, a
-  nearest sample and a gather, and a linear sample mixes four of those texels by the coordinate's
-  fractions in the shader's arithmetic (`PrecisionNote::PlaneSampleConversion`). It renders as its
+- A texture of `YCBCR8_420_2P_sRGB`, `YCBCR8_444_2P_sRGB`, `YCBCR10_420_2P_sRGB` or
+  `YCBCR10_444_2P_sRGB` over a surface's two planes is held and read as its base format's is
+  (above), by functions lowered for one (`LoweringInputs::two_plane_srgb`), so that no other
+  function's module carries the curve: each texel's converted steps go through the sRGB curve as
+  Metal reads them, exactly, at a read, a nearest sample and a gather, and a linear sample mixes
+  four of those texels by the coordinate's fractions in the shader's arithmetic
+  (`PrecisionNote::PlaneSampleConversion`). It renders as its
   base format does, its image of floats holding linear `half`s: a pass that loads it takes each
   texel's codes through the inverse sRGB curve as a read of the format on Metal does, to the nearest
   `half`, a tie up, a blend is the device's of the linear `half`s, and the store takes each
@@ -5291,7 +5314,10 @@ same colour with the larger mantissas.
   the one Metal's read decodes by, 512 straight segments; it gives every code Metal stored in the
   conformance cases `ycbcr-converted-targets-*-srgb*` but the blended ones (an Apple M3 Max, macOS
   27.0.1: every step of each channel alone and of gray over `444v`, `420f` and `x420` surfaces,
-  every `half` below 1/8, loads, a clear).
+  every `half` below 1/8, loads, a clear). Of `YCBCR10_444_2P_sRGB` Metal's codes are known for
+  eight colours alone, cleared by a pass and written by a kernel over an `x444` surface under BT.601
+  (the same Mac), and the pass's eight are the rule's; a sweep, a load and a blend of it are not
+  measured.
 - A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of
@@ -6634,14 +6660,15 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   copies its pixels whole, as Metal's copy takes no plane option: each region names both
   aspects. A size of 0 on an axis a texture lacks copies one
   texel there; on another axis the copy copies nothing.
-- A copy of any kind into level 0 of slice 0 of a texture whose depth passes render records an
-  empty rendering before it: one texel of that level and slice, loaded and stored nowhere, so no
-  texel changes. NVIDIA's driver (620.85.02 and 615.71.09) keeps a coarse depth of that level and
-  slice, and renews it at a copy only where they are what the Vulkan command buffer attached last of
-  the image. Without the rendering a draw is tested against the depths from before the copy, behind
+- A copy of any kind into level 0 of slice 0 of a texture whose depth or stencil passes render
+  records an empty rendering before it: one texel of that level and slice, loaded and stored
+  nowhere, so no texel changes. NVIDIA's driver (620.85.02 and 615.71.09) keeps a coarse depth of
+  that level and slice, and renews it at a copy only where they are what the Vulkan command buffer
+  attached last of the image. Without the rendering a draw is tested against the depths from before the copy, behind
   a pass over another slice or level (a cascade's kept casters copied under the moving ones) and
-  behind an earlier command buffer of the submission that cleared or drew them. The other levels and
-  slices, and a stencil, need none, and no other copy records one.
+  behind an earlier command buffer of the submission that cleared or drew them. On an RTX 2080
+  (620.85.02) an image of a stencil alone is tested so too, behind an earlier command buffer that
+  drew it. The other levels and slices need none, and no other copy records one.
 - `copy_from_texture_slices_and_levels` is `copyFromTexture:sourceSlice:sourceLevel:toTexture:`
   `destinationSlice:destinationLevel:sliceCount:levelCount:`, the source's slices and levels two
   ranges, and `copy_from_texture_to_texture` is `copyFromTexture:toTexture:`: every slice and
@@ -8802,6 +8829,10 @@ cache is answered compile-required on both.
   vertex input, with the vertex descriptor's formats, offsets, strides and steps in the
   `VkPipeline`'s vertex input state. The shader fetches an attribute that needs a different
   layout from the buffer's device address. Of Metal's vertex descriptor:
+  - layouts: Metal looks at them where some attribute is set, and so does the runtime: a
+    descriptor that sets none is as no descriptor, whatever buffers it lays out and at whatever
+    stride and step (a kernel's stage input descriptor alike), binds nothing and makes the same
+    pipeline;
   - formats: each maps to the Vulkan format of its layout and conversion, taken where the
     device's format query reports `VERTEX_BUFFER` for it: an 8- or 16-bit integer format read
     into a `float` attribute in its `USCALED` or `SSCALED` form, an unnormalized signed-integer
@@ -12725,7 +12756,8 @@ pass's end that orders what the pass rendered before the pass's own copies, draw
 after its rendering (a resolve image's copy into its bytes, a stand-in's copy into its plane, the
 store of an `RGB8_444_2P` or `RGB8_420_2P` attachment into its planes, the latter's two
 renderings, luma then chroma, both after it, and the store kernel's dispatch of a `YCBCR8_420_2P`,
-`YCBCR8_444_2P` or `YCBCR10_420_2P` attachment into its planes), and the barrier after each of a pass's own renderings into such an
+`YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` attachment
+into its planes), and the barrier after each of a pass's own renderings into such an
 attachment's image of floats before its rendering (a `Load`'s draw, and a stored `Clear`'s clear of
 the band past the pass's smaller attachment).
 

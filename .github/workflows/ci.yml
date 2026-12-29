@@ -499,8 +499,8 @@ jobs:
           [ "$(wc -l < "$out/device-tests-unstored")" -eq 2 ]
           scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-unstored" \
             --no-fail-fast --no-capture 2>&1 | tee "$out/unstored.txt"
-          grep -q "lacks the storage: \[YCBCR84202P, YCBCR84442P, YCBCR104202P\]" "$out/unstored.txt"
-          grep -q "counted copy for their store: \[YCBCR84202P luma, YCBCR84202P chroma, YCBCR84442P luma, YCBCR84442P chroma, YCBCR104202P luma, YCBCR104202P chroma\]" "$out/unstored.txt"
+          grep -q "lacks the storage: \[YCBCR84202P, YCBCR84222P, YCBCR84442P, YCBCR104202P, YCBCR104222P, YCBCR104442P\]" "$out/unstored.txt"
+          grep -q "counted copy for their store: \[YCBCR84202P luma, YCBCR84202P chroma, YCBCR84222P luma, YCBCR84222P chroma, YCBCR84442P luma, YCBCR84442P chroma, YCBCR104202P luma, YCBCR104202P chroma, YCBCR104222P luma, YCBCR104222P chroma, YCBCR104442P luma, YCBCR104442P chroma\]" "$out/unstored.txt"
           grep -q "a pass of unknown usage refused for its planes' linear storage" "$out/unstored.txt"
 
       # The conformance replay once more, by a build whose runtime follows each draw it records

@@ -6,7 +6,7 @@
 //! unsigned one to MSL, whose `sample` and `gather` reject it), `Sample` only (and always) on
 //! multisampled images, `Lod` never with multisampling, `OpImageRead`/`OpImageWrite` only on
 //! storage images, `OpImageFetch` only on sampled images, and the Vulkan memory model's texel
-//! operands ([`TexelMemory`], which only a storage read or write carries) never on subpass data.
+//! operands ([`TexelMemory`], of a storage access or a fetch) never on subpass data.
 //! Implicit-LOD sampling, `OpImageQueryLod`, and derivatives need implicit derivatives, which
 //! `finalize` checks against the entry's execution model.
 //!
@@ -490,7 +490,22 @@ impl FunctionBuilder<'_> {
     /// integer (plane + layer); operands `Lod` (integer; not buffer or multisampled),
     /// `ConstOffset`, and `Sample` (multisampled images, required). Result: `vec4`.
     pub fn fetch(&mut self, image: Value, coord: Value, ops: &ImageOperands) -> BResult<Value> {
+        self.fetch_ordered(image, coord, ops, TexelMemory::PRIVATE)
+    }
+
+    /// [`Self::fetch`] with the texel operands `mem`, never a `Made` one: SPIR-V has
+    /// `MakeTexelVisible` for an `OpImageRead` alone.
+    pub fn fetch_ordered(
+        &mut self,
+        image: Value,
+        coord: Value,
+        ops: &ImageOperands,
+        mem: TexelMemory,
+    ) -> BResult<Value> {
         let op = crate::spv::Op::ImageFetch;
+        if mem.made_scope().is_some() {
+            return Err(rule(op, ImageRule::NotAllowed(K::MakeTexelVisible)));
+        }
         let img = self.image_value(op, 0, image)?;
         if img.usage != ImageUsage::Sampled || matches!(img.dim, Dim::Cube | Dim::SubpassData) {
             return Err(rule(op, ImageRule::ImageType));
@@ -513,6 +528,7 @@ impl FunctionBuilder<'_> {
                 image,
                 coord,
                 ops: *ops,
+                mem,
             },
             ty,
         )

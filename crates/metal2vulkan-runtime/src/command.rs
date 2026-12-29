@@ -5,7 +5,7 @@ use crate::agreed::Late;
 use crate::alias::{Aliased, Marks, Placement, Use};
 use crate::beside::Beside;
 use crate::blit::CopyRun;
-use crate::bound::Size;
+use crate::bound::{Likeness, Size};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::capture::{self, ByAddress};
 use crate::coherence::{self, Ranges};
@@ -582,8 +582,9 @@ pub(crate) struct Again {
     pub(crate) overs: Option<(usize, u64)>,
     /// The buffer slots (bit `i` slot `i`) that hold another buffer since the dispatch both are of.
     pub(crate) moved: u32,
-    /// The held set of set 0 begins with the dispatch's descriptors ([`Building::bind_views`]).
-    pub(crate) views: bool,
+    /// What is known of the dispatch's descriptors beside those the held set of set 0 begins with
+    /// ([`Building::bind_views`]).
+    pub(crate) views: Likeness,
 }
 
 /// The push constant bytes a command buffer holds, from offset 0, as its pushes left them.
@@ -4112,8 +4113,8 @@ impl Building {
     /// Binds a set of set 0 whose first bindings hold `descriptors` into `command`, the current
     /// segment's command buffer, at the compute bind point: the set written last where it begins
     /// with them, else a new one of the command buffer's, written (`crate::bound`). Counted as
-    /// a bound dispatch, and as a set written or held. Where [`Again::views`] holds, they
-    /// are the last call's, and compared with none.
+    /// a bound dispatch, and as a set written or held. What [`Again::views`] knows of them
+    /// beside the last call's is not compared, and it knows them the last call's from now.
     ///
     /// # Safety
     ///
@@ -4125,7 +4126,7 @@ impl Building {
         command: vk::CommandBuffer,
         descriptors: &[crate::bound::Descriptor],
     ) -> Result<(), Error> {
-        let same = self.again.views;
+        let like = self.again.views;
         // The bound pipeline's.
         let size = self.sized.unwrap_or(Size::Whole);
         // SAFETY: by the caller; the sets are the command buffer's.
@@ -4133,10 +4134,10 @@ impl Building {
             self.views.bind(
                 core,
                 (command, &mut self.gpu.sets),
-                (descriptors, size, same),
+                (descriptors, size, like),
             )
         }?;
-        self.again.views = true;
+        self.again.views = Likeness::Same;
         self.tally.count(Metric::BoundDispatches);
         self.tally.count(match written {
             true => Metric::BufferSetsWritten,

@@ -629,6 +629,126 @@ mod on_device {
         });
     }
 
+    /// A dispatch refused for a buffer bound off the alignment its kernel takes, whichever of
+    /// several changed slots holds it, leaves nothing of the others behind: neither a block
+    /// counted as written, nor a mark in the hazard sets, nor a word. The dispatch behind it, with
+    /// the buffer bound right, does what one does that finds everything anew. Where the
+    /// threadgroup's size is wrong too, the refusal names that, with the last dispatch's facts and
+    /// without them.
+    #[test]
+    fn every_device_leaves_nothing_of_the_slots_changed_beside_one_off_its_place() {
+        use crate::{Error, Refusal};
+        const WORDS: usize = 16;
+        /// What a dispatch answers: it runs, or the refusal of the buffer at a slot, or of its size.
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Answer {
+            Runs,
+            Off(u32),
+            Size,
+        }
+        use Answer::{Off, Runs, Size};
+        // The buffer and offset of each slot, the last of which the kernel writes.
+        let steps: [([(usize, usize); 3], Answer); 11] = [
+            ([(0, 0), (1, 0), (2, 0)], Runs),
+            ([(1, 0), (0, 0), (2, 0)], Runs),
+            ([(1, 16), (0, 16), (3, 2)], Off(2)),
+            ([(0, 16), (0, 32), (3, 2)], Size),
+            ([(1, 16), (0, 16), (3, 16)], Runs),
+            ([(0, 0), (1, 32), (3, 16)], Runs),
+            ([(1, 32), (0, 2), (2, 0)], Off(1)),
+            ([(1, 32), (0, 32), (2, 0)], Runs),
+            ([(3, 2), (2, 0), (4, 0)], Off(0)),
+            ([(3, 16), (2, 0), (4, 0)], Runs),
+            ([(4, 0), (3, 16), (2, 64)], Runs),
+        ];
+        let library = Library::from_air(&llvm_assemble_text(&slots_kernel(0, 3)));
+        let library = library.expect("the library");
+        each_device_in_both_forms(|name, _, device| {
+            let function = library.function("slots").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let state = device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut arenas: [Arena; 5] = std::array::from_fn(|_| Arena::new(&device));
+            let buffers = arenas.each_mut().map(Arena::buffer);
+            let blocks = buffers.each_ref().map(|b| b.held().0.memory.id);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut did = Vec::new();
+            for forget in [true, false] {
+                let mut held: [[u32; BYTES / 4]; 5] =
+                    std::array::from_fn(|k| std::array::from_fn(|at| (k * 1000 + at) as u32));
+                for (buffer, words) in buffers.iter().zip(&held) {
+                    // SAFETY: the buffer is alive, 256 bytes long, and no work uses it.
+                    unsafe { contents(buffer).cast::<[u32; BYTES / 4]>().write(*words) };
+                }
+                let before = device.counters().metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder.set_compute_pipeline_state(&state).expect("a state");
+                let again = DISPATCHED_AGAIN.get();
+                let (mut taken, mut written) = (Vec::new(), [false; 5]);
+                for (slots, answer) in steps {
+                    for (slot, (buffer, offset)) in (0..).zip(slots) {
+                        (encoder.set_buffer(Some(&buffers[buffer]), offset as u64, slot))
+                            .expect("a buffer");
+                    }
+                    if forget {
+                        encoder.forget();
+                    }
+                    let threads = if answer == Size { 2048 } else { WORDS as u32 };
+                    let answered = encoder.dispatch_threadgroups([1, 1, 1], [threads, 1, 1]);
+                    let found = match answered {
+                        Ok(()) => Runs,
+                        Err(Error::Refused(Refusal::BufferOffsetAlignment { index, .. })) => {
+                            Off(index)
+                        }
+                        Err(Error::Refused(Refusal::ThreadgroupSize { .. })) => Size,
+                        Err(error) => panic!("{name}, {slots:?}: {error}"),
+                    };
+                    assert_eq!(found, answer, "{name}, {slots:?}, forgotten {forget}");
+                    let [a, b, (out, to)] = slots;
+                    if answer == Runs {
+                        let read =
+                            |(buffer, offset): (usize, usize), at| held[buffer][offset / 4 + at];
+                        let sums: [u32; WORDS] =
+                            std::array::from_fn(|at| read(a, at).wrapping_add(read(b, at)));
+                        held[out][to / 4..][..WORDS].copy_from_slice(&sums);
+                        written[out] = true;
+                    }
+                    let building = encoder.building();
+                    assert_eq!(
+                        blocks.map(|id| building.wrote_block_for_test(id)),
+                        written,
+                        "{name}, {slots:?}, forgotten {forget}: the blocks written"
+                    );
+                    let now = device.counters().metrics();
+                    taken.push((
+                        sources(&now, &before),
+                        now.pushes - before.pushes,
+                        now.buffer_sets_written - before.buffer_sets_written,
+                        now.buffer_sets_held - before.buffer_sets_held,
+                    ));
+                }
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                for (at, (buffer, words)) in buffers.iter().zip(&held).enumerate() {
+                    // SAFETY: the buffer is alive, 256 bytes long, and its work completed.
+                    let found =
+                        unsafe { contents(buffer).cast::<[u32; BYTES / 4]>().read_volatile() };
+                    assert_eq!(found, *words, "{name}, forgotten {forget}: buffer {at}");
+                }
+                // The second, the sixth and the last follow one that ran.
+                let by_facts = DISPATCHED_AGAIN.get() - again;
+                assert_eq!(by_facts, if forget { 0 } else { 3 }, "{name}: by facts");
+                did.push(taken);
+            }
+            assert_eq!(did[0], did[1], "{name}: barriers, pushes and sets");
+        });
+    }
+
     /// A copy over a buffer comes between two dispatches with a barrier of its own, which empties the
     /// hazard sets, so the second adds the buffers of all its slots though it holds another at one
     /// alone: the third writes what the second read through the slot that stayed, behind a barrier.

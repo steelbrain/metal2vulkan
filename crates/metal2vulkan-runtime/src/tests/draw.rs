@@ -657,6 +657,74 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A vertex descriptor that lays buffer 0 out and sets no attribute makes the pipeline of no
+    /// descriptor, as Metal, which looks at the layouts only where an attribute is set, makes it: a
+    /// vertex function that takes no `[[stage_in]]` and no buffer draws, and one that reads buffer 0
+    /// itself reads its own three corners there, whatever stride the layout gives. The second state
+    /// of a function finds the first one's content, no pipeline made for it.
+    #[test]
+    fn every_device_draws_under_a_vertex_descriptor_of_no_attribute() {
+        let of = |stem| library(&fixtures_dir().join(format!("reflection/{stem}.ll")));
+        let (leftovers, render, inputs) = (of("leftovers"), of("render"), of("vertex_inputs"));
+        let described = |vertex: StageSource, stride: Option<Option<u32>>| {
+            let mut d = RenderPipelineDescriptor::new(vertex);
+            d.fragment = Some(stage(&inputs, "reflection_solid"));
+            let color = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+            d.color_attachments[0] = Some(color);
+            d.vertex_descriptor = stride.map(|stride| {
+                let mut v = VertexDescriptor::new();
+                let layout = VertexBufferLayoutDescriptor::new(stride);
+                v.layouts.insert(0, layout);
+                v
+            });
+            d
+        };
+        // The bottom half of the target, whose edge runs between two rows of pixels.
+        let corners = [
+            [-1.0, -1.0, 0.0, 1.0],
+            [3.0, -1.0, 0.0, 1.0],
+            [-1.0, 0.0, 0.0, 1.0],
+        ];
+        let corners = [corners, [[3.0, 0.0, 0.0, 1.0], corners[2], corners[1]]].concat();
+        each_device(|name, _, device| {
+            let mut buffers = Buffers::new(&device);
+            let corners = buffers.of(&device, &floats(&corners.concat()));
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (vertex, rows) in [
+                (stage(&leftovers, "reflection_cover"), 0),
+                (stage(&render, "reflection_vertex_plain"), SIDE / 2),
+            ] {
+                // What no descriptor makes, then the layouts.
+                let mut made = Vec::new();
+                for stride in [None, Some(Some(28)), Some(Some(30)), Some(None)] {
+                    let state = state(name, &device, &described(vertex.clone(), stride));
+                    let color = target(
+                        &device,
+                        PixelFormat::RGBA8Unorm,
+                        TextureUsage::RENDER_TARGET,
+                    );
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+                    ok(encoder.set_render_pipeline_state(&state));
+                    ok(encoder.set_vertex_buffer(Some(&corners), 0, 0));
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0));
+                    encoder.end_encoding();
+                    ran(name, &command_buffer);
+                    let want = texels(|_, y| if y < rows { BLACK } else { WHITE });
+                    assert_eq!(read(&color, 4), want, "{name}: a stride of {stride:?}");
+                    made.push((device.counters().metrics().pipelines_created, state));
+                }
+                assert!(
+                    made.iter().all(|(count, _)| *count == made[0].0),
+                    "{name}: each is the pipeline of no descriptor"
+                );
+            }
+            println!("{name}: six draws under descriptors of no attribute, no pipeline of theirs");
+        });
+    }
+
     /// A viewport past the bounds a draw records one within (`EncoderLimits::viewport_sides`, the
     /// device's `maxViewportDimensions` and `viewportBoundsRange` holding them), or with a
     /// negative width or a depth range past `[0, 1]`, that covers no pixel of the render area

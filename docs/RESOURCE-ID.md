@@ -174,9 +174,9 @@ red, green or blue reads 0 and a missing alpha reads 1; `A8Unorm`'s alpha is the
 format held rotated (`ARGB8Unorm`) reads red from the color's green, green from its blue, blue from
 its alpha and alpha from its red; a depth or stencil format reads as red, green and blue, alpha 1.
 Bits 13-15 are 0 for every format but a two-plane YCbCr one held as its planes
-(`metal::format::plane_formats`: `YCBCR10_420_2P`, `RGB10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`,
-`RGB8_444_2P`, `YCBCR8_444_2P`, and the `_sRGB` twins of the `YCBCR` ones), whose format code scopes
-them:
+(`metal::format::plane_formats`: `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`,
+`YCBCR10_420_2P`, `YCBCR10_422_2P`, `YCBCR10_444_2P`, the `_sRGB` twins of these, `RGB8_420_2P`,
+`RGB8_444_2P` and `RGB10_420_2P`), whose format code scopes them:
 `TextureWord::of_ycbcr(pixelFormat, swizzle, range, matrix)` takes the surface's range and matrix
 beside the descriptor, as Metal makes such a texture only over a surface, and
 `TextureWord::ycbcr_conversion` reads them back, refusing the reserved matrix value 3
@@ -251,6 +251,12 @@ word's bits, bit 30 clear, and its reads answer the image's raw UNORM fields. It
 | `YCBCR10_420_2P_sRGB` (525) | `0x3081_0005` |
 | `YCBCR8_420_2P_sRGB` (520) | `0x3089_0005` |
 | `YCBCR8_444_2P_sRGB` (523) | `0x30b9_0005` |
+| `YCBCR8_422_2P` (502) | `0x3019_0005` |
+| `YCBCR10_422_2P` (506) | `0x3011_0005` |
+| `YCBCR10_444_2P` (507) | `0x3031_0005` |
+| `YCBCR8_422_2P_sRGB` (522) | `0x3099_0005` |
+| `YCBCR10_422_2P_sRGB` (526) | `0x3091_0005` |
+| `YCBCR10_444_2P_sRGB` (527) | `0x30b1_0005` |
 
 ## The texture buffer word
 

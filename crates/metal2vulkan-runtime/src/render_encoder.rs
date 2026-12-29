@@ -3127,20 +3127,33 @@ impl RenderCommandEncoder {
                 }
             }
         }
-        let aliased = self.declared.all.alias_write.is_some();
-        let through = draws.through_handles().at_border(self.border);
-        let reached = Kinds::reached(&self.core.counters, through, aliased);
+        // Asked where such a texture is at a slot, and of a state that may reach past its slots
+        // while one that asks lives: every other draws through what its slots ask, and no sampler
+        // asks it for a border.
+        let live = (&self.core.counters, self.declared.all.alias_write.is_some());
+        let past = base.inner.compiled.past_slots && Kinds::asked(live.0, live.1);
+        let reached = match codes || past {
+            true => {
+                let reads = || self.reads_a_border(&base);
+                let (kinds, border) = draws.through_handles().kinds(live, codes, reads);
+                self.borderless = codes && !kinds.has_borders();
+                self.border = border;
+                kinds
+            }
+            false => {
+                (self.borderless, self.border) = (false, true);
+                Kinds::default()
+            }
+        };
         chroma.kinds = match srgb {
             true => reached.sampled(self.xr_srgb_states(chroma)),
             false => reached,
         };
         extended |= reached.maps();
-        let reads = || self.reads_a_border(&base);
-        let (borders, border) = through.borders(&self.core.counters, codes, reads);
-        chroma.kinds = (chroma.kinds.extended(extended))
-            .srgb_planes(srgb_planes)
-            .borders(borders);
-        if reached != Kinds::default() && !base.lowers_every_stage() {
+        chroma.kinds = chroma.kinds.extended(extended).srgb_planes(srgb_planes);
+        // What a slot asks, a function the consumer compiled was refused above.
+        let handles = || draws.through_handles().any() && !base.lowers_every_stage();
+        if reached != Kinds::default() && handles() {
             if reached.pairs() {
                 return Err(compiled_function());
             }
@@ -3231,8 +3244,6 @@ impl RenderCommandEncoder {
         let fold = Fold::new(self.fold.depth(), self.fold.viewport(), pulled);
         // Nearly every content is made for no alias, and their lists cost more to compare.
         let aliased = aliases.any() || self.aliases.any();
-        self.borderless = codes && !borders;
-        self.border = border;
         if (words, chroma, fold) == (self.words, self.chroma, self.folded)
             && (!aliased || aliases == self.aliases)
             && !self.unsized_memory
@@ -6894,7 +6905,8 @@ impl RenderCommandEncoder {
         // one's end leaves a content with their map, which reads every texture right, until
         // something else binds one again. So does a declared write of a texture written through its
         // storage alias. A draw whose content is bound again anyway asks it there.
-        if let (true, Some(base)) = (self.facts.held, &self.base) {
+        let past = (self.base.as_ref()).filter(|base| base.inner.compiled.past_slots);
+        if let (true, Some(base)) = (self.facts.held, past) {
             let draws = &base.inner.compiled.draws;
             let through = draws.through_handles().at_border(self.border);
             let aliased = self.declared.all.alias_write.is_some();
@@ -7973,8 +7985,10 @@ impl RenderCommandEncoder {
         };
         // What a twin folds of a viewport: its depth range, and its map where the twin folds one.
         let range = |at: usize| depth_range(&self.viewports[at], self.raster.clip.clamps());
-        let sides = self.core.limits.viewport_sides();
-        let map = |at: usize| mapped(&self.viewports[at], self.pass.area, sides).1;
+        let map = |at: usize| {
+            let sides = self.core.limits.viewport_sides();
+            mapped(&self.viewports[at], self.pass.area, sides).1
+        };
         fill_push(
             (&mut self.push, &mut self.blocks),
             (
@@ -11660,10 +11674,12 @@ fn store_converted(
     unsafe { reserved.write(0, &block) };
     // One invocation a chroma pair of the box, rounded out to whole groups where a pair is a
     // group's.
-    let pairs = |first: u32, end: u32| match planes.layout.halved() {
+    let pairs = |halved: bool, first: u32, end: u32| match halved {
         true => end.div_ceil(2) - first / 2,
         false => end - first,
     };
+    let [across, down] = planes.layout.halved();
+    let (across, down) = (pairs(across, x0, x1), pairs(down, y0, y1));
     let groups = |n: u32| n.div_ceil(YCbCrStoreBlock::WORKGROUP);
     let push = reserved.placed.address.to_le_bytes();
     let device = &core.device;
@@ -11677,7 +11693,7 @@ fn store_converted(
         if building.push_needed(&push) {
             device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
         }
-        device.cmd_dispatch(command, groups(pairs(x0, x1)), groups(pairs(y0, y1)), 1);
+        device.cmd_dispatch(command, groups(across), groups(down), 1);
     }
     building.count(Metric::YCbCrStoreDispatches);
     let whole = [x0, y0] == [0, 0] && [x1, y1] == y.planes[0].extent;
@@ -12071,7 +12087,8 @@ fn fill_push(
             | FieldValue::TextureLevelBase(_)
             | FieldValue::TextureWordBase(_)
             | FieldValue::TexelBufferMemory(_) => {
-                let read = |slot| draws.storage_reads.contains(&(table, slot));
+                // By value: a borrow of the loop's `table` would have every field store it.
+                let read = move |slot| draws.storage_reads.contains(&(table, slot));
                 tables.write_seldom(named, value, read, &mut bytes[at..]);
             }
             FieldValue::ConstantData => {
@@ -12219,16 +12236,7 @@ fn fill_push(
             FieldValue::ViewportFold => {
                 bytes[at..at + 16].copy_from_slice(map(0).map(f32::to_le_bytes).as_flattened());
             }
-            FieldValue::ViewportFolds => {
-                for (of, folds) in bytes[at..].as_chunks_mut::<32>().0.iter_mut().enumerate() {
-                    if of >= viewports.max(1) as usize {
-                        break;
-                    }
-                    let (range, map) = (range(of), map(of).map(f32::to_bits));
-                    let words = [range, map].map(|fold| fold.map(u32::to_le_bytes));
-                    folds.copy_from_slice(words.as_flattened().as_flattened());
-                }
-            }
+            FieldValue::ViewportFolds => folds_push(&mut bytes[at..], viewports, &range, &map),
             // A direct draw is every command's: the whole range, and command 0.
             FieldValue::IndirectRange => bytes[at..at + 8].copy_from_slice(&whole.to_le_bytes()),
             FieldValue::IndirectSequence
@@ -12255,6 +12263,26 @@ fn fill_push(
             // README, Known gaps of textures): its draws reach every texture's image.
             FieldValue::TextureRows(_) => {}
         }
+    }
+}
+
+/// Writes what a content folds of each of the `viewports` set, one at least, at the start of
+/// `bytes`: its depth range, then its map, as [`fill_push`] has them.
+///
+/// Out of line: a draw of any other content pays nothing for it.
+#[cold]
+#[inline(never)]
+fn folds_push(
+    bytes: &mut [u8],
+    viewports: u32,
+    range: &impl Fn(usize) -> [u32; 4],
+    map: &impl Fn(usize) -> [f32; 4],
+) {
+    let places = bytes.as_chunks_mut::<32>().0.iter_mut();
+    for (of, folds) in places.enumerate().take(viewports.max(1) as usize) {
+        let (range, map) = (range(of), map(of).map(f32::to_bits));
+        let words = [range, map].map(|fold| fold.map(u32::to_le_bytes));
+        folds.copy_from_slice(words.as_flattened().as_flattened());
     }
 }
 
