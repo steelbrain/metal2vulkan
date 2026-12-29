@@ -859,7 +859,7 @@ pub(super) fn phi_ty(cx: &EmitCx<'_>, phi: ValueId) -> Option<DemoteTy> {
         .map(|(_, t)| t.clone())
 }
 
-/// A threadgroup global's planned pointer value, or a thread or threadgroup null's 0
+/// A threadgroup global's planned pointer value, or a thread, threadgroup or imageblock null's 0
 /// (`access::local::lowered_pointer`).
 fn arena_constant(cx: &EmitCx<'_>, v: ValueId) -> Option<u32> {
     let v @ Value::Const(c) = cx.plan.values.value(v)? else {
@@ -868,7 +868,7 @@ fn arena_constant(cx: &EmitCx<'_>, v: ValueId) -> Option<u32> {
     if null_or_undef(cx.entry, v)
         && matches!(
             pointer_space(cx, v),
-            Some(AddrSpace::Thread | AddrSpace::Threadgroup)
+            Some(AddrSpace::Thread | AddrSpace::Threadgroup | AddrSpace::ThreadgroupImageblock)
         )
     {
         return Some(0);

@@ -5,8 +5,10 @@
 //! (`setImageblockWidth:height:`), its contents undefined when the threadgroup starts. The kernel
 //! reaches it only through `air.imageblock_data(coord, 0, 0)`, the cell at `coord` (a `ushort2`),
 //! the extent queries `air.get_imageblock_{width,height}`, and slice writes to a texture
-//! (`lower::texture::slice`). The explicit layout is opaque: nothing may observe where one cell
-//! is relative to another (an imageblock pointer compared or converted to an integer is refused).
+//! (`lower::texture::slice`). The explicit layout is opaque: Metal does not say where one cell
+//! is relative to another. Two pointers compare equal where they are one place of one cell, are
+//! ordered by offset within a cell, and between two cells in the order staged here, which no
+//! program may rely on; a pointer converted to an integer is refused.
 //!
 //! **Workgroup staging.** The imageblock is the threadgroup arena's last region
 //! (`memory::arena`): cell `(x, y)` is at `region + (y · width + x) · cell_bytes`, and the

@@ -376,13 +376,15 @@ fn null_constant(cx: &SelectCx<'_>, v: Value, ty: TypeId) -> bool {
 }
 
 /// Whether the null pointer of AIR pointer type `ty` has a representation, of zeros: a device or
-/// constant pointer's null root, and a thread or threadgroup pointer's 0 where some pointer into
-/// its arena may be null (`local::arena_null`).
+/// constant pointer's null root, and a thread, threadgroup or imageblock pointer's 0 where some
+/// pointer into its arena may be null (`local::arena_null`).
 fn null_pointer(cx: &SelectCx<'_>, ty: TypeId) -> bool {
     match cx.entry.module.types().ptr_space(ty) {
         Some(AddrSpace::Device | AddrSpace::Constant) => true,
         Some(AddrSpace::Thread) => local::arena_null(cx, Arena::Private),
-        Some(AddrSpace::Threadgroup) => local::arena_null(cx, Arena::Threadgroup),
+        Some(AddrSpace::Threadgroup | AddrSpace::ThreadgroupImageblock) => {
+            local::arena_null(cx, Arena::Threadgroup)
+        }
         _ => false,
     }
 }

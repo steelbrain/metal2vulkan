@@ -2029,12 +2029,12 @@ fn int_width(cx: &SelectCx<'_>, ty: TypeId) -> Result<u8, Error> {
     }
 }
 
-/// Select `icmp pred a, b` of two thread or threadgroup pointers: two pointers into one arena, or
-/// into one typed object, compare their offsets, which are exact within one object and order the
-/// objects of an arena by the plan's layout (MSL leaves their order unspecified). A pointer whose
-/// roots are objects only (no null, no `Dynamic`) is never null, so an unsigned compare with the
-/// null constant is a constant; so is a compare of two pointers that are null in every run. `None`
-/// for pointers of other spaces (the buffer and constant families').
+/// Select `icmp pred a, b` of two thread, threadgroup or imageblock pointers: two pointers into one
+/// arena, or into one typed object, compare their offsets, which are exact within one object or
+/// cell and order those of an arena by the plan's layout (MSL leaves their order unspecified). A
+/// pointer whose roots are objects only (no null, no `Dynamic`) is never null, so an unsigned
+/// compare with the null constant is a constant; so is a compare of two pointers that are null in
+/// every run. `None` for pointers of other spaces (the buffer and constant families').
 fn compare(
     cx: &mut SelectCx<'_>,
     pred: IntPredicate,
@@ -2045,7 +2045,10 @@ fn compare(
     let space = cx
         .value_ty(a)
         .and_then(|t| cx.entry.module.types().ptr_space(t));
-    if !matches!(space, Some(AddrSpace::Thread | AddrSpace::Threadgroup)) {
+    if !matches!(
+        space,
+        Some(AddrSpace::Thread | AddrSpace::Threadgroup | AddrSpace::ThreadgroupImageblock)
+    ) {
         return Ok(None);
     }
     let null = |cx: &SelectCx<'_>, v: Value| match v {

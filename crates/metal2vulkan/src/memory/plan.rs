@@ -2488,8 +2488,9 @@ impl Planner<'_> {
     }
 
     /// Whether some pointer into the threadgroup arena may be null: a root set holds the null
-    /// root and a threadgroup object or `[[threadgroup(n)]]` region. Such an object is merged, so
-    /// it is never typed. One work unit per interned set and per root of one that holds null.
+    /// root and a threadgroup object, a `[[threadgroup(n)]]` region or a cell of the imageblock,
+    /// the arena's last region. Such an object is merged, so it is never typed. One work unit per
+    /// interned set and per root of one that holds null.
     fn threadgroup_may_be_null(&self, m: &mut Meter) -> Result<bool, Error> {
         for roots in self.prov.sets.iter() {
             m.tick(1)?;
@@ -2498,7 +2499,7 @@ impl Planner<'_> {
             }
             for r in roots {
                 m.tick(1)?;
-                if self.in_threadgroup_memory(*r) {
+                if self.in_threadgroup_memory(*r) || imageblock_cell(self.e, *r) {
                     return Ok(true);
                 }
             }
@@ -2673,11 +2674,12 @@ impl Planner<'_> {
                     return Err(Unsupported::not_representable(Feature::HandleAsPointer).into())
                 }
                 // An imageblock cell pointer is an offset into the threadgroup arena, where the
-                // imageblock is the last region: only `air.imageblock_data` makes one. Any other
-                // (an implicit imageblock's parameter) is tile shading's when the entry has an
-                // implicit imageblock.
+                // imageblock is the last region: only `air.imageblock_data` makes one, and a
+                // pointer that may be null is null at 0. Any other (an implicit imageblock's
+                // parameter) is tile shading's when the entry has an implicit imageblock.
                 (_, AddrSpace::ThreadgroupImageblock) => {
-                    if !roots.iter().all(|r| imageblock_cell(self.e, *r)) {
+                    let cell = |r: &Root| *r == Root::Null || imageblock_cell(self.e, *r);
+                    if !roots.iter().all(cell) {
                         let refusal = if self.tile_shading() {
                             Unsupported::not_implemented(Feature::TileShading)
                         } else {
