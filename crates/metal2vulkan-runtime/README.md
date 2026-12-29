@@ -4762,7 +4762,11 @@ same colour with the larger mantissas.
   cannot name, through a resource ID or an address outside the encoder's slots and `use_resource`
   declarations, leaves no texture stale, nor does a write through a texture over a heap's buffer in
   an image of its own, whose copy back writes the bytes (through one in place it counts as a write
-  of the buffer); a first use rt cannot name (no slot, `use_resource` or `use_heap` reaches the
+  of the buffer); a write encoded before another resource was placed over its bytes takes no move,
+  though a command buffer that goes ahead of it wrote the other one, and leaves no texture placed
+  since stale (no wrong texel was seen of it on llvmpipe, an RTX 2080 under NVIDIA's driver or an
+  RX 7900 XTX under RADV; to note each such write took a plain dispatch 17 CPU instructions more on
+  868); a first use rt cannot name (no slot, `use_resource` or `use_heap` reaches the
   texture) does not move a texture placed over another's bytes; a declared write (`use_resource`
   with a usage that writes) counts as a write of the whole resource; a move is of the whole image,
   so where an alias's write met only part of it, the move takes the rest too. Where a draw is the
