@@ -335,12 +335,12 @@ mod on_device {
     /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`), a
     /// bar for each driver, as the driver's own calls are most of the count on some: the count
     /// measured there, plus a tenth, rounded up. Measured: the Radeon RX 550's 8 942 and the RX 7900
-    /// XTX's 8 820 (RADV on Mesa 26.3.2); the RTX 2080's 12 825 (NVIDIA 620.85.02). ANV's is not
-    /// counted yet, and NVIDIA's stands there.
+    /// XTX's 8 820 (RADV on Mesa 26.3.2); the RTX 5080 Laptop's 14 832 (NVIDIA 615.71.09), over the
+    /// RTX 2080's 12 825 (620.85.02). ANV's is not counted yet, and the RTX 2080's stands there.
     const BOUND_LEVEL_ENCODER_INSTRUCTIONS: DriverBars = DriverBars {
         radv: 9_837,
         anv: 14_108,
-        nvidia: 14_108,
+        nvidia: 16_316,
     };
 
     /// The user-space instructions of an encoder that declares a texture of nine levels, sets a
