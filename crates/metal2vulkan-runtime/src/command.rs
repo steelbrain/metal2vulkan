@@ -3705,7 +3705,27 @@ impl Building {
         if self.number() != number {
             self.heap_uses_moved(uses(declared));
         }
+        let copies = self.overs_taken(&linked, &moves);
+        self.record_overs(copies)?;
         self.record_moves(&moves)
+    }
+
+    /// The copies back of textures over heap buffers that go ahead of `moves`, those a command
+    /// whose uses of heap placements with links are `uses` owes in place
+    /// ([`alias_marks`](Self::alias_marks)): of those whose bytes a texture it writes takes
+    /// ([`Overs::taken`]). The caller records them ([`record_overs`](Self::record_overs)).
+    pub(crate) fn overs_taken(
+        &mut self,
+        uses: &[(&Arc<Placement>, Use)],
+        moves: &[vk::ImageMemoryBarrier2<'static>],
+    ) -> over::Copies {
+        if moves.is_empty() || !self.overs_ahead() {
+            return over::Copies::default();
+        }
+        let taken = (uses.iter())
+            .filter(|(_, how)| *how == Use::Write)
+            .filter_map(|(place, _)| place.texture_span());
+        self.last().overs.taken(taken)
     }
 
     /// Records `moves` ([`aliases`](Self::aliases)) before the next command, outside a rendering.

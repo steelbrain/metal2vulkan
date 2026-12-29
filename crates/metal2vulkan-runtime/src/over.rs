@@ -560,6 +560,24 @@ impl Overs {
         true
     }
 
+    /// The copies back a command owes ahead of the moves from undefined of the heap textures it
+    /// writes, whose memory is `taken` (`crate::alias`): of each texture whose image is ahead of
+    /// its buffer over bytes one of those takes. The bytes are the heap texture's from the move
+    /// on, and a copy back behind it, the segment's end's at the latest, would write over what it
+    /// holds.
+    ///
+    /// Any such write is behind a move: the image's own write left the heap texture stale, or, of
+    /// one placed after that write, opened a segment for its check, and the one before took its
+    /// copies back at its end.
+    pub(crate) fn taken(&mut self, taken: impl Iterator<Item = Span>) -> Copies {
+        self.changes += 1;
+        let mut copies = Copies::default();
+        for span in taken {
+            self.backs(&mut copies.back, |used| used.copy.memory.meets(span));
+        }
+        copies
+    }
+
     /// Each used texture's copy back, into `back`, where its image is ahead of its buffer and
     /// `reaches` holds of it.
     fn backs(&mut self, back: &mut Vec<OverCopy>, reaches: impl Fn(&Used) -> bool) {

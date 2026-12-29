@@ -551,6 +551,11 @@ impl HeapId {
         })
     }
 
+    /// The block the heap lies in; `None` of an exported surface's id.
+    pub(crate) fn block(&self) -> Option<BlockId> {
+        self.bytes.map(|(block, _)| block)
+    }
+
     /// The ids of the buffers in no heap over any of the heap's bytes that a dispatch used before
     /// it used a buffer of the heap, as it does now.
     pub(crate) fn older(&self) -> &[u32] {

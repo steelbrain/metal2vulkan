@@ -368,6 +368,7 @@ mod surface_modifiers;
 mod suspend;
 mod swizzle;
 mod take_split;
+mod taken_bytes;
 mod target_barriers;
 mod texture;
 mod texture_accesses;

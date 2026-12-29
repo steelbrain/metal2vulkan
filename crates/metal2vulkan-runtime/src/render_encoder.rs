@@ -9768,8 +9768,8 @@ impl RenderCommandEncoder {
     /// a draw copied into the shadow of the attachment of hazard id `shadowed`, a heap texture:
     /// another attachment, which its draws render, or the visibility result buffer, which its end
     /// writes. Either may lie over the shadowed attachment's bytes. Every other attachment over a
-    /// buffer counts, its placement not asked: in place it has its buffer's, but in an image of its
-    /// own it has none, and its copy back writes the bytes all the same. The next pass's uses do not
+    /// buffer counts, its placement not asked: its buffer has none where the program placed it in
+    /// the heap's block and not in the heap. The next pass's uses do not
     /// always show it: they owe the shadowed attachment a move only where the other was marked
     /// written after it (`crate::alias`), and one pass marks its attachments in their order,
     /// whichever is over which.
@@ -9876,7 +9876,7 @@ impl RenderCommandEncoder {
         let met = self.away.met();
         self.move_images(&met)?;
         let mut split = false;
-        let (mut moves, over) = loop {
+        let (mut moves, over, copies) = loop {
             let Some(state) = &self.pipeline else {
                 return Ok(());
             };
@@ -9918,14 +9918,18 @@ impl RenderCommandEncoder {
                 continue;
             }
             let moves = building.alias_marks(&uses);
+            let copies = building.overs_taken(&uses, &moves);
             // A buffer's write over a texture's, in the pass: the barrier between them, which reaches
             // every command, interrupts it as a move does (`alias::takes_over`).
             let over = building.takes_over(&uses);
             if over {
                 building.heap_uses_moved(all(true));
             }
-            break (moves, over);
+            break (moves, over, copies);
         };
+        // Ahead of the moves: what a texture over a heap's buffer holds goes back to bytes that a
+        // texture the draw writes takes (`crate::over::Overs::taken`).
+        self.overs_between(copies, over::Sides::default())?;
         // An attachment of the pass is in the layout the pass renders it in, which a move from
         // undefined would leave: it stays as the pass's begin left it.
         let pass = &self.pass;

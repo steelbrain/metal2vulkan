@@ -60,6 +60,12 @@
 //! before that, or from between two such times, has uses nothing kept: any link may have been used
 //! in it, and a check ends it. Then the segment's writes apply, in their order.
 //!
+//! A texture over a heap's buffer is its buffer's placement, in place or in an image of its own
+//! that copies fill (`crate::over`), whose bytes its writes change as they are recorded, or as the
+//! copy back is. That copy goes ahead of the move of a texture that takes the bytes
+//! ([`Overs::taken`](crate::over::Overs::taken)): behind it, it would write over what the texture
+//! holds from then on.
+//!
 //! A buffer's write over a texture's moves nothing, but the barrier before it must reach every
 //! write of memory and not a shader's alone: [`takes_over`] finds such a write by the numbers the
 //! placements keep, one number for the commands between two barriers that do.
@@ -75,6 +81,7 @@ use crate::counters::Metric;
 use crate::device::{lock, Core};
 use crate::hazard::{Access, HeapId};
 use crate::memory::BlockId;
+use crate::over::Span;
 use crate::pass::layout_barrier;
 use crate::record::{end_own, memory_barrier, staged, Reach, Recorder};
 use crate::texture::{whole, Image};
@@ -335,6 +342,14 @@ impl Placement {
     /// ([`Hazards::meets`](crate::hazard::Hazards::meets)).
     pub(crate) fn bytes(&self) -> [u64; 2] {
         self.bytes
+    }
+
+    /// Of a texture, the memory it lies in, as the copies over buffers track it (`crate::over`):
+    /// [`bytes`](Self::bytes) of its heap's block. `None` of a buffer.
+    pub(crate) fn texture_span(&self) -> Option<Span> {
+        let block = self.moved.and_then(|_| self.heap.block())?;
+        let [start, end] = self.bytes;
+        Some(Span { block, start, end })
     }
 
     /// Whether it takes part: a texture whose bytes another placement of its heap meets, or

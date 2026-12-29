@@ -3478,8 +3478,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     texture takes them, and so does one into a texture over two planes, whose second plane it
     leaves as it is.
     A command that wrote the texture leaves it to go back to the buffer before the next
-    command of the segment that reaches the buffer, and at the segment's end, whose end barrier
-    then reaches the host. A draw that reads through an address outside its slots and declared
+    command of the segment that reaches the buffer, before one that writes a texture of the
+    buffer's heap whose bytes meet its own, and at the segment's end, whose end barrier then
+    reaches the host. A draw that reads through an address outside its slots and declared
     resources may reach any buffer, so it takes back every such texture, but for the attachments
     of its own pass: Metal orders its read after what earlier draws rendered only by a memory
     barrier, so it takes those back only after one. Where one command writes the texture and, by

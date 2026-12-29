@@ -9228,11 +9228,12 @@ impl TextureInner {
     }
 
     /// Its image's placement in its heap, where it was placed in one (`crate::alias`), or, over a
-    /// buffer in place, the buffer's, whose bytes a write through it reaches. Over a buffer in an
-    /// image of its own it has none: the copy back that writes the bytes marks no use of them.
+    /// buffer, the buffer's, whose bytes a write through it reaches: in place as it runs, and in
+    /// an image of its own as its copy back does. A tiled one has none: no write of it reaches the
+    /// buffer.
     pub(crate) fn placement(&self) -> Option<&Arc<Placement>> {
         let over = (self.named.as_ref())
-            .filter(|named| named.form == Form::InPlace)
+            .filter(|named| matches!(named.form, Form::InPlace | Form::Copied(_)))
             .and_then(|named| named.buffer.placement());
         self.place.as_ref().or(over)
     }
