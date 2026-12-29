@@ -19,6 +19,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::device::lock;
+    use crate::floor::DriverBug;
     use crate::render_encoder::INLINE_BARRIERS;
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{
@@ -912,6 +914,11 @@ pub(crate) mod on_device {
         StateOver,
         /// The same, while it samples one in place.
         StateInPlace,
+        /// The same, on a driver that mixes up words of a buffer and texels over it
+        /// (`crate::beside`).
+        StateMixed,
+        /// [`Change::Offsets`], beside such a texture on such a driver.
+        OffsetsMixed,
     }
 
     /// Each change, with the most instructions a draw after it may retire, its calls included, in
@@ -922,7 +929,7 @@ pub(crate) mod on_device {
     /// addresses, and one whose place another took costs a longer look at every use
     /// ([`Change::DeclaredWrite`] retired 643 to 707). A change that adds more than 50 to a draw
     /// goes over its bar.
-    const CHANGES: [(Change, [u64; 2]); 19] = [
+    const CHANGES: [(Change, [u64; 2]); 21] = [
         (Change::Nothing, [401, 401]),
         (Change::Upload, [899, 899]),
         (Change::Aliased, [972, 972]),
@@ -942,6 +949,8 @@ pub(crate) mod on_device {
         (Change::State, [2_533, 2_533]),
         (Change::StateOver, [3_920, 3_920]),
         (Change::StateInPlace, [3_454, 3_454]),
+        (Change::StateMixed, [3_903, 3_903]),
+        (Change::OffsetsMixed, [1_275, 1_275]),
     ];
 
     /// The changes before an indexed draw whose own arguments are in a buffer, with their bars, as
@@ -969,7 +978,7 @@ pub(crate) mod on_device {
                     let upload = (at * STEP / UPLOAD) as usize % resources.uploads.len();
                     encoder.set_vertex_buffer(Some(&resources.uploads[upload]), offset, PLACEMENT)
                 }
-                Change::Offsets | Change::OffsetsOver => {
+                Change::Offsets | Change::OffsetsOver | Change::OffsetsMixed => {
                     encoder.set_vertex_buffer_offset(offset, PLACEMENT)?;
                     encoder.set_fragment_buffer_offset(offset, LIGHT)
                 }
@@ -1016,7 +1025,7 @@ pub(crate) mod on_device {
                     encoder.set_scissor_rect(scissor(u64::from(SIDE) - at % 2));
                     Ok(())
                 }
-                Change::State | Change::StateOver | Change::StateInPlace => {
+                Change::State | Change::StateOver | Change::StateInPlace | Change::StateMixed => {
                     encoder.set_render_pipeline_state(&states[turn])
                 }
             }
@@ -1255,7 +1264,7 @@ pub(crate) mod on_device {
         let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut counts = Vec::new();
         // The indices of the textures over a buffer ([`Change::OffsetsOver`], [`Change::StateOver`],
-        // [`Change::StateInPlace`]), once for the device.
+        // [`Change::StateInPlace`] and what is measured beside one), once for the device.
         (device.grant_indices(IndexClass::Texture, 4101, 2)).expect("a grant");
         for ((change, _), indirect) in rows() {
             let draw = |encoder: &mut RenderCommandEncoder| match indirect {
@@ -1270,13 +1279,17 @@ pub(crate) mod on_device {
             let read = (TextureUsage::SHADER_READ, false);
             let sampled = match change {
                 Change::StateOver => Some(copied_at(name, &device, read, 4102)),
-                Change::StateInPlace => {
+                Change::StateInPlace | Change::StateMixed | Change::OffsetsMixed => {
                     Some(over_at(name, &device, read, 4102, own_pitch(&device)))
                 }
                 _ => None,
             };
             let beside =
                 matches!(change, Change::TextureBeside).then(|| Beside::new(name, &device));
+            let mixed = matches!(change, Change::StateMixed | Change::OffsetsMixed);
+            if mixed {
+                lock(&device.core().stands.driver_bugs).push(DriverBug::WordsBesideTexels);
+            }
             let mut count = 0;
             for _ in 0..2 {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -1308,6 +1321,9 @@ pub(crate) mod on_device {
                 if let Some(beside) = &beside {
                     beside.waited_for_none(name, &device, apart);
                 }
+            }
+            if mixed {
+                lock(&device.core().stands.driver_bugs).pop();
             }
             counts.push(count);
         }

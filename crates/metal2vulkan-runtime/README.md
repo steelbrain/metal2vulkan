@@ -4048,10 +4048,12 @@ same colour with the larger mantissas.
   nothing wrote them between: 8-byte parts of one cache line come out exchanged. The driver-bug row
   `floor::DriverBug::WordsBesideTexels` mends what a render encoder is told its draws read (Render
   encoders). Not mended: words or texels a draw reaches through a resource ID or an address that no
-  `use_resource` declared; the factors and the index buffers of a draw of patches; a draw that reads
-  the same bytes both ways itself, as no barrier stands inside a draw; and a dispatch behind a draw
-  that read the same bytes the other way, which no program here has measured. A program that does one
-  of these there can read some of the bytes in the wrong place.
+  `use_resource` declared; a pass whose draws read the bytes both ways by turns through such IDs and
+  addresses, as a declaration orders them once, where it is made; the factors and the index buffers
+  of a draw of patches; a draw that reads the same bytes both ways itself, as no barrier stands
+  inside a draw; and a dispatch behind a draw that read the same bytes the other way, which no
+  program here has measured. A program that does one of these there can read some of the bytes in
+  the wrong place.
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
   attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
@@ -9766,10 +9768,12 @@ cache is answered compile-required on both.
   beside a fragment function's words in either order, in 106 to 147; on an RX 7900 XTX the same
   functions, 31 to 36 of them with the rendering ended between the draws. Two dispatches were right
   on all three, and so was every pair with a barrier from shader reads to shader reads between.
-  What each draw reads is noted only from the first that has such an image bound on, which meets
-  every buffer the command buffer has used so far, as each further image does at its first draw; a
-  command buffer holds 32 images, and one more takes a barrier. A resource counts as read where
-  `use_resource` declares it.
+  Nothing is asked until an encoder binds such an image or a program declares one read; from there
+  on the image counts as read as texels, and a draw whose resources or state changed is asked
+  whether a buffer it reads lies over one held. Only behind the first that does, or where a buffer
+  the command buffer used before lies over the image, does each such draw say what it reads. So one
+  barrier too many can come where a draw reads words over an image that was bound and never read. A
+  resource counts as read where `use_resource` declares it.
 - A viewport depth range past `[0, 1]` (OpenGL's `[-1, 1]`) is set, as Metal and its API
   validation take it. Metal maps clip space's z through it unclamped into a fragment function's
   `[[position]].z`, a depth attachment stores that, and a `[[depth]]` output, clamped to

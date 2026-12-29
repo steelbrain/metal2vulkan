@@ -276,7 +276,6 @@ impl RenderCommandEncoder {
         self.memoryless = *memoryless;
         self.undefined = *undefined;
         self.samples_away = *samples_away;
-        self.mixes = *mixes;
         self.factors = (factors.as_ref()).map(|(buffer, offset)| {
             // SAFETY: as above.
             (unsafe { building.lend_buffer_object(buffer) }, *offset)
@@ -307,6 +306,9 @@ impl RenderCommandEncoder {
             let lent = unsafe { building.lend_render_pipeline(state) };
             (self.command_buffer).bound(state.inner.tag.load(Relaxed), true);
             self.set_base(lent);
+        }
+        if *mixes {
+            self.mix_again();
         }
         Ok(())
     }

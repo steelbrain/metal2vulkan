@@ -2659,7 +2659,6 @@ impl Building {
         self.last().command = Some(command);
         // The barrier that ended the command buffer before it ordered every earlier command.
         self.unordered.begin();
-        self.beside.begin();
         self.forget_bindings();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.loop_log.push(LoopEvent::Begin);
@@ -3819,16 +3818,28 @@ impl Building {
         self.beside.looks()
     }
 
+    /// A draw may read `texels` of a linear image over a buffer from here on (`crate::beside`).
+    pub(crate) fn holds_beside(&mut self, texels: Span) {
+        let kept = &self.gpu.kept.buffers;
+        let over = |lines: Span| kept.iter().any(|buffer| lines.meets(buffer.span()));
+        self.beside.hold(texels, over);
+    }
+
+    /// Whether a draw that reads `words` of buffers, and texels of linear images over others, needs
+    /// no barrier for it and leaves nothing to note (`crate::beside`).
+    #[inline]
+    pub(crate) fn apart_beside(&self, words: impl Iterator<Item = Span>) -> bool {
+        self.beside.apart(words)
+    }
+
     /// A draw reads `texels` of linear images over buffers and `words` of buffers: whether a
     /// barrier goes before it (`crate::beside`).
     pub(crate) fn reads_beside(
         &mut self,
         texels: impl Iterator<Item = Span>,
-        words: impl Iterator<Item = Span>,
+        words: impl Iterator<Item = Span> + Clone,
     ) -> bool {
-        let kept = &self.gpu.kept.buffers;
-        let over = |lines: Span| kept.iter().any(|buffer| lines.meets(buffer.span()));
-        self.beside.read(texels, words, over)
+        !self.beside.apart(words.clone()) && self.beside.read(texels, words)
     }
 
     /// The images its passes left in the feedback layout.
