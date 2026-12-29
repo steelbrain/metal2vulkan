@@ -534,6 +534,22 @@ impl Ring {
         (self.state.try_lock().ok()).map(|state| (state.blocks.len(), state.free))
     }
 
+    /// For the device tests: fills every free chunk with words of 1, as chunks used before may hold.
+    /// Returns how many.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn fill_free(&self) -> usize {
+        let state = lock(&self.state);
+        for chunk in state.blocks.iter().flat_map(|block| &block.free) {
+            // SAFETY: the chunk's bytes lie in its block's mapping, and no command buffer holds a
+            // free chunk, nor takes one while the lock is held.
+            unsafe {
+                let words = chunk.host.at(0).cast::<u32>();
+                (0..CHUNK as usize / 4).for_each(|at| words.add(at).write(1));
+            }
+        }
+        state.free
+    }
+
     /// For the device tests: of each block, in the order takes try them, whether it spilled.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn spilled(&self) -> Vec<bool> {
