@@ -10506,7 +10506,6 @@ variant	metal2vulkan::error::FormatCause::TwoPlaneAlphaRead	TwoPlaneAlphaRead
 variant	metal2vulkan::error::FormatCause::TwoPlaneBlend	TwoPlaneBlend
 variant	metal2vulkan::error::FormatCause::TwoPlaneSamples	TwoPlaneSamples
 variant	metal2vulkan::error::FormatCause::VideoRead	VideoRead
-variant	metal2vulkan::error::FormatCause::WordRead	WordRead
 variant	metal2vulkan::error::FormatCause::XChannelBlend	XChannelBlend
 variant	metal2vulkan::error::FormatCause::XChannelCoverage	XChannelCoverage
 variant	metal2vulkan::error::GenericPointer::Aggregate	Aggregate

@@ -70,6 +70,13 @@
 //! Vulkan's Component Swizzle): the read is Metal's `(0, 0, 0, a)` already, converted by nothing
 //! and recorded nowhere.
 //!
+//! **An attachment rendered as its word** (`ColorForm::Word`: `RGB9E5Float`, the packed 16-bit
+//! formats and `R8Unorm_sRGB` where the device samples and does not render them) is read through
+//! its element, whose view is of the attachment's own format: the device decodes the word there,
+//! as it does for every sample of the texture. No read of one is in place, as its input attachment
+//! or tile image holds the word (`color_writes::input_attachments`). The function records
+//! `PrecisionNote::SrgbTexelDecode` for `R8Unorm_sRGB`, whose attachment names the word's format.
+//!
 //! **An RGBX attachment** (`ColorForm::XChannel`) holds the bits of green in its image's alpha
 //! lane, where a read gives alpha 1: its element's view gives one there, and a read in place puts
 //! one in its place ([`HeldAlpha::One`]).
@@ -95,7 +102,7 @@ use crate::lower::select::SelectCx;
 use crate::lower::stage_io;
 use crate::lower::texture::extended_unorm::{self, Fields};
 use crate::lower::texture::{ImageDecl, TexelClass};
-use crate::metal::format::ExtendedRange;
+use crate::metal::format::{ExtendedRange, WordAttachment};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::lower_inputs::{ColorForm, ExtendedUnormColor, StorageImageClass};
 use crate::pipeline::sym::{
@@ -178,11 +185,6 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
     let form = param_form(cx, b)?;
     let held = cx.inputs.held(color);
     let extended = held.raw();
-    // A word attachment's element holds the word, which the read decodes none of.
-    if held.word().is_some() {
-        let refused = Unsupported::format_use(FormatCause::WordRead);
-        return Err(refused.at_attachment(Attachment::Color(color)).into());
-    }
     let (codes, plane) = match held.unorm() {
         Some(e) => {
             let (fields, plane) = extended_unorm_read(cx, b, (color, form), e)?;
@@ -302,6 +304,14 @@ pub(crate) fn plan_fetch(
     // attachment is such a format (`color_writes::pipeline_writes`).
     if form.is_float() && cx.inputs.held(color).raw().is_none() {
         cx.families.stage_io.interface.decoded_fetches.insert(color);
+    }
+    // An 8-bit sRGB format rendered as its word: the pipeline's attachment names the word's format,
+    // so the function records the decode itself.
+    if matches!(
+        cx.inputs.held(color).word(),
+        Some(WordAttachment::Srgb8 { .. })
+    ) {
+        cx.precision.insert(PrecisionNote::SrgbTexelDecode);
     }
     super::fetch::plan_sample(cx)?;
     Ok(())

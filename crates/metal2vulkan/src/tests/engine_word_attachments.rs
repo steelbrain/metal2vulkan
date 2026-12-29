@@ -23,6 +23,10 @@
 //!   where a conversion reaches it otherwise, from the `half`, with `HalfOutputPrecision`; a
 //!   loaded `half` from itself with no note. A partial mask or a blend is the device's lack of the
 //!   format.
+//! - A function that reads such an attachment (`pfx_fetch`'s `pfx_fetch_read` and
+//!   `pfx_fetch_read_half`, `[[color(0)]]`) reads it through a sampled image of floats, a view of
+//!   the format itself, and never in place, where a pipeline's input attachment or tile image holds
+//!   the word.
 //! - A fragment compiled without the pipeline's attachments does not link
 //!   (`NeedsInput(ColorWrites)`).
 //!
@@ -37,6 +41,7 @@ use crate::lower::select::LowerInputs;
 use crate::metal::format::WordAttachment;
 use crate::metal::{self, ColorWriteMask, PixelFormat};
 use crate::pipeline::artifact::PrecisionNote;
+use crate::pipeline::color_writes;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
@@ -552,6 +557,58 @@ fn word_attachments_refuse_blends_and_other_maps() {
                 crate::metal::format::direct_format(pf),
                 "{what}"
             );
+        }
+    }
+}
+
+/// A colour input of a word attachment (the module docs): the function's module samples floats, on
+/// a device that reads its colours through the feedback loop and on one that reads them in place,
+/// and notes the device's decode of `R8Unorm_sRGB`, whose attachment has the word's format.
+#[test]
+fn a_colour_input_of_a_word_attachment_reads_the_formats_own_view() {
+    let bc = llvm_assemble(&engine_dir().join("pfx_fetch.ll"));
+    let nvidia = venue("nvidia-rtx5080-laptop");
+    let seen = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
+    let v = compile(&bc, "pfx_fetch_vertex", &nvidia).expect("vertex");
+    let formats = [PixelFormat::R8UnormSRGB, PixelFormat::RGB9E5Float];
+    for pf in FORMATS.into_iter().chain(formats) {
+        let word = WordAttachment::of(pf, &nvidia).expect("a word attachment on the 5080");
+        let mut r = pipeline_of(pf, ColorWriteMask::ALL, false);
+        r.color_attachments[1] = seen;
+        for entry in ["pfx_fetch_read", "pfx_fetch_read_half"] {
+            for in_place in [false, true] {
+                let what = format!("{entry} {pf:?} in place {in_place}");
+                let mut inputs = fragment_inputs(&r, &nvidia);
+                assert_eq!(inputs.held(0).word(), Some(word), "{what}");
+                if in_place {
+                    inputs.input_attachments =
+                        color_writes::input_attachments(&r.color_attachments, false, &nvidia);
+                    assert_eq!(
+                        inputs.input_attachments.keys().collect::<Vec<_>>(),
+                        [&1],
+                        "{what}: the word is no input attachment"
+                    );
+                }
+                let f = compile_with(&bc, entry, &nvidia, &inputs)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(f.interface.in_place_colors.is_empty(), "{what}");
+                assert_eq!(
+                    f.precision.contains(&PrecisionNote::SrgbTexelDecode),
+                    pf == PixelFormat::R8UnormSRGB,
+                    "{what}: the device's sRGB decode"
+                );
+                let l = link(&[&v, &f], &render(&r), &nvidia)
+                    .unwrap_or_else(|e| panic!("{what}: link: {e}"));
+                let g = l.graphics.as_ref().expect("graphics");
+                let a = g.color_attachments[0].expect("the word's attachment");
+                assert_eq!(a.format, word.word_format(), "{what}");
+                let words = relocate(&f, &l.table).expect("relocate");
+                check_words_valid(&words, &f.requirements, &nvidia)
+                    .unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                let text = spirv_dis(&words);
+                assert!(text.contains("OpTypeImage %float 2D"), "{what}\n{text}");
+                assert!(!text.contains("OpTypeImage %uint"), "{what}\n{text}");
+            }
         }
     }
 }

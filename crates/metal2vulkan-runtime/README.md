@@ -4464,8 +4464,6 @@ same colour with the larger mantissas.
   - a render pipeline that blends into a word attachment, but with factors one and zero, added,
     writes some of its channels, or covers by its alpha at attachment 0: the translator's refusal
     of the device's lack of the format (`Error::Translation`, `Unsupported` of `Format`);
-  - a fragment function's read (`[[color(n)]]`) of a word attachment: the translator's
-    `NotImplemented(Format)` naming `FormatCause::WordRead`;
   - a shader write of such a texture where the device does not store its own format:
     `Gap::StorageElement` (below); no storage view is made of the word;
   - an imported, exported or surface plane of such a format that would render through its word,
@@ -9996,9 +9994,12 @@ cache is answered compile-required on both.
   the rule of the colours above, on devices with the feedback loop too, as a depth takes no feedback
   usage: the general layout (VUID-vkCmdDraw-None-10796 and -12339, -10797 and -12340 for the
   stencil), an image at home there moving nowhere, another once a pass and home at its end, and only
-  where the pass's load wrote the level whole and no memory barrier came in the pass. Where the pass
-  loaded the level or a barrier came, Metal defines what the function reads there, no device reads it
-  in a draw that writes it, and the draw is refused (`AttachmentReadCause::DepthStencil`, Known gaps
+  where the pass's load wrote the level whole and no memory barrier came in the pass. Elsewhere Metal
+  defines some of what the function reads there: of a level the pass loaded, the texels no draw of
+  the pass writes, as they were before the pass; and behind a barrier over the render targets, which
+  Apple's feature set tables give Mac2 GPUs and no Apple GPU, the texels the draws before it left,
+  but for those the reading draw writes itself. No device reads them in a draw that writes the
+  aspect, so the draw is refused in such a pass (`AttachmentReadCause::DepthStencil`, Known gaps
   of render encoders). A texture view of the levels the function reads, without the attached one, is
   no such read, and reads them in every pass.
 - Through a copy, on a device without the feedback loop where the read is neither beside what the

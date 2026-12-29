@@ -1369,8 +1369,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   image of the word's format that lists its own): the fragment function writes the word Metal
   stores and `graphics` gives the attachment that format; a pass clears it to the word of Metal's
   clear. Exact, for a write unblended (or blended one and zero). Another blend and a mask of some
-  of its channels are refused as the device lacking the format; a color input of one is
-  `NotImplemented(Format)` naming `FormatCause::WordRead`.
+  of its channels are refused as the device lacking the format. A color input of one reads the
+  attachment through its texture's view of its own format, which the device decodes.
 - An 8-bit sRGB attachment of one or two channels (`R8Unorm_sRGB`, `RG8Unorm_sRGB`) the device
   does not render renders through an `R8_UINT` or `R16_UINT` view of its texture the same way,
   where the device samples the format's own image (the RTX 5080 samples `R8_SRGB` and does not
@@ -1382,7 +1382,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   own image (the RTX 5080's `R8G8_SRGB`, lavapipe's `R8_SRGB` and `R8G8_SRGB`), no word serves it:
   the runtime makes no texture of the format (`Gap::TextureFormat`), and a pipeline into such an
   attachment is refused as the device lacking the format. A partial mask, and a blend of one other than one and zero, are refused as the device lacking the
-  format; a color input of one is `NotImplemented(Format)` naming `FormatCause::WordRead`.
+  format. A color input of one reads it as any 8-bit sRGB attachment's.
 - An `RGB9E5Float` attachment the device does not render (the RTX 5080) renders through an
   `R32_UINT` view of its texture: the fragment function writes Metal's word of a `float` output
   (each channel clamped to `[0, 65408]`, a NaN 0, the exponent of the largest, every mantissa
@@ -1392,8 +1392,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   conversion (Metal's store rounds that `float`, with fast math and without it), and from the
   `half` otherwise: exact, but where the `half` reaches a conversion through a phi, a select, a
   lane's move, or a conversion read elsewhere too (`half-output-precision`). A blend, or a mask of
-  some of its channels, is refused as the device lacking the format; a color input of one is
-  `NotImplemented(Format)` naming `FormatCause::WordRead`.
+  some of its channels, is refused as the device lacking the format. A color input of one reads
+  the word's value through the texture's view of its own format, exactly.
 - A multisampled texture of one of these formats, on a device that samples the format but
   renders it at no count (the RTX 5080), is the runtime's `Gap::TextureFormat`: the device's image
   of a format without the colour attachment feature takes one sample alone, and the runtime holds

@@ -1035,9 +1035,6 @@ pub enum FormatCause {
     /// A fragment function reads (`[[color(n)]]`) such an attachment, whose texels its view gives
     /// in the image's order.
     RotatedRead,
-    /// A fragment function reads (`[[color(n)]]`) an attachment held as the unsigned integer words
-    /// of its texels (`metal::format::WordAttachment`), of which the read decodes none.
-    WordRead,
     /// A fragment function reads (`[[color(n)]]`) an attachment of a YCbCr format or of a packed
     /// 10-bit one (`R10Unorm_PACKED`, `RG10Unorm_PACKED`).
     VideoRead,

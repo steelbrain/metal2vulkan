@@ -22,6 +22,11 @@
 //!   `own_pixel_fragment`) plus blue stores the word of that sum, reading it through the
 //!   attachment feedback loop or through the image's shadow (`Metrics::attachment_loop_reads`,
 //!   `attachment_read_copies`), as the device has the loop or not; each device prints which;
+//! - a fragment function's read of the target as its colour input (`pfx_fetch`'s
+//!   `pfx_fetch_read`, `[[color(0)]]`) answers the value of the word the texel holds, as the
+//!   kernel's read does, of the pass's clear, of a draw before it in the pass and of a loaded
+//!   target, through the attachment feedback loop or through the image's shadow, a device with the
+//!   loop once more without it;
 //! - a pipeline that blends into it, or writes some of its channels, is the translator's typed
 //!   refusal of the device's lack of the format (`Error::Translation`), and a multisampled texture
 //!   of the format is `Gap::TextureFormat`.
@@ -107,10 +112,11 @@ mod on_device {
     use crate::counters::OverCause;
     use crate::pass::srgb_code;
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
+    use crate::tests::command::on_device::{each_device, each_device_and_without, Without};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, put, read, state, texels_of, Buffers, BLUE, SIDE,
+        descriptor, examples, floats, library, put, read, readable, state, texels_of, Buffers,
+        BLUE, SIDE,
     };
     use crate::tests::linear_view_atomics::on_device::lacks;
     use crate::tests::skips::skipped;
@@ -931,6 +937,104 @@ mod on_device {
             }
         });
         served("word target reads");
+    }
+
+    /// A fragment function's colour input (`[[color(0)]]`) of a word target answers the value of
+    /// the word each texel holds: of the clear at a pass's first draw, and of the draw before it in
+    /// a pass that loads the target (the module docs).
+    #[test]
+    fn a_colour_input_of_a_word_target_reads_the_value_of_its_word() {
+        const CLEAR: [f64; 4] = [0.25, 0.5, 0.125, 0.5];
+        const SEEN: PixelFormat = PixelFormat::RGBA32Float;
+        let fetches = library(&engine_dir().join("pfx_fetch.ll"));
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                fetches.function(name).expect("the function"),
+            ))
+        };
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
+            let looped = device.core().capabilities.feedback_loop;
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            for (pf, unit, word) in held_as_words(name, &device) {
+                let Some((target, _)) = target(name, &device, pf, 1) else {
+                    continue;
+                };
+                let what = format!("{name}: {pf:?}");
+                let pipeline = |fragment| {
+                    let mut d = RenderPipelineDescriptor::new(function("pfx_fetch_vertex"));
+                    d.fragment = Some(function(fragment));
+                    for (at, format) in [pf, SEEN].into_iter().enumerate() {
+                        d.color_attachments[at] = Some(ColorAttachmentDescriptor::new(format));
+                    }
+                    state(name, &device, &d)
+                };
+                let (fill, reading) = (pipeline("pfx_fetch_fill"), pipeline("pfx_fetch_read"));
+                let mut buffers = Buffers::new(&device);
+                let outputs: Vec<f32> = outputs(word).into_iter().flatten().collect();
+                let values = buffers.of(&device, &floats(&outputs));
+                let width = buffers.of(&device, &SIDE.to_le_bytes());
+                for filled in [false, true] {
+                    let seen = readable(&device, SEEN, 1, 2);
+                    let mut d = pass(&target, (!filled).then_some(CLEAR));
+                    d.color_attachments[1].texture = Some(seen.clone());
+                    d.color_attachments[1].load_action = LoadAction::Clear;
+                    settled(&device);
+                    let before = counters.metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&d))
+                        .unwrap_or_else(|e| panic!("{what}: {e}"));
+                    let draw = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{what}: {e}"));
+                    if filled {
+                        draw(encoder.set_render_pipeline_state(&fill));
+                        draw(encoder.set_fragment_buffer(Some(&values), 0, 0));
+                        draw(encoder.set_fragment_buffer(Some(&width), 0, 1));
+                        draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    }
+                    draw(encoder.set_render_pipeline_state(&reading));
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    encoder.end_encoding();
+                    ran(name, &command_buffer);
+                    let after = counters.metrics();
+                    let form = [
+                        after.attachment_loop_reads - before.attachment_loop_reads,
+                        after.attachment_read_copies - before.attachment_read_copies,
+                    ];
+                    assert_eq!(
+                        form,
+                        [u64::from(looped), u64::from(!looped)],
+                        "{what}: loop reads and copies"
+                    );
+                    let stored = words(&read(&target, unit), unit);
+                    let bytes = read(&seen, 16);
+                    let lanes: Vec<f32> = (bytes.as_chunks::<4>().0.iter())
+                        .map(|b| f32::from_le_bytes(*b))
+                        .collect();
+                    for (i, (&w, &got)) in stored.iter().zip(lanes.as_chunks::<4>().0).enumerate() {
+                        let wrote: [f32; 4] = match filled {
+                            true => std::array::from_fn(|c| outputs[4 * i + c]),
+                            false => CLEAR.map(|c| c as f32),
+                        };
+                        assert!(
+                            stores(word, wrote, w) && reads_as(word, w, got),
+                            "{what}: filled {filled}: texel {i} of {wrote:?} holds {w:#x}, of \
+                             value {:?}, and read {got:?}",
+                            decoded(word, w)
+                        );
+                    }
+                }
+                println!(
+                    "word target colour inputs: {what}: each word's value, through {}",
+                    match looped {
+                        true => "the feedback loop",
+                        false => "its shadow",
+                    }
+                );
+            }
+        });
+        served("word target colour inputs");
     }
 
     /// A pipeline that blends into a word attachment, or writes some of its channels, is the
