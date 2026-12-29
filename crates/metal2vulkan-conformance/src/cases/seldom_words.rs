@@ -28,6 +28,9 @@
 //! - `objects-in-order`: threadgroup arrays and constant tables ordered by their addresses and
 //!   compared, by the compiler and by the run. Which comes first is not defined, and no word says
 //!   it.
+//! - `sums-closed-by-the-compiler`: loops that only add up, which the compiler replaces by a sum it
+//!   takes in 65 bits, of squares from either end and of every third number, of products with
+//!   factors the thread reads and with factors below zero, and as a place of a list.
 //!
 //! # Why this family is safe
 //!
@@ -67,6 +70,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("pointers-made-of-numbers", marks),
         // Row: none, core Metal
         Scene::new("objects-in-order", in_order),
+        // Row: none, core Metal
+        Scene::new("sums-closed-by-the-compiler", closed_sums),
     ]
 }
 
@@ -455,6 +460,40 @@ fn in_order(b: &mut Bench<'_>) {
             dispatched(b, kernel, &[out, given], Vec::new())?;
             let words = b.read(out, 4 * THREADS as usize)?;
             b.shows("words", words, Element::U32, THREADS);
+            Ok(())
+        });
+    }
+}
+
+fn closed_sums(b: &mut Bench<'_>) {
+    let kernels = [
+        "cs_squares",
+        "cs_squares_above",
+        "cs_down",
+        "cs_thirds",
+        "cs_placed",
+        "cs_products",
+        "cs_signed",
+    ];
+    // Counts from none to the most a kernel takes; the bits above are no part of a count, and are
+    // read whole where a kernel takes a word as a factor.
+    const COUNTS: [u32; THREADS as usize] = [
+        0,
+        1,
+        0x0003_0002,
+        0x9e37_0007,
+        0x0001_0064,
+        0x7fff_1235,
+        0x0000_fffe,
+        0xffff_ffff,
+    ];
+    for name in kernels {
+        b.row(name, |b| {
+            let (read, out) = (b.words(&COUNTS)?, b.zeroed(4 * THREADS as usize)?);
+            let kernel = b.kernel("shader_programs/closed_sums", name)?;
+            dispatched(b, kernel, &[read, out], Vec::new())?;
+            let words = b.read(out, 4 * THREADS as usize)?;
+            b.shows("a word a thread", words, Element::U32, THREADS);
             Ok(())
         });
     }

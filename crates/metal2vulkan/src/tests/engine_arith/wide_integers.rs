@@ -1,6 +1,6 @@
 //! Integers of more than 64 bits, which LLVM's optimizer makes of a union or a reread structure in a
-//! function's own memory: kernels of them compute, on the interpreter, what a model that holds each
-//! number as its bits computes.
+//! function's own memory, and of a loop that only adds up: kernels of them compute, on the
+//! interpreter, what a model that holds each number as its bits computes.
 
 use super::*;
 
@@ -36,6 +36,33 @@ impl Bits {
                 .map(|(a, b)| f(*a, *b))
                 .collect(),
         )
+    }
+
+    /// This and `other` added up from the low bit, with `carry` into it.
+    fn plus(&self, other: &Bits, mut carry: bool) -> Bits {
+        let mut sum = Vec::new();
+        for (&a, &b) in self.0.iter().zip(&other.0) {
+            sum.push(a ^ b ^ carry);
+            carry = a & b | carry & (a | b);
+        }
+        Bits(sum)
+    }
+
+    /// This less `other`.
+    fn less(&self, other: &Bits) -> Bits {
+        let flipped = Bits(other.0.iter().map(|b| !b).collect());
+        self.plus(&flipped, true)
+    }
+
+    /// This times `other`: itself, moved up, for each bit `other` has.
+    fn times(&self, other: &Bits) -> Bits {
+        let width = self.width();
+        let mut all = Bits(vec![false; width]);
+        for at in (0..width).filter(|&at| other.0[at]) {
+            let up = (0..at).map(|_| false).chain(self.0.iter().copied());
+            all = all.plus(&Bits(up.take(width).collect()), false);
+        }
+        all
     }
 
     fn words(&self) -> Vec<u32> {
@@ -178,7 +205,7 @@ impl Drawn {
 
     /// Make one more wide number.
     fn step(&mut self) {
-        match self.next(12) {
+        match self.next(16) {
             0 | 1 => {
                 let bits = self.pick(&[16, 32, 32, 64]);
                 let width = self.pick(&[96, 128, 160, 192, 256]);
@@ -240,6 +267,16 @@ impl Drawn {
                     &format!("select i1 %{c}, i{width} {a}, i{width} {b}"),
                     value,
                 );
+            }
+            12..=15 => {
+                let (a, x) = self.held();
+                let (b, y) = self.operand(x.width());
+                let (op, value) = match self.next(4) {
+                    0 => ("add", x.plus(&y, false)),
+                    1 => ("sub", x.less(&y)),
+                    _ => ("mul", x.times(&y)),
+                };
+                self.hold(&format!("{op} i{} %{a}, {b}", x.width()), value);
             }
             9 => {
                 let (a, x) = self.held();
@@ -491,21 +528,71 @@ fn a_number_that_ends_inside_a_word_keeps_its_sign() {
 /// it, and no other kernel of its library.
 #[test]
 fn an_operation_without_words_refuses_its_kernel_alone() {
-    let mut times = ov("v", &[1, 2, 3, 4]);
-    times += "  %w = bitcast <4 x i32> %v to i128\n  %x = mul i128 %w, %w\n  \
+    let mut by = ov("v", &[1, 2, 3, 4]);
+    by += "  %w = bitcast <4 x i32> %v to i128\n  %x = lshr i128 %w, %w\n  \
               %r = trunc i128 %x to i32\n";
     let mut moved = ov("v", &[1, 2, 3, 4]);
     moved += "  %w = bitcast <4 x i32> %v to i128\n  %x = lshr i128 %w, 64\n  \
               %r = trunc i128 %x to i32\n";
-    let ks = [k("times", times, 0), k("moved", moved, 3)];
+    let ks = [k("by_another", by, 0), k("moved", moved, 3)];
     let bitcode = llvm_assemble_text(&module(&ks));
     let p = profile(PROFILES[0]).expect("profile");
-    let Err(Error::Unsupported(u)) = compile(&bitcode, "times", &p) else {
-        panic!("a product of wide integers");
+    let Err(Error::Unsupported(u)) = compile(&bitcode, "by_another", &p) else {
+        panic!("a shift of a wide integer by another");
     };
     assert_eq!(u.feature, Feature::Type { code: 7 });
     assert!(u
         .location
-        .is_some_and(|at| at.to_string().contains("times")));
+        .is_some_and(|at| at.to_string().contains("by_another")));
     assert_eq!(interpret(&bitcode, "moved", &p), 3);
+}
+
+/// What the optimizer makes of `for (i = 0; i < n; ++i) s += i * i` in 64 bits: `s` holds the
+/// product of three factors below `n`, taken in 65 bits, over 2, and that of two over 2. The
+/// answers are the sums themselves, mod `2^64`, of counts whose products do and do not reach the
+/// bit past 64.
+#[test]
+fn a_sum_of_squares_closed_by_the_optimizer_is_the_sum() {
+    let mut ks = Vec::new();
+    for (i, n) in [
+        1u64,
+        2,
+        3,
+        1000,
+        0xffff_ffff,
+        0x1_0000_0001,
+        1 << 40,
+        3 << 61,
+        u64::MAX,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut body = ov("v", &[n as u32, (n >> 32) as u32]);
+        body += "  %n = bitcast <2 x i32> %v to i64\n  \
+                  %a = add i64 %n, -1\n  %aw = zext i64 %a to i65\n  \
+                  %b = add i64 %n, -2\n  %bw = zext i64 %b to i65\n  \
+                  %ab = mul i65 %aw, %bw\n  \
+                  %c = add i64 %n, -3\n  %cw = zext i64 %c to i65\n  \
+                  %abc = mul i65 %ab, %cw\n  \
+                  %h = lshr i65 %abc, 1\n  %hn = trunc i65 %h to i64\n  \
+                  %t = mul i64 %hn, 6148914691236517206\n  \
+                  %l = lshr i65 %ab, 1\n  %ln = trunc i65 %l to i64\n  \
+                  %u = mul i64 %ln, 3\n  \
+                  %au = add i64 %a, %u\n  %x = add i64 %au, %t\n";
+        // (n - 1) n (2 n - 1) / 6, which 128 bits hold modulo 2^64 once the divisors are taken out.
+        let n = u128::from(n);
+        let (mut p, mut q, mut r) = (n - 1, n, 2 * n - 1);
+        for d in [2, 3] {
+            match (p % d, q % d) {
+                (0, _) => p /= d,
+                (_, 0) => q /= d,
+                _ => r /= d,
+            }
+        }
+        let low = |x: u128| x & u128::from(u64::MAX);
+        let want = low(low(p.wrapping_mul(q)).wrapping_mul(r));
+        ks.push(of_words(format!("squares_{i}").leak(), body, 64, want));
+    }
+    checked(&ks);
 }

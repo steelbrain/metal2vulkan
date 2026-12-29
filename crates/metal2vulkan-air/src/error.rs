@@ -694,7 +694,7 @@ pub enum Feature {
         form: InstructionForm,
     },
     /// A type outside the typed model, or an operation on an integer of more than 64 bits that
-    /// canonicalization has no 32-bit words for (a product, a run-time shift).
+    /// canonicalization has no 32-bit words for (a division, a run-time shift).
     Type {
         /// The type block's record code.
         code: u32,

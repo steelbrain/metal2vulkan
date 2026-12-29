@@ -10,9 +10,15 @@
 //! 32 bits each, the low one first, a lane after the other, where the last of a lane whose width is
 //! no multiple of 32 has zeros above it. An operation is then one of those words alone, and a shift
 //! by a constant picks other bits of them. A value of another type made of the words, or one that
-//! makes them, is read as its own bits ([`Piece`]). An operation that has no such form here (a
-//! multiplication, a shift by a run-time amount, an argument of a call) refuses the entry that
-//! reaches it.
+//! makes them, is read as its own bits ([`Piece`]).
+//!
+//! The optimizer makes such integers of arithmetic too. It replaces a loop that only adds up by the
+//! sum itself: that of `i * i` below a `ulong` `n` holds the product of three factors over 2, which
+//! takes 65 bits, `mul i65` and `lshr i65`. A sum, a difference and a product are made a word at a
+//! time, each step in 64 bits, which hold a product of two words and what is carried into it.
+//!
+//! An operation that has no form here (a division, a shift by a run-time amount, an argument of a
+//! call) refuses the entry that reaches it.
 
 use std::collections::BTreeMap;
 
@@ -539,6 +545,8 @@ impl Narrower<'_, '_> {
                     self.by_words((a, b), s, m, |n, a, b, m| n.logic(op, a, b, m))
                 }
                 BinOp::Shl | BinOp::LShr | BinOp::AShr => self.shifted(op, (a, b), s, m),
+                BinOp::Add | BinOp::Sub => self.summed(op == BinOp::Sub, (a, b), s, m),
+                BinOp::Mul => self.multiplied((a, b), s, m),
                 _ => Ok(None),
             },
             InstKind::Select { c, t, f, .. } => self.chosen(c, (t, f), s, m),
@@ -746,6 +754,154 @@ impl Narrower<'_, '_> {
             }
         }
         Ok(Some(words))
+    }
+
+    /// The words of `a + b`, or of `a - b` where `less`, which is `a + !b + 1`.
+    fn summed(
+        &mut self,
+        less: bool,
+        (a, b): (Value, Value),
+        s: Shape,
+        m: &mut Meter,
+    ) -> Result<Option<Vec<Value>>, Error> {
+        let (Some(a), Some(b)) = (self.words(a, s, m)?, self.words(b, s, m)?) else {
+            return Ok(None);
+        };
+        let mut words = Vec::new();
+        for (a, b) in a.chunks(s.words()).zip(b.chunks(s.words())) {
+            let mut carry = self.out.k64(u64::from(less), m)?;
+            for (&a, &b) in a.iter().zip(b) {
+                let b = match less {
+                    true => self.flipped(b, m)?,
+                    false => b,
+                };
+                let sum = self.wider(a, m)?;
+                let b = self.wider(b, m)?;
+                let sum = self.plus(sum, b, m)?;
+                let sum = self.plus(sum, carry, m)?;
+                words.push(self.low(sum, m)?);
+                carry = self.high(sum, m)?;
+            }
+            self.trimmed(&mut words, s, m)?;
+        }
+        Ok(Some(words))
+    }
+
+    /// The words of `a * b`: each pair of words whose product reaches into the answer, a word of
+    /// `a` after the other. A step's sum, a product and the two words added to it, is below `2^64`.
+    fn multiplied(
+        &mut self,
+        (a, b): (Value, Value),
+        s: Shape,
+        m: &mut Meter,
+    ) -> Result<Option<Vec<Value>>, Error> {
+        let (Some(a), Some(b)) = (self.words(a, s, m)?, self.words(b, s, m)?) else {
+            return Ok(None);
+        };
+        let mut words = Vec::new();
+        for (a, b) in a.chunks(s.words()).zip(b.chunks(s.words())) {
+            let mut of_b = Vec::new();
+            for &y in b {
+                of_b.push(self.wider(y, m)?);
+            }
+            let zero = self.zero(m)?;
+            let first = words.len();
+            words.resize(first + s.words(), zero);
+            for (i, &x) in a.iter().enumerate() {
+                if self.literal(x) == Some(0) {
+                    continue;
+                }
+                let x = self.wider(x, m)?;
+                let mut carry = self.out.k64(0, m)?;
+                for (slot, &y) in words.iter_mut().skip(first + i).zip(&of_b) {
+                    m.tick(1)?;
+                    let product = self.times(x, y, m)?;
+                    let sum = self.wider(*slot, m)?;
+                    let sum = self.plus(sum, product, m)?;
+                    let sum = self.plus(sum, carry, m)?;
+                    *slot = self.low(sum, m)?;
+                    carry = self.high(sum, m)?;
+                }
+            }
+            self.trimmed(&mut words, s, m)?;
+        }
+        Ok(Some(words))
+    }
+
+    /// The last of `words`, a lane's top word, with zeros above the bits the lane has.
+    fn trimmed(&mut self, words: &mut [Value], s: Shape, m: &mut Meter) -> Result<(), Error> {
+        let held = s.held(s.words().saturating_sub(1));
+        if let (Some(top), true) = (words.last_mut(), held < WORD) {
+            let mask = self.out.k32(mask(held) as u32, m)?;
+            *top = self.logic(BinOp::And, *top, mask, m)?;
+        }
+        Ok(())
+    }
+
+    /// `!v` of a word.
+    fn flipped(&mut self, v: Value, m: &mut Meter) -> Result<Value, Error> {
+        match self.literal(v) {
+            Some(x) => self.out.k32(!(x as u32), m),
+            None => self.out.i32k(BinOp::Xor, v, u32::MAX, m),
+        }
+    }
+
+    /// A word in 64 bits.
+    fn wider(&mut self, v: Value, m: &mut Meter) -> Result<Value, Error> {
+        match self.literal(v) {
+            Some(x) => self.out.k64(x, m),
+            None => {
+                let ty = self.int_ty(2 * WORD, m)?;
+                self.out.cast(CastOp::ZExt, v, ty, m)
+            }
+        }
+    }
+
+    /// The low word of 64 bits.
+    fn low(&mut self, v: Value, m: &mut Meter) -> Result<Value, Error> {
+        match self.literal(v) {
+            Some(x) => self.out.k32(x as u32, m),
+            None => self.out.cast(CastOp::Trunc, v, self.word, m),
+        }
+    }
+
+    /// The high word of 64 bits, in 64 bits.
+    fn high(&mut self, v: Value, m: &mut Meter) -> Result<Value, Error> {
+        match self.literal(v) {
+            Some(x) => self.out.k64(x >> WORD, m),
+            None => {
+                let ty = self.int_ty(2 * WORD, m)?;
+                let by = self.out.k64(u64::from(WORD), m)?;
+                self.out.bin(ty, BinOp::LShr, v, by, m)
+            }
+        }
+    }
+
+    /// `a + b` in 64 bits, no more than they hold.
+    fn plus(&mut self, a: Value, b: Value, m: &mut Meter) -> Result<Value, Error> {
+        match (self.literal(a), self.literal(b)) {
+            (Some(x), Some(y)) => self.out.k64(x.wrapping_add(y), m),
+            (Some(0), None) => Ok(b),
+            (None, Some(0)) => Ok(a),
+            _ => {
+                let ty = self.int_ty(2 * WORD, m)?;
+                self.out.bin(ty, BinOp::Add, a, b, m)
+            }
+        }
+    }
+
+    /// `a * b` of two words in 64 bits.
+    fn times(&mut self, a: Value, b: Value, m: &mut Meter) -> Result<Value, Error> {
+        match (self.literal(a), self.literal(b)) {
+            (Some(x), Some(y)) => self.out.k64(x.wrapping_mul(y), m),
+            (Some(0), None) | (None, Some(0)) => self.out.k64(0, m),
+            (Some(1), None) => Ok(b),
+            (None, Some(1)) => Ok(a),
+            _ => {
+                let ty = self.int_ty(2 * WORD, m)?;
+                self.out.bin(ty, BinOp::Mul, a, b, m)
+            }
+        }
     }
 
     /// The words that `each` makes of `a`'s and `b`'s, of shape `s`.
