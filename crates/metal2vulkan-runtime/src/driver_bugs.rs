@@ -383,11 +383,15 @@ const ROWS: &[Row] = rows! {
     // driver allocates it uncompressed, and the open kernel module (580.196.07, 615.71.09 and
     // 620.85.02, src/nvidia/src/kernel/mem_mgr/virtual_mem.c) maps memory allocated so uncompressed
     // whatever the mapping asks. On the RTX 2080 the same memory with the capture-replay flag reads
-    // every picture right in it. No property of Vulkan's tells an affected card, so the row covers
-    // every card of the driver from 580, the oldest branch a report of such compression names (the
-    // row above), and is open at the end. There the blocks taken for buffers alone are of that type
-    // where it is on the Private type's heap (`floor::uncompressed`): on the RTX 5080 Laptop GPU
-    // its fills, copies, kernels and vertex reads took the same time within 2.1 % over 128 MiB.
+    // every picture right in it. Allocated as exportable too, with nothing exported or imported,
+    // the memory with that flag reads a gradient and one colour of 4032x3024 texels right there,
+    // where without it pictures of that size and down to 256x256 read wrong; but fills of 46 MiB of
+    // that card's ordinary memory take 0.53 ms as exportable against 0.49, so it is no form for
+    // every card. No property of Vulkan's tells an affected card, so the row covers every card of
+    // the driver from 580, the oldest branch a report of such compression names (the row above),
+    // and is open at the end. There the blocks taken for buffers alone are of that type where it is
+    // on the Private type's heap (`floor::uncompressed`): on the RTX 5080 Laptop GPU its fills,
+    // copies, kernels and vertex reads took the same time within 2.1 % over 128 MiB.
     DriverBug {
         bug: DriverBug::AliasCompression,
         driver: vk::DriverId::NVIDIA_PROPRIETARY,

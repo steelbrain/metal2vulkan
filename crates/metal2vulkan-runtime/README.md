@@ -289,9 +289,11 @@ in its memory.
   whose memory the driver never compresses, and the pool keeps those blocks' allocations apart, with
   a unit made ahead and a reserve of their own, freed by the same rules. No optimal image takes that
   type: on an RTX 5080 Laptop GPU the 21 kinds of optimal image asked list the first two memory
-  types alone, so a block a heap may lie in stays in the Private type. Known gaps of memory blocks
-  says what the word is for. A consumer that knows what a block will hold says it; the runtime's own
-  buffers are in such blocks too.
+  types alone, so a block a heap may lie in stays in the Private type.
+  `Device::keeps_buffer_blocks_apart` answers whether the device does so. Where it is false the word
+  changes no memory, so a consumer that pools blocks needs no pool apart for buffers there. Known
+  gaps of memory blocks says what the word is for. A consumer that knows what a block will hold says
+  it; the runtime's own buffers are in such blocks too.
 - A block is a range of one of the device's allocations of its class: the length asked rounded up
   to 64 KiB (to `bufferImageGranularity` where that is larger), at an offset that is a multiple of
   that length rounded up to a power of two, up to 2 MiB. A take is the first free range of the
@@ -2808,10 +2810,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   - `Metrics::textures_over_compressible_no_type`: the card's host-visible device memory is a small
     heap of its own (an RTX 2080's is 246 MiB; a card or a system without resizable BAR), so no type
     fits the guest's buffers. Turning resizable BAR on closes it where the card has it. A form for
-    such a card is known and not built: on the RTX 2080, in memory for capture and replay,
-    exported memory imported again as a dma-buf read right with its textures in place, but there
-    exported memory's fills took 5.5 % longer and a kernel's writes of a gradient 8.9 %, and no Vulkan
-    answer tells a card that needs it from one that does not.
+    such a card is known and not built: on the RTX 2080 memory for capture and replay that is
+    allocated as exportable too, with nothing exported or imported, reads right with its textures in
+    place, where without that pictures down to 256x256 texels read wrong. But that card's ordinary
+    memory, which reads right, is slower as exportable: fills of 46 MiB took 0.53 ms against
+    0.49, and a kernel's writes of a gradient, over exported memory, 8.9 % longer. No Vulkan answer
+    tells a card that needs it from one that does not.
   - `Metrics::textures_over_compressible_heap`: the buffer was placed in a heap, whose block may hold
     optimal images and so stays in the Private type. A consumer that gives a heap's buffers and its
     textures blocks of their own closes it for the buffers.
