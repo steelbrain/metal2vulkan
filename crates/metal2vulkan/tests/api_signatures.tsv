@@ -10973,6 +10973,7 @@ variant	metal2vulkan::pipeline::RuntimeFact::EncodedBarrier	EncodedBarrier
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedDispatch	EncodedDispatch { size: Option<[u32; 3]>, threads: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedDispatchState	EncodedDispatchState
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedDraw	EncodedDraw { primitive_type: Option<PrimitiveType>, indexed: bool }
+variant	metal2vulkan::pipeline::RuntimeFact::EncodedDrawBarrier	EncodedDrawBarrier
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedDrawState	EncodedDrawState
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedMeshThreadgroup	EncodedMeshThreadgroup { stage: Stage, size: Option<[u32; 3]> }
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedObjectMemory	EncodedObjectMemory { index: Option<u32>, length: Option<u32> }

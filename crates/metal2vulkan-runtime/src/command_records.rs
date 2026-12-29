@@ -8,7 +8,7 @@
 //! dispatch, the addresses of its buffers, its threadgroup memory lengths and its stage-in region,
 //! and the word of its pipeline state. What they do not hold is the CPU's
 //! (`crate::command_states`): a command's barrier, and of a dispatch its strides and its
-//! imageblock's size; and that a function gives a dispatch a barrier is known of the buffer's
+//! imageblock's size; and that a function gives a command a barrier is known of the buffer's
 //! commands together (`crate::command_functions`). The [`CommandRecords`] keeps all of it as it was
 //! when the copy was encoded.
 
@@ -74,7 +74,8 @@ pub struct CommandRecord {
     /// function gave the command an ID the program kept past its state, or one of an earlier
     /// process. The record keeps such a number until the command is given another state or reset.
     pub render_pipeline_state_id: u64,
-    /// `setBarrier`.
+    /// `setBarrier`. Which command a function gave one only the GPU knew, so every command of a
+    /// buffer that such a function may have written has one.
     pub barrier: bool,
 }
 

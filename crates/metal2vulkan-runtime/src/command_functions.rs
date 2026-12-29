@@ -33,7 +33,9 @@
 //! copy go to the buffers it may write. It gives one a state too
 //! (`render_command::set_render_pipeline_state`, [`Types::states`]). Draws keep their order, so
 //! commands that may be of several states are not run once under each: an execution of them is
-//! recorded once the GPU wrote which is whose (`crate::render_encoder::chosen_states`).
+//! recorded once the GPU wrote which is whose (`crate::render_encoder::chosen_states`). And it gives
+//! one a barrier (`render_command::set_barrier`), which no record holds: any command of the buffers
+//! it may write may have it ([`CommandStates::takes_barrier`]).
 //!
 //! A draw's primitive type is the one thing of a function's draw that a pipeline is made for: the
 //! types ([`Types`], `RuntimeFact::EncodedDraw`) join a buffer of draws the same way, and an
@@ -46,6 +48,7 @@
 //! memory they set.
 //!
 //! [`CommandStates::join`]: crate::command_states::CommandStates::join
+//! [`CommandStates::takes_barrier`]: crate::command_states::CommandStates::takes_barrier
 //! [`CommandStates::reset`]: crate::command_states::CommandStates::reset
 
 use std::collections::HashSet;
@@ -166,12 +169,18 @@ pub(crate) struct Stated {
     meshes: Option<Named>,
     /// The primitive types of the other draws; none where they encode none.
     draws: Types,
+    /// Whether they give a draw, or a mesh draw, a barrier.
+    barrier: bool,
 }
 
 impl Stated {
     /// Takes `fact`, of a function. Answers whether it is one of what the function encodes.
     pub(crate) fn state(&mut self, fact: RuntimeFact) -> bool {
         if self.draws.state(fact) {
+            return true;
+        }
+        if fact == RuntimeFact::EncodedDrawBarrier {
+            self.barrier = true;
             return true;
         }
         let of = match fact {
@@ -188,7 +197,7 @@ impl Stated {
 
     /// Whether it holds nothing.
     pub(crate) fn is_empty(&self) -> bool {
-        self.dispatches.is_none() && self.meshes.is_none() && self.draws.is_empty()
+        self.dispatches.is_none() && self.meshes.is_none() && self.draws.is_empty() && !self.barrier
     }
 
     /// Takes what `other` holds.
@@ -205,6 +214,7 @@ impl Stated {
             }
         }
         self.draws = self.draws.joined(other.draws);
+        self.barrier |= other.barrier;
     }
 
     /// `commands`, which `building`'s command buffer lets functions write that encode these, take
@@ -219,6 +229,9 @@ impl Stated {
             building.chooses(commands, strips);
         }
         let by = building.uncommitted();
+        if self.barrier && commands.dispatches().is_err() {
+            commands.keeps(commands.states().takes_barrier(by)?);
+        }
         let named = match commands.layout() {
             Records::Draws(_) => {
                 let first = commands.states().join_draws(by, self.draws)?;
@@ -387,7 +400,7 @@ impl Written {
     /// Functions the encoder that records into `building` runs encode `stated`.
     ///
     /// Err: [`IndirectCommandsKind::UndeclaredCommands`] where the encoder declares no buffer of
-    /// their kind written, but for draws of triangles that keep their state; as
+    /// their kind written, but for draws of triangles that keep their state and have no barrier; as
     /// [`CommandStates::join`](crate::command_states::CommandStates::join) and
     /// [`CommandStates::join_draws`](crate::command_states::CommandStates::join_draws).
     pub(crate) fn encode(&mut self, building: &mut Building, stated: &Stated) -> Result<(), Error> {
@@ -396,7 +409,8 @@ impl Written {
             || stated.meshes.is_some() && !declares(|own| own.meshes().is_ok())
             || !stated.draws.without_states().beyond_triangles().is_empty()
                 && !declares(|own| own.check_draws().is_ok())
-            || stated.draws.states() && !declares(|own| own.dispatches().is_err())
+            || (stated.draws.states() || stated.barrier)
+                && !declares(|own| own.dispatches().is_err())
         {
             return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::UndeclaredCommands,

@@ -90,9 +90,12 @@
 //! (`RuntimeFact::EncodedDispatchState`). A `set_render_pipeline_state` does the same in the bytes of
 //! the command past the last one ([`Records::state`], `RuntimeFact::EncodedDrawState`).
 //!
+//! A `set_barrier` of a render command writes nothing: the function states it
+//! (`RuntimeFact::EncodedDrawBarrier`), and a `clear_barrier` is nothing, as a consumer that orders a
+//! command no program ordered draws it right.
+//!
 //! Every other indirect-command operation (a render command's render state setters, a
-//! dispatch's imageblock size, a render command's barrier, and a compute command of a vertex or
-//! fragment function) is
+//! dispatch's imageblock size, and a compute command of a vertex or fragment function) is
 //! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A vertex or fragment function on a
 //! device without its stage's store feature, and a device without device addresses, refuse every
 //! operation, naming what they lack.
@@ -204,7 +207,7 @@ pub enum Write {
     DispatchState { state: Addr },
     /// A draw's pipeline state, by its word.
     DrawState { state: Addr },
-    /// Nothing: the kernel's facts state it ([`dispatch`]).
+    /// Nothing: the function's facts state it.
     Stated,
     /// A copy of command `index` (`i32`, read as unsigned) of the buffer of word `records`: a
     /// dispatch where `dispatch`, else a draw.
@@ -581,6 +584,12 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
         IndirectCommand::ComputeBarrier { enabled } if kernel => {
             if enabled {
                 cx.facts.insert(RuntimeFact::EncodedBarrier);
+            }
+            Write::Stated
+        }
+        IndirectCommand::RenderBarrier { enabled } => {
+            if enabled {
+                cx.facts.insert(RuntimeFact::EncodedDrawBarrier);
             }
             Write::Stated
         }

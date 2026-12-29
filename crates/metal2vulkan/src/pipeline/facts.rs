@@ -232,6 +232,9 @@ pub enum RuntimeFact {
     /// The kernel sets a dispatch's barrier (`compute_command::set_barrier`). No record holds one:
     /// the consumer runs each command the kernel may write after the one before it.
     EncodedBarrier,
+    /// The function sets a render command's barrier (`render_command::set_barrier`). No record holds
+    /// one: the consumer draws each command the function may write after the one before it.
+    EncodedDrawBarrier,
 }
 
 impl RuntimeFact {
@@ -269,6 +272,7 @@ impl RuntimeFact {
             RuntimeFact::EncodedMeshThreadgroup { .. } => "EncodedMeshThreadgroup",
             RuntimeFact::EncodedObjectMemory { .. } => "EncodedObjectMemory",
             RuntimeFact::EncodedBarrier => "EncodedBarrier",
+            RuntimeFact::EncodedDrawBarrier => "EncodedDrawBarrier",
         }
     }
 }

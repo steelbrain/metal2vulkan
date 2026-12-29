@@ -492,7 +492,8 @@ the runtime's, the command line's, the compile worker's and every validation too
   `RuntimeFact::DispatchCopies`: the consumer gives the copy what it keeps of the source beside its
   record. A function's `set_render_pipeline_state` writes the same of a `render_pipeline_state` member,
   at `IndirectDrawLayout::state`, or `IndirectMeshLayout::state` for a mesh draw, past the last
-  command, and states `RuntimeFact::EncodedDrawState`. Any other
+  command, and states `RuntimeFact::EncodedDrawState`, and its `set_barrier` states
+  `RuntimeFact::EncodedDrawBarrier` alone. Any other
   indirect-command operation, a vertex or fragment function's compute command among them, is
   `Unsupported{GpuEncodedIndirectCommands}`. A render pipeline state made with
   `support_indirect_command_buffers` compiles its vertex function under

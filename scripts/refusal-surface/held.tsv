@@ -55,7 +55,7 @@ feature	Imageblocks	case drawn-fragment-imageblock-views
 feature	RayTracing	case ray-functions-through-a-table
 feature	Tensors	case fixture-tensor-operations
 feature	RasterizationRateMap	consumer	A pass descriptor of the runtime has no rate map: only the translator's own inputs name one
-feature	GpuEncodedIndirectCommands	case kernel-commands-mesh-draws
+feature	GpuEncodedIndirectCommands	case shader-commands-dispatches-in-part
 feature	IdentityDomains	case ray-functions-instance-count
 feature	Constant	no-oracle	Metal states no order of two objects' addresses, and only a program-scope constant that itself holds the order of two objects, or a choice made by it, meets it
 feature	SubgroupOperations	case discard-quad-sum-placement

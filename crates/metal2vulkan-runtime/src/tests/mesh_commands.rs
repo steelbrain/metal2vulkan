@@ -11,6 +11,8 @@
 //!   encoder's.
 //! - commands a kernel encodes over ones whose state the CPU set draw as the CPU's do, with the
 //!   object buffers and threadgroup memory the kernel gave them, and one it reset draws nothing.
+//! - a command a kernel gave a barrier reads what the one before it wrote, and each command such a
+//!   kernel encoded is an execution of its own, behind a barrier.
 //! - what no execution can draw is refused by its type: a call of another kind of command, a state
 //!   made without the flag, a threadgroup past Metal's maximum, and an object grid past one draw's;
 //!   and of a kernel's, a copy into the buffer, one the encoder does not declare, and a threadgroup
@@ -459,6 +461,77 @@ mod on_device {
                     encoder.execute_commands_in_buffer(&made, 0..2)
                 });
                 assert!(executed == want, "{name}: {entry}");
+            }
+        });
+    }
+
+    /// A kernel's first command writes the grid and the words that its second, which it gave a
+    /// barrier, reads in its object function: the second draws them, as on Metal (the conformance
+    /// case `kernel-commands-mesh-draws`). The two commands of a buffer of eight are two executions.
+    #[test]
+    fn a_kernels_command_behind_a_barrier_reads_what_the_one_before_wrote() {
+        each_device(|name, _, device| {
+            const FRAGMENT: &str = "mesh_barrier_fragment";
+            const COMMANDS: u32 = 8;
+            let of = |object, mesh| {
+                let functions = (object, mesh, FRAGMENT);
+                state(&device, "mesh_barrier.ll", functions, (1, true))
+            };
+            let (Some(writer), Some(reader)) = (
+                of(None, "mesh_barrier_writer"),
+                of(Some("mesh_barrier_object"), "mesh_barrier_mesh"),
+            ) else {
+                skipped(name, "no mesh set");
+                return;
+            };
+            let mut buffers = Buffers::new(&device);
+            let mut d = descriptor();
+            d.command_types = IndirectCommandType::DRAW_MESH_THREADGROUPS;
+            d.inherit_pipeline_state = false;
+            d.inherit_buffers = false;
+            d.max_mesh_buffer_bind_count = 1;
+            let made = (device.new_indirect_command_buffer(&d, COMMANDS)).expect("a buffer");
+            let named = [
+                made.gpu_resource_id(),
+                writer.gpu_resource_id(),
+                reader.gpu_resource_id(),
+            ];
+            let argument = buffers.of(&device, named.map(u64::to_le_bytes).as_flattened());
+            let control = buffers.of(&device, &[0; 16]);
+            let library = library(&engine_dir().join("mesh_commands.ll"));
+            let encode = kernel(name, &device, &library, "enc_barrier");
+            let queue = device.new_command_queue(2).expect("a queue");
+            dispatched_on(name, &queue, &encode, |encoder| {
+                let commands = Resource::IndirectCommandBuffer(&made);
+                encoder.use_resource(commands, ResourceUsage::WRITE)?;
+                encoder.set_buffer(Some(&argument), 0, 0)?;
+                encoder.set_buffer(Some(&control), 0, 1)?;
+                encoder.set_bytes(&1u32.to_le_bytes(), 2)?;
+                encoder.dispatch_threads([1; 3], [1; 3])
+            });
+            let runs = || device.counters().metrics().indirect_state_runs;
+            let usage = TextureUsage::RENDER_TARGET;
+            let color = target(&device, PixelFormat::RGBA32Uint, usage);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let used = ResourceUsage::READ | ResourceUsage::WRITE;
+            ok(name, encoder.use_resource(Resource::Buffer(&control), used));
+            let before = runs();
+            ok(name, encoder.execute_commands_in_buffer(&made, 0..COMMANDS));
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            assert_eq!(runs() - before, 2, "{name}: executions");
+            let texels = read(&color, 16);
+            for (at, texel) in (0..).zip(texels.as_chunks::<16>().0) {
+                let (x, y) = (at % SIDE, at / SIDE);
+                let want = match (x, y) {
+                    (0..3, 0..2) => [x, y, 1, 7],
+                    (7, 7) => [0xaaaa, 0, 0, 0],
+                    // What the pass cleared to.
+                    _ => [0, 0, 0, 1],
+                };
+                assert_eq!(texel[..], words(&want), "{name}: texel ({x}, {y})");
             }
         });
     }

@@ -597,7 +597,8 @@ struct States {
 }
 
 /// What functions copy of draws, or may have copied to a buffer's commands, that no record holds
-/// (`render_command::copy_command`), beside the primitive types ([`Types`]).
+/// (`render_command::copy_command`), beside the primitive types ([`Types`]), with whether one gave a
+/// command a barrier itself (`render_command::set_barrier`).
 #[derive(Clone, Default)]
 pub(crate) struct Copied {
     /// The commands' pipeline states, in the order they were found: two say all that is asked, that
@@ -1299,6 +1300,18 @@ impl CommandStates {
             self.takes_triangles(by)?;
         }
         Ok(self.copied_to(by, &held.copied)? || first)
+    }
+
+    /// `by` lets a function give any of these, draws or mesh draws, a barrier, for every execution
+    /// encoded after this call. Answers whether it is the first the buffer keeps anything for.
+    ///
+    /// Err: as [`join_draws`](Self::join_draws).
+    pub(crate) fn takes_barrier(&self, by: &Arc<Uncommitted>) -> Result<bool, Error> {
+        let copied = Copied {
+            barrier: true,
+            ..Copied::default()
+        };
+        self.copied_to(by, &copied)
     }
 
     /// `by` lets something copy commands to these, draws, that hold `copied`. Answers whether it is

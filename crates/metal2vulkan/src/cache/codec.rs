@@ -1171,6 +1171,7 @@ codec_enum! {
         EncodedObjectMemory { index, length },
         EncodedDispatchState,
         EncodedDrawState,
+        EncodedDrawBarrier,
     }
 }
 

@@ -11858,10 +11858,15 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   vertex layout that must draw from base instance 0 (`DrawInput`).
 - Commands draw with the executing encoder's render states, their pipeline state apart, whatever the
   descriptor's other `inherit*` properties say. Not built: a function's
-  `set_barrier` of a render command, its `set_imageblock_width_and_height`, whose size a command's
-  record does not hold, and compute commands encoded by a vertex or fragment function: that is the
+  `set_imageblock_width_and_height`, whose size a command's record does not hold, and compute commands encoded by a vertex or fragment function: that is the
   translator's refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
   command is.
+- A function's `set_barrier` of a render command is one no record holds, so each command of a buffer
+  that a function with one may write draws after the one before it, whichever the function gave it to,
+  until the CPU resets them all: a program that sets one runs its commands one behind the other here,
+  where Metal waits at the commands that have one. An execution of N commands a function encoded is N,
+  each behind a `memory_barrier`; the two commands of the conformance case
+  `kernel-commands-mesh-draws`, of which one has a barrier, are two.
 - An execution of commands a kernel may have given a pipeline state runs them once under each live
   state whose `gpu_resource_id` the program asked for, where those are at most 16 or the commands
   times the states at most 128: N commands and S such states are N times S dispatches, all but N of

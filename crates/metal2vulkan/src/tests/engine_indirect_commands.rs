@@ -69,6 +69,31 @@ declare void @air.{op}(ptr addrspace(1), i32{types})
     )
 }
 
+/// A kernel's `render_command::set_barrier` writes nothing and states that a draw may have a barrier;
+/// a `clear_barrier` writes and states nothing.
+#[test]
+fn a_kernels_barrier_of_a_draw_is_stated_and_not_written() {
+    let meta = COMPUTE_META.replace("compute_pipeline_state", "render_pipeline_state");
+    let layout = IndirectDrawLayout::new(2, 1).expect("a layout");
+    let mut before = vec![0xABu8; layout.bytes(3) as usize];
+    let header = layout.header(3, NIL, NIL);
+    before[..header.len()].copy_from_slice(&header);
+    let slots = [vec![0; 16], vec![0; 16], vec![0; 32]];
+    for (op, states) in [
+        ("set_barrier_render_command", true),
+        ("clear_barrier_render_command", false),
+    ] {
+        let bc = assemble(&encoder_kernel(op, "", "", false, &meta));
+        for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+            let encoder = [RECORDS, 7];
+            let (after, facts) = encoded_by((&bc, "encode"), stem, (&encoder, &slots), &before);
+            assert!(after == before, "{stem}: {op}");
+            let stated = facts.contains(&RuntimeFact::EncodedDrawBarrier);
+            assert_eq!(stated, states, "{stem}: {op}");
+        }
+    }
+}
+
 /// A kernel whose argument buffer holds a `depth_stencil_state` it never reads compiles on every
 /// committed profile, as Metal's compiler compiles such a kernel on an M4; one that reads the
 /// state for anything but a setter is refused `NotImplemented(IndirectRenderState)`, the state's
