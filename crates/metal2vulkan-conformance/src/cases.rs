@@ -192,6 +192,7 @@ pub mod functions_linked_by_lot;
 pub mod functions_specialized_by_lot;
 pub mod gpu_frames;
 pub mod half_derivatives;
+pub mod half_level_clamps;
 pub mod half_output_blends;
 pub mod half_read_nans;
 pub mod half_storage_writes;
@@ -1031,6 +1032,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(imageblock_slices::all()),
         boxed(view_pairs::all()),
         boxed(counted_limits::all()),
+        boxed(half_level_clamps::all()),
         boxed(device_counts::all()),
         boxed(nil_layers::all()),
         boxed(argument_slices::all()),

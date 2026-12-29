@@ -202,6 +202,21 @@ pub(crate) fn nearest_level(c: f32) -> u32 {
     (whole as u32 + u32::from(up)).min(LAST_WORD_LEVEL)
 }
 
+/// The level clamp bound a device sampler of a nearest mip filter is handed for the descriptor's
+/// bound `c`. Metal reads level `L` at every bound below `L + 33/64` ([`nearest_level`]), and
+/// Vulkan lets a device round the half either way ("Image Level(s) Selection"): each measured
+/// rounds it up. So a bound past `L + 31/64` that Metal reads level `L` at is handed over as `L +
+/// 31/64`, where either rounding reads `L`; any other is handed over as it is. Bounds keep their
+/// order.
+fn nearest_mip_bound(c: f32) -> f32 {
+    let held = level_on_grid(c);
+    let below_half = held.floor() + 31.0 / 64.0;
+    match held < LAST_WORD_LEVEL as f32 && held.fract() <= 0.5 {
+        true => c.min(below_half),
+        false => c,
+    }
+}
+
 /// The level, in sixty-fourths of a level, that Metal's `calculate_clamped_lod` answers through
 /// `desc` outside a fragment function before the texture's last level bounds it: a kernel's or
 /// vertex function's level of detail is 0, clamped by the sampler as a sample's level is. So it is
@@ -292,7 +307,8 @@ pub fn check_sampler(
 /// Its level clamp is the descriptor's, its lower bound at least 0: the device clamps its own level
 /// into it and selects and blends levels at its own precision (`PrecisionNote::DeviceSampling`).
 /// Metal truncates the clamped level's fraction onto sixty-fourths and reads a nearest mip filter's
-/// next level past one half; MoltenVK hands the clamp to Metal's sampler, which does so itself.
+/// next level past one half, so a bound at the half goes to such a sampler a little below it
+/// (`nearest_mip_bound`); MoltenVK hands the clamp to Metal's sampler, which reads both alike.
 ///
 /// Its `mipLodBias` follows the GPU the device presents ([`SamplerUse::lod_bias`]). Vulkan adds
 /// `mipLodBias` to every sample's level, an explicit one's included (the specification's
@@ -352,7 +368,11 @@ pub fn vk_sampler(
             let (min_lod, max_lod) = not_mipmapped_lods(lo, hi);
             (vk::SamplerMipmapMode::NEAREST, min_lod, max_lod)
         }
-        SamplerMipFilter::Nearest => (vk::SamplerMipmapMode::NEAREST, mipmapped_min_lod(lo), hi),
+        SamplerMipFilter::Nearest => (
+            vk::SamplerMipmapMode::NEAREST,
+            nearest_mip_bound(mipmapped_min_lod(lo)),
+            nearest_mip_bound(hi),
+        ),
         SamplerMipFilter::Linear => (linear_mip, mipmapped_min_lod(lo), hi),
     };
     let filter = |f| {
@@ -1052,10 +1072,17 @@ mod tests {
         }
     }
 
+    /// The whole level a device reads at level `l` under a nearest mip filter where it rounds a
+    /// half up, and where it rounds one down.
+    fn read_either_way(l: f32) -> [f32; 2] {
+        [(l + 0.5).floor(), (l - 0.5).ceil()]
+    }
+
     /// A mipmapped sampler hands the device a `minLod` it can hold, at most [`LAST_WORD_LEVEL`],
-    /// and every view's level under it is the level under the descriptor's own clamps: a
-    /// `lodMinClamp` of `f32::MAX` reads the last level, which lavapipe on x86-64 read as level 0
-    /// when handed `f32::MAX` itself.
+    /// and every view's level under it is the level under the descriptor's own clamps, of a nearest
+    /// mip filter the whole level Metal reads there ([`nearest_level`]), however the device rounds
+    /// a half: a `lodMinClamp` of `f32::MAX` reads the last level, which lavapipe on x86-64 read as
+    /// level 0 when handed `f32::MAX` itself.
     #[test]
     fn a_mipmapped_samplers_min_lod_is_held_past_every_last_level() {
         let dev = device(&[], &[]);
@@ -1075,11 +1102,15 @@ mod tests {
                 d.lod_min_clamp = lo;
                 d.lod_max_clamp = hi;
                 let s = vk_sampler(&d, SamplerUse::default(), dev.profile()).unwrap();
-                assert_eq!(
-                    s.min_lod,
-                    lo.clamp(0.0, LAST_WORD_LEVEL as f32),
-                    "{lo} {hi}"
-                );
+                let nearest = mip_filter == SamplerMipFilter::Nearest;
+                let held = lo.clamp(0.0, LAST_WORD_LEVEL as f32);
+                if nearest {
+                    let level = nearest_level(held) as f32;
+                    assert_eq!(read_either_way(s.min_lod), [level; 2], "{lo} {hi}");
+                    assert!(s.min_lod <= LAST_WORD_LEVEL as f32, "{lo} {hi}");
+                } else {
+                    assert_eq!(s.min_lod, held, "{lo} {hi}");
+                }
                 assert!(s.min_lod <= s.max_lod, "{lo} {hi}");
                 // Vulkan's level: the clamped level, then the view's last level `q`.
                 for q in 0..LAST_WORD_LEVEL {
@@ -1087,7 +1118,14 @@ mod tests {
                     for l in [-1.0f32, 0.0, 0.5, 1.0, 1.5, 7.0, 14.0, 15.0, 100.0] {
                         let device = l.clamp(s.min_lod, s.max_lod).clamp(0.0, last);
                         let metal = l.max(lo).min(hi).clamp(0.0, last);
-                        assert_eq!(device, metal, "{lo} {hi} at {l} of {q}");
+                        if !nearest {
+                            assert_eq!(device, metal, "{lo} {hi} at {l} of {q}");
+                        } else if metal != l || l.fract() != 0.5 {
+                            // The half a sample's own level lies at is the device's to round.
+                            let level = nearest_level(metal) as f32;
+                            let read = read_either_way(device);
+                            assert_eq!(read, [level; 2], "{lo} {hi} at {l} of {q}");
+                        }
                     }
                 }
             }
@@ -1529,8 +1567,52 @@ mod tests {
         );
     }
 
+    /// Under a nearest mip filter a device that rounds a level's half up, and one that rounds it
+    /// down, read at each bound of the clamp the level Metal reads ([`nearest_level`]): the bounds
+    /// just below a half, on it, just above it and past Metal's next sixty-fourth. Under a linear
+    /// one the bounds are the descriptor's.
+    #[test]
+    fn a_nearest_mip_filters_clamp_reads_metals_level() {
+        let dev = device(&[], &[]);
+        let quarter = 1.0 / 256.0;
+        let mut last = 0.0;
+        for whole in 0..14 {
+            for part in [
+                0.0,
+                0.25,
+                31.0 / 64.0,
+                0.5 - quarter,
+                0.5f32.next_down(),
+                0.5,
+                0.5 + quarter,
+                (33.0f32 / 64.0).next_down(),
+                33.0 / 64.0,
+                0.75,
+            ] {
+                let c = whole as f32 + part;
+                let want = nearest_level(c) as f32;
+                let mut d = metal_default();
+                d.mip_filter = SamplerMipFilter::Nearest;
+                d.lod_min_clamp = c;
+                let s = vk_sampler(&d, SamplerUse::default(), dev.profile()).unwrap();
+                assert_eq!(read_either_way(s.min_lod), [want; 2], "from {c}");
+                assert_eq!(s.max_lod, f32::MAX, "from {c}");
+                assert!(s.min_lod >= last, "the bounds change their order at {c}");
+                last = s.min_lod;
+                (d.lod_min_clamp, d.lod_max_clamp) = (0.0, c);
+                let s = vk_sampler(&d, SamplerUse::default(), dev.profile()).unwrap();
+                assert_eq!(read_either_way(s.max_lod), [want; 2], "to {c}");
+                assert_eq!(s.min_lod, 0.0, "to {c}");
+                (d.lod_min_clamp, d.mip_filter) = (c, SamplerMipFilter::Linear);
+                let s = vk_sampler(&d, SamplerUse::default(), dev.profile()).unwrap();
+                assert_eq!((s.min_lod, s.max_lod), (c, c), "at {c}");
+            }
+        }
+    }
+
     /// The device is handed the descriptor's level clamp, its lower bound at least 0, whatever the
-    /// mip filter, the filters, the anisotropy and the use: it clamps and selects its own level.
+    /// mip filter, the filters, the anisotropy and the use, where no bound lies at a half level: it
+    /// clamps and selects its own level.
     #[test]
     fn a_samplers_clamp_is_the_descriptors() {
         let dev = device(&[VkFeature::SamplerAnisotropy], &[]);
@@ -1553,7 +1635,7 @@ mod tests {
                     4,
                 ),
             ] {
-                for (lo, hi) in [(0.6, 2.7), (0.01, 0.012), (2.505, f32::MAX), (0.0, 0.3)] {
+                for (lo, hi) in [(0.6, 2.7), (0.01, 0.012), (2.52, f32::MAX), (0.0, 0.3)] {
                     let mut d = metal_default();
                     (d.min_filter, d.mag_filter, d.max_anisotropy) = (minf, magf, aniso);
                     (d.mip_filter, d.lod_min_clamp, d.lod_max_clamp) = (mip, lo, hi);

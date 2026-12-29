@@ -3582,7 +3582,8 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   sampler, on every device (the module requires `VkProperty::DeviceSampling`), its level clamp the
   descriptor's as given (a `lodMinClamp` past level 15, past every texture's last level, handed as
   15, which reads the same level; Metal holds it on a `1/64` grid, and its nearest mip filter reads
-  the lower level at a clamp halfway between two, where the device may read the upper) and a
+  the lower level at a clamp halfway between two, and at one less than `1/64` above the half, so
+  under one a bound past `L + 31/64` and below `L + 33/64` is handed as `L + 31/64`) and a
   subnormal coordinate the device's to read (Metal reads a normalized one as a zero before
   addressing, and a negative pixel one as texel -1), and a cube's face along the direction as given:
   the device's at a tie (Vulkan recommends `z` over `y` over `x`, Metal takes `x` over `y` over `z`,
