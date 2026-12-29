@@ -517,14 +517,15 @@ pub enum Refusal {
     /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer))
     /// whose commands hold different numbers of buffer slots (`maxVertexBufferBindCount`,
     /// `maxFragmentBufferBindCount`, `maxKernelBufferBindCount`, `maxObjectBufferBindCount` or
-    /// `maxMeshBufferBindCount`), or, of draws, of which
-    /// one's alone hold a stride for each (`supportDynamicAttributeStride`).
+    /// `maxMeshBufferBindCount`), of dispatches different numbers of threadgroup memory indices
+    /// (`maxKernelThreadgroupMemoryBindCount`, 31 at most), or, of draws, of which one's alone
+    /// hold a stride for each (`supportDynamicAttributeStride`).
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: a copy between buffers of different
     /// descriptors writes garbled commands, and Metal's validation does not stop it).
     CommandSlots {
         /// The source's vertex and fragment buffer slots a command, its kernel buffer slots and
-        /// 0, or its object and mesh buffer slots together and its fragment buffer slots.
+        /// its threadgroup memory indices, or its object and mesh buffer slots together and its fragment buffer slots.
         source: [u32; 2],
         /// The destination's.
         destination: [u32; 2],
@@ -2441,18 +2442,11 @@ pub enum IndirectCommandsKind {
     /// `maxComputeWorkGroupCount`: its counts lie in its record, which one `vkCmdDispatchIndirect`
     /// reads, where a direct dispatch past the limit is cut into several.
     DispatchCounts,
-    /// What a kernel encodes of a dispatch (`compute_command`) that the pipeline which runs it is
-    /// made for, where the runtime does not know it as the execution is encoded: a threadgroup size
-    /// the kernel finds as it runs, not one it names as a constant, for a state whose kernel
-    /// observes its threadgroups; and such a threadgroup memory length, or the index of one
-    /// (`set_threadgroup_memory_length`), for a kernel that takes any, and for the commands copied
-    /// out
-    /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)).
-    ///
-    /// Of a mesh draw a function encodes (`render_command::draw_mesh_threadgroups`), a threadgroup
-    /// size it finds as it runs, on a device whose mesh stages run fewer threads than Metal's
-    /// largest threadgroup, and such a length of the object threadgroup memory its state takes
-    /// (`set_object_threadgroup_memory_length`).
+    /// What a function encodes of a mesh draw (`render_command::draw_mesh_threadgroups`) that the
+    /// pipeline which runs it is made for, where only the command's record says it: a threadgroup
+    /// size it finds as it runs, not one it names as a constant, on a device whose mesh stages run
+    /// fewer threads than Metal's largest threadgroup, and such a length of the object threadgroup
+    /// memory its state takes (`set_object_threadgroup_memory_length`). A dispatch of either runs.
     EncodedSizes,
     /// A dispatch of a kernel that encodes or copies dispatches, or a dispatch or draw of a function
     /// that encodes mesh draws, draws of another primitive type than triangles, or a render command's
@@ -4184,9 +4178,9 @@ impl fmt::Display for Refusal {
                 destination: [into_vertex, into_fragment],
             } => write!(
                 f,
-                "commands of {vertex} vertex and {fragment} fragment buffer slots are copied over \
-                 commands of {into_vertex} and {into_fragment}, or over ones that hold strides where \
-                 they do not"
+                "commands of {vertex} vertex and {fragment} fragment buffer slots (of dispatches, \
+                 kernel buffer slots and threadgroup memory indices) are copied over commands of \
+                 {into_vertex} and {into_fragment}, or over ones that hold strides where they do not"
             ),
             Refusal::InheritedPipelineState => f.write_str(
                 "a pipeline state is set on a command of an indirect command buffer whose \

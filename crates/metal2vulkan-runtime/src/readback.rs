@@ -122,6 +122,25 @@ pub(crate) unsafe fn texels(
     }
 }
 
+/// The records of an indirect command buffer's dispatches, as the copy of them that an execution
+/// made before it runs the commands left them (`crate::deferred`).
+///
+/// Bound: a command's state is only looked up among the pipeline states the device keeps for kernels
+/// to name, and its threadgroup's size and memory lengths are checked against that state's and the
+/// device's limits, as an encoder's own are, before a pipeline is made for them, of which a kernel
+/// keeps a bounded number. They decide what that command of the reading command buffer runs: nothing
+/// where it names no state or a size Metal takes of none, and where the device runs none such, the
+/// execution alone is refused.
+///
+/// # Safety
+///
+/// `records` maps `length` bytes for as long as the answer is used, the copy into them completed and
+/// its writes are visible to the host, and nothing writes them again meanwhile.
+pub(crate) unsafe fn dispatch_records<'a>(records: NonNull<u8>, length: usize) -> &'a [u8] {
+    // SAFETY: by the caller.
+    unsafe { std::slice::from_raw_parts(records.as_ptr(), length) }
+}
+
 /// The words that name the pipeline states of an indirect command buffer's commands, as the copy of
 /// them that a pass made before it executes the commands left them
 /// (`crate::render_encoder::chosen_states`).

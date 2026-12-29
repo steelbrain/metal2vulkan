@@ -3052,7 +3052,7 @@ impl Building {
 
     /// Whether an execution of `commands` was left.
     pub(crate) fn defers(&self, commands: &IndirectCommandBuffer) -> bool {
-        (self.deferred.iter()).any(|left| left.commands.is(commands))
+        (self.deferred.iter()).any(|left| left.execution.commands.is(commands))
     }
 
     /// Lists what each segment hands over of memory another API shares ([`Segment::handed`])

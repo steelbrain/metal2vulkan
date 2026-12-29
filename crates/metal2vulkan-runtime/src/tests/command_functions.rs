@@ -90,7 +90,8 @@ fn what_two_kernels_encode_joins_by_size_and_index() {
         let dispatches = run.dispatches().expect("a dispatch");
         let own = &dispatches.dispatched;
         let held = dispatches.encoded.as_ref().expect("what functions encode");
-        let runs = held.runs(own, tiles, true).expect("sizes");
+        let (runs, more) = held.runs(own, tiles, true, true);
+        assert!(!more, "every size is named");
         for run in &runs {
             assert_eq!(run.lengths, [(0, 64)]);
         }
@@ -108,17 +109,45 @@ fn what_two_kernels_encode_joins_by_size_and_index() {
         size: None,
         threads: false,
     }]);
-    let sized_so = kind(read.runs(own, false, false).map(|runs| runs.len()));
-    assert_eq!(sized_so, IndirectCommandsKind::EncodedSizes);
-    assert_eq!(read.runs(own, true, false).expect("tiles").len(), 1);
+    let runs = |read: &Encoded, tiles, memory, found| {
+        let (runs, more) = read.runs(own, tiles, memory, found);
+        (runs.len(), more)
+    };
+    // The CPU's own size is one the command may still have; the others the records say.
+    assert_eq!(runs(&read, false, false, true), (1, true));
+    assert_eq!(runs(&read, true, false, true), (1, false), "in tiles");
+    // Of an execution ahead of the function.
+    assert_eq!(runs(&read, false, false, false), (1, false));
+    assert!(read.found() && !both.found());
+    // One found of a grid in threads may be a size the function names for whole threadgroups.
+    let read = encoded(&[
+        sized(8, false),
+        RuntimeFact::EncodedDispatch {
+            size: None,
+            threads: true,
+        },
+    ]);
+    let own = crate::command_states::Dispatched {
+        ragged: false,
+        ..own.clone()
+    };
+    let ragged = |found| {
+        let runs = read.runs(&own, false, false, found).0;
+        runs.iter().map(|run| run.ragged).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (ragged(true), ragged(false)),
+        (vec![true; 2], vec![false; 2])
+    );
     let read = encoded(&[RuntimeFact::EncodedThreadgroupMemory {
         index: Some(0),
         length: None,
     }]);
-    let sized_so = kind(read.runs(own, true, true).map(|runs| runs.len()));
-    assert_eq!(sized_so, IndirectCommandsKind::EncodedSizes);
-    assert_eq!(read.runs(own, true, false).expect("no memory").len(), 1);
-    // Nor can such commands be read back; the others' lengths are the largest of each index.
+    assert_eq!(runs(&read, true, true, true), (0, true));
+    assert_eq!(runs(&read, true, true, false), (1, false));
+    assert_eq!(runs(&read, true, false, true), (1, false), "no memory");
+    assert!(read.found());
+    // Nor does a mesh draw's state take such a length; the others' are the largest of each index.
     assert_eq!(
         kind(read.known_lengths()),
         IndirectCommandsKind::EncodedSizes
@@ -149,7 +178,7 @@ fn a_buffer_keeps_its_sizes_until_the_cpu_resets_it_whole() {
         let dispatches = run.dispatches().expect("a dispatch");
         let own = &dispatches.dispatched;
         let encoded = dispatches.encoded.as_ref().expect("what functions encode");
-        Some(encoded.runs(own, false, false).expect("sizes").len())
+        Some(encoded.runs(own, false, false, true).0.len())
     };
     assert_eq!(held(), Some(40));
     // While the encoding command buffer runs, a reset takes nothing back, nor does one of some.
@@ -221,15 +250,20 @@ fn the_list_of_command_buffers_that_write_is_swept() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use super::kind;
-    use crate::tests::command::on_device::{dispatched_on, each_device, ran};
+    use crate::tests::command::on_device::{
+        dispatched_on, each_device, each_device_in_both_forms, ran,
+    };
     use crate::tests::command_dispatch::on_device::{alike, encoded_from, read_back};
-    use crate::tests::draw::on_device::{library, stage, Buffers};
+    use crate::tests::copy_over::on_device as copy_over;
+    use crate::tests::draw::on_device::{bytes_of, library, stage, Buffers};
     use crate::tests::indirect::on_device::{commands, ok, words};
+    use crate::tests::skips::other_form;
     use crate::{
         Buffer, CommandBuffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, Error, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
-        IndirectCommandType, IndirectCommandsKind, Library, Metrics, RecordedDispatch, Resource,
-        ResourceUsage, SharedEvent,
+        Device, DispatchType, Error, HeapRange, IndexClass, IndirectCommandBuffer,
+        IndirectCommandBufferDescriptor, IndirectCommandType, IndirectCommandsKind, Library,
+        MemoryClass, Metrics, RecordedDispatch, Resource, ResourceUsage, SharedEvent, StorageMode,
+        TextureUsage,
     };
     use metal2vulkan::pipeline::IndirectDispatchLayout;
     use metal2vulkan_devtools::engine_dir;
@@ -270,7 +304,17 @@ mod on_device {
     impl Scene {
         /// `count` commands of [`descriptor`]; none on a device that makes no such buffer.
         fn new(name: &str, device: &Device, count: u32) -> Option<Scene> {
-            let commands = commands(name, device, &descriptor(), count)?;
+            Scene::of(name, device, &descriptor(), count)
+        }
+
+        /// The same, of `descriptor`.
+        fn of(
+            name: &str,
+            device: &Device,
+            descriptor: &IndirectCommandBufferDescriptor,
+            count: u32,
+        ) -> Option<Scene> {
+            let commands = commands(name, device, descriptor, count)?;
             commands.reset(0..count).expect("a reset");
             let mut buffers = Buffers::new(device);
             let word: Vec<u8> = commands.gpu_resource_id().to_le_bytes().to_vec();
@@ -734,8 +778,8 @@ mod on_device {
 
     /// Three kernels' commands: at three sizes and one reset, with threadgroup memory of two
     /// lengths, and with barriers. The CPU had encoded the first and the one a kernel resets: each
-    /// reads as an execution runs it, at the kernel's size and the larger length, and the one reset
-    /// as a dispatch of nothing.
+    /// reads as it was last encoded, at the kernel's size, with the length the kernel gave it or
+    /// else the CPU's, and the one reset as a dispatch of nothing.
     #[test]
     fn every_device_reads_back_the_dispatches_a_kernel_encodes() {
         const PLANS: [Plan; 6] = [
@@ -747,15 +791,15 @@ mod on_device {
             [2, 1, GROUPS],
         ];
         each_device(|name, _, device| {
-            for (entry, plans, length, barrier) in [
-                ("isd_encode", &PLANS[..], 0, false),
+            for (entry, plans, lengths, barrier) in [
+                ("isd_encode", &PLANS[..], None, false),
                 (
                     "isd_encode_memory",
                     &[[3, 0, GROUPS], [6, 1, THREADS]][..],
-                    64,
+                    Some([16, 64]),
                     false,
                 ),
-                ("isd_encode_ordered", &[[4, 0, THREADS]; 3][..], 0, true),
+                ("isd_encode_ordered", &[[4, 0, THREADS]; 3][..], None, true),
             ] {
                 let what = format!("{name}: {entry}");
                 let Some(mut scene) = Scene::new(name, &device, plans.len() as u32) else {
@@ -803,7 +847,12 @@ mod on_device {
                     let encoded = at == 0 || at == 3;
                     let size = if encoded { [4, 2] } else { [1, 1] };
                     assert_eq!(command.imageblock_size, size, "{what}: command {at}");
-                    let length = length.max(if encoded { 32 } else { 0 });
+                    let length = match lengths {
+                        _ if kind == RESET => 0,
+                        Some(lengths) => lengths[at],
+                        None if encoded => 32,
+                        None => 0,
+                    };
                     if kind != RESET {
                         let own = match entry {
                             "isd_encode_ordered" => 0,
@@ -821,6 +870,7 @@ mod on_device {
                 // A kernel covers a grid by other tiles than the CPU does, which run it alike, and
                 // its reset leaves the region of a dispatch of nothing, which none reads.
                 let layout = IndirectDispatchLayout::new(1).expect("a layout");
+                let layout = layout.with_lengths(1);
                 let tiles = [(layout.counts(true), 16), (layout.region(true), 32)];
                 let unread = |at: u32| {
                     let (command, at) = (at / layout.stride(), at % layout.stride());
@@ -851,34 +901,308 @@ mod on_device {
         });
     }
 
+    /// Commands of sizes a kernel reads: the ones of a size its fellows name run where the call is,
+    /// and the others once the CPU has read their records, each once.
     #[test]
-    fn every_device_refuses_what_a_kernel_encodes_that_no_execution_can_run() {
+    fn every_device_runs_commands_at_the_sizes_a_kernel_reads() {
+        const READ: [Plan; 6] = [
+            [3, 5, GROUPS],
+            [13, 6, THREADS],
+            [2, 4, GROUPS],
+            [0, 7, GROUPS],
+            [9, 6, THREADS],
+            [2, 5, GROUPS],
+        ];
         each_device(|name, _, device| {
-            let Some(mut scene) = Scene::new(name, &device, 2) else {
+            let Some(mut scene) = Scene::new(name, &device, 6) else {
                 return;
             };
             let queue = scene.queue.clone();
-            // A size it reads: a kernel that runs in tiles takes it, one that observes it does not.
+            let moved = |[before, after]: [Metrics; 2]| {
+                (
+                    after.indirect_state_trips - before.indirect_state_trips,
+                    after.indirect_deferred_executions - before.indirect_deferred_executions,
+                    after.indirect_state_runs - before.indirect_state_runs,
+                )
+            };
+            // A kernel that runs in tiles takes any size.
+            scene.encode(name, &queue, "isd_encode_read", &READ);
+            let tiles = moved(scene.execute(name, "isd_step", None));
+            assert_eq!(tiles, (0, 0, 1), "{name}: in tiles");
+            let held = scene.take();
+            let stepped = UNWRITTEN.wrapping_mul(3).wrapping_add(1);
+            for (at, [x, ..]) in READ.into_iter().enumerate() {
+                let want = if x == 0 { UNWRITTEN } else { stepped };
+                assert_eq!(held[at * WORDS], want, "{name}: command {at}");
+            }
+            // One that observes it.
+            let rows = || READ.map(|plan| row(plan, plan[1]));
+            let read = moved(scene.execute(name, "isd_sizes", None));
+            assert_eq!(scene.take(), rows().concat(), "{name}: each once");
+            assert_eq!((read.0, read.1), (1, 1), "{name}: one wait");
+            // The range a buffer holds.
+            scene.execute(name, "isd_sizes", Some([1, 4]));
+            let mut want = rows();
+            (want[0], want[5]) = (vec![UNWRITTEN; WORDS], vec![UNWRITTEN; WORDS]);
+            assert_eq!(scene.take(), want.concat(), "{name}: a held range");
+            // Beside sizes another kernel names: `isd_step` tells how often a command ran.
             scene.encode(
                 name,
                 &queue,
-                "isd_encode_read",
-                &[[3, 5, GROUPS], [1, 3, GROUPS]],
+                "isd_encode",
+                &READ.map(|[x, _, kind]| [x, 1, kind]),
             );
-            scene.execute(name, "isd_step", None);
-            let held = scene.take();
-            let stepped = UNWRITTEN.wrapping_mul(3).wrapping_add(1);
-            assert_eq!((held[0], held[WORDS]), (stepped, stepped), "{name}");
+            let named = moved(scene.execute(name, "isd_sizes", None));
+            let want = READ.map(|plan| row(plan, 8)).concat();
+            assert_eq!(scene.take(), want, "{name}: sizes that are named");
+            assert_eq!(
+                (named.0, named.1),
+                (1, 1),
+                "{name}: which only the records say"
+            );
+            println!("{name}: each command ran once, at the size a kernel read");
+        });
+    }
+
+    /// Commands that inherit the encoder's buffers, of a size a kernel reads and of one it names,
+    /// each execution with what the encoder had bound at its call: a buffer it binds another over
+    /// behind the call, and at another offset; and beside them a command first encoded behind the
+    /// call that executes it.
+    #[test]
+    fn every_device_runs_commands_with_what_the_encoder_bound_at_the_call() {
+        const READ: [Plan; 2] = [[3, 5, GROUPS], [2, 6, GROUPS]];
+        each_device(|name, _, device| {
+            let mut d = descriptor();
+            d.inherit_buffers = true;
+            let Some(mut scene) = Scene::of(name, &device, &d, 5) else {
+                return;
+            };
+            let queue = scene.queue.clone();
+            scene.encode(name, &queue, "isd_encode_read", &READ);
             let state = scene.state("isd_sizes");
+            let step = scene.state("isd_step");
+            let at = |command: usize| (4 * WORDS * command) as u64;
+            let deferred = |m: Metrics| (m.indirect_state_trips, m.indirect_deferred_executions);
+            let before = deferred(device.counters().metrics());
             let command_buffer = ok(name, queue.command_buffer());
             let mut e = ok(
                 name,
                 command_buffer.compute_command_encoder(DispatchType::Serial),
             );
             ok(name, e.set_compute_pipeline_state(&state));
-            let read = kind(e.execute_commands_in_buffer(&scene.commands, 0..2));
-            assert_eq!(read, IndirectCommandsKind::EncodedSizes, "{name}");
+            for command in 0..3u32 {
+                let out = at(command as usize);
+                ok(name, e.set_buffer(Some(&scene.out), out, 0));
+                let own = command.min(1);
+                ok(
+                    name,
+                    e.execute_commands_in_buffer(&scene.commands, own..own + 1),
+                );
+            }
+            // What comes behind them reads what they wrote.
+            ok(name, e.set_compute_pipeline_state(&step));
+            ok(name, e.set_buffer(Some(&scene.out), at(2), 0));
+            ok(name, e.dispatch_threads([1, 1, 1], [1, 1, 1]));
+            ok(name, e.set_compute_pipeline_state(&state));
+            // One of no dispatch yet.
+            ok(name, e.set_buffer(Some(&scene.out), at(3), 0));
+            ok(name, e.execute_commands_in_buffer(&scene.commands, 3..4));
+            ok(name, e.set_buffer(None, 0, 0));
+            e.end_encoding();
+            let late = ok(name, scene.commands.indirect_compute_command(3));
+            ok(
+                name,
+                late.concurrent_dispatch_threadgroups([2, 1, 1], [7, 1, 1]),
+            );
+            drop(state);
+            ran(name, &command_buffer);
+            assert!(
+                command_buffer.take_refused_executions().is_empty(),
+                "{name}"
+            );
+            let mut want = [
+                row(READ[0], 5),
+                row(READ[1], 6),
+                row(READ[1], 6),
+                row([2, 0, GROUPS], 7),
+                vec![UNWRITTEN; WORDS],
+            ];
+            want[2][0] = want[2][0] * 3 + 1;
+            assert_eq!(scene.take(), want.concat(), "{name}");
+            let after = deferred(device.counters().metrics());
+            assert_eq!(after.1 - before.1, 4, "{name}: each left at its call");
+            assert_eq!(after.0 - before.0, 1, "{name}: one wait");
+            println!("{name}: each execution ran with what was bound at its call");
+        });
+    }
 
+    /// Sizes a kernel reads, of commands executed on a device where two heap placements share their
+    /// bytes: no execution is left for the commit there, and each runs behind what its encoder
+    /// recorded so far, at every command's own size, with what the encoder had bound at its call.
+    /// The commands write one of the two, a buffer, behind a write of the other, a texture, that is
+    /// written again and read behind them.
+    #[test]
+    fn every_device_runs_the_sizes_a_kernel_reads_beside_placements_that_share_bytes() {
+        const READ: [Plan; 2] = [[3, 5, GROUPS], [2, 6, GROUPS]];
+        each_device(|name, _, device| {
+            let mut d = descriptor();
+            d.inherit_buffers = true;
+            let Some(mut scene) = Scene::of(name, &device, &d, 2) else {
+                return;
+            };
+            let mut d = copy_over::descriptor();
+            d.storage_mode = StorageMode::Private;
+            let len = ok(name, device.heap_texture_size_and_align(&d))
+                .size
+                .max(1024);
+            let block = ok(name, device.take_block(MemoryClass::Private, len));
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len,
+            };
+            ok(name, device.grant_indices(IndexClass::Texture, 4096, 1));
+            let texture = ok(name, device.new_heap_texture(&d, Some(4096), heap, 0));
+            let placed = ok(name, device.new_heap_buffer(heap, 0, len));
+            assert!(device.core().heap_ids.any_linked(), "{name}: they overlap");
+            let texels = [1, 2].map(copy_over::texels);
+            let from = (texels.each_ref()).map(|texels| copy_over::plain(name, &device, texels));
+            let scratch = copy_over::plain(name, &device, &copy_over::texels(0));
+
+            let queue = scene.queue.clone();
+            scene.encode(name, &queue, "isd_encode_read", &READ);
+            let state = scene.state("isd_sizes");
+            let range = scene.buffers.of(&device, &words(&[1, 1]));
+            let out = scene.buffers.of(&device, &words(&[0; 3 * WORDS]));
+            let at = |row: usize| (4 * WORDS * row) as u64;
+            let counted = |m: Metrics| (m.indirect_state_trips, m.indirect_deferred_executions);
+            let before = counted(device.counters().metrics());
+            let command_buffer = ok(name, queue.command_buffer());
+            copy_over::blit(&command_buffer, &from[0], &texture);
+            let mut e = ok(
+                name,
+                command_buffer.compute_command_encoder(DispatchType::Serial),
+            );
+            ok(name, e.set_compute_pipeline_state(&state));
+            ok(name, e.set_buffer(Some(&placed), at(0), 0));
+            ok(name, e.execute_commands_in_buffer(&scene.commands, 0..1));
+            ok(name, e.set_buffer(Some(&placed), at(1), 0));
+            ok(name, e.execute_commands_in_buffer(&scene.commands, 1..2));
+            ok(name, e.set_buffer(Some(&placed), at(2), 0));
+            let ranged = e.execute_commands_in_buffer_with_range(&scene.commands, &range, 0);
+            ok(name, ranged);
+            ok(name, e.set_buffer(None, 0, 0));
+            e.end_encoding();
+            let mut e = ok(name, command_buffer.blit_command_encoder());
+            ok(
+                name,
+                e.copy_from_buffer_to_buffer(&placed, 0, &out, 0, at(3)),
+            );
+            e.end_encoding();
+            copy_over::blit(&command_buffer, &from[1], &texture);
+            copy_over::blit(&command_buffer, &texture, &scratch);
+            drop(state);
+            ran(name, &command_buffer);
+            let after = counted(device.counters().metrics());
+            assert_eq!(
+                after.0 - before.0,
+                3,
+                "{name}: each waits behind the encoder's part"
+            );
+            assert_eq!(after.1 - before.1, 0, "{name}: none left for the commit");
+            // What no command wrote is the texture's before it, which no program may read.
+            let want = [row(READ[0], 5), row(READ[1], 6), row(READ[1], 6)].concat();
+            for (at, (held, want)) in bytes_of(&out).chunks(4).zip(want).enumerate() {
+                let held = u32::from_le_bytes(held.try_into().expect("4 bytes"));
+                assert!(
+                    want == UNWRITTEN || held == want,
+                    "{name}: word {at}: {held}, {want}"
+                );
+            }
+            assert_eq!(
+                copy_over::image(name, &scratch),
+                texels[1],
+                "{name}: the texture behind them"
+            );
+        });
+    }
+
+    /// Sizes a kernel reads, of commands that write a buffer a texture lies over in an image of its
+    /// own (`crate::over`): the texture is written before them and read behind them, in one command
+    /// buffer, so its texels are in the buffer when the commands run, and theirs in the texture when
+    /// it is read.
+    #[test]
+    fn every_device_runs_the_sizes_a_kernel_reads_over_a_texture_s_buffer() {
+        const READ: [Plan; 2] = [[3, 5, GROUPS], [2, 6, GROUPS]];
+        each_device_in_both_forms(|name, _, device| {
+            for managed in [false, true] {
+                if managed && device.core().unified_memory() {
+                    other_form(name, "unified memory: no copy of a Managed buffer");
+                    continue;
+                }
+                let Some(mut scene) = Scene::new(name, &device, 2) else {
+                    return;
+                };
+                let index = 4096 + u32::from(managed);
+                ok(name, device.grant_indices(IndexClass::Texture, index, 1));
+                let of = (TextureUsage::RENDER_TARGET, managed);
+                let (_cpu, buffer, texture) = copy_over::copied_at(name, &device, of, index);
+                let texels = copy_over::texels(3);
+                let from = copy_over::plain(name, &device, &texels);
+                let scratch = copy_over::plain(name, &device, &copy_over::texels(0));
+                scene.out = buffer;
+                let queue = scene.queue.clone();
+                scene.encode(name, &queue, "isd_encode_read", &READ);
+                let state = scene.state("isd_sizes");
+                let command_buffer = ok(name, queue.command_buffer());
+                copy_over::fill_with(&command_buffer, &scene.out, 0xee);
+                copy_over::blit(&command_buffer, &from, &texture);
+                let mut e = ok(
+                    name,
+                    command_buffer.compute_command_encoder(DispatchType::Serial),
+                );
+                ok(name, e.set_compute_pipeline_state(&state));
+                let out = Resource::Buffer(&scene.out);
+                let usage = ResourceUsage::READ | ResourceUsage::WRITE;
+                ok(name, e.use_resource(out, usage));
+                ok(name, e.execute_commands_in_buffer(&scene.commands, 0..2));
+                e.end_encoding();
+                copy_over::blit(&command_buffer, &texture, &scratch);
+                ran(name, &command_buffer);
+                let mut want = vec![0xee; copy_over::LEN as usize];
+                let pitch = copy_over::pitch(&device);
+                copy_over::lay(&mut want, &texels, 0, pitch);
+                let wrote = [row(READ[0], 5), row(READ[1], 6)].concat();
+                for (held, wrote) in want.chunks_mut(4).zip(wrote) {
+                    if wrote != UNWRITTEN {
+                        held.copy_from_slice(&wrote.to_le_bytes());
+                    }
+                }
+                let rows = copy_over::rows(&want, 0, pitch);
+                assert_eq!(
+                    copy_over::image(name, &scratch),
+                    rows,
+                    "{name}: managed {managed}"
+                );
+                if !managed {
+                    assert!(bytes_of(&scene.out) == want, "{name}: the buffer's bytes");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn every_device_refuses_what_a_kernel_encodes_that_no_execution_can_run() {
+        each_device(|name, _, device| {
+            let Some(scene) = Scene::new(name, &device, 2) else {
+                return;
+            };
+            let queue = scene.queue.clone();
+            let command_buffer = ok(name, queue.command_buffer());
+            let mut e = ok(
+                name,
+                command_buffer.compute_command_encoder(DispatchType::Serial),
+            );
             // No buffer declared.
             let many = scene.state("isd_encode_many");
             ok(name, e.set_compute_pipeline_state(&many));

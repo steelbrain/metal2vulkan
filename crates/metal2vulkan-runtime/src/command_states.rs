@@ -310,7 +310,7 @@ impl Dispatched {
     };
 
     /// Whether one pipeline runs both `self` and `other`.
-    fn alike(&self, other: &Dispatched) -> bool {
+    pub(crate) fn alike(&self, other: &Dispatched) -> bool {
         let state = match (&self.state, &other.state) {
             (Some(own), Some(other)) => own.is(other),
             (None, None) => true,
@@ -1310,8 +1310,7 @@ impl CommandStates {
     /// `by` lets a function write the dispatches, or the mesh draws, that encodes `encoded` of
     /// them, for every execution encoded after this call.
     ///
-    /// Err: [`IndirectCommandsKind::EncodedSizes`] for too many sizes;
-    /// [`IndirectCommandsKind::StateAfterExecution`] where it encodes what none before it did and
+    /// Err: [`IndirectCommandsKind::StateAfterExecution`] where it encodes what none before it did and
     /// another command buffer that may run after `by` executes or copies the commands
     /// ([`Uncommitted::may_follow`]): it was encoded without.
     pub(crate) fn join(&self, by: &Arc<Uncommitted>, encoded: &Encoded) -> Result<(), Error> {
@@ -1347,20 +1346,42 @@ impl CommandStates {
         self.gather(by, range, false)
     }
 
+    /// The [`runs`](Self::runs) of commands `range`, dispatches, that `by` executes.
+    ///
+    /// Err, with nothing read, where the call that executes them may not know what they dispatch:
+    /// what it [awaits](Self::awaits).
+    pub(crate) fn runs_known(
+        &self,
+        by: &Arc<Uncommitted>,
+        range: Range<u32>,
+    ) -> Result<Runs, (bool, bool)> {
+        let mut states = lock(&self.states);
+        match self.awaits(&states, &range) {
+            (false, false) => {
+                let runs = self.gathers(&mut states, &range, false);
+                states.reads(by, range);
+                Ok(runs)
+            }
+            awaits => Err(awaits),
+        }
+    }
+
     /// Whether one of commands `range`, dispatches, runs nothing now that the CPU may still encode
     /// one of, or a kernel may have given one a state whose ID the program has not asked for yet.
-    /// None runs nothing where functions may have encoded some.
-    pub(crate) fn awaits(&self, range: &Range<u32>) -> bool {
-        let states = lock(&self.states);
+    /// None runs nothing where functions may have encoded some. And whether a function gave one what
+    /// it [found](Encoded::found) as it ran.
+    fn awaits(&self, states: &States, range: &Range<u32>) -> (bool, bool) {
+        let encoded = states.encoded.as_deref();
+        let found = encoded.is_some_and(Encoded::found);
         let known = (states.gathered.as_ref()).filter(|g| !g.all && g.range == *range);
         if let Some(gathered) = known {
-            return gathered.awaits;
+            return (gathered.awaits, found);
         }
-        let encoded = states.encoded.as_deref();
-        encoded.is_some_and(Encoded::names_states)
+        let awaits = encoded.is_some_and(Encoded::names_states)
             || !encoded.is_some_and(Encoded::encodes)
                 && (states.dispatched[places(range)].iter())
-                    .any(|command| command.runs_nothing(self.inherits))
+                    .any(|command| command.runs_nothing(self.inherits));
+        (awaits, found)
     }
 
     /// The runs of commands `range` as they are, which nothing reads yet.

@@ -7,6 +7,7 @@
 //! | [`WORDS`] | the sizes a kernel reads of two command buffers, dispatches copied from one to another, and buffers a vertex function binds by the addresses behind its argument buffer's fields |
 //! | [`MESHES`] | mesh draws a kernel encodes: two pipelines, a barrier between a writer and a reader, both forms of the draw, one reset; and whether Metal makes the state of a fragment function that reads what the mesh function does not write |
 //! | [`MESH_BUFFERS`] | mesh draws a kernel encodes over commands whose pipeline state the host set, each with object buffers and object threadgroup memory of its own, one of no threadgroup |
+//! | [`MESH_LENGTHS`] | the same commands, of which a kernel then gives one a threadgroup memory length and a threadgroup size that it reads from a buffer |
 //!
 //! A command lies in the command buffer its function wrote it in, as
 //! [`super::kernel_encoded_commands`] has it.
@@ -41,6 +42,7 @@ pub const DRAWS: &str = "kernel-commands-points-and-lines";
 pub const WORDS: &str = "shader-commands-sizes-and-copies";
 pub const MESHES: &str = "kernel-commands-mesh-draws";
 pub const MESH_BUFFERS: &str = "kernel-commands-mesh-buffers";
+pub const MESH_LENGTHS: &str = "kernel-commands-mesh-lengths-read";
 
 /// The notice of a fragment function that blends a half color.
 const BLENDED: [Degradation; 1] = [Degradation::HalfOutputFastMathBlend];
@@ -52,7 +54,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(DRAWS, draws).announcing(&[Degradation::DevicePointSize])),
         Box::new(Scene::new(WORDS, words).announcing(&BLENDED)),
         Box::new(Scene::new(MESHES, meshes)),
-        Box::new(Scene::new(MESH_BUFFERS, mesh_buffers)),
+        Box::new(Scene::new(MESH_BUFFERS, |b| mesh_buffers(b, false))),
+        // Row: Indirect command buffers containing mesh draws, from Apple9
+        Box::new(Scene::new(MESH_LENGTHS, |b| mesh_buffers(b, true))),
     ]
 }
 
@@ -565,7 +569,9 @@ fn meshes(b: &mut Bench<'_>) {
 
 // ---- Mesh draws with buffers and threadgroup memory of a kernel's --------------------------------
 
-fn mesh_buffers(b: &mut Bench<'_>) {
+/// The kernel's commands with constant lengths, and where `read`, its last command set again by a
+/// kernel that reads its length and sizes.
+fn mesh_buffers(b: &mut Bench<'_>, read: bool) {
     /// The object threadgroups of each command.
     const GROUPS: [u32; 4] = [2, 0, 1, 3];
     /// The words each command's object function uses of its two threadgroup memory arguments, of
@@ -576,17 +582,34 @@ fn mesh_buffers(b: &mut Bench<'_>) {
         [64, 32, 3, 2],
         [16, 16, 4, 3],
     ];
+    /// What the other kernel reads: 48 object threads, and 1,024 bytes; 16 threads to an object
+    /// threadgroup, and index 0 of the memory; one thread to a mesh threadgroup.
+    const DRAW: [[u32; 4]; 3] = [[48, 1, 1, 1024], [16, 1, 1, 0], [1, 1, 1, 0]];
+    /// The command it sets, and the slots of its object, mesh and fragment buffers.
+    const AT: [u32; 4] = [3, 1, 0, 0];
     const RECORDS: usize = 8;
-    b.row("lengths-and-buffers", |b| {
+    let row = if read {
+        "a-length-and-sizes-read"
+    } else {
+        "lengths-and-buffers"
+    };
+    b.row(row, |b| {
         let encode = b.kernel("icb_mesh_buffers", "icb_mesh_lengths")?;
         let functions = (Some("mol_object"), "mol_mesh", "mol_fragment");
         let state = mesh_pipeline(b, "mesh_object_lengths", functions, 1)?;
-        let uses = b.words(&USES.concat())?;
+        let mut used = USES;
+        if read {
+            // All the memory of the longer length.
+            used[3][0] = DRAW[0][3] / 4;
+        }
+        let uses = b.words(&used.concat())?;
         let out = b.zeroed(16 * RECORDS)?;
         let grids = b.words(&GROUPS.map(|n| [n, 1, 1, 0]).concat())?;
         let descriptor = IcbDescriptor {
             command_types: IndirectCommandType::DRAW_MESH_THREADGROUPS,
             max_object_buffer_bind_count: 2,
+            max_mesh_buffer_bind_count: u32::from(read),
+            max_fragment_buffer_bind_count: u32::from(read),
             max_object_threadgroup_memory_bind_count: 2,
             ..IcbDescriptor::new()
         };
@@ -598,12 +621,23 @@ fn mesh_buffers(b: &mut Bench<'_>) {
         let mut before: Vec<RenderStep> = using(&[uses], false, STAGE_OBJECT).collect();
         before.extend(using(&[out], true, STAGE_OBJECT));
         let count = GROUPS.len() as u32;
+        let (mut encode, mut buffers, mut threads) = (encode, vec![uses, out, grids], count);
+        if read {
+            let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+            let bound = [table, uses, out, grids].map(|buffer| (buffer, 0));
+            b.render(&[encoding(encode, bound.to_vec(), count)])?;
+            let (draw, at) = (b.words(&DRAW.concat())?, b.words(&AT)?);
+            let unread = b.zeroed(16)?;
+            encode = b.kernel("icb_mesh_buffers", "icb_mesh_slots")?;
+            before.extend(using(&[unread], false, STAGE_MESH | STAGE_FRAGMENT));
+            (buffers, threads) = (vec![draw, at, out, unread, unread], 1);
+        }
         meshed(
             b,
             (encode, commands, count),
-            (&[], &[uses, out, grids]),
+            (&[], &buffers),
             (before, 1),
-            count,
+            threads,
         )?;
         let held = b.read(out, 16 * RECORDS)?;
         b.shows("records", held, Element::U32, 4);

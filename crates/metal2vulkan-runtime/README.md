@@ -956,9 +956,7 @@ enables it (Chosen by a query, "Capture and replay"):
   is at its address, where the consumer gives each command that sets its own state that state again
   before the commit that puts the bytes back, one made with the number it had
   (`CommandRecords::commands` names the state of each, whoever set it, and tells the number of one
-  that is gone; `CommandRecords::dispatches` the same of a dispatch. That order is the contract for
-  both, though a dispatch runs alike in the other, as setting its state writes the number its bytes
-  hold), and the device's indirect command zeros are at theirs, which a slot nothing is
+  that is gone), and the device's indirect command zeros are at theirs, which a slot nothing is
   bound to and a command that reads no index name. `Device::indirect_command_zeros` answers the
   capture of the zeros (`None` for a device that made no indirect command buffer, which makes
   nothing), and `Device::replay_indirect_command_zeros(capture, identity)` takes them again, with
@@ -6113,10 +6111,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   once a host wait has seen its submission's progress value, so a pair the device never
   wrote (a submission it cancelled at a reset) reads as no times at once;
   `Texture::get_bytes`'s copy out of its staging span, whose bytes reach only the caller's
-  buffer, at offsets and lengths from the call's checked region; and the words that name the
+  buffer, at offsets and lengths from the call's checked region; the words that name the
   pipeline states a function gave the commands of an indirect command buffer, each looked up among
   the states the device keeps for functions to name, which decide only which of them a command of
-  that execution draws with, or that it draws nothing. The parameter ring
+  that execution draws with, or that it draws nothing; and the records of an indirect command
+  buffer's dispatches, whose states are looked up the same way, and whose threadgroup sizes and
+  memory lengths are checked against the limits an encoder's own are before a pipeline is made for
+  them, which decide what a command of that execution runs, or that the execution is refused. The
+  parameter ring
   and an indirect dispatch's arguments are read only by the GPU: the runtime writes the ring and
   never reads it back, and never reads the arguments.
 - Guest processes are not isolated from each other. One device serves every guest process, and
@@ -11096,7 +11098,8 @@ of its command buffer reads: a render pass's end orders its writes before every 
   (`copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:`) copies the range's
   records over the destination's commands: one `vkCmdCopyBuffer`, so a copied command keeps its
   buffers, its indices and its draw. The two buffers' commands hold the same numbers of vertex and
-  of fragment buffer slots, and both strides or neither, else the copy is `Refusal::CommandSlots`: Metal writes garbled commands
+  of fragment buffer slots, and both strides or neither, those of dispatches the same numbers of
+  kernel buffer slots and of threadgroup memory indices, else the copy is `Refusal::CommandSlots`: Metal writes garbled commands
   between buffers of different descriptors. A copy within one buffer onto commands it reads writes
   each command as it stood before the copy, as an M3 Max does
   (`indirect-commands-copied-by-a-blit-up-over-their-source` and its twin down), in a
@@ -11356,7 +11359,8 @@ of the record's address, on every device: no extension, and no kernel beside the
 - A command's record is `metal2vulkan::pipeline::IndirectDispatchLayout`: behind the header a
   buffer of draws has, a word a kernel buffer slot, then the dispatch's workgroup counts and its
   region, both in the tiles a kernel runs in that does not observe its threadgroups and in
-  threadgroups of the command's own size, and its stage-in region (368 bytes at most). The kernel of
+  threadgroups of the command's own size, its stage-in region, and a threadgroup memory length for
+  each index below `maxKernelThreadgroupMemoryBindCount` (496 bytes at most). The kernel of
   a state made with `supportIndirectCommandBuffers` is lowered a second time, at the state's making,
   to read its buffers' addresses and its regions there (the translator's
   `LoweringInputs::indirect_records`); an encoder's own dispatches of the state run the first.
@@ -11382,8 +11386,8 @@ of the record's address, on every device: no extension, and no kernel beside the
   state may have written them, each live state whose `gpu_resource_id` the program has asked for, or
   gave it. The program may ask between the call that executes the commands and the commit, so such an
   execution is recorded by the commit, as one of a command first encoded behind its call is (below).
-  Where it asked for many, each command runs once instead, under the state its word names, read once
-  the GPU has run the kernel (Known gaps of indirect command buffers).
+  Where it asked for many, each command runs once instead, under the state its record names, read
+  once the GPU has run the kernel (Known gaps of indirect command buffers).
 - A command whose record names a state that is gone runs nothing (Metal leaves it undefined), and
   `CommandRecords::dispatches` answers its number with no state
   (`DispatchRecord::compute_pipeline_state_id`; 0 where none was ever set). Where a kernel may have
@@ -11398,7 +11402,9 @@ of the record's address, on every device: no extension, and no kernel beside the
   whatever changed of it (`crate::deferred`). Its pipeline is not known at the call, so an execution
   over a range that holds a command with no dispatch, or with no state where its buffer's commands
   set their own, is recorded by the commit, into a `VkCommandBuffer` of its own between that of the
-  commands before the call and that of those after it (`Metrics::indirect_deferred_executions`). A
+  commands before the call and that of those after it (`Metrics::indirect_deferred_executions`).
+  Commands that inherit the encoder's buffers run there with what it had bound at the call, whatever
+  it binds behind it. A
   copy over the buffer's commands in the same command buffer records it ahead of the copy. What the
   call would have refused of a command given since (a threadgroup of more threads than the kernel
   takes, no pipeline state where the commands inherit it, a known gap below) drops that execution
@@ -11420,6 +11426,17 @@ of the record's address, on every device: no extension, and no kernel beside the
   size, and every buffer under a kernel that does not observe its threadgroups, runs its commands
   once and with no range kernel. The commands wait for each other where a function that was given
   the buffer sets a barrier, each command for those before it, and nowhere else.
+- A threadgroup size that a kernel finds as it runs, such as one it reads from a buffer, no module
+  states: the command's record alone holds it. So does a threadgroup memory length so found, or one
+  given at an index so found. An execution whose state observes its threadgroups, or takes such
+  memory, then runs the commands of the sizes that are named where it is called, as above, and
+  leaves the rest: the command buffer copies the records, and the submit thread reads them once the
+  GPU has run that part, and records each other command once, under a pipeline made for its size and
+  its lengths (`Metrics::indirect_state_trips`; `crate::deferred`, `crate::later`). A command whose
+  threadgroups hold more threads than the state's `maxTotalThreadsPerThreadgroup` runs nothing, as
+  Metal defines none. Where a function that was given the buffer sets a barrier, or the CPU set one
+  behind the range's first command, the commands have an order, and all of them wait. A kernel's
+  pipelines for such sizes count among the 64 it keeps, the least recently used going first.
 - A dispatch that would give a buffer a new size is refused (`StateAfterExecution`) where an
   execution of the buffer encoded without that size may run behind the dispatch: one of another
   command buffer not yet committed; one committed that waits for an event's value which neither the
@@ -11775,8 +11792,8 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   state; 1,024 commands of 1,000 states took 3 to 6 ms, for 157 to 1,088 before. What they leave is
   the time of executions within them: 1,024 commands of 16 states take 8.8 to 9.2 ms on the RTX 2080,
   3.3 to 4.2 on the two Radeons, and would take 1.6 and 1.9 to 2.6 behind the wait, which with 4
-  states loses on both Radeons, and on the RTX 2080 gains from 8 states on. Where the commands
-  inherit the encoder's buffers, or another state that the runtime records at the call (below)
+  states loses on both Radeons, and on the RTX 2080 gains from 8 states on. Where another
+  state that the runtime records at the call (below)
   holds, they run once under each of the states asked for by the call, however many.
 - An execution of render commands whose states a function chose (above) waits for the command
   buffer's own part before it, where Metal draws on: the GPU idles from that part's end until the
@@ -11801,10 +11818,16 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   attachment formats or another sample count, has the whole execution refused as it is recorded, which
   `CommandBuffer::take_refused_executions` answers; the rest of the pass draws. Metal leaves such a
   command undefined and draws the others.
-- What a kernel gives the commands of a dispatch is refused (`EncodedSizes`) where the runtime
-  cannot know it as it encodes: at an execution, a threadgroup size the kernel finds as it runs,
-  for a state whose kernel observes its threadgroups, and such a threadgroup memory length or index
-  for one that takes any. An execution of a buffer given N sizes runs each of its commands N times,
+- An execution of commands to which a kernel gave a threadgroup size, or a threadgroup memory length
+  their kernel takes, that it found as it ran waits for the command buffer's part before it, for the
+  CPU to read the records, and records and submits the commands of such sizes behind it. Metal waits
+  for nothing: the GPU reads the sizes itself. The runtime makes the pipelines of sizes it has not
+  met there too, and other queues go on meanwhile. The wait is once for all executions that no write
+  of the commands parts, but once for each while a texture over a buffer in an image of its own, or a
+  heap placement whose bytes another shares, lives on the device. What the device lacks for a command
+  of such a size, more threads or more threadgroup memory than it runs, refuses the commands left with
+  it, which `CommandBuffer::take_refused_executions` answers.
+- An execution of a buffer given N sizes runs each of its commands N times,
   N - 1 of them with no workgroups, behind one dispatch of the range kernel, where Metal runs each
   once. Of several sizes, those past the state's `maxTotalThreadsPerThreadgroup` are left out: Metal
   defines no command of such a size under that state.
@@ -11837,8 +11860,8 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   when the GPU reaches it (the conformance case `indirect-dispatches-changed-in-a-whole-range`): the
   execution was recorded with the pipeline the command had. Its counts,
   where the grid then ends in a partial threadgroup or in none as it did, its buffers and a reset are
-  read as the GPU reaches it. A command's first dispatch behind the call is refused so too where the
-  commands inherit the encoder's buffers, where a function may have encoded some of them, and while a
+  read as the GPU reaches it. A command's first dispatch behind the call is refused so too
+  where a function may have encoded some of them, and while a
   texture over a buffer in an image of its own, or a heap placement whose bytes another shares, lives
   on the device: the runtime records those executions at the call.
 - An execution over a range that holds a command with no dispatch costs the split of its command
@@ -11846,8 +11869,6 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   three dispatches: 104,480 instructions of the CPU in place of 53,099 and 15 microseconds more of
   the GPU on an RTX 2080, and 89,351 in place of 45,948 and 3 microseconds more on an RX 7900 XTX. A
   program that executes the range it encoded pays none of it.
-- `BlitCommandEncoder::copy_indirect_commands_to_buffer` refuses dispatches whose threadgroup memory
-  length a function found as it ran (`EncodedSizes`): no record holds it.
 - With `supportIndirectCommandBuffers` Metal answers nil for a render, mesh or compute pipeline state
   whose linked functions read a direct texture or sampler argument, which no command can carry; the
   runtime makes the state (`command-pipelines-direct-arguments` and

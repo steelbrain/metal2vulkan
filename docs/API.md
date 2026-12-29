@@ -473,7 +473,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   records `pipeline::IndirectDispatchLayout` states, and what a pipeline or the command stream holds of them
   the module states: each threadgroup size (`RuntimeFact::EncodedDispatch`), each threadgroup memory
   length (`RuntimeFact::EncodedThreadgroupMemory`), none where the kernel finds it as it runs, and a
-  barrier (`RuntimeFact::EncodedBarrier`). A command's pipeline state is the low word of the 8 bytes
+  barrier (`RuntimeFact::EncodedBarrier`). The record holds the size and, in a layout of
+  `IndirectDispatchLayout::with_lengths`, the lengths, `IndirectDispatchLayout::length` each, whether
+  or not the module names them. A command's pipeline state is the low word of the 8 bytes
   a `compute_pipeline_state` member holds, written at `IndirectDispatchLayout::state`: a number the
   consumer gives each state, never 0, of which it finds the pipeline. A kernel that writes one
   states `RuntimeFact::EncodedDispatchState`. A kernel that copies dispatches states

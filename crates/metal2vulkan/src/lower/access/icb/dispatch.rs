@@ -11,19 +11,20 @@
 //!   0, or with a threadgroup side of 0 or past Metal's 1024, dispatches nothing. Its threadgroup's
 //!   size is in the region, and each one the kernel names as a constant, through selects and phis
 //!   too, is a fact ([`RuntimeFact::EncodedDispatch`]).
-//! - `set_stage_in_region` writes the region. `set_threadgroup_memory_length` and `set_barrier` are
-//!   facts alone. `clear_barrier` is nothing: a consumer that orders a command no program
-//!   ordered runs it right.
+//! - `set_stage_in_region` writes the region. `set_threadgroup_memory_length` writes the length, where
+//!   the buffer's commands hold one at the index, and each length and index the kernel names as a
+//!   constant is a fact ([`RuntimeFact::EncodedThreadgroupMemory`]). `set_barrier` is a fact alone.
+//!   `clear_barrier` is nothing: a consumer that orders a command no program ordered runs it right.
 //! - `set_compute_pipeline_state` writes the low 32 bits of the state's word beside the counts of
 //!   both forms ([`Records::state`]), where a consumer that runs commands of several states reads
 //!   which one a command has, and is a fact ([`RuntimeFact::EncodedDispatchState`]).
-//! - `copy_command` writes the dispatch over the command's, and the words of the slots both
-//!   buffers' commands hold. What no record holds of the copied command the consumer gives the
-//!   other ([`RuntimeFact::DispatchCopies`]).
-//! - `reset` writes counts of 0, no pipeline state's word and a stage-in region of zeros; the
-//!   command's slot words stay.
+//! - `copy_command` writes the dispatch over the command's, and the words of the slots and the
+//!   threadgroup memory lengths both buffers' commands hold. What no record holds of the copied
+//!   command the consumer gives the other ([`RuntimeFact::DispatchCopies`]).
+//! - `reset` writes counts of 0, no pipeline state's word, a stage-in region of zeros and lengths of
+//!   0; the command's slot words stay.
 
-use super::{command_at, copy_bytes, headers, put_words, value, wide};
+use super::{command_at, copy_bytes, headers, put_words, value, wide, Bytes};
 use crate::air::ir::{InstKind, Value, ValueId};
 use crate::error::Error;
 use crate::lower::arith::LoweredConst;
@@ -377,6 +378,43 @@ pub(super) fn put_reset(
     put_words(fb, stores, region, &none[..6])
 }
 
+/// The address of the threadgroup memory length at `index` (a `u32`) of the command whose bytes past
+/// its slots' words start at `past_slots`.
+pub(super) fn length_at(
+    fb: &mut FunctionBuilder<'_>,
+    past_slots: SValue,
+    index: SValue,
+) -> BResult<SValue> {
+    let four = fb.u32_value(4)?;
+    let at = fb.binary(BinOp::IMul, index, four)?;
+    let past = fb.u32_value(Records::PAST_SLOTS)?;
+    let at = fb.binary(BinOp::IAdd, at, past)?;
+    let at = wide(fb, at)?;
+    fb.binary(BinOp::IAdd, past_slots, at)
+}
+
+/// Emit zeros over the `lengths` (a `u32`) threadgroup memory lengths of the command whose bytes past
+/// its slots' words start at `past_slots`.
+pub(super) fn reset_lengths(
+    fb: &mut FunctionBuilder<'_>,
+    past_slots: SValue,
+    lengths: SValue,
+) -> BResult<()> {
+    let at = fb.u64_value(u64::from(Records::PAST_SLOTS))?;
+    let first = fb.binary(BinOp::IAdd, past_slots, at)?;
+    let bytes = length_bytes(fb, lengths)?;
+    copy_bytes(fb, Bytes::Zeros, first, bytes)
+}
+
+/// The bytes `lengths` (a `u32`) threadgroup memory lengths take of a command.
+fn length_bytes(fb: &mut FunctionBuilder<'_>, lengths: SValue) -> BResult<SValue> {
+    let one = fb.u32_value(1)?;
+    let pairs = fb.binary(BinOp::IAdd, lengths, one)?;
+    let pairs = fb.binary(BinOp::ShiftRightLogical, pairs, one)?;
+    let three = fb.u32_value(3)?;
+    fb.binary(BinOp::ShiftLeftLogical, pairs, three)
+}
+
 /// Emit the copy of command `source` over command `target` (each a buffer's word and a command's
 /// index), where both indices lie below their buffer's capacity.
 pub(super) fn emit_copy(
@@ -387,8 +425,10 @@ pub(super) fn emit_copy(
 ) -> BResult<()> {
     let to = headers(fb, target.0, &[])?;
     let from = headers(fb, source.0, &[])?;
-    let (&[written, to_slots, _, to_stride], &[read, from_slots, _, from_stride]) =
-        (to.as_slice(), from.as_slice())
+    let (
+        &[written, to_slots, to_lengths, to_stride],
+        &[read, from_slots, from_lengths, from_stride],
+    ) = (to.as_slice(), from.as_slice())
     else {
         return Err(cx.fail("an indirect command buffer's header without its words"));
     };
@@ -403,13 +443,18 @@ pub(super) fn emit_copy(
         let from_bytes = fb.binary(BinOp::IMul, from_slots, each)?;
         let fewer = fb.binary(BinOp::ULessThan, to_bytes, from_bytes)?;
         let bytes = fb.select(fewer, to_bytes, from_bytes)?;
-        copy_bytes(fb, from, to, bytes)?;
+        copy_bytes(fb, Bytes::At(from), to, bytes)?;
         let past = wide(fb, to_bytes)?;
         let to = fb.binary(BinOp::IAdd, to, past)?;
         let past = wide(fb, from_bytes)?;
         let from = fb.binary(BinOp::IAdd, from, past)?;
+        // The lengths lie past the dispatch, at the same place in both.
+        let fewer = fb.binary(BinOp::ULessThan, to_lengths, from_lengths)?;
+        let lengths = fb.select(fewer, to_lengths, from_lengths)?;
+        let lengths = length_bytes(fb, lengths)?;
         let bytes = fb.u32_value(Records::PAST_SLOTS)?;
-        copy_bytes(fb, from, to, bytes)?;
+        let bytes = fb.binary(BinOp::IAdd, bytes, lengths)?;
+        copy_bytes(fb, Bytes::At(from), to, bytes)?;
         Ok(ArmEnd::FallThrough(Vec::new()))
     });
     fb.if_(&mut (), valid, copy, None)?;

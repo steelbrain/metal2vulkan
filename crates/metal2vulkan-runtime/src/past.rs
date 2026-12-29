@@ -40,7 +40,7 @@ pub(crate) struct Reached {
 }
 
 /// What the slots past the table hold: each slot something is bound at, ascending.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Slots(Vec<(u32, Bound)>);
 
 impl Slots {
@@ -113,6 +113,21 @@ impl Slots {
 }
 
 impl Past {
+    /// Binds what `slots` hold, lent as `lent` says.
+    pub(crate) fn of(slots: &Slots, mut lent: impl FnMut(&Bound) -> Bound) -> Past {
+        let slots: Vec<_> = slots
+            .0
+            .iter()
+            .map(|(at, bound)| (*at, lent(bound)))
+            .collect();
+        Past((!slots.is_empty()).then(|| {
+            Box::new(Reached {
+                slots: Slots(slots),
+                ..Reached::default()
+            })
+        }))
+    }
+
     /// Whether nothing is bound past the table.
     #[inline(always)]
     pub(crate) fn is_empty(&self) -> bool {

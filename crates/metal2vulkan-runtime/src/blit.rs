@@ -1732,8 +1732,9 @@ impl BlitCommandEncoder {
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's object; [`Refusal::CommandRange`] for a
     /// range past the buffer's commands; [`Refusal::BufferCopyRange`] for records past the end of
-    /// `destination`; [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::EncodedSizes`](crate::IndirectCommandsKind::EncodedSizes) for
-    /// dispatches a function gave a threadgroup memory length it found as it ran;
+    /// `destination`; [`Gap::IndirectCommandBuffers`] of
+    /// [`IndirectCommandsKind::CommandCopies`](crate::IndirectCommandsKind::CommandCopies) for
+    /// dispatches a kernel may have copied from ones with something no record holds;
     /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_indirect_commands_to_buffer(
         &mut self,
@@ -1787,7 +1788,6 @@ impl BlitCommandEncoder {
         let mut named = Vec::new();
         for dispatches in runs.iter().filter_map(|run| run.dispatches()) {
             if let Some(encoded) = dispatches.encoded.as_deref() {
-                encoded.known_lengths()?;
                 encoded.states_of(&dispatches.dispatched, &dispatches.strides, &[])?;
                 if named.is_empty() && encoded.names_states() {
                     named = commands.named_states().0;
@@ -1796,7 +1796,6 @@ impl BlitCommandEncoder {
         }
         let read = CommandRecords::new(
             (commands.layout(), commands.draws(), commands.nil()),
-            commands.threadgroup_slots(),
             (range, runs),
             (named, drawn),
         );

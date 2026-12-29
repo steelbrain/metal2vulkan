@@ -279,7 +279,9 @@ pub(crate) enum Launch {
 /// [`ComputeCommandEncoder::left`]).
 pub(crate) struct Left {
     /// The pipeline state, for commands that inherit it.
-    state: Option<ComputePipelineState>,
+    pub(crate) state: Option<ComputePipelineState>,
+    /// What it bound, for commands that inherit it: borrowed from what the command buffer keeps.
+    bound: Option<Box<Bindings>>,
     /// A heap was declared.
     heaps: bool,
     /// What it takes of the declarations.
@@ -332,6 +334,9 @@ pub struct ComputeCommandEncoder {
     imageblock: [u32; 2],
     /// `use_resource` declarations.
     declared: DeclaredResources,
+    /// Another encoder has made what its resources ask of its commands
+    /// ([`goes_on_for`](Self::goes_on_for)).
+    prepared: bool,
     /// A heap was declared ([`ComputeCommandEncoder::use_heap`]): a handle a dispatch reads may
     /// name a texture made in it after the dispatch is encoded (`Kernel::binds_words`).
     pub(crate) heaps: bool,
@@ -354,6 +359,14 @@ pub struct ComputeCommandEncoder {
     /// The stage-in region set ([`ComputeCommandEncoder::set_stage_in_region`],
     /// [`ComputeCommandEncoder::set_stage_in_region_with_indirect_buffer`]), all zeros before.
     stage_in_region: StageIn,
+}
+
+/// What an encoder binds for an execution it leaves (`crate::deferred`), borrowed from what its
+/// command buffer keeps.
+pub(crate) struct Bindings {
+    table: Tables,
+    /// Past the table.
+    past: Slots,
 }
 
 /// A compute encoder's stage-in region, which a kernel reads at its address: six `u32`s, the
@@ -791,6 +804,7 @@ impl ComputeCommandEncoder {
             threadgroup_lengths: Vec::new(),
             imageblock: [1, 1],
             declared: DeclaredResources::default(),
+            prepared: false,
             heaps: false,
             last: None,
             twin: vk::Pipeline::null(),
@@ -806,9 +820,9 @@ impl ComputeCommandEncoder {
         recording(&mut self.building)
     }
 
-    /// What an execution it leaves for the commit takes of it; its state where the commands inherit
-    /// one.
-    pub(crate) fn left(&self, inherits: bool) -> Left {
+    /// What an execution it leaves takes of it; its state and what it binds where the commands inherit
+    /// those.
+    pub(crate) fn left(&self, [state, buffers]: [bool; 2]) -> Left {
         // Every field is named, with no `..`: the runtime does not compile with a new one until it is
         // said here whether such an execution takes it.
         let ComputeCommandEncoder {
@@ -819,15 +833,17 @@ impl ComputeCommandEncoder {
             command_buffer: _,
             core: _,
             building: _,
-            // The commands bind their own buffers, or none is left, reach no texture and no sampler
-            // slot, and have threadgroup memory, an imageblock and a stage-in region of their own.
+            // What it binds, for commands that inherit it (`bindings`).
             tables: _,
             past: _,
+            // The commands have threadgroup memory, an imageblock and a stage-in region of their own.
             threadgroup_lengths: _,
             imageblock: _,
             stage_in_region: _,
-            // No execution is left while an image is away ([`may_defer`](Self::may_defer)).
+            // No execution is left while an image is away ([`may_defer`](Self::may_defer)), and one
+            // that goes on for this one does without them ([`goes_on_for`](Self::goes_on_for)).
             away: _,
+            prepared: _,
             // Everything before the execution and behind it waits at its segment's barriers.
             serial: _,
             wrote: _,
@@ -839,7 +855,8 @@ impl ComputeCommandEncoder {
             facts: _,
         } = self;
         Left {
-            state: (pipeline.as_deref().cloned()).filter(|_| inherits),
+            state: (pipeline.as_deref().cloned()).filter(|_| state),
+            bound: buffers.then(|| self.bindings()),
             heaps: *heaps,
             declared: declared.left(),
         }
@@ -852,6 +869,9 @@ impl ComputeCommandEncoder {
         self.heaps = left.heaps;
         self.declared = DeclaredResources::again(left.declared.each.clone(), &left.declared);
         self.changed();
+        if let Some(bound) = &left.bound {
+            self.bind_again(bound);
+        }
         self.pipeline = None;
         match &left.state {
             Some(state) => self.set_compute_pipeline_state(state),
@@ -859,11 +879,56 @@ impl ComputeCommandEncoder {
         }
     }
 
-    /// Runs what comes as the encoder that `left` is of would, one of another command buffer, whose
-    /// state the commands do not inherit; this one's keeps what it declared.
-    pub(crate) fn go_on_beside(&mut self, left: &Left) {
+    /// Runs what comes as the encoder that `left` is of would, one of `before`'s command buffer, but
+    /// for the state, which each command names; this one's own keeps what it declared and bound.
+    pub(crate) fn go_on_beside(&mut self, left: &Left, before: &mut Building) {
         self.heaps = left.heaps;
         self.declared = left.declared.carried(recording(&mut self.building));
+        self.changed();
+        if let Some(bound) = &left.bound {
+            self.bind_of(bound, before);
+        }
+    }
+
+    /// What the encoder binds, for an execution it leaves (`crate::deferred`).
+    fn bindings(&self) -> Box<Bindings> {
+        Box::new(Bindings {
+            table: self.table().clone(),
+            past: self.past.slots().cloned().unwrap_or_default(),
+        })
+    }
+
+    /// Binds what `bound`, bindings of another encoder of its command buffer, binds, and nothing
+    /// else.
+    fn bind_again(&mut self, bound: &Bindings) {
+        self.tables[0] = bound.table.clone();
+        self.past = Past::of(&bound.past, Bound::clone);
+        self.changed();
+    }
+
+    /// Binds what `bound`, bindings of an encoder of `before`'s command buffer, binds; the encoder's
+    /// own command buffer keeps it, the bytes in `before`'s part of the ring among it.
+    fn bind_of(&mut self, bound: &Bindings, before: &mut Building) {
+        let building = recording(&mut self.building);
+        // SAFETY: the table is of the encoder of `building`'s command buffer, and `before`'s keeps
+        // what `bound` borrows.
+        let mut bytes = unsafe { self.tables[0].carry(&bound.table, building) };
+        self.past = Past::of(&bound.past, |slot| {
+            bytes |= matches!(slot, Bound::Bytes(..));
+            // SAFETY: as above.
+            unsafe { slot.lent_by(building) }
+        });
+        building.carry(before, bytes);
+        self.changed();
+    }
+
+    /// Goes on for `from`, an encoder of another command buffer, which has made what the resources
+    /// its declarations and tables name ask before the commands that this one records
+    /// ([`prepare`](Self::prepare)): this one makes only what is a segment's own.
+    pub(crate) fn goes_on_for(&mut self, from: &ComputeCommandEncoder) {
+        let building = recording(&mut self.building);
+        self.declared = from.declared.carried(building);
+        self.prepared = true;
         self.changed();
     }
 
@@ -1721,11 +1786,13 @@ impl ComputeCommandEncoder {
     }
 
     /// Whether an execution may be recorded at the commit (`crate::deferred`): nothing the encoder
-    /// declared orders its commands against others or moves an image for them, but as the end of a
-    /// segment does.
-    pub(crate) fn may_defer(&mut self) -> bool {
+    /// declared, or bound where its commands use that (`bound`), orders them against others or moves
+    /// an image for them, but as the end of a segment does.
+    pub(crate) fn may_defer(&mut self, bound: bool) -> bool {
         let declared = &self.declared;
-        let plain = !declared.samples_away
+        let table = !bound || self.table().samples_away == 0;
+        let plain = table
+            && !declared.samples_away
             && declared.unstored_write.is_none()
             && self.away.back().next().is_none();
         let copies = self.core.counters.live(Gauge::ManagedOvers) > 0;
@@ -2069,7 +2136,8 @@ impl ComputeCommandEncoder {
             };
         }
         let variant = self.facts.variant.as_deref();
-        if self.facts.again != 0 {
+        let prepared = COMMANDS && self.prepared;
+        if self.facts.again != 0 && !prepared {
             let building = recording(&mut self.building);
             textures_again(building, table, interface, self.facts.again)?;
         }
@@ -2154,7 +2222,10 @@ impl ComputeCommandEncoder {
         if words {
             core.counters.ran_twin();
         }
+        // Commands of a run of none ([`prepare`](Self::prepare)) dispatch nothing.
+        let prepares = commands.is_some_and(CommandRun::is_empty);
         let vk_pipeline = match self.last {
+            _ if prepares => vk::Pipeline::null(),
             Some(last)
                 if (
                     last.content,
@@ -2200,7 +2271,7 @@ impl ComputeCommandEncoder {
                 false => twin = self.twin,
             }
         }
-        self.last = Some(Last {
+        self.last = (!prepares).then_some(Last {
             content: inner.id,
             module,
             local,
@@ -2223,7 +2294,7 @@ impl ComputeCommandEncoder {
                 let tables = [held.2[0].max(texels), held.2[1].max(levels)];
                 *held = (held.0.max(nil), held.1.max(zero), tables);
             }
-            if interface.reaches_commands {
+            if interface.reaches_commands && !prepared {
                 // What it encodes of commands that no record holds goes to each buffer it may
                 // write, once for the facts: a buffer declared later takes it as it is.
                 if !interface.encodes.is_empty() {
@@ -2336,7 +2407,7 @@ impl ComputeCommandEncoder {
             }
             // Heap textures it writes that an alias's write left stale move from undefined first
             // (`crate::alias`).
-            if building.aliased() {
+            if building.aliased() && !prepared {
                 building.move_images(&self.away.met())?;
                 let apart = &mut declared.apart;
                 building.places_past(apart, accesses.declared, |declared| {
@@ -2376,7 +2447,8 @@ impl ComputeCommandEncoder {
             // none owes a copy.
             let images = (self.facts.images || declared.images)
                 && self.facts.turn != Some(building.managed_turn);
-            if (self.facts.managed || images) && core.counters.live(Gauge::ManagedOvers) > 0 {
+            let managed = (self.facts.managed || images) && !prepared;
+            if managed && core.counters.live(Gauge::ManagedOvers) > 0 {
                 self.facts.turn = Some(building.managed_turn);
                 // A slot that reaches a Managed buffer's device copy, by the buffer, by a texture in
                 // place over it or by a texture's rows, takes the copies back of the textures over it
@@ -2394,7 +2466,7 @@ impl ComputeCommandEncoder {
                 building.managed_sides(sides)?;
             }
             // The images it samples out of their home layout move first (`crate::away`).
-            if table.samples_away != 0 || declared.samples_away {
+            if (table.samples_away != 0 || declared.samples_away) && !prepared {
                 let rows = self.facts.rows;
                 sampled_away(
                     building,
@@ -2414,6 +2486,10 @@ impl ComputeCommandEncoder {
             wrote
         };
         self.wrote |= wrote;
+        if let Some(commands) = commands.filter(|_| prepares) {
+            commands.wrote(interface.writes_unbound);
+            return Ok(());
+        }
         let region = |base, threads, ragged| match ragged {
             true => nonuniform_region_bytes(base, threads, nominal),
             false => region_bytes(base, threads, nominal),

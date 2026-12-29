@@ -14,6 +14,7 @@
 //! | `indirect-dispatches-of-many-threadgroups` | no command: each dispatches 65,535 threadgroups in a row, the least a Vulkan device takes, or one more |
 //! | `indirect-dispatches-around-many-threadgroups` | three commands encoded behind the three executions that run them, the second of 65,536 threadgroups in a row, which not every Vulkan device takes |
 //! | `indirect-dispatches-that-inherit` | no command: the pipeline and the buffers are the encoder's, both or either |
+//! | `indirect-dispatches-that-inherit-encoded-behind` | a command encoded for the first time behind the executions that run it, each with the encoder's pipeline or buffers |
 //! | `indirect-dispatches-of-a-long-private-array` | no command: each thread of its kernel keeps 36 KiB |
 //! | `indirect-commands-of-every-buffer-slot` | no command: each binds a buffer at all of Metal's 31 indices |
 //!
@@ -30,6 +31,7 @@
 
 use super::surface_composites::{FIXTURE as RECTS, FORMAT, SIZE};
 use crate::case::{Abort, Failure, Handle, STAGE_FRAGMENT, STAGE_VERTEX};
+use crate::compute_pass::{ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE};
 use crate::indirect_commands::{
     ComputeCommandStep, EncodedCommand, IcbDescriptor, RenderCommandStep,
 };
@@ -69,6 +71,10 @@ pub fn all() -> Vec<Scene> {
         ),
         Scene::new("indirect-dispatches-around-many-threadgroups", around_many),
         Scene::new("indirect-dispatches-that-inherit", inheriting),
+        Scene::new(
+            "indirect-dispatches-that-inherit-encoded-behind",
+            inheriting_behind,
+        ),
         Scene::new("indirect-dispatches-of-a-long-private-array", private_array),
         Scene::new("indirect-commands-of-every-buffer-slot", every_slot),
     ]
@@ -829,6 +835,92 @@ fn private_array(b: &mut Bench<'_>) {
                 false => executed(lines, commands, 0, 2),
             };
             ran(b, &[work], lines.out, 2)
+        });
+    }
+}
+
+/// Two executions of a buffer whose second command holds no dispatch as they are encoded, the
+/// encoder's parameters and output another part of theirs in each; it is encoded behind both.
+fn inheriting_behind(b: &mut Bench<'_>) {
+    for (name, pipeline, buffers) in [
+        ("pipeline", true, false),
+        ("buffers", false, true),
+        ("both", true, true),
+    ] {
+        b.row(name, |b| {
+            let state = b.kernel_for_commands(LINE, LINE)?;
+            let held = lines(b, COMMANDS)?;
+            let descriptor = IcbDescriptor {
+                inherit_pipeline_state: pipeline,
+                inherit_buffers: buffers,
+                ..descriptor()
+            };
+            // The second is of more threads, so that where both write the same words it writes one
+            // more.
+            let encoded = |command: u32| {
+                let mut steps = line(held, state, command, command);
+                steps.push(threads(4 + command, 4));
+                steps.retain(|step| match step {
+                    ComputeCommandStep::Pipeline(_) => !pipeline,
+                    ComputeCommandStep::KernelBuffer { .. } => !buffers,
+                    _ => true,
+                });
+                EncodedCommand::Compute(steps)
+            };
+            let commands = [encoded(0), EncodedCommand::Compute(Vec::new())];
+            let commands = b.commands(&descriptor, &commands)?;
+            let executed = |part: u32| {
+                let bound = vec![
+                    (held.params, u64::from(part) * PARAMS),
+                    (held.out, u64::from(part * WORDS) * 4),
+                ];
+                let mut steps = vec![ComputeStep::Pipeline(state)];
+                match buffers {
+                    // The encoder's own dispatch is the first command's: Metal's validation layer
+                    // calls a binding that only commands read unused.
+                    true => steps.extend([
+                        ComputeStep::Buffers {
+                            first: 0,
+                            buffers: bound,
+                        },
+                        ComputeStep::ThreadgroupMemory {
+                            length: 64,
+                            index: 0,
+                        },
+                        ComputeStep::DispatchThreads {
+                            grid: [4, 1, 1],
+                            threads: [4, 1, 1],
+                        },
+                    ]),
+                    false => {
+                        steps.extend([(held.params, USAGE_READ), (held.out, USAGE_WRITE)].map(
+                            |(buffer, usage)| ComputeStep::UseResource {
+                                resource: PassResource::Buffer(buffer),
+                                usage,
+                            },
+                        ))
+                    }
+                }
+                steps.push(ComputeStep::ExecuteCommands {
+                    commands,
+                    first: 0,
+                    count: 2,
+                });
+                RenderWork::Compute {
+                    dispatching: Dispatching::Serial,
+                    steps,
+                }
+            };
+            let work = [
+                executed(1),
+                executed(3),
+                RenderWork::EncodeCommand {
+                    commands,
+                    at: 1,
+                    command: encoded(1),
+                },
+            ];
+            ran(b, &work, held.out, COMMANDS)
         });
     }
 }

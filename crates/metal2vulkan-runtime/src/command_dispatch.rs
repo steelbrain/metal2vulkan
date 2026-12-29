@@ -14,7 +14,8 @@
 //! it (`crate::deferred`).
 //!
 //! Commands a function may have encoded (`crate::command_functions`) run at the size their record
-//! holds, and where a kernel may have given them a pipeline state, or copied them, under the state
+//! holds, which the function names or, where it found it as it ran, the CPU reads once the GPU wrote
+//! it (`crate::deferred`), and where a kernel may have given them a pipeline state, or copied them, under the state
 //! their record names. A run of a kernel that runs in tiles of its grid takes one pipeline whatever
 //! the size, and so does one whose commands can be of one size alone. Any other run is recorded
 //! once for each size and each state, each over every command, with counts the range kernel writes:
@@ -36,6 +37,7 @@
 
 use std::cell::Cell;
 use std::ops::Range;
+use std::sync::Arc;
 
 use metal2vulkan::pipeline::{
     pack_nominal, IndirectDispatchLayout, OwnKernel, RangeDispatches, GRID_TILE_THREADS,
@@ -47,7 +49,7 @@ use crate::command::{Building, CommandBuffer, Owed};
 use crate::command_functions::Encoded;
 use crate::command_states::{Dispatched, Run, Runs};
 use crate::counters::Metric;
-use crate::deferred::{in_place, Deferred, Words};
+use crate::deferred::{in_place, Deferred, Execution, Placed as Ran, Taken};
 use crate::device::Core;
 use crate::encoder::{size_checked, Choice, ComputeCommandEncoder, Grid, Launch, Module};
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
@@ -55,7 +57,7 @@ use crate::hazard::Access;
 use crate::indirect::IndirectCommandBuffer;
 use crate::later::Later;
 use crate::over::Sides;
-use crate::pipeline::{ComputePipelineState, FieldValue, Form, PUSH_STAGES};
+use crate::pipeline::{Compiled, ComputePipelineState, FieldValue, Form, PUSH_STAGES};
 use crate::ring::{Placed, CHUNK};
 use crate::tables::Tables;
 use crate::{Device, DispatchType};
@@ -100,6 +102,11 @@ impl CommandRun<'_> {
     /// Their kernel may write memory through an address, where `writes`.
     pub(crate) fn wrote(&self, writes: bool) {
         self.shared.wrote.set(self.shared.wrote.get() | writes);
+    }
+
+    /// Whether they are none, for which a dispatch makes what comes before its commands alone.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.commands.is_empty()
     }
 
     /// Whether they bind buffer slot `slot` themselves.
@@ -165,7 +172,7 @@ impl CommandRun<'_> {
 }
 
 /// Whether a content of `form` runs a dispatch in tiles of its grid.
-fn in_tiles(form: &Form) -> bool {
+pub(crate) fn in_tiles(form: &Form) -> bool {
     match form {
         Form::Tiled | Form::Square => true,
         Form::Sized => false,
@@ -292,9 +299,13 @@ impl ComputeCommandEncoder {
     /// The states are those the commands had when the call was made; the dispatches and the buffers
     /// are what the records hold when the GPU reads them. Where a command of the range held no
     /// dispatch at the call, or no state where each sets its own, or where a kernel may have given
-    /// one its state ([`ComputePipelineState::gpu_resource_id`]), the states are those of the
+    /// one its state ([`ComputePipelineState::gpu_resource_id`]), or a threadgroup size or a
+    /// threadgroup memory length that it found as it ran, the states are those of the
     /// command buffer's commit, or of its next copy over the buffer's commands
     /// ([`Metrics::indirect_deferred_executions`](crate::Metrics::indirect_deferred_executions)).
+    /// Commands of such a size or length, or of one of many states, run once the CPU has read their
+    /// records, which waits for the command buffer's part before the call
+    /// ([`Metrics::indirect_state_trips`](crate::Metrics::indirect_state_trips)).
     /// What this call would refuse of a command encoded since drops the execution there, whose error
     /// [`CommandBuffer::take_refused_executions`](crate::CommandBuffer::take_refused_executions)
     /// answers.
@@ -313,9 +324,7 @@ impl ComputeCommandEncoder {
     /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::UnflaggedState`] for a state made
     /// without `supportIndirectCommandBuffers` or of a kernel the consumer compiled, and of
     /// [`IndirectCommandsKind::DispatchInput`] for a kernel with a texture or a sampler argument
-    /// whose commands bind their own buffers, and of [`IndirectCommandsKind::EncodedSizes`] for
-    /// commands a function may have given a size, or a threadgroup memory length, it did not name,
-    /// and of [`IndirectCommandsKind::CommandCopies`] for commands a kernel may have copied from
+    /// whose commands bind their own buffers, and of [`IndirectCommandsKind::CommandCopies`] for commands a kernel may have copied from
     /// ones with something no record holds.
     /// Err, leaving the runs before it recorded:
     /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::DispatchCounts`] for a dispatch
@@ -384,58 +393,194 @@ impl ComputeCommandEncoder {
         held: Option<(&Buffer, u64)>,
     ) -> Result<(), Error> {
         let states = buffer.states();
-        if !buffer.inherits_buffers() && states.awaits(&range) && self.may_defer() {
-            // What the others hold is refused here where the commit would refuse it.
-            let now = states.now(range.clone());
-            self.passes(buffer, &now)?;
-            let encoder = self.left(states.inherits());
+        let known = states.runs_known(self.building().uncommitted(), range.clone());
+        let awaits = match known {
+            Ok(runs) => return self.execute((buffer, layout), &runs, held),
+            Err((awaits, _)) => awaits,
+        };
+        let bound = buffer.inherits_buffers();
+        let asked = |encoder: &ComputeCommandEncoder| Execution {
+            commands: buffer.clone(),
+            range: range.clone(),
+            held: held.map(|(buffer, offset)| (buffer.clone(), offset)),
+            encoder: encoder.left([states.inherits(), bound]),
+        };
+        let waits = match self.may_defer(bound) {
+            true => {
+                // What the others hold is refused here where the commit would refuse it.
+                let now = states.now(range.clone());
+                let (_, more) = self.passes(buffer, &now, true)?;
+                (awaits || more).then_some((names_states(&now), more))
+            }
+            false => None,
+        };
+        if let Some((named, more)) = waits {
+            let execution = asked(self);
             let building = self.building();
             let segment = building.leaves_segment()?;
-            let writes = names_states(&now).then(|| states.writes());
+            let writes = (named || more).then(|| states.writes());
             if writes.is_some() {
                 building.leaves_another()?;
             }
             states.defer(building.uncommitted(), range.clone());
             building.keep_commands(buffer);
             building.count(Metric::IndirectDeferredExecutions);
+            if bound {
+                // What their kernels do with it, no command so far says.
+                building.reaches_anything();
+            }
             building.defer(Deferred {
                 segment,
-                commands: buffer.clone(),
-                range,
-                held: held.map(|(buffer, offset)| (buffer.clone(), offset)),
-                encoder,
+                execution,
                 writes,
             });
             self.last = None;
             self.changed();
             return Ok(());
         }
-        let runs = states.runs(self.building().uncommitted(), range);
-        self.execute((buffer, layout), &runs, held)?;
-        (self.building()).count_by(Metric::IndirectStateRuns, runs.len() as u64);
+        let runs = states.runs(self.building().uncommitted(), range.clone());
+        // Every state is looked at before anything is recorded.
+        let (of, more) = self.passes(buffer, &runs, true)?;
+        if !more {
+            return self.run_passes((buffer, layout), &of, held);
+        }
+        let ran = self.run_known((buffer, layout), (&runs, &of), held)?;
+        self.prepare((buffer, layout), &runs)?;
+        let execution = asked(self);
+        let later = self.leaves_others(
+            (&execution, layout),
+            (runs, ran),
+            (states.writes(), true),
+            &mut None,
+        )?;
+        let building = self.building();
+        if bound {
+            building.reaches_anything();
+        }
+        let segment = building.leaves_segment()?;
+        building.leave_later(segment, later);
+        self.last = None;
+        self.changed();
         Ok(())
     }
 
-    /// Runs the commands of `left`, with what they hold now; or, where a kernel may have given them
-    /// one of many states, copies the words that say which, unless `words` are those already, and
-    /// answers what runs them once the GPU made the copy.
+    /// Runs `of`, the passes of `runs`, unless the program has an order of the commands and more of
+    /// them run behind: answers which ran.
+    fn run_known(
+        &mut self,
+        (buffer, layout): (&IndirectCommandBuffer, IndirectDispatchLayout),
+        (runs, of): (&[Run], &[Pass<'_>]),
+        held: Option<(&Buffer, u64)>,
+    ) -> Result<Ran, Error> {
+        let mut ran = Ran::new();
+        if ordered(runs) {
+            return Ok(ran);
+        }
+        self.run_passes((buffer, layout), of, held)?;
+        for pass in of {
+            let of = ran.entry(pass.run.commands.start).or_default();
+            of.push(pass.only);
+        }
+        Ok(ran)
+    }
+
+    /// Makes what the encoder's resources ask before the kernels of `runs`, of `buffer`'s commands,
+    /// run, and notes what they leave, with no command dispatched: an encoder of another command
+    /// buffer dispatches them behind this one's part so far
+    /// ([`goes_on_for`](Self::goes_on_for)).
+    ///
+    /// Err: as [`execute`](Self::execute).
+    fn prepare(
+        &mut self,
+        (buffer, layout): (&IndirectCommandBuffer, IndirectDispatchLayout),
+        runs: &[Run],
+    ) -> Result<(), Error> {
+        let inherits = buffer.inherits_buffers();
+        let (named, _) = buffer.named_states();
+        let own = self.pipeline.clone();
+        let (shared, nothing) = (Shared::default(), Tables::default());
+        let mut prepared: Vec<ComputePipelineState> = Vec::new();
+        for run in runs {
+            let Some(dispatches) = run.dispatches() else {
+                continue;
+            };
+            let states = match &dispatches.encoded {
+                Some(encoded) => {
+                    encoded.states_of(&dispatches.dispatched, &dispatches.strides, &named)?
+                }
+                None => Vec::from_iter(dispatches.dispatched.state.clone()),
+            };
+            let encoder = (own.as_deref().cloned())
+                .filter(|_| states.is_empty() && buffer.states().inherits());
+            for state in states.into_iter().chain(encoder) {
+                if prepared.iter().any(|own| own.is(&state)) {
+                    continue;
+                }
+                let tiles = tiled(&state, inherits)?;
+                self.set_compute_pipeline_state(&state)?;
+                let dispatched = Dispatched {
+                    size: Some([1; 3]),
+                    lengths: Vec::new(),
+                    ragged: false,
+                    beyond: [false; 2],
+                    ..dispatches.dispatched.clone()
+                };
+                let commands = CommandRun {
+                    table: (!inherits).then_some(&nothing),
+                    dispatched: &dispatched,
+                    word: layout.push_word(inherits, tiles),
+                    buffer,
+                    layout,
+                    commands: 0..0,
+                    strides: &dispatches.strides,
+                    tiles,
+                    counts: None,
+                    shared: &shared,
+                };
+                self.dispatch::<true>(Grid::Commands(&commands), [1; 3])?;
+                prepared.push(state);
+            }
+        }
+        self.pipeline = own;
+        self.last = None;
+        self.changed();
+        if self.serial && shared.wrote.get() {
+            self.building().owe(Owed::Unbound);
+        }
+        Ok(())
+    }
+
+    /// Runs the commands of `left`, with what they hold now. Where a kernel may have given them one
+    /// of many states, or a size or a length it found as it ran, only their records say which: it
+    /// runs those of the sizes and the states known, unless the commands have an order, copies the
+    /// records, unless `taken` are those already, and answers what runs the others once the GPU made
+    /// the copy.
     pub(crate) fn run_deferred(
         &mut self,
         left: &Deferred,
-        words: &mut Option<Words>,
+        taken: &mut Option<Taken>,
     ) -> Result<Option<Later>, Error> {
+        let (writes, left) = (left.writes, &left.execution);
         self.go_on_as(&left.encoder)?;
         let buffer = &left.commands;
         let layout = buffer.dispatches()?;
         let runs = buffer.states().now(left.range.clone());
         let held = left.held.as_ref().map(|(buffer, offset)| (buffer, *offset));
-        let many = (left.writes.filter(|_| names_states(&runs)))
-            .filter(|_| !in_place(buffer.named_states().0.len(), left.range.len()));
-        let later = match many {
-            Some(writes) => Some(self.leaves_chosen((left, layout), runs, writes, words)?),
+        let many = writes.is_some()
+            && names_states(&runs)
+            && !in_place(buffer.named_states().0.len(), left.range.len());
+        let (of, more) = match many {
+            true => (Vec::new(), true),
+            // What a function found is behind this execution where nothing was left for it.
+            false => self.passes(buffer, &runs, writes.is_some())?,
+        };
+        let later = match writes.filter(|_| more) {
+            Some(writes) => {
+                let ran = self.run_known((buffer, layout), (&runs, &of), held)?;
+                Some(self.leaves_others((left, layout), (runs, ran), (writes, false), taken)?)
+            }
             None => {
-                self.execute((buffer, layout), &runs, held)?;
-                (self.building()).count_by(Metric::IndirectStateRuns, runs.len() as u64);
+                self.run_passes((buffer, layout), &of, held)?;
                 None
             }
         };
@@ -444,55 +589,62 @@ impl ComputeCommandEncoder {
         Ok(later)
     }
 
-    /// What runs `runs`, the commands of `left` written `writes` times, each under the state its word
-    /// of `words` names, behind this command buffer's part so far, which copies them where `words` are
-    /// others.
+    /// What runs `runs`, the commands of `left` written `writes` times, but those that `ran`, each
+    /// under the state and at the size its record of `taken` holds, behind this command buffer's part
+    /// so far, which copies them where `taken` are others. Where `prepared`, this encoder made what
+    /// its resources ask of their kernels ([`prepare`](Self::prepare)).
     ///
     /// Err: [`Error::Vulkan`] or a limit of the memory's.
-    fn leaves_chosen(
+    fn leaves_others(
         &mut self,
-        (left, layout): (&Deferred, IndirectDispatchLayout),
-        runs: Runs,
-        writes: u64,
-        words: &mut Option<Words>,
+        (left, layout): (&Execution, IndirectDispatchLayout),
+        (runs, ran): (Runs, Ran),
+        (writes, prepared): (u64, bool),
+        taken: &mut Option<Taken>,
     ) -> Result<Later, Error> {
         let commands = left.commands.clone();
         let types = commands.command_types();
-        let (own, waits) = match words.take().filter(|own| own.are_of(&commands, writes)) {
+        let (own, waits) = match taken.take().filter(|own| own.are_of(&commands, writes)) {
             Some(own) => (own, false),
-            None => (Words::copied(self.building(), &commands, writes)?, true),
+            None => (Taken::copied(self.building(), &commands, writes)?, true),
         };
-        *words = Some(own.clone());
+        *taken = Some(own.clone());
         self.building()
             .count_by(Metric::IndirectStateTrips, u64::from(waits));
-        let core = std::sync::Arc::clone(commands.core());
+        let core = Arc::clone(commands.core());
         let aside = self.command_buffer.queue().aside(&core);
         // Held behind the commit, where no handle of the program's device may be.
         let held = (left.held.as_ref()).map(|(range, offset)| {
-            let object = std::sync::Arc::clone(range.object());
+            let object = Arc::clone(range.object());
             (Buffer::of(object, Device::aside(&core)), *offset)
         });
+        let state = left.encoder.state.clone();
         let mut encoder = aside.compute_command_encoder(DispatchType::Serial)?;
-        encoder.go_on_beside(&left.encoder);
+        encoder.go_on_beside(&left.encoder, self.building());
+        if prepared {
+            encoder.goes_on_for(self);
+        }
         let record = move |_: &CommandBuffer| {
-            let runs = own.runs(&runs)?;
+            let runs = own.runs(&runs, &ran, state.as_ref())?;
             let held = held.as_ref().map(|(range, offset)| (range, *offset));
             encoder.execute((&commands, layout), &runs, held)?;
-            (encoder.building()).count_by(Metric::IndirectStateRuns, runs.len() as u64);
             encoder.end_encoding();
             Ok(())
         };
         Ok(Later::new(waits, types, aside, Box::new(record)))
     }
 
-    /// What each of `runs`, of `buffer`'s commands, dispatches, and how.
+    /// What `runs`, of `buffer`'s commands, dispatch, and how, the passes of a run behind one another;
+    /// and whether a command may be of none of these, as a function found its size or a length its
+    /// kernel takes, which is looked at where `found`.
     ///
     /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer) for the states.
     fn passes<'a>(
         &self,
         buffer: &IndirectCommandBuffer,
         runs: &'a [Run],
-    ) -> Result<Vec<Vec<Pass<'a>>>, Error> {
+        found: bool,
+    ) -> Result<(Vec<Pass<'a>>, bool), Error> {
         let inherits = buffer.inherits_buffers();
         // Those a kernel may have given them, one for every run.
         let encoded = (runs.iter()).find_map(|run| run.dispatches()?.encoded.as_deref());
@@ -501,6 +653,7 @@ impl ComputeCommandEncoder {
             false => (Vec::new(), false),
         };
         let mut of = Vec::with_capacity(runs.len());
+        let mut more = false;
         for run in runs {
             let Some(dispatches) = run.dispatches() else {
                 continue;
@@ -511,55 +664,64 @@ impl ComputeCommandEncoder {
                 let Some(state) = own.state.as_ref().or(encoder) else {
                     return Err(Error::Refused(Refusal::NoPipeline));
                 };
-                of.push(vec![Pass {
+                of.push(Pass {
                     run,
                     dispatched: own.clone(),
                     tiles: tiled(state, inherits)?,
                     only: (None, None),
-                }]);
+                });
                 continue;
             };
             let states = encoded.states_of(own, &dispatches.strides, &named)?;
-            let mut passes = Vec::new();
+            // None where a kernel names each command's state and the program asked for no ID.
             for state in &states {
                 let only = (outlived || states.len() > 1).then(|| state.command_word());
                 let own = Dispatched {
                     state: Some(state.clone()),
                     ..own.clone()
                 };
-                encoded_passes((run, inherits), (encoded, own, only), state, &mut passes)?;
+                let encoded = (&**encoded, own, only);
+                more |= encoded_passes((run, inherits, found), encoded, state, &mut of)?;
             }
             if states.is_empty() && buffer.states().inherits() {
                 let state = encoder.ok_or(Error::Refused(Refusal::NoPipeline))?;
-                let of = (&**encoded, own.clone(), None);
-                encoded_passes((run, inherits), of, state, &mut passes)?;
-            }
-            // Of none where a kernel names each command's state and the program asked for no ID.
-            if !passes.is_empty() {
-                of.push(passes);
+                let encoded = (&**encoded, own.clone(), None);
+                more |= encoded_passes((run, inherits, found), encoded, state, &mut of)?;
             }
         }
-        Ok(of)
+        Ok((of, more))
     }
 
-    /// Runs `runs`, of `buffer`'s commands, those of the range `held` alone where the GPU reads it,
-    /// then sets the encoder's own state again, or none.
+    /// Runs `runs`, of `buffer`'s commands, of each of which the size is known, those of the range
+    /// `held` alone where the GPU reads it, then sets the encoder's own state again, or none.
+    ///
+    /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer) for the states.
     fn execute(
         &mut self,
-        (buffer, layout): (&IndirectCommandBuffer, IndirectDispatchLayout),
+        of: (&IndirectCommandBuffer, IndirectDispatchLayout),
         runs: &[Run],
         held: Option<(&Buffer, u64)>,
     ) -> Result<(), Error> {
         // Every state is looked at before anything is recorded.
-        let of = self.passes(buffer, runs)?;
+        let (passes, _) = self.passes(of.0, runs, false)?;
+        self.run_passes(of, &passes, held)
+    }
+
+    /// Runs `of`, the passes of each run of `buffer`'s commands, as [`execute`](Self::execute) does.
+    fn run_passes(
+        &mut self,
+        (buffer, layout): (&IndirectCommandBuffer, IndirectDispatchLayout),
+        of: &[Pass<'_>],
+        held: Option<(&Buffer, u64)>,
+    ) -> Result<(), Error> {
         if of.is_empty() {
             return Ok(());
         }
         self.building().keep_commands(buffer);
-        let counts = self.range_dispatches((buffer, layout), of.iter().flatten(), held)?;
+        let counts = self.range_dispatches((buffer, layout), of, held)?;
         let own = self.pipeline.clone();
         let shared = Shared::default();
-        let ran = self.record_passes((buffer, layout), (&of, &counts), &shared);
+        let ran = self.record_passes((buffer, layout), (of, &counts), &shared);
         self.pipeline = own;
         self.last = None;
         self.changed();
@@ -567,7 +729,9 @@ impl ComputeCommandEncoder {
             // As after a dispatch that writes through an address outside its resources.
             self.building().owe(Owed::Unbound);
         }
-        ran
+        ran?;
+        (self.building()).count_by(Metric::IndirectStateRuns, by_run(of).count() as u64);
+        Ok(())
     }
 
     /// Records the passes of each run of `buffer`'s commands, in order, each with its counts where
@@ -575,16 +739,15 @@ impl ComputeCommandEncoder {
     fn record_passes(
         &mut self,
         (buffer, layout): (&IndirectCommandBuffer, IndirectDispatchLayout),
-        (of, counts): (&[Vec<Pass<'_>>], &[Option<HeldCounts>]),
+        (of, counts): (&[Pass<'_>], &[Option<HeldCounts>]),
         shared: &Shared,
     ) -> Result<(), Error> {
         let (inherits, nothing) = (buffer.inherits_buffers(), Tables::default());
-        let mut counts = counts.iter();
-        for passes in of {
-            let counts: Vec<_> = counts.by_ref().take(passes.len()).collect();
-            let Some(run) = passes.first().map(|pass| pass.run) else {
-                continue;
-            };
+        let mut before = 0;
+        for passes in by_run(of) {
+            let counts = counts.get(before..).unwrap_or_default();
+            before += passes.len();
+            let run = passes[0].run;
             let Some(dispatches) = run.dispatches() else {
                 continue;
             };
@@ -598,7 +761,8 @@ impl ComputeCommandEncoder {
                 if each || run.barrier {
                     self.memory_barrier();
                 }
-                for (pass, counts) in passes.iter().zip(&counts) {
+                for (at, pass) in passes.iter().enumerate() {
+                    let counts = counts.get(at).and_then(Option::as_ref);
                     if let Some(state) = &pass.dispatched.state {
                         self.set_compute_pipeline_state(state)?;
                     }
@@ -615,7 +779,7 @@ impl ComputeCommandEncoder {
                         commands: first..first + step,
                         strides: &dispatches.strides,
                         tiles: pass.tiles,
-                        counts: counts.as_ref().map(|held| (held, run.commands.start)),
+                        counts: counts.map(|held| (held, run.commands.start)),
                         shared,
                     };
                     let size = pass.dispatched.size.unwrap_or_default();
@@ -629,20 +793,20 @@ impl ComputeCommandEncoder {
     /// Records the range kernel over the commands of each of `passes`, of `buffer`, that runs those
     /// of one size or one state alone or, where the GPU reads the range, those of the range `held` holds,
     /// between two global barriers, and answers where it wrote each one's counts; none for a pass
-    /// whose counts are its commands' records'.
+    /// whose counts are its commands' records', and nothing where each pass's are.
     ///
     /// Err: [`Error::Translation`] or [`Error::Vulkan`] where the kernel cannot be made;
     /// [`Error::Vulkan`] where the command buffer cannot record.
-    fn range_dispatches<'a>(
+    fn range_dispatches(
         &mut self,
         (buffer, layout): (&IndirectCommandBuffer, IndirectDispatchLayout),
-        passes: impl Iterator<Item = &'a Pass<'a>> + Clone,
+        passes: &[Pass<'_>],
         held: Option<(&Buffer, u64)>,
     ) -> Result<Vec<Option<HeldCounts>>, Error> {
-        if held.is_none() && passes.clone().all(Pass::whole) {
-            return Ok(passes.map(|_| None).collect());
+        if held.is_none() && passes.iter().all(Pass::whole) {
+            return Ok(Vec::new());
         }
-        let core = std::sync::Arc::clone(buffer.core());
+        let core = Arc::clone(buffer.core());
         let pipeline = core.own.pipeline(&core, OwnKernel::RangeDispatches)?;
         let building = self.building();
         let range = match held {
@@ -698,12 +862,24 @@ impl ComputeCommandEncoder {
     }
 }
 
+/// `of`, the passes of several runs, by the run each is of.
+fn by_run<'p, 'a>(of: &'p [Pass<'a>]) -> impl Iterator<Item = &'p [Pass<'a>]> {
+    of.chunk_by(|own, next| std::ptr::eq(own.run, next.run))
+}
+
 /// Whether a kernel may have given one of the commands of `runs` its pipeline state.
 fn names_states(runs: &[Run]) -> bool {
     (runs
         .iter()
         .filter_map(|run| run.dispatches()?.encoded.as_deref()))
     .any(Encoded::names_states)
+}
+
+/// Whether the commands of `runs` run in an order of the program's: one may have a barrier behind
+/// another.
+fn ordered(runs: &[Run]) -> bool {
+    let encoded = |run: &Run| run.dispatches()?.encoded.as_deref().map(Encoded::barrier);
+    runs.iter().skip(1).any(|run| run.barrier) || runs.iter().any(|run| encoded(run) == Some(true))
 }
 
 /// Records the range kernel's `pipeline` over each of `blocks`, its address with its commands,
@@ -739,27 +915,28 @@ fn record_range(
 /// Puts in `passes` those of `run` under `state`: commands of what `encoded` and the CPU's `own`
 /// say, those of the state of word `only` alone where they may be of others, whose buffers are the
 /// encoder's where `inherits`. None where they may be of others and functions encode no size this
-/// one runs.
+/// one runs. Answers whether one may be of a size, or take a length, that a function found as it
+/// ran, which is looked at where `found`.
 ///
 /// Err: as [`ComputeCommandEncoder::execute_commands_in_buffer`] for the state.
 fn encoded_passes<'a>(
-    (run, inherits): (&'a Run, bool),
+    (run, inherits, found): (&'a Run, bool, bool),
     (encoded, own, only): (&Encoded, Dispatched, Option<u32>),
     state: &ComputePipelineState,
     passes: &mut Vec<Pass<'a>>,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let tiles = tiled(state, inherits)?;
     let interface = &state.inner.compiled.whole.interface;
     let memory = !interface.threadgroups.is_empty();
-    let mut sizes = encoded.runs(&own, tiles, memory)?;
-    let several = sizes.len() > 1;
+    let (mut sizes, more) = encoded.runs(&own, tiles, memory, found);
+    let several = sizes.len() > 1 || more;
     // Of several, one past the state's threads is another kernel's, or of a branch not taken:
     // Metal defines no such command of this state.
     let fits = |of: &Dispatched| match of.size {
         Some(size) => size_checked(interface, size).is_ok(),
         None => true,
     };
-    if only.is_some() || sizes.iter().any(fits) {
+    if only.is_some() || more || sizes.iter().any(fits) {
         sizes.retain(fits);
     }
     passes.extend(sizes.into_iter().map(|dispatched| {
@@ -771,7 +948,7 @@ fn encoded_passes<'a>(
             only: (size.filter(|_| several), only),
         }
     }));
-    Ok(())
+    Ok(more)
 }
 
 /// Whether the commands that run `state`, whose buffers are the encoder's where `inherits`, run in
@@ -779,6 +956,16 @@ fn encoded_passes<'a>(
 ///
 /// Err: as [`ComputeCommandEncoder::execute_commands_in_buffer`] for the state.
 fn tiled(state: &ComputePipelineState, inherits: bool) -> Result<bool, Error> {
+    Ok(in_tiles(&commands_content(state, inherits)?.form))
+}
+
+/// The content of `state` that runs commands, whose buffers are the encoder's where `inherits`.
+///
+/// Err: as [`ComputeCommandEncoder::execute_commands_in_buffer`] for the state.
+pub(crate) fn commands_content(
+    state: &ComputePipelineState,
+    inherits: bool,
+) -> Result<Arc<Compiled>, Error> {
     if !state.support_indirect_command_buffers() {
         return Err(unflagged());
     }
@@ -789,6 +976,5 @@ fn tiled(state: &ComputePipelineState, inherits: bool) -> Result<bool, Error> {
     if !inherits && arguments {
         return Err(refused(IndirectCommandsKind::DispatchInput));
     }
-    let content = (state.inner.commands_content(true)?).ok_or_else(unflagged)?;
-    Ok(in_tiles(&content.form))
+    (state.inner.commands_content(true)?).ok_or_else(unflagged)
 }

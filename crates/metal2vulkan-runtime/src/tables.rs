@@ -34,8 +34,33 @@ pub(crate) enum Bound {
     Bytes(Placed, u32, u64),
 }
 
+impl Bound {
+    /// The same, lent by `building`.
+    ///
+    /// # Safety
+    ///
+    /// As [`Building::lend_buffer`]: the slot is of an encoder of `building`'s command buffer.
+    pub(crate) unsafe fn lent_by(&self, building: &mut Building) -> Bound {
+        match self {
+            Bound::Buffer {
+                buffer,
+                offset,
+                stride,
+            } => Bound::Buffer {
+                // SAFETY: the caller's.
+                buffer: unsafe { building.lend_buffer_object(buffer) },
+                offset: *offset,
+                stride: *stride,
+            },
+            other => other.clone(),
+        }
+    }
+}
+
 /// One function's argument tables: their objects borrowed from what the command buffer keeps
-/// (`crate::kept`). A binding only replaces a slot.
+/// (`crate::kept`). A binding only replaces a slot. A copy borrows as they do, for as long as that
+/// command buffer records.
+#[derive(Clone)]
 pub(crate) struct Tables {
     pub(crate) buffers: [Bound; BUFFER_SLOTS as usize],
     pub(crate) textures: [Option<Lent<Texture>>; TEXTURE_SLOTS as usize],
@@ -141,24 +166,13 @@ impl Tables {
         while buffers != 0 {
             let slot = buffers.trailing_zeros() as usize;
             buffers &= buffers - 1;
-            let bound = match &from.buffers[slot] {
-                Bound::Buffer {
-                    buffer,
-                    offset,
-                    stride,
-                } => Bound::Buffer {
-                    // SAFETY: the caller's.
-                    buffer: unsafe { building.lend_buffer_object(buffer) },
-                    offset: *offset,
-                    stride: *stride,
-                },
-                &Bound::Bytes(placed, length, stride) => {
-                    bytes = true;
-                    Bound::Bytes(placed, length, stride)
-                }
-                Bound::Empty => continue,
-            };
-            self.set_buffer(slot, bound);
+            let bound = &from.buffers[slot];
+            if matches!(bound, Bound::Empty) {
+                continue;
+            }
+            bytes |= matches!(bound, Bound::Bytes(..));
+            // SAFETY: the caller's.
+            self.set_buffer(slot, unsafe { bound.lent_by(building) });
         }
         while textures != 0 {
             let slot = textures.trailing_zeros();

@@ -180,7 +180,6 @@ fn a_command_read_back_names_its_record_s_type_and_strides() {
     let runs = states.snapshot(&Uncommitted::of(0), 0..1);
     let records = CommandRecords::new(
         (Records::Draws(layout), draws, 0),
-        0,
         (0..1, runs),
         (Vec::new(), None),
     );

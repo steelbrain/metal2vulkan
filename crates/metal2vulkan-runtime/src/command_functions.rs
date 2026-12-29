@@ -709,7 +709,14 @@ impl Encoded {
         self.named.barrier
     }
 
-    /// Checks that functions named every threadgroup memory length they gave as a constant.
+    /// Whether a function gave a command a threadgroup size, a threadgroup memory length or the index
+    /// of one that it found as it ran, which the command's record alone says.
+    pub(crate) fn found(&self) -> bool {
+        self.named.read.is_some() || self.named.lengths_read
+    }
+
+    /// Checks that functions named every threadgroup memory length they gave mesh draws' object
+    /// functions as a constant.
     ///
     /// Err: [`IndirectCommandsKind::EncodedSizes`] for a length, or the index of one, that a
     /// function found as it ran.
@@ -754,17 +761,18 @@ impl Encoded {
     /// What the pipelines are made for that run commands of which the CPU encoded `own`, whichever
     /// of it and the functions encoded each last: one for each size, or one for all where the
     /// kernel, which takes threadgroup memory where `memory`, runs in `tiles`, whatever the size.
-    ///
-    /// Err: [`IndirectCommandsKind::EncodedSizes`] for a size, or a length the kernel takes, that a
-    /// function found as it ran.
+    /// And whether a command may need another, as a function [`found`](Self::found) its size or a
+    /// length the kernel takes: none is made for sure where that is a length. No command does where
+    /// `found` is false, as of an execution ahead of the function.
     pub(crate) fn runs(
         &self,
         own: &Dispatched,
         tiles: bool,
         memory: bool,
-    ) -> Result<Vec<Dispatched>, Error> {
-        if memory {
-            self.known_lengths()?;
+        found: bool,
+    ) -> (Vec<Dispatched>, bool) {
+        if found && memory && self.named.lengths_read {
+            return (Vec::new(), true);
         }
         let mut base = Dispatched {
             lengths: self.lengths(&own.lengths),
@@ -773,11 +781,11 @@ impl Encoded {
         if tiles {
             let size = own.size.or(self.named.sizes.first().map(|&(size, _)| size));
             base.size = Some(size.unwrap_or([1; 3]));
-            return Ok(vec![base]);
+            return (vec![base], false);
         }
-        if self.named.read.is_some() {
-            return Err(sizes());
-        }
+        // A size found of a grid in threads may be any of these, its last threadgroup partial.
+        let partial = found && self.named.read == Some(true);
+        base.ragged |= partial;
         let mut runs = Vec::with_capacity(self.named.sizes.len() + 1);
         if let Some(size) = own.size {
             if !self.named.sizes.iter().any(|&(of, _)| of == size) {
@@ -788,12 +796,12 @@ impl Encoded {
             let mut run = base.clone();
             // What the CPU's dispatch of the size asks, it asks beside the functions'.
             let same = own.size == Some(size);
-            run.ragged = threads || same && own.ragged;
+            run.ragged = threads || partial || same && own.ragged;
             run.beyond = [false, same && own.beyond[1]];
             run.size = Some(size);
             runs.push(run);
         }
-        Ok(runs)
+        (runs, found && self.named.read.is_some())
     }
 }
 

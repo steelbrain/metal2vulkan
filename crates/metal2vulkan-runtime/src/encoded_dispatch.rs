@@ -165,11 +165,12 @@ impl IndirectComputeCommand {
     /// [`IndirectCommandsKind::StateAfterExecution`] for another length than the index has while a
     /// command buffer that may run after the call executes or copies the command.
     pub fn set_threadgroup_memory_length(&self, length: u32, index: u32) -> Result<(), Error> {
-        let most = self.buffer.threadgroup_slots();
-        if index >= most.min(crate::encoder::BUFFER_SLOTS) {
+        if index >= self.layout.lengths() {
             return Err(Error::Refused(Refusal::BufferIndex { index }));
         }
-        self.change(|dispatched| set_length(&mut dispatched.lengths, length, index))
+        self.change(|dispatched| set_length(&mut dispatched.lengths, length, index))?;
+        self.write(&[(self.layout.length(index), &length.to_le_bytes())]);
+        Ok(())
     }
 
     /// `setImageblockWidth:height:`, as

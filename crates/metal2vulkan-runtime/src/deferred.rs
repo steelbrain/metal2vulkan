@@ -11,17 +11,23 @@
 //! range holds then, and nothing there where still none holds a dispatch.
 //!
 //! The price is the execution's alone: a `VkCommandBuffer` more before it and one of its own, with
-//! the barriers that end them. An execution whose commands all hold a dispatch is recorded where it
-//! is called, and so is one of commands that inherit the encoder's buffers, which the encoder binds
-//! others in after the call, one while a texture over a buffer or a heap's placement would order it
-//! against what the encoder declared, and one of commands a function may have encoded: their sizes
-//! are the functions'. What a pipeline is made for changes behind none of those
+//! the barriers that end them. One of commands that inherit the encoder's buffers takes a copy of
+//! what the encoder binds at the call, which may bind others behind it. An execution whose commands
+//! all hold a dispatch is recorded where it is called, and so is one while a texture over a buffer or
+//! a heap's placement would order it against what the encoder declared, and one of commands a
+//! function may have encoded at sizes it names. What a pipeline is made for changes behind none of those
 //! ([`IndirectCommandsKind::StateAfterExecution`](crate::IndirectCommandsKind::StateAfterExecution)).
 //!
 //! An execution of commands a kernel may have given their pipeline states is left too, as the program
 //! may ask a state for its ID until the commit. Where it asked for too many ([`in_place`]), the
-//! commit records a copy of the words that name the commands' states, and the submit thread the
-//! execution, once the GPU made it (`crate::later`): each command under its own state alone.
+//! commit records a copy of the commands' records, and the submit thread the execution, once the GPU
+//! made it (`crate::later`): each command under its own state alone, at its own size.
+//!
+//! So is one of commands to which a function may have given a threadgroup size, or a threadgroup
+//! memory length its kernel takes, that it found as it ran: a pipeline is made for either, and the
+//! record alone says it. The commands of sizes the functions name run ahead of the copy, as they do
+//! where every size is named, and behind it the others alone, each once. Where a function, or the
+//! CPU, gives a command a barrier, their order is the program's, so all of them wait.
 //!
 //! A copy over some of the commands, in the same command buffer, gives them others for what comes
 //! after it, so the executions left are recorded ahead of it, with what the commands hold then.
@@ -37,22 +43,23 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ash::vk;
+use metal2vulkan::pipeline::pack_nominal;
 
 use crate::buffer::{Buffer, BufferObject as _};
 use crate::command::{Building, CommandBuffer, RefusedExecution};
+use crate::command_dispatch::{commands_content, in_tiles};
+use crate::command_records::{recorded, word, RecordedDispatch};
 use crate::command_states::{Dispatched, Dispatches, Other, Run};
 use crate::counters::{Metric, Site};
-use crate::encoder::{ComputeCommandEncoder, Left};
+use crate::encoder::{size_checked, ComputeCommandEncoder, Left};
 use crate::error::{Error, Limit};
 use crate::indirect::IndirectCommandBuffer;
 use crate::memory::Block;
 use crate::pipeline::ComputePipelineState;
 use crate::{Device, MemoryClass};
 
-/// An execution to be recorded.
-pub(crate) struct Deferred {
-    /// The segment left for it, by its place among the command buffer's.
-    pub(crate) segment: usize,
+/// An execution, as its call says it.
+pub(crate) struct Execution {
     /// The indirect command buffer.
     pub(crate) commands: IndirectCommandBuffer,
     /// The commands it runs, or may run.
@@ -61,9 +68,16 @@ pub(crate) struct Deferred {
     pub(crate) held: Option<(Buffer, u64)>,
     /// What it takes of the encoder that left it.
     pub(crate) encoder: Left,
-    /// How often its commands had been written, where a kernel may have given them their states: the
-    /// segment after `segment` is left too, for an execution the GPU's answer waits for
-    /// ([`Words`]).
+}
+
+/// An execution left for the commit.
+pub(crate) struct Deferred {
+    /// The segment left for it, by its place among the command buffer's.
+    pub(crate) segment: usize,
+    pub(crate) execution: Execution,
+    /// How often its commands had been written, where a kernel may have given them their states, or a
+    /// size or a length it found as it ran: the segment after `segment` is left too, for an execution
+    /// that waits for the GPU's answer ([`Taken`]).
     pub(crate) writes: Option<u64>,
 }
 
@@ -83,15 +97,19 @@ pub(crate) fn in_place(states: usize, commands: usize) -> bool {
     states <= STATES_IN_PLACE || states.saturating_mul(commands) <= DISPATCHES_IN_PLACE
 }
 
-/// The words that name the commands' states, one each, as a copy the GPU makes of them leaves them.
+/// The commands' records, as a copy the GPU makes of them leaves them.
 #[derive(Clone)]
-pub(crate) struct Words {
+pub(crate) struct Taken {
     commands: IndirectCommandBuffer,
     writes: u64,
-    words: Buffer,
+    records: Buffer,
 }
 
-impl Words {
+/// Commands an execution ran where it was recorded, each of the run that begins at a command: those
+/// of the size, as a region packs it, and of the state of the word, or of any.
+pub(crate) type Placed = HashMap<u32, Vec<(Option<u32>, Option<u32>)>>;
+
+impl Taken {
     /// A copy, recorded by `building`, of those of `commands`, written `writes` times so far.
     ///
     /// Err: [`Error::Vulkan`] or a limit of the memory's.
@@ -99,38 +117,36 @@ impl Words {
         building: &mut Building,
         commands: &IndirectCommandBuffer,
         writes: u64,
-    ) -> Result<Words, Error> {
+    ) -> Result<Taken, Error> {
         let (layout, core) = (commands.dispatches()?, Arc::clone(commands.core()));
-        let length = 4 * u64::from(commands.size());
+        let length = layout.bytes(commands.size()) - layout.command(0);
         let memory = core.take_memory(MemoryClass::Shared, length, Site::SharedTake)?;
         let block = Arc::new(Block::new(memory, Arc::clone(&core)));
         let contents = block.memory.mapping;
         // Held behind the commit, where no handle of the program's device may be.
-        let words = Device::aside(&core).buffer(block, 0, length, contents, None, None);
+        let held = Device::aside(&core).buffer(block, 0, length, contents, None, None);
         let (records, base) = commands.records();
-        let (into, at) = words.device_range();
-        let regions: Vec<_> = (0..commands.size())
-            .map(|command| vk::BufferCopy {
-                src_offset: base + layout.command(command) + u64::from(layout.state(false)),
-                dst_offset: at + 4 * u64::from(command),
-                size: 4,
-            })
-            .collect();
+        let (into, at) = held.device_range();
+        let region = vk::BufferCopy {
+            src_offset: base + layout.command(0),
+            dst_offset: at,
+            size: length,
+        };
         building.open_segment()?;
         building.keep_commands(commands);
-        building.keep(&words);
+        building.keep(&held);
         let command = building.paying_command()?;
         building.order(command, &[], Metric::OtherBarriers);
         // SAFETY: the command buffer records outside any rendering and keeps both buffers until it
-        // retires; each region is a word of a command's record and one of the copy's.
-        unsafe { (core.device).cmd_copy_buffer(command, records, into, &regions) };
+        // retires; the region is the commands' records, of which there is one, and all of the copy.
+        unsafe { (core.device).cmd_copy_buffer(command, records, into, &[region]) };
         building.wrote_memory();
-        building.wrote_buffer(&words);
+        building.wrote_buffer(&held);
         building.wrote_host();
-        Ok(Words {
+        Ok(Taken {
             commands: commands.clone(),
             writes,
-            words,
+            records: held,
         })
     }
 
@@ -139,21 +155,33 @@ impl Words {
         self.commands.is(commands) && self.writes == writes
     }
 
-    /// `runs`, each command under the state its word names, once the copy is made: runs of
-    /// neighbours of one state, the ones of a state together where nothing orders the commands.
-    /// None of a command whose word names none.
-    pub(crate) fn runs(&self, runs: &[Run]) -> Result<Vec<Run>, Error> {
+    /// `runs`, each command under the state and at the size its record holds, once the copy is made,
+    /// but for those `placed`: runs of neighbours one pipeline runs, those of one together where
+    /// nothing orders the commands. None of a command that dispatches nothing, whose record names
+    /// no state, or whose threadgroups hold more threads than Metal runs under the state, as Metal
+    /// defines none. `inherited` is the state of commands that inherit the encoder's.
+    ///
+    /// Err: as [`ComputeCommandEncoder::execute_commands_in_buffer`] for a command's state.
+    pub(crate) fn runs(
+        &self,
+        runs: &[Run],
+        placed: &Placed,
+        inherited: Option<&ComputePipelineState>,
+    ) -> Result<Vec<Run>, Error> {
         if let Some(coherence) = &self.commands.core().coherence {
             coherence.signal_seen(self.commands.core());
         }
-        let words = self.words.contents().map_or(&[][..], |contents| {
+        let bytes = self.records.contents().map_or(&[][..], |contents| {
             // SAFETY: the buffer is one of the runtime's own, mapped, of that length; the copy that
             // wrote it has completed, and nothing writes it again.
-            unsafe { crate::readback::state_words(contents, self.words.length() as usize) }
+            unsafe { crate::readback::dispatch_records(contents, self.records.length() as usize) }
         });
-        let words = words.as_chunks::<4>().0;
+        let layout = self.commands.dispatches()?;
+        let stride = layout.stride() as usize;
         let (named, _) = self.commands.named_states();
         let mut chosen = Vec::new();
+        // A run's barrier is its first command's that runs, or a later run's where none does.
+        let mut barrier = false;
         for run in runs {
             let Some((dispatches, encoded)) =
                 (run.dispatches()).and_then(|of| Some((of, of.encoded.as_ref()?)))
@@ -162,59 +190,122 @@ impl Words {
                 continue;
             };
             let own = &dispatches.dispatched;
-            let states: HashMap<u32, (usize, ComputePipelineState)> = (encoded
-                .states_of(own, &dispatches.strides, &named)?
-                .into_iter())
-            .enumerate()
-            .map(|(at, state)| (state.command_word(), (at, state)))
-            .collect();
-            let encoded_so = Arc::new(encoded.without_states());
+            let states = encoded.states_of(own, &dispatches.strides, &named)?;
+            let states: HashMap<u32, (usize, &ComputePipelineState)> = (states.iter())
+                .enumerate()
+                .map(|(at, state)| (state.command_word(), (at, state)))
+                .collect();
+            let ran = placed
+                .get(&run.commands.start)
+                .map_or(&[][..], Vec::as_slice);
             let mut of: Vec<(usize, Run)> = Vec::new();
-            let mut last = None;
             for command in run.commands.clone() {
-                let word = words
-                    .get(command as usize)
-                    .copied()
-                    .map_or(0, u32::from_le_bytes);
-                match of.last_mut() {
-                    Some((_, before)) if last == Some(word) => {
-                        before.commands.end = command + 1;
-                        continue;
-                    }
-                    _ => {}
-                }
-                let Some((at, state)) = states.get(&word) else {
-                    last = None;
+                let record = bytes.get(command as usize * stride..).unwrap_or(&[]);
+                let Some(record) = record.get(..stride) else {
+                    break;
+                };
+                let word = word(record, layout.state(false));
+                let inherits = inherited.map(|state| (0, state));
+                let Some((at, state)) = inherits.or_else(|| states.get(&word).copied()) else {
                     continue;
                 };
-                last = Some(word);
+                let Some((dispatched, size)) = self.dispatched(record, own, state)? else {
+                    continue;
+                };
+                let same = |(of, under): &(Option<u32>, Option<u32>)| {
+                    of.is_none_or(|of| Some(of) == size) && under.is_none_or(|under| under == word)
+                };
+                if ran.iter().any(same) {
+                    continue;
+                }
+                if let Some((_, last)) = of.last_mut().filter(|_| !encoded.barrier()) {
+                    let held = last.dispatches().map(|of| &of.dispatched);
+                    if last.commands.end == command
+                        && held.is_some_and(|held| held.alike(&dispatched))
+                    {
+                        last.commands.end += 1;
+                        continue;
+                    }
+                }
                 let dispatches = Dispatches {
-                    dispatched: Dispatched {
-                        state: Some(state.clone()),
-                        ..own.clone()
-                    },
+                    dispatched,
                     strides: dispatches.strides.clone(),
-                    encoded: Some(Arc::clone(&encoded_so)),
+                    encoded: None,
                 };
                 of.push((
-                    *at,
+                    at,
                     Run {
                         commands: command..command + 1,
-                        barrier: false,
+                        barrier: encoded.barrier(),
                         other: Some(Box::new(Other::Dispatches(dispatches))),
                         ..run.clone()
                     },
                 ));
             }
+            barrier |= run.barrier;
             if !encoded.barrier() {
-                of.sort_by_key(|(at, _)| *at);
+                of.sort_by_cached_key(|(at, run)| {
+                    let of = run.dispatches().map(|of| &of.dispatched);
+                    of.map(|of| (*at, of.size, of.ragged, of.lengths.clone()))
+                });
             }
             if let Some((_, first)) = of.first_mut() {
-                first.barrier = run.barrier;
+                first.barrier |= barrier;
+                barrier = false;
             }
             chosen.extend(of.into_iter().map(|(_, run)| run));
         }
         Ok(chosen)
+    }
+
+    /// What the pipeline is made for that runs the command of `record`, of which the CPU encoded
+    /// `own`, under `state`, and the size as a region packs it; none where it runs nothing.
+    ///
+    /// Err: as [`runs`](Self::runs).
+    fn dispatched(
+        &self,
+        record: &[u8],
+        own: &Dispatched,
+        state: &ComputePipelineState,
+    ) -> Result<Option<(Dispatched, Option<u32>)>, Error> {
+        let layout = self.commands.dispatches()?;
+        let Some(dispatch) = recorded(layout, record) else {
+            return Ok(None);
+        };
+        let (size, ragged) = match dispatch {
+            RecordedDispatch::Threadgroups {
+                threads_per_threadgroup,
+                ..
+            } => (threads_per_threadgroup, false),
+            RecordedDispatch::Threads {
+                threads_per_threadgroup,
+                ..
+            } => (threads_per_threadgroup, true),
+        };
+        let content = commands_content(state, self.commands.inherits_buffers())?;
+        let (tiles, interface) = (in_tiles(&content.form), &content.whole.interface);
+        if !tiles && matches!(size_checked(interface, size), Err(Error::Refused(_))) {
+            return Ok(None);
+        }
+        let most = self.commands.core().limits.max_group_count;
+        let mut beyond = [false; 2];
+        beyond[usize::from(!tiles)] =
+            (0..3).any(|axis| word(record, layout.counts(tiles) + 4 * axis) > most[axis as usize]);
+        let lengths = (0..layout.lengths())
+            .filter(|index| interface.threadgroups.contains(index))
+            .map(|index| (index, word(record, layout.length(index))))
+            .filter(|&(_, length)| length != 0)
+            .collect();
+        let dispatched = Dispatched {
+            state: Some(state.clone()),
+            // One pipeline runs a grid in tiles, whatever its threadgroups.
+            size: Some(if tiles { [1; 3] } else { size }),
+            ragged: ragged && !tiles,
+            lengths,
+            beyond,
+            imageblock: own.imageblock,
+        };
+        Ok(Some((dispatched, pack_nominal(size))))
     }
 }
 
@@ -247,10 +338,10 @@ pub(crate) fn record(
 ) -> (Box<Building>, Result<(), Error>) {
     let mut encoder = ComputeCommandEncoder::over(command_buffer, building, true);
     let mut recorded = Ok(());
-    let mut words = None;
+    let mut taken = None;
     while let Some(left) = encoder.building().next_deferred() {
         let after = encoder.building().enter(left.segment);
-        let (ran, later) = match encoder.run_deferred(&left, &mut words) {
+        let (ran, later) = match encoder.run_deferred(&left, &mut taken) {
             Ok(later) => (Ok(()), later),
             Err(error) => (Err(error), None),
         };
@@ -267,9 +358,12 @@ pub(crate) fn record(
             break;
         };
         building.count(refused);
-        (left.commands.states()).drops(building.uncommitted(), &left.range);
+        let Execution {
+            commands, range, ..
+        } = &left.execution;
+        (commands.states()).drops(building.uncommitted(), range);
         command_buffer.refused_execution(RefusedExecution {
-            command_types: left.commands.command_types(),
+            command_types: commands.command_types(),
             error,
         });
     }

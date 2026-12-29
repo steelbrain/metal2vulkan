@@ -6,9 +6,12 @@
 //!
 //! The buffer's memory starts with the header a buffer of draws has
 //! ([`IndirectDrawLayout::header`](super::IndirectDrawLayout::header)'s fields: the capacity, the
-//! kernel buffer slots a command holds, 0, the stride, and the nil buffer's address twice). Command
+//! kernel buffer slots a command holds, its threadgroup memory lengths, the stride, and the nil
+//! buffer's address twice). Command
 //! `i` starts at `HEADER_BYTES + i * stride`: each slot's word (the `SlotGuestBase` form of the
-//! buffer's address), then the dispatch.
+//! buffer's address), then the dispatch, then the lengths, which no kernel reads: a consumer that
+//! does not know what a function gave a command finds them there, as it finds the threadgroup's
+//! size in the region.
 //!
 //! A command's kernel is its pipeline state's. Its record names the state by a word alone
 //! ([`IndirectDispatchLayout::state`]): the consumer binds the pipelines, and where a function chose
@@ -31,6 +34,7 @@ const TAIL_BYTES: u32 = 16 + 16 + 32 + 32 + 24;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct IndirectDispatchLayout {
     slots: u32,
+    lengths: u32,
 }
 
 impl IndirectDispatchLayout {
@@ -41,7 +45,12 @@ impl IndirectDispatchLayout {
     /// The most buffer slots a command holds: Metal's buffer indices below 31.
     pub const MAX_SLOTS: u32 = IndirectDrawLayout::MAX_SLOTS;
 
-    /// The bytes of a command past its slots' words.
+    /// The most threadgroup memory lengths a command holds: Metal's indices below 31.
+    pub const MAX_LENGTHS: u32 = 31;
+    /// The offset in the header of the threadgroup memory lengths a command holds.
+    pub(crate) const LENGTHS_AT: u32 = IndirectDrawLayout::FRAGMENT_SLOTS_AT;
+
+    /// The bytes of a command past its slots' words, up to its lengths.
     pub(crate) const PAST_SLOTS: u32 = TAIL_BYTES;
     /// The offset past a command's slot words of the tiles' counts, the threadgroups' after them.
     pub(crate) const TILES_PAST_SLOTS: u32 = 0;
@@ -60,7 +69,16 @@ impl IndirectDispatchLayout {
 
     /// The layout of commands holding `slots` slots; `None` past [`Self::MAX_SLOTS`].
     pub fn new(slots: u32) -> Option<IndirectDispatchLayout> {
-        (slots <= Self::MAX_SLOTS).then_some(IndirectDispatchLayout { slots })
+        (slots <= Self::MAX_SLOTS).then_some(IndirectDispatchLayout { slots, lengths: 0 })
+    }
+
+    /// The same, of commands that hold a threadgroup memory length at each of `indices` indices
+    /// (Metal's `maxKernelThreadgroupMemoryBindCount`), [`Self::MAX_LENGTHS`] at most.
+    pub fn with_lengths(self, indices: u32) -> IndirectDispatchLayout {
+        IndirectDispatchLayout {
+            lengths: indices.min(Self::MAX_LENGTHS),
+            ..self
+        }
     }
 
     /// The kernel buffer slots a command holds.
@@ -68,9 +86,21 @@ impl IndirectDispatchLayout {
         self.slots
     }
 
-    /// The bytes of one command, a multiple of 8, at most 368.
+    /// The threadgroup memory lengths a command holds.
+    pub fn lengths(self) -> u32 {
+        self.lengths
+    }
+
+    /// The bytes of one command, a multiple of 8, at most 496.
     pub fn stride(self) -> u32 {
-        Self::SLOT_BYTES * self.slots + TAIL_BYTES
+        self.length(self.lengths.next_multiple_of(2))
+    }
+
+    /// The offset in a command of its threadgroup memory length at `index`
+    /// (`setThreadgroupMemoryLength:atIndex:`), a `u32` of bytes as the call stated it, 0 where none
+    /// did.
+    pub fn length(self, index: u32) -> u32 {
+        Self::SLOT_BYTES * self.slots + TAIL_BYTES + 4 * index
     }
 
     /// The offset in a command of slot `slot`'s word.
@@ -140,6 +170,7 @@ impl IndirectDispatchLayout {
         for (at, word) in [
             (IndirectDrawLayout::CAPACITY_AT, capacity),
             (IndirectDrawLayout::VERTEX_SLOTS_AT, self.slots),
+            (Self::LENGTHS_AT, self.lengths),
             (IndirectDrawLayout::STRIDE_AT, self.stride()),
         ] {
             header[at as usize..][..4].copy_from_slice(&word.to_le_bytes());
@@ -188,6 +219,17 @@ mod tests {
             Some(368)
         );
         assert_eq!(IndirectDispatchLayout::new(most + 1), None);
+        // Three lengths, in 16 bytes.
+        let lengths = layout.with_lengths(3);
+        assert_eq!((lengths.lengths(), layout.lengths()), (3, 0));
+        assert_eq!((lengths.length(0), lengths.length(2)), (144, 152));
+        assert_eq!(lengths.stride(), 160);
+        assert_eq!(lengths.stage_in_region(), layout.stage_in_region());
+        let all = IndirectDispatchLayout::new(most).map(|layout| layout.with_lengths(u32::MAX));
+        assert_eq!(
+            all.map(|all| (all.lengths(), all.stride())),
+            Some((31, 496))
+        );
     }
 
     /// The header is read at a buffer of draws' places, and a reset command dispatches nothing.
@@ -207,6 +249,9 @@ mod tests {
         );
         let nil = IndirectDrawLayout::NIL_AT as usize;
         assert_eq!(header[nil..nil + 8], 0x0fed_cba9_8765_4320u64.to_le_bytes());
+        let lengths = layout.with_lengths(5).header(9, 0);
+        let at = IndirectDispatchLayout::LENGTHS_AT as usize;
+        assert_eq!(lengths[at..at + 4], 5u32.to_le_bytes());
         let reset = layout.reset_command(0x40);
         assert_eq!(reset.len(), layout.stride() as usize);
         assert_eq!(reset[..8], 0x40u64.to_le_bytes());

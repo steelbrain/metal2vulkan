@@ -4,7 +4,9 @@
 //! no record holds as facts, and write nothing past the capacity.
 
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::testing::{compile, engine_fixture, link_and_validate, profile, typed_module};
+use crate::pipeline::testing::{
+    compile, engine_fixture, fixtures_dir, link_and_validate, llvm_assemble, profile, typed_module,
+};
 use crate::pipeline::{
     nonuniform_region_bytes, region_bytes, IndirectDispatchLayout, GRID_TILE_THREADS,
 };
@@ -276,6 +278,79 @@ fn a_kernels_copy_between_dispatches_of_other_slots_copies_the_dispatch() {
             assert!(
                 words == after,
                 "{stem}: {from_slots} slots over {into_slots}"
+            );
+        }
+    }
+}
+
+/// A threadgroup memory length a kernel sets lies at its index, of a constant or one it reads, where
+/// the buffer's commands hold one there, and changes nothing elsewhere; a reset makes every length 0,
+/// and a copy takes the ones both commands hold.
+#[test]
+fn a_kernels_threadgroup_memory_lengths_lie_at_their_indices() {
+    let held = |indices| {
+        let layout = (IndirectDispatchLayout::new(1).expect("a layout")).with_lengths(indices);
+        let mut records = vec![0xABu8; layout.bytes(8) as usize];
+        let header = layout.header(8, NIL);
+        records[..header.len()].copy_from_slice(&header);
+        (layout, records)
+    };
+    let fixture = llvm_assemble(&fixtures_dir().join("shader_programs/read_dispatches.ll"));
+    for stem in PROFILES {
+        for indices in [0, 1, 2, 5] {
+            let (layout, before) = held(indices);
+            // A length and its index, and the threadgroups: command 0 has one at index 0, command 1
+            // one at index 1.
+            let plans = bytes(&[[48, 0, 0, 2], [1000, 1, 0, 1]].concat());
+            let slots = [plans, vec![0; 16], bytes(&[2])];
+            let encoder = [RECORDS, 7, 9];
+            let entry = (&fixture[..], "rdd_encode_memory");
+            let (after, facts) = encoded_by(entry, stem, (&encoder, &slots), &before);
+            for (at, own) in [(0, [48, 0]), (1, [0, 1000])] {
+                let command = &after[layout.command(at) as usize..][..layout.stride() as usize];
+                let words: Vec<u32> = (0..indices)
+                    .map(|index| three(&[command, &[0u8; 8][..]].concat(), layout.length(index))[0])
+                    .collect();
+                let mut want = own.to_vec();
+                want.resize(indices as usize, 0);
+                assert_eq!(words, want, "{stem}: command {at} of {indices} lengths");
+                let state = three(command, layout.state(false) - 8)[2];
+                assert_eq!(state, [7, 9][at as usize], "{stem}: its state");
+            }
+            let rest = layout.command(2) as usize;
+            assert!(after[rest..] == before[rest..], "{stem}: another command");
+            let read = RuntimeFact::EncodedThreadgroupMemory {
+                index: None,
+                length: None,
+            };
+            assert!(facts.contains(&read), "{stem}: {facts:?}");
+        }
+        for (to, from) in [(1, 4), (4, 1), (3, 3), (0, 2)] {
+            let ((into, mut both), (source, second)) = (held(to), held(from));
+            both.resize(both.len().next_multiple_of(16), 0);
+            let at = both.len();
+            both.extend_from_slice(&second);
+            let first = at + source.command(0) as usize + source.length(0) as usize;
+            for index in 0..from as usize {
+                both[first + 4 * index..][..4].copy_from_slice(&(16 + index as u32).to_le_bytes());
+            }
+            let copy = (
+                &engine_fixture("icb_command_copies")[..],
+                "icb_copies_compute",
+            );
+            let slots = [bytes(&[1, 0])];
+            let encoder = [RECORDS, RECORDS + at as u64];
+            let (after, _) = encoded_by(copy, stem, (&encoder, &slots), &both);
+            let command = into.command(1) as usize;
+            for index in 0..to.min(from) {
+                let length = &after[command + into.length(index) as usize..][..4];
+                let what = format!("{stem}: length {index} of {from} over {to}");
+                assert_eq!(length, (16 + index).to_le_bytes(), "{what}");
+            }
+            let next = into.command(2) as usize;
+            assert!(
+                after[next..] == both[next..],
+                "{stem}: past the command, {from} over {to}"
             );
         }
     }

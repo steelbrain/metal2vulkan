@@ -765,7 +765,8 @@ pub(crate) mod on_device {
 
     /// What an execution costs that is left for the commit: of a command buffer of 64 executions,
     /// each of three dispatches, over ranges of those alone and over ranges that hold a fourth
-    /// command with none, the user-space instructions from its making to its commit and its GPU
+    /// command with none, of commands that bind their own buffers and of ones that inherit the
+    /// encoder's, the user-space instructions from its making to its commit and its GPU
     /// time, the medians of 9 by turns. Printed, and held to no bound: the runtime README's known
     /// gaps carry a release build's figures.
     #[test]
@@ -775,24 +776,32 @@ pub(crate) mod on_device {
         let library = template();
         each_device(|name, _, device| {
             let state = state(name, &device, (&library, ENTRY), true);
-            let Some(commands) = commands(name, &device, &descriptor(), 4) else {
-                return;
-            };
+            let mut inheriting = descriptor();
+            inheriting.inherit_buffers = true;
             let mut buffers = Buffers::new(&device);
             let scene = Scene::new(&device, &mut buffers, 4);
-            for at in 0..3 {
-                encode(name, &commands, at, Some(&state), Some(&scene), 8);
+            let mut own = Vec::new();
+            for (d, bound) in [(descriptor(), Some(&scene)), (inheriting, None)] {
+                let Some(commands) = commands(name, &device, &d, 4) else {
+                    return;
+                };
+                for at in 0..3 {
+                    encode(name, &commands, at, Some(&state), bound, 8);
+                }
+                own.push(commands);
             }
             let queue = ok(name, device.new_command_queue(1));
             let mut counter = crate::tests::budget::open(name);
-            let mut turn = |range: u32| {
+            let mut turn = |commands: &IndirectCommandBuffer, range: u32| {
                 let run = || {
                     let command_buffer = ok(name, queue.command_buffer());
                     let serial = DispatchType::Serial;
                     let mut e = ok(name, command_buffer.compute_command_encoder(serial));
                     scene.used(name, &mut e);
+                    ok(name, e.set_buffer(Some(&scene.params), 0, 0));
+                    ok(name, e.set_buffer(Some(&scene.out), 0, 1));
                     for _ in 0..EXECUTIONS {
-                        ok(name, e.execute_commands_in_buffer(&commands, 0..range));
+                        ok(name, e.execute_commands_in_buffer(commands, 0..range));
                     }
                     e.end_encoding();
                     ok(name, command_buffer.commit());
@@ -806,25 +815,27 @@ pub(crate) mod on_device {
                 let gpu = command_buffer.gpu_end_time() - command_buffer.gpu_start_time();
                 (counted / u64::from(EXECUTIONS), gpu)
             };
-            let mut figures = [const { Vec::new() }; 2];
-            for _ in 0..TURNS {
-                for (range, figures) in [3, 4].into_iter().zip(&mut figures) {
-                    figures.push(turn(range));
+            for (commands, buffers) in own.iter().zip(["their own", "the encoder's"]) {
+                let mut figures = [const { Vec::new() }; 2];
+                for _ in 0..TURNS {
+                    for (range, figures) in [3, 4].into_iter().zip(&mut figures) {
+                        figures.push(turn(commands, range));
+                    }
                 }
+                let [at_the_call, at_the_commit] = figures.map(|figures| {
+                    let of = |figure: fn(&(u64, u64)) -> u64| {
+                        let mut all: Vec<u64> = figures.iter().map(figure).collect();
+                        all.sort_unstable();
+                        (all[TURNS / 2], all[0], all[TURNS - 1])
+                    };
+                    (of(|f| f.0), of(|f| f.1))
+                });
+                println!(
+                    "{name}: {EXECUTIONS} executions of three dispatches of {buffers} buffers \
+                     (instructions an execution, GPU nanoseconds; median, least, most): recorded at \
+                     the call {at_the_call:?}, at the commit {at_the_commit:?}"
+                );
             }
-            let [at_the_call, at_the_commit] = figures.map(|figures| {
-                let of = |figure: fn(&(u64, u64)) -> u64| {
-                    let mut all: Vec<u64> = figures.iter().map(figure).collect();
-                    all.sort_unstable();
-                    (all[TURNS / 2], all[0], all[TURNS - 1])
-                };
-                (of(|f| f.0), of(|f| f.1))
-            });
-            println!(
-                "{name}: {EXECUTIONS} executions of three dispatches (instructions an execution, \
-                 GPU nanoseconds; median, least, most): recorded at the call {at_the_call:?}, at \
-                 the commit {at_the_commit:?}"
-            );
         });
     }
 

@@ -190,7 +190,7 @@ rt:Gap	IndirectCommandBuffers:Tokens	case commands-that-bind-fifteen-buffers
 rt:Gap	IndirectCommandBuffers:DrawInput	case commands-that-bind-forty-buffers
 rt:Gap	IndirectCommandBuffers:DispatchInput	metal	Metal answers nil for a compute pipeline state of supportIndirectCommandBuffers whose kernel has a texture or sampler argument: command-pipelines-direct-arguments, texture_kernel
 rt:Gap	IndirectCommandBuffers:DispatchCounts	case indirect-dispatches-of-many-threadgroups
-rt:Gap	IndirectCommandBuffers:EncodedSizes	case kernel-dispatches-of-given-states
+rt:Gap	IndirectCommandBuffers:EncodedSizes	case kernel-commands-mesh-lengths-read
 rt:Gap	IndirectCommandBuffers:UndeclaredCommands	no-oracle	writing a buffer that no useResource declares is outside documented Metal, and the runtime has no residency set that a program could name it by
 rt:Gap	KernelInput:DescriptorSet	none	The translator lays the runtime's kernels out in its own sets alone
 rt:Gap	KernelInput:StageFlags	none	The translator asks a kernel's stage for subgroup flags alone

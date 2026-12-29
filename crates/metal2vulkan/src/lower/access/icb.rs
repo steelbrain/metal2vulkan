@@ -74,8 +74,8 @@
 //!
 //! A kernel's encoding of a buffer of dispatches ([`dispatch`]) writes the same way: a kernel
 //! buffer's address at its slot's word, and the dispatch past the slots. Its copy of a command
-//! writes the dispatch over the command's, and the words of the slots both buffers' commands hold:
-//! a command that inherits its buffers holds none.
+//! writes the dispatch over the command's, and the words of the slots and the threadgroup memory
+//! lengths both buffers' commands hold: a command that inherits its buffers holds no slot.
 //!
 //! A function's encoding of a buffer of mesh draws ([`mesh`]) writes an object or a mesh buffer's
 //! address and the draw, where the header says that the buffer is one. Its fragment buffer's word,
@@ -195,6 +195,8 @@ pub enum Write {
     Dispatch { grid: [ValueId; 2], threads: bool },
     /// A dispatch's stage-in region: its origin and its size, each a `uint3`.
     StageIn { region: [ValueId; 2] },
+    /// A dispatch's threadgroup memory `length` at `index` (each an `i32`, read as unsigned).
+    Length { length: ValueId, index: ValueId },
     /// A dispatch's reset.
     ResetDispatch,
     /// A dispatch's pipeline state, by its word.
@@ -293,6 +295,7 @@ impl Command {
             Write::Reset | Write::ResetDispatch => "access.commands.reset".into(),
             Write::Dispatch { .. } => "access.commands.dispatch".into(),
             Write::StageIn { .. } => "access.commands.stage_in_region".into(),
+            Write::Length { .. } => "access.commands.threadgroup_memory_length".into(),
             Write::DispatchState { .. } => "access.commands.dispatch_state".into(),
             Write::DrawState { .. } => "access.commands.draw_state".into(),
             Write::Stated => "access.commands.stated".into(),
@@ -580,7 +583,10 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
         }
         IndirectCommand::SetThreadgroupMemoryLength if kernel => {
             dispatch::state_lengths(cx, arg(2)?, arg(3)?);
-            Write::Stated
+            Write::Length {
+                length: value(cx, arg(2)?)?,
+                index: value(cx, arg(3)?)?,
+            }
         }
         IndirectCommand::SetStageInRegion if kernel => Write::StageIn {
             region: dispatch::pair(cx, arg(2)?, arg(3)?)?,
@@ -796,14 +802,18 @@ fn state_word(fb: &mut FunctionBuilder<'_>, state: SValue) -> BResult<SValue> {
     fb.convert(ConvOp::UConvert, state, u32_)
 }
 
-/// Emit the copy of `bytes` (a `u32`, a multiple of 8) bytes, eight at a time, from the address
-/// `from` to the address `to` (each a `u64`, a multiple of 8).
-fn copy_bytes(
-    fb: &mut FunctionBuilder<'_>,
-    from: SValue,
-    to: SValue,
-    bytes: SValue,
-) -> BResult<()> {
+/// What [`copy_bytes`] writes.
+#[derive(Clone, Copy)]
+enum Bytes {
+    /// The bytes at an address (a `u64`, a multiple of 8).
+    At(SValue),
+    /// Zeros.
+    Zeros,
+}
+
+/// Emit the copy of `bytes` (a `u32`, a multiple of 8) bytes, eight at a time, of `from` to the
+/// address `to` (a `u64`, a multiple of 8).
+fn copy_bytes(fb: &mut FunctionBuilder<'_>, from: Bytes, to: SValue, bytes: SValue) -> BResult<()> {
     let u32_ = fb.uint_ty(32)?;
     let u64_ = fb.uint_ty(64)?;
     let at = fb.local_var(u32_, None)?;
@@ -823,9 +833,14 @@ fn copy_bytes(
         });
         fb.if_(cx, done, exit, None)?;
         let offset = wide(fb, byte)?;
-        let read = fb.binary(BinOp::IAdd, from, offset)?;
-        let read = fb.device_place(read, u64_)?;
-        let held = fb.load(read, word)?;
+        let held = match from {
+            Bytes::At(from) => {
+                let read = fb.binary(BinOp::IAdd, from, offset)?;
+                let read = fb.device_place(read, u64_)?;
+                fb.load(read, word)?
+            }
+            Bytes::Zeros => fb.u64_value(0)?,
+        };
         let write = fb.binary(BinOp::IAdd, to, offset)?;
         let write = fb.device_place(write, u64_)?;
         fb.store(write, held, word)?;
@@ -864,7 +879,7 @@ fn emit_copy(
         let u64_ = fb.uint_ty(64)?;
         let to = command_at(fb, target.0, target.1, stride)?;
         let from = command_at(fb, source.0, source.1, stride)?;
-        copy_bytes(fb, from, to, stride)?;
+        copy_bytes(fb, Bytes::At(from), to, stride)?;
         let word = MemAccess {
             aligned: Some(8),
             ..MemAccess::default()
@@ -960,6 +975,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
         Write::MeshBuffer { .. } => &[Records::NIL_AT, Records::RESET_INDEX_AT],
         Write::Dispatch { .. }
         | Write::StageIn { .. }
+        | Write::Length { .. }
         | Write::ResetDispatch
         | Write::DispatchState { .. }
         | Write::DrawState { .. } => &[],
@@ -989,11 +1005,9 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
     let index_at = match &c.write {
         Write::Dispatch { .. }
         | Write::StageIn { .. }
+        | Write::Length { .. }
         | Write::ResetDispatch
-        | Write::DispatchState { .. } => {
-            let slots = fb.binary(BinOp::IAdd, vertex_slots, fragment_slots)?;
-            fb.binary(BinOp::IMul, slots, eight)?
-        }
+        | Write::DispatchState { .. } => fb.binary(BinOp::IMul, vertex_slots, eight)?,
         _ => {
             let tail = fb.u32_value(Records::TAIL_BYTES)?;
             fb.binary(BinOp::ISub, stride, tail)?
@@ -1005,6 +1019,10 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
     let mut stores: Vec<(SValue, SValue, u8)> = Vec::new();
     // A `u32` store made where its condition holds too.
     let mut held: Option<(SValue, SValue, SValue)> = None;
+    // The threadgroup memory lengths of a dispatch reset, past `token`: the header's fragment slots,
+    // which a buffer of dispatches has none of.
+    let lengths = fragment_slots;
+    let zeroed = (c.write == Write::ResetDispatch).then_some(lengths);
     // Store `x`, of `bytes` bytes, `at` bytes past the token.
     let put = |fb: &mut FunctionBuilder<'_>,
                stores: &mut Vec<(SValue, SValue, u8)>,
@@ -1022,6 +1040,13 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
         }
         Write::StageIn { region } => {
             dispatch::put_stage_in(cx, fb, token, *region, &mut stores)?;
+        }
+        Write::Length { length, index } => {
+            let index = cx.operand(fb, *index)?;
+            let holds = fb.binary(BinOp::ULessThan, index, lengths)?;
+            valid = fb.binary(BinOp::LogicalAnd, valid, holds)?;
+            let length = cx.operand(fb, *length)?;
+            stores.push((dispatch::length_at(fb, token, index)?, length, 4));
         }
         Write::ResetDispatch => dispatch::put_reset(fb, token, &mut stores)?,
         Write::DispatchState { state } => {
@@ -1251,6 +1276,9 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                     ..MemAccess::default()
                 },
             )?;
+        }
+        if let Some(lengths) = zeroed {
+            dispatch::reset_lengths(fb, token, lengths)?;
         }
         if let Some((holds, to, x)) = held {
             let write: ArmFn<'_, ()> = Box::new(move |fb, _| {

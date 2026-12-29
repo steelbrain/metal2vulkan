@@ -117,7 +117,7 @@ pub(crate) mod on_device {
     }
 
     /// The texture's rows as they lie in `bytes`, `pitch` apart from `offset`, packed.
-    fn rows(bytes: &[u8], offset: u64, pitch: u64) -> Vec<u8> {
+    pub(crate) fn rows(bytes: &[u8], offset: u64, pitch: u64) -> Vec<u8> {
         (0..u64::from(HEIGHT))
             .flat_map(|row| {
                 let at = (offset + row * pitch) as usize;
@@ -127,7 +127,7 @@ pub(crate) mod on_device {
     }
 
     /// Lays `texels` (packed) into `bytes` at the texture's rows.
-    fn lay(bytes: &mut [u8], texels: &[u8], offset: u64, pitch: u64) {
+    pub(crate) fn lay(bytes: &mut [u8], texels: &[u8], offset: u64, pitch: u64) {
         for row in 0..u64::from(HEIGHT) {
             let at = (offset + row * pitch) as usize;
             let from = (row * ROW) as usize;

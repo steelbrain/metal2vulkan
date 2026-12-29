@@ -110,6 +110,7 @@ assoc-const	metal2vulkan::pipeline::ExecutionCounts::RANGE_AT	pub const RANGE_AT
 assoc-const	metal2vulkan::pipeline::FunctionHandle::NULL_WORD	pub const NULL_WORD: u32
 assoc-const	metal2vulkan::pipeline::FunctionHandle::RESERVED_WORD	pub const RESERVED_WORD: u32
 assoc-const	metal2vulkan::pipeline::IndirectDispatchLayout::HEADER_BYTES	pub const HEADER_BYTES: u32
+assoc-const	metal2vulkan::pipeline::IndirectDispatchLayout::MAX_LENGTHS	pub const MAX_LENGTHS: u32
 assoc-const	metal2vulkan::pipeline::IndirectDispatchLayout::MAX_SLOTS	pub const MAX_SLOTS: u32
 assoc-const	metal2vulkan::pipeline::IndirectDispatchLayout::SLOT_BYTES	pub const SLOT_BYTES: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::CAPACITY_AT	pub const CAPACITY_AT: u32
@@ -279,6 +280,7 @@ assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::RANGE_AT	0
 assoc-const-value	metal2vulkan::pipeline::FunctionHandle::NULL_WORD	0
 assoc-const-value	metal2vulkan::pipeline::FunctionHandle::RESERVED_WORD	1
 assoc-const-value	metal2vulkan::pipeline::IndirectDispatchLayout::HEADER_BYTES	IndirectDrawLayout::HEADER_BYTES
+assoc-const-value	metal2vulkan::pipeline::IndirectDispatchLayout::MAX_LENGTHS	31
 assoc-const-value	metal2vulkan::pipeline::IndirectDispatchLayout::MAX_SLOTS	IndirectDrawLayout::MAX_SLOTS
 assoc-const-value	metal2vulkan::pipeline::IndirectDispatchLayout::SLOT_BYTES	IndirectDrawLayout::SLOT_BYTES
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::CAPACITY_AT	0
@@ -7080,6 +7082,8 @@ method	metal2vulkan::pipeline::IndirectDispatchLayout::bytes	pub fn bytes(self, 
 method	metal2vulkan::pipeline::IndirectDispatchLayout::command	pub fn command(self, command: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDispatchLayout::counts	pub fn counts(self, tiles: bool) -> u32
 method	metal2vulkan::pipeline::IndirectDispatchLayout::header	pub fn header(self, capacity: u32, nil_address: u64) -> [u8; Self::HEADER_BYTES as usize]
+method	metal2vulkan::pipeline::IndirectDispatchLayout::length	pub fn length(self, index: u32) -> u32
+method	metal2vulkan::pipeline::IndirectDispatchLayout::lengths	pub fn lengths(self) -> u32
 method	metal2vulkan::pipeline::IndirectDispatchLayout::new	pub fn new(slots: u32) -> Option<IndirectDispatchLayout>
 method	metal2vulkan::pipeline::IndirectDispatchLayout::push_word	pub fn push_word(self, inherits_buffers: bool, tiles: bool) -> u32
 method	metal2vulkan::pipeline::IndirectDispatchLayout::region	pub fn region(self, tiles: bool) -> u32
@@ -7089,6 +7093,7 @@ method	metal2vulkan::pipeline::IndirectDispatchLayout::slots	pub fn slots(self) 
 method	metal2vulkan::pipeline::IndirectDispatchLayout::stage_in_region	pub fn stage_in_region(self) -> u32
 method	metal2vulkan::pipeline::IndirectDispatchLayout::state	pub fn state(self, tiles: bool) -> u32
 method	metal2vulkan::pipeline::IndirectDispatchLayout::stride	pub fn stride(self) -> u32
+method	metal2vulkan::pipeline::IndirectDispatchLayout::with_lengths	pub fn with_lengths(self, indices: u32) -> IndirectDispatchLayout
 method	metal2vulkan::pipeline::IndirectDrawLayout::bytes	pub fn bytes(self, capacity: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::command	pub fn command(self, command: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::control_point_indices	pub fn control_point_indices(self) -> u32

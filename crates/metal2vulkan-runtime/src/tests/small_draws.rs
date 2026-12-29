@@ -1116,7 +1116,7 @@ pub(crate) mod on_device {
     }
 
     /// Two textures at the start of one heap, over the same bytes, and the heap's block.
-    fn aliased(device: &Device) -> Result<([Texture; 2], crate::Block), Error> {
+    pub(crate) fn aliased(device: &Device) -> Result<([Texture; 2], crate::Block), Error> {
         let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
         d.usage = TextureUsage::SHADER_READ;
         d.storage_mode = StorageMode::Private;
