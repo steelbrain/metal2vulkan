@@ -22,7 +22,7 @@ use crate::index_tables::{self, IndexTables};
 use crate::indirect::IndirectCommandBuffer;
 use crate::indirect::UNCHECKED_BOUNDS;
 use crate::kept::{Handle, Lent, Loan, Uncounted};
-use crate::kernel_map::{Aliases, Chroma, Kinds, MadeFor, SlotForm};
+use crate::kernel_map::{codes_live, Aliases, Chroma, Kinds, MadeFor, SlotForm};
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Sides, Span, Through};
 use crate::past::{Past, Slots, KERNEL_BUFFER_SLOTS};
@@ -2035,14 +2035,18 @@ impl ComputeCommandEncoder {
                 slots |= u128::from(srgb || texture.chroma_pairs()) << slot;
                 planes |= u128::from(srgb || texture.two_plane()) << slot;
                 srgb_planes |= texture.srgb_planes();
-                extended |= interface.extended_slots >> slot & 1 == 1 && texture.codes();
-                codes |= interface.extended_slots >> slot & 1 == 1 && texture.blends_codes();
+                if interface.extended_slots >> slot & 1 == 1 {
+                    extended |= texture.codes();
+                    codes |= texture.blends_codes();
+                }
                 extended_view |= access.writes() && texture.extended_view();
                 let managed = texture.texel_rows().is_some() && texture.managed_over().is_some();
                 managed_rows |= u128::from(managed) << slot;
             }
             let reads = || self.reads_a_border(table, interface);
-            let (borders, border) = handles.borders(&self.core.counters, codes, reads);
+            let counters = &self.core.counters;
+            let (borders, border) =
+                handles.borders(counters, codes, || codes_live(counters), reads);
             let kinds = (kinds.srgb_planes(srgb_planes))
                 .texels(swizzled.is_some())
                 .borders(borders);

@@ -946,10 +946,10 @@ pub(crate) mod on_device {
         (Change::Empty, [404, 404]),
         (Change::Repeated, [510, 510]),
         (Change::Scissor, [780, 780]),
-        (Change::State, [2_623, 2_623]),
-        (Change::StateOver, [4_029, 4_029]),
-        (Change::StateInPlace, [3_569, 3_569]),
-        (Change::StateMixed, [4_013, 4_013]),
+        (Change::State, [2_533, 2_533]),
+        (Change::StateOver, [3_920, 3_920]),
+        (Change::StateInPlace, [3_454, 3_454]),
+        (Change::StateMixed, [3_903, 3_903]),
         (Change::OffsetsMixed, [1_275, 1_275]),
     ];
 
@@ -1667,7 +1667,7 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
     /// states in turn whose fragment function reads so many textures, in the least of
     /// [`CHILDREN`](crate::tests::budget::CHILDREN) processes' counts: lavapipe's count in the
     /// lavapipe image, as [`CHANGES`]' bars.
-    const STATES: [(usize, u64); 2] = [(1, 1_630), (16, 2_421)];
+    const STATES: [(usize, u64); 2] = [(1, 1_520), (16, 2_251)];
 
     /// The user-space instructions a draw and the pipeline state set before it retire on the
     /// encoding thread, two states of one layout in turn, the textures bound once and ordinary: the

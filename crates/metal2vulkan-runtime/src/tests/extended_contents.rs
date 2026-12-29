@@ -258,14 +258,14 @@ mod on_device {
             assert_eq!(device.handles(), 1, "{name}: the test's");
             let before = counters.metrics();
             drop(device);
-            counters.rise(Gauge::CodedTextures);
+            counters.rise_asking(Gauge::CodedTextures);
             for kernel in &kernels {
                 kernel.finish_pipeline().expect("finished");
             }
             for draw in &draws {
                 draw.finish_pipeline().expect("finished");
             }
-            counters.fall(Gauge::CodedTextures);
+            counters.fall_asking(Gauge::CodedTextures);
             let after = counters.metrics();
             assert_eq!(made(&before, &after), [4, 0], "{name}: one a state");
             assert_eq!(

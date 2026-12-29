@@ -2761,16 +2761,13 @@ impl Drop for TextureInner {
             core.reaper.give(Job::Free(Free::AttachmentViews(views)));
         }
         if self.view.is_none() && self.emulation == FormatEmulation::ChromaPairs {
-            core.counters.fall(Gauge::ChromaTextures);
+            core.counters.fall_asking(Gauge::ChromaTextures);
         }
-        for gauge in self.counted_kinds() {
-            core.counters.fall(gauge);
-        }
-        if let Some(gauge) = self.padded_gauge() {
-            core.counters.fall(gauge);
+        for gauge in self.counted_kinds().chain(self.padded_gauge()) {
+            core.counters.fall_asking(gauge);
         }
         if self.texel_swizzle().is_some() {
-            core.counters.fall(Gauge::SwizzledTextureBuffers);
+            core.counters.fall_asking(Gauge::SwizzledTextureBuffers);
         }
         // Its buffer keeps its image for a copy back.
         let mut kept = false;
@@ -3737,7 +3734,7 @@ impl Device {
         };
         // A 4:2:2 texture counts live while it lives ([`Gauge::ChromaTextures`]).
         if plan.emulation == FormatEmulation::ChromaPairs {
-            core.counters.rise(Gauge::ChromaTextures);
+            core.counters.rise_asking(Gauge::ChromaTextures);
         }
         let clear_converted = formats::clear_converted(d.pixel_format);
         let inner = TextureInner {
@@ -4340,14 +4337,14 @@ impl Device {
         let views_usage = plan.own_views(image.usage);
         // A 4:2:2 texture counts live while it lives ([`Gauge::ChromaTextures`]).
         if plan.emulation == FormatEmulation::ChromaPairs {
-            core.counters.rise(Gauge::ChromaTextures);
+            core.counters.rise_asking(Gauge::ChromaTextures);
         }
         // So does one whose second plane is its element of set 2 ([`Gauge::TwoPlaneTextures`]),
         // where shaders are made to read it; another counts from the first read an encoder
         // declares of it ([`TextureInner::note_declared_read`]).
         let two_plane = index.is_some() && plane.is_some() && (plan.read || unasked.is_some());
         if two_plane && unasked.is_none() {
-            core.counters.rise(Gauge::TwoPlaneTextures);
+            core.counters.rise_asking(Gauge::TwoPlaneTextures);
         }
         // A two-plane YCbCr texture answers its own descriptor and word, and its writes' form; its
         // copy unit is its luma plane's, which every copy of its bytes moves
@@ -9481,12 +9478,12 @@ impl TextureInner {
     /// (`Core::extended`).
     fn note_extended(&self) {
         if let Some(gauge) = self.padded_gauge() {
-            self.core.counters.rise(gauge);
+            self.core.counters.rise_asking(gauge);
         }
         for gauge in self.counted_kinds() {
             // Its making counted its second plane.
             if gauge != Gauge::TwoPlaneTextures {
-                self.core.counters.rise(gauge);
+                self.core.counters.rise_asking(gauge);
             }
         }
     }
@@ -9497,7 +9494,7 @@ impl TextureInner {
         let kinds = self.unasked_kinds();
         if kinds[0].is_some() && !self.declared.swap(true, Ordering::Relaxed) {
             for gauge in kinds.into_iter().flatten() {
-                self.core.counters.rise(gauge);
+                self.core.counters.rise_asking(gauge);
             }
         }
     }
@@ -10779,7 +10776,7 @@ impl Texture {
             // ([`Gauge::TwoPlaneTextures`]), as a texture's own does.
             let two_plane = index.is_some() && plane_element.is_some();
             if two_plane && unasked.is_none() {
-                core.counters.rise(Gauge::TwoPlaneTextures);
+                core.counters.rise_asking(Gauge::TwoPlaneTextures);
             }
             let mut view = TextureInner {
                 kept_by: crate::kept::KeptBy::default(),
@@ -10905,7 +10902,7 @@ impl Texture {
         core.counters.rise(Gauge::Textures);
         let two_plane = index.is_some();
         if two_plane && inner.unasked.is_none() {
-            core.counters.rise(Gauge::TwoPlaneTextures);
+            core.counters.rise_asking(Gauge::TwoPlaneTextures);
         }
         let view = View {
             parent: (inner.view.as_ref())
@@ -15298,7 +15295,7 @@ impl Device {
             core.counters.rise(Gauge::WordTextureBuffers);
         }
         if inner.texel_swizzle().is_some() {
-            core.counters.rise(Gauge::SwizzledTextureBuffers);
+            core.counters.rise_asking(Gauge::SwizzledTextureBuffers);
         }
         Ok(Texture {
             inner: Arc::new(inner),
@@ -15600,7 +15597,7 @@ impl Device {
         };
         // A 4:2:2 texture counts live while it lives ([`Gauge::ChromaTextures`]).
         if plan.emulation == FormatEmulation::ChromaPairs {
-            core.counters.rise(Gauge::ChromaTextures);
+            core.counters.rise_asking(Gauge::ChromaTextures);
         }
         let clear_converted = formats::clear_converted(d.pixel_format);
         let mut inner = TextureInner {

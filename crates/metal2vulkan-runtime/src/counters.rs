@@ -883,6 +883,20 @@ struct Atomics {
     twin_runs: AtomicU64,
 }
 
+/// The gauges [`Gauge::AskingTextures`] sums: a texture one of them counted alone would be read
+/// through a handle by a content made for none of its kind.
+const ASKING: [Gauge; 9] = [
+    Gauge::ChromaTextures,
+    Gauge::TwoPlaneTextures,
+    Gauge::SrgbPlaneTextures,
+    Gauge::ExtendedPlaneTextures,
+    Gauge::XrSrgbTextures,
+    Gauge::CodedTextures,
+    Gauge::SwizzledTextureBuffers,
+    Gauge::R10X6Textures,
+    Gauge::Rg10X12Textures,
+];
+
 impl Counters {
     /// Counters at zero, for a new device.
     pub(crate) fn new() -> Counters {
@@ -1778,8 +1792,10 @@ impl Counters {
         self.atomics.twin_runs.load(Relaxed)
     }
 
-    /// One more live resource of `gauge`'s kind.
+    /// One more live resource of `gauge`'s kind, none of which asks
+    /// ([`rise_asking`](Self::rise_asking)).
     pub(crate) fn rise(&self, gauge: Gauge) {
+        debug_assert!(!ASKING.contains(&gauge), "`rise_asking` counts these");
         self.atomics.gauges[gauge].fetch_add(1, Relaxed);
     }
 
@@ -1809,7 +1825,24 @@ impl Counters {
 
     /// One fewer live resource of `gauge`'s kind.
     pub(crate) fn fall(&self, gauge: Gauge) {
+        debug_assert!(!ASKING.contains(&gauge), "`fall_asking` counts these");
         self.atomics.gauges[gauge].fetch_sub(1, Relaxed);
+    }
+
+    /// One more live texture that `gauge` counts, of a kind only a content made for it reads as
+    /// Metal does, where a function may reach it through a handle: [`Gauge::AskingTextures`]
+    /// counts it too.
+    pub(crate) fn rise_asking(&self, gauge: Gauge) {
+        debug_assert!(ASKING.contains(&gauge), "a kind that asks");
+        self.rise(Gauge::AskingTextures);
+        self.atomics.gauges[gauge].fetch_add(1, Relaxed);
+    }
+
+    /// One fewer that [`rise_asking`](Self::rise_asking) counted.
+    pub(crate) fn fall_asking(&self, gauge: Gauge) {
+        debug_assert!(ASKING.contains(&gauge), "a kind that asks");
+        self.atomics.gauges[gauge].fetch_sub(1, Relaxed);
+        self.fall(Gauge::AskingTextures);
     }
 
     /// `amount` more of `gauge`'s kind: bytes, for [`Gauge::SpilledBytes`] and the idle bytes.
@@ -4747,6 +4780,12 @@ counted! {
     /// and [`XrSrgbTextures`](Self::XrSrgbTextures) are those past whose edge the device blends a
     /// border in as a code.
     () => ExtendedPlaneTextures,
+    /// The textures of every kind that asks a content of its own of a function that reaches one
+    /// through a handle, once for each kind: 4:2:2 ones, those held in two planes, of an `_sRGB`
+    /// format or of extended-range codes there, `XrSrgbTextures`, `CodedTextures`, the padded 10-bit
+    /// planes and the texture buffers with a swizzle. Read inside the crate alone: while none lives,
+    /// a draw or dispatch looks at none of their gauges (`Kinds::asked`).
+    () => AskingTextures,
     /// The sampler states with an address mode that reads the border, read inside the crate alone:
     /// while one lives beside a texture of the three kinds above, a draw or dispatch of a stage
     /// that may sample through a handle's sampler (`PipelineInterface::handle_samplers`) runs the
