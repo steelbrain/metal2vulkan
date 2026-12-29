@@ -623,7 +623,8 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
     /// known bytes and B at offset 1024 holding 0x5a, and a Private 2D texture of 16 x 4. A blit
     /// copies texels 8 to 23 of A into texels 4 to 19 of B, texels 0 to 15 of A into row 2 of the
     /// texture, and that row back into texels 32 to 47 of B. B then holds A's bytes at both places
-    /// and 0x5a around them, and A keeps its own.
+    /// and 0x5a around them, and A keeps its own. Then texels 0 to 15 of A into its texels 4 to 19,
+    /// whose bytes meet: they hold A's bytes from before that copy.
     #[test]
     fn every_device_copies_between_texture_buffers_and_a_texture_by_a_blit() {
         each_device(|name, _, device| {
@@ -675,6 +676,20 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
             expected[128..192].copy_from_slice(&known[..64]);
             assert_eq!(bytes[..256], known[..], "{name}: A keeps its bytes");
             assert_eq!(bytes[1024..1280], expected[..], "{name}: B's bytes");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = command_buffer
+                .blit_command_encoder()
+                .expect("a blit encoder");
+            (blit.copy_from_texture(&a, at(0, 0), [16, 1, 1], &a, at(4, 0)))
+                .unwrap_or_else(|error| panic!("{name}: A into itself: {error}"));
+            blit.end_encoding();
+            ran(name, &command_buffer);
+            let mut moved = known.clone();
+            moved.copy_within(..64, 16);
+            let bytes: Vec<u8> = (words(&data).iter())
+                .flat_map(|word| word.to_ne_bytes())
+                .collect();
+            assert_eq!(bytes[..256], moved[..], "{name}: A copied into itself");
             println!("{name}: texture buffers copied into each other and through a texture");
             drop((command_buffer, queue, a, b, texture));
         });

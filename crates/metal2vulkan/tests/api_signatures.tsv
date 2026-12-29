@@ -9520,7 +9520,6 @@ variant	metal2vulkan-runtime::Refusal::AttachmentPlace	AttachmentPlace { level: 
 variant	metal2vulkan-runtime::Refusal::AttachmentUsage	AttachmentUsage { pixel_format: PixelFormat, cause: AttachmentUsageCause }
 variant	metal2vulkan-runtime::Refusal::BlockMove	BlockMove { block: BlockId, cause: BlockMoveRefused }
 variant	metal2vulkan-runtime::Refusal::BufferCopyLayout	BufferCopyLayout { offset: u64, bytes_per_row: u64, bytes_per_image: u64, len: u64 }
-variant	metal2vulkan-runtime::Refusal::BufferCopyOverlap	BufferCopyOverlap { source_offset: u64, destination_offset: u64, size: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferCopyRange	BufferCopyRange { offset: u64, size: u64, len: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferIndex	BufferIndex { index: u32 }
 variant	metal2vulkan-runtime::Refusal::BufferOffsetAlignment	BufferOffsetAlignment { index: u32, offset: u64, alignment: u64 }

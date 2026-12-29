@@ -54,17 +54,16 @@
 //!   submission, its barriers those of a copy between textures and the segment's end reaching the
 //!   host, and copies no byte of the runtime's own.
 //! - A copy between buffers takes ranges inside both buffers (`Refusal::BufferCopyRange`), at any
-//!   offsets and of any size, and, within one buffer, a source and a destination that share no
-//!   byte (`Refusal::BufferCopyOverlap`); a size of 0 copies nothing. Two buffers' ranges in one
-//!   block whose bytes meet copy in chunks no longer than the shift between them, the end the
-//!   shift points to first, and on the same bytes copy nothing. Under a device cfg such copies
-//!   between buffers placed over each other in a heap leave memmove's bytes, as an Apple M3 Max
-//!   does, at a blit barrier a chunk more than a copy's one. Under a device cfg its bytes land
-//!   where it names, between two buffers of one block and within one buffer, everything around them
-//!   kept, at one submission and three barriers alone, copying no byte of the runtime's own; at
-//!   offsets and sizes of no whole words too, each byte of the range and no other, as plain Metal's
-//!   copy (probe `blit_buffer_copy_unaligned.m`); a copy into a Managed buffer lands in the bytes
-//!   shaders reach, which a synchronize brings to the host.
+//!   offsets and of any size; a size of 0 copies nothing. One buffer's ranges whose bytes meet,
+//!   and two buffers' in one block, copy in chunks no longer than the shift between them, the end
+//!   the shift points to first, and on the same bytes copy nothing. Under a device cfg such copies
+//!   within a buffer and between two placed over each other in a heap leave memmove's bytes, as an
+//!   Apple M3 Max does, at a blit barrier a chunk more than a copy's one. Under a device cfg its
+//!   bytes land where it names, between two buffers of one block and within one buffer, everything
+//!   around them kept, at one submission and three barriers alone, copying no byte of the runtime's
+//!   own; at offsets and sizes of no whole words too, each byte of the range and no other, as plain
+//!   Metal's copy (probe `blit_buffer_copy_unaligned.m`); a copy into a Managed buffer lands in the
+//!   bytes shaders reach, which a synchronize brings to the host.
 //! - A fill takes any range inside the buffer: an empty range or one past the end is
 //!   `Refusal::FillRange`. Under a device cfg its bytes are plain Metal's (probe
 //!   `blit_fill_rules.m`), at one submission and two barriers alone, a range off whole words too,
@@ -1377,22 +1376,21 @@ fn a_copy_between_buffers_takes_ranges_inside_both_and_cuts_two_buffers_bytes_th
         span(vk::Buffer::from_raw(2), 0, 32),
         4,
         16,
-        false,
     )
     .expect("a copy");
     assert_eq!(regions(region), [(264, 4, 16)]);
     // Two buffers of one block, side by side, and one buffer's two ranges, apart: one region.
     assert_eq!(
-        regions(buffer_to_buffer(span(one, 0, 64), 0, span(one, 64, 64), 0, 64, false).unwrap()),
+        regions(buffer_to_buffer(span(one, 0, 64), 0, span(one, 64, 64), 0, 64).unwrap()),
         [(0, 64, 64)]
     );
     assert_eq!(
-        regions(buffer_to_buffer(span(one, 0, 64), 0, span(one, 0, 64), 32, 32, true).unwrap()),
+        regions(buffer_to_buffer(span(one, 0, 64), 0, span(one, 0, 64), 32, 32).unwrap()),
         [(0, 32, 32)]
     );
     // A size of 0 copies nothing, wherever it is.
     assert!(matches!(
-        buffer_to_buffer(span(one, 0, 64), 64, span(one, 0, 64), 0, 0, true),
+        buffer_to_buffer(span(one, 0, 64), 64, span(one, 0, 64), 0, 0),
         Ok(None)
     ));
     let refused = |result: Result<Option<BufferChunks>, Error>| match result {
@@ -1406,8 +1404,7 @@ fn a_copy_between_buffers_takes_ranges_inside_both_and_cuts_two_buffers_bytes_th
                 offset,
                 span(one, 128, 256),
                 0,
-                size,
-                false
+                size
             )),
             Refusal::BufferCopyRange {
                 offset,
@@ -1423,8 +1420,7 @@ fn a_copy_between_buffers_takes_ranges_inside_both_and_cuts_two_buffers_bytes_th
             0,
             span(one, 0, 64),
             60,
-            8,
-            false
+            8
         )),
         Refusal::BufferCopyRange {
             offset: 60,
@@ -1441,7 +1437,6 @@ fn a_copy_between_buffers_takes_ranges_inside_both_and_cuts_two_buffers_bytes_th
             span(vk::Buffer::from_raw(2), 0, 64),
             to,
             size,
-            false,
         )
         .expect("a copy");
         assert_eq!(
@@ -1450,39 +1445,23 @@ fn a_copy_between_buffers_takes_ranges_inside_both_and_cuts_two_buffers_bytes_th
             "{from} {to} {size}"
         );
     }
-    // One buffer's overlapping ranges: refused, as Apple's page for the copy allows one buffer
-    // only where the size is less than the offsets' distance.
+    // Ranges that overlap, one buffer's or two buffers' of one block: chunks no longer than the
+    // shift, the end the shift points to first, the last chunk the rest; on the same bytes,
+    // nothing.
     assert_eq!(
-        refused(buffer_to_buffer(
-            span(one, 0, 64),
-            0,
-            span(one, 0, 64),
-            16,
-            32,
-            true
-        )),
-        Refusal::BufferCopyOverlap {
-            source_offset: 0,
-            destination_offset: 16,
-            size: 32
-        }
-    );
-    // Two buffers of one block that overlap: chunks no longer than the shift, the end the shift
-    // points to first, the last chunk the rest; on the same bytes, nothing.
-    assert_eq!(
-        regions(buffer_to_buffer(span(one, 32, 64), 0, span(one, 0, 64), 0, 64, false).unwrap()),
+        regions(buffer_to_buffer(span(one, 32, 64), 0, span(one, 0, 64), 0, 64).unwrap()),
         [(32, 0, 32), (64, 32, 32)]
     );
     assert_eq!(
-        regions(buffer_to_buffer(span(one, 0, 64), 0, span(one, 0, 64), 16, 40, false).unwrap()),
+        regions(buffer_to_buffer(span(one, 0, 64), 0, span(one, 0, 64), 16, 40).unwrap()),
         [(32, 48, 8), (16, 32, 16), (0, 16, 16)]
     );
     assert_eq!(
-        regions(buffer_to_buffer(span(one, 0, 64), 5, span(one, 3, 64), 0, 9, false).unwrap()),
+        regions(buffer_to_buffer(span(one, 0, 64), 5, span(one, 3, 64), 0, 9).unwrap()),
         [(5, 3, 2), (7, 5, 2), (9, 7, 2), (11, 9, 2), (13, 11, 1)]
     );
     assert!(matches!(
-        buffer_to_buffer(span(one, 0, 64), 8, span(one, 4, 64), 4, 32, false),
+        buffer_to_buffer(span(one, 0, 64), 8, span(one, 4, 64), 4, 32),
         Ok(None)
     ));
     // 65,536 chunks at most: the last range that takes them, a byte more, and 2 GiB moved by one
@@ -1497,7 +1476,7 @@ fn a_copy_between_buffers_takes_ranges_inside_both_and_cuts_two_buffers_bytes_th
         (1, 0, 1 << 31, None),
         (0, 1 << 31, 1 << 31, Some(1)),
     ] {
-        let copy = buffer_to_buffer(whole, from, whole, to, size, false);
+        let copy = buffer_to_buffer(whole, from, whole, to, size);
         match (copy, chunks) {
             (Ok(Some(copy)), Some(chunks)) => assert_eq!(copy.regions().count(), chunks),
             (Err(Error::Limit(limit)), None) => assert_eq!(
@@ -3483,15 +3462,15 @@ pub(crate) mod on_device {
         });
     }
 
-    /// Two buffers placed over each other in a heap alias, and a copy between their ranges whose
-    /// bytes meet leaves the source's bytes from before the copy, as memmove does: the answer an
-    /// Apple M3 Max gives between two buffers at offset 0 of a placement heap, 64 KiB with the
-    /// destination 4 or 4096 bytes past the source and the source past the destination (probe
-    /// `overlapping_alias_copies.m` in the conformance crate), where Metal's validation names a
-    /// copy between buffers among the defined copies between aliases. Each shift takes chunks no
-    /// longer than itself, one copy command a chunk, a barrier between two: a blit barrier a chunk
-    /// more than a copy's one. Two ranges on the same bytes copy nothing. One buffer's ranges whose
-    /// bytes meet stay refused (`Refusal::BufferCopyOverlap`), and record nothing.
+    /// A copy whose ranges' bytes meet leaves the source's bytes from before the copy, as memmove
+    /// does. Within one buffer, that is an Apple M3 Max's answer to the conformance case
+    /// `buffer-blit-overlapping-copies`. Two buffers placed over each other in a heap alias: the
+    /// answer an Apple M3 Max gives between two buffers at offset 0 of a placement heap, 64 KiB
+    /// with the destination 4 or 4096 bytes past the source and the source past the destination
+    /// (probe `overlapping_alias_copies.m` in the conformance crate), where Metal's validation
+    /// names a copy between buffers among the defined copies between aliases. Each shift takes
+    /// chunks no longer than itself, one copy command a chunk, a barrier between two: as many blit
+    /// barriers as chunks. Two ranges on the same bytes copy nothing.
     #[test]
     fn every_device_copies_between_buffers_whose_bytes_meet_as_memmove() {
         const LEN: u64 = 4096;
@@ -3516,12 +3495,16 @@ pub(crate) mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
             // (case, source, its offset, destination, its offset, size, chunks)
-            let cases: [(&str, &Buffer, u64, &Buffer, u64, u64, u64); 5] = [
+            let cases: [(&str, &Buffer, u64, &Buffer, u64, u64, u64); 9] = [
                 ("4 bytes on", &first, 0, &second, 4, 1024, 256),
                 ("4 bytes back", &first, 4, &second, 0, 1024, 256),
                 ("256 bytes on", &first, 0, &shifted, 0, 1024, 4),
                 ("256 bytes back", &shifted, 0, &first, 0, 1000, 4),
                 ("the same bytes", &first, 100, &second, 100, 512, 0),
+                ("one buffer, 1 byte on", &first, 5, &first, 6, 300, 300),
+                ("one buffer, 3 bytes back", &first, 8, &first, 5, 1000, 334),
+                ("one buffer, 256 bytes on", &first, 0, &first, 256, 1024, 4),
+                ("one buffer, the same bytes", &first, 7, &first, 7, 64, 0),
             ];
             for (seed, (case, source, from, destination, to, size, chunks)) in (60..).zip(cases) {
                 let before = pattern(LEN as usize, seed);
@@ -3548,23 +3531,6 @@ pub(crate) mod on_device {
                     "{name}: {case}: blit barriers, bytes copied"
                 );
             }
-            // One buffer's ranges whose bytes meet: refused, nothing recorded.
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-            let refused = encoder.copy_from_buffer_to_buffer(&first, 0, &first, 4, 64);
-            assert!(
-                matches!(
-                    refused,
-                    Err(Error::Refused(Refusal::BufferCopyOverlap {
-                        source_offset: 0,
-                        destination_offset: 4,
-                        size: 64
-                    }))
-                ),
-                "{name}: one buffer's ranges: {refused:?}"
-            );
-            encoder.end_encoding();
-            ran(name, &command_buffer);
             println!("blit_buffer_aliases: {name}: memmove's bytes in chunks of each shift");
             drop((whole, first, second, shifted));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));

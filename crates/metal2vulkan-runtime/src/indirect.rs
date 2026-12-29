@@ -251,7 +251,8 @@ impl std::ops::BitOr for IndirectCommandType {
 /// is [`Gap::IndirectCommandBuffers`] at
 /// [`Device::new_indirect_command_buffer`]. The other render states the commands draw with are the
 /// executing encoder's, whatever Metal's `inherit*` properties say, as an M4's commands draw with
-/// them.
+/// them. A command that sets those states itself (`setCullMode:` and the like) is the Apple10
+/// family's alone, which the runtime does not stand for.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IndirectCommandBufferDescriptor {
@@ -2069,7 +2070,7 @@ pub(crate) fn command_copy(
     let (of, into) = (source.size(), destination.size());
     let copy = |from, to, bytes| {
         let size = u64::from(count) * u64::from(bytes);
-        buffer_to_buffer(span(source), from, span(destination), to, size, false)
+        buffer_to_buffer(span(source), from, span(destination), to, size)
     };
     Ok([
         copy(

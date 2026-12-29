@@ -42,7 +42,7 @@ Its limits, measured rather than asserted:
 | of those exercised, a case reaching it loosens some site | 445 |
 | case modules | 492 |
 | committed recordings | 3797 |
-| of those, our side answers nothing of the case on any venue | 149 |
+| of those, our side answers nothing of the case on any venue | 148 |
 | distinct SDK items the Metal leg reaches, of any status | 1056 |
 | of those, reached only where this cannot name the family | 0 |
 
@@ -517,7 +517,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `block_writes_only` | 1 | 1 | 0 | every field | 48 |
 | `border_swizzles` | 8 | 8 | 0 | every field | 69 |
 | `buffer_bind_off_alignment` | 1 | 1 | 0 | every field | 102 |
-| `buffer_blits` | 5 | 5 | 2 | every field | 95 |
+| `buffer_blits` | 5 | 5 | 1 | every field | 95 |
 | `buffer_depth_samples` | 22 | 22 | 0 | every field | 138 |
 | `buffer_hand_overs` | 1 | 1 | 0 | every field | 212 |
 | `buffer_sibling_reads` | 4 | 4 | 0 | every field | 209 |

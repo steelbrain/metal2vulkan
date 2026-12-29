@@ -1484,28 +1484,6 @@ pub enum Refusal {
         /// That buffer's length.
         len: u64,
     },
-    /// A copy within one buffer whose source and destination ranges share bytes. Two buffers
-    /// whose ranges share bytes (placed over each other in a heap, or in one block) are aliases,
-    /// and copy as memmove does
-    /// ([`BlitCommandEncoder::copy_from_buffer_to_buffer`](crate::BlitCommandEncoder::copy_from_buffer_to_buffer)).
-    ///
-    /// Basis: metal-documented (Apple's page for `copy(from:sourceOffset:to:destinationOffset:size:)`:
-    /// "You can pass the same buffer to the sourceBuffer and destinationBuffer parameters if size
-    /// is less than the distance between sourceOffset and destinationOffset". The bytes plain
-    /// Metal leaves differ by device: it runs the copy, its API validation on, and on an Apple M3
-    /// Max, macOS 27.0.1, arm64 and x86_64 under Rosetta, and on a Radeon Pro 5300M, macOS 26.7.1,
-    /// every overlap equals memmove's, forward and backward, Shared and Private, 64 bytes to 16 MiB
-    /// in five runs each; on that Mac's UHD Graphics 630 a forward overlap, destination above
-    /// source, of 64 KiB and up differs from memmove's in each of five runs, at the same first byte
-    /// and in the same count of bytes, while the smaller and the backward ones equal it).
-    BufferCopyOverlap {
-        /// The offset in the source.
-        source_offset: u64,
-        /// The offset in the destination.
-        destination_offset: u64,
-        /// The bytes copied.
-        size: u64,
-    },
     /// A render pass attachment
     /// ([`CommandBuffer::render_command_encoder`](crate::CommandBuffer::render_command_encoder))
     /// whose texture was made without `RenderTarget` usage, where its image has no usage a pass
@@ -3466,7 +3444,7 @@ pub enum Limit {
         /// The level elements of the device, which every such texture's levels share.
         max: u32,
     },
-    /// A copy between two buffers over the same memory whose ranges meet
+    /// A copy within one buffer, or between two over the same memory, whose ranges meet
     /// ([`BlitCommandEncoder::copy_from_buffer_to_buffer`](crate::BlitCommandEncoder::copy_from_buffer_to_buffer)),
     /// or of an indirect command buffer's commands onto commands of its own
     /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer)),
@@ -4583,14 +4561,6 @@ impl fmt::Display for Refusal {
             Refusal::BufferCopyRange { offset, size, len } => write!(
                 f,
                 "a copy of {size} bytes at {offset} leaves a buffer of {len} bytes"
-            ),
-            Refusal::BufferCopyOverlap {
-                source_offset,
-                destination_offset,
-                size,
-            } => write!(
-                f,
-                "a copy of {size} bytes from {source_offset} to {destination_offset} reads bytes it writes"
             ),
             Refusal::AttachmentUsage {
                 pixel_format,

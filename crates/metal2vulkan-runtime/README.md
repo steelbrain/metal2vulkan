@@ -6796,20 +6796,26 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   27.0.1, its validation layer on as well, which took the copies without a word; an AMD Radeon Pro
   5300M and an Intel UHD Graphics 630 on macOS 26.7.1; probe `blit_buffer_copy_unaligned.m` in the
   conformance crate). Refused, as Metal's validation stops it: a range past either buffer's end
-  (`Refusal::BufferCopyRange`). Refused too: one buffer's ranges that share bytes
-  (`Refusal::BufferCopyOverlap`), as Apple's page for the call allows the same buffer only "if size
-  is less than the distance between sourceOffset and destinationOffset". Two buffers whose ranges
-  share bytes (placed over each other in a heap, or in one block) are aliases, which Metal's
-  validation names among the defined copies between aliases in a placement heap ("... or when
-  copying between buffers"): the copy leaves the source's bytes from before it, as memmove does and
-  as an Apple M3 Max does between two buffers at offset 0 of a placement heap, 64 KiB with the
-  destination 4 or 4096 bytes past the source and the reverse (probe `overlapping_alias_copies.m` in
-  the conformance crate; the validation layer ends that process inside its own aliasing check,
-  "-[MTLDebugBuffer width]: unrecognized selector"). No `vkCmdCopyBuffer` reads a byte it writes
+  (`Refusal::BufferCopyRange`). A copy whose two ranges share bytes leaves the source's bytes from
+  before it, as memmove does. Within one buffer, Apple's page for the call allows it only "if size
+  is less than the distance between sourceOffset and destinationOffset", yet Metal runs any such
+  copy, its validation layer on as well, and leaves memmove's bytes on an Apple M3 Max (macOS
+  27.0.1; the conformance case `buffer-blit-overlapping-copies`) and an AMD Radeon Pro 5300M (macOS
+  26.7.1), 64 bytes to 16 MiB, forward and backward, Shared and Private; on an Intel UHD Graphics
+  630 there it leaves others where the destination lies past the source and the size is 64 KiB or
+  more, and memmove's in every other form tried. Two buffers whose ranges share bytes (placed over
+  each other in a heap, or in one block) are aliases, which Metal's validation names among the
+  defined copies between aliases in a placement heap ("... or when copying between buffers"): an
+  Apple M3 Max leaves memmove's bytes between two buffers at offset 0 of a placement heap, 64 KiB
+  with the destination 4 or 4096 bytes past the source and the reverse (probe
+  `overlapping_alias_copies.m` in the conformance crate; the validation layer ends that process
+  inside its own aliasing check, "-[MTLDebugBuffer width]: unrecognized selector"). No
+  `vkCmdCopyBuffer` reads a byte it writes
   (`VUID-vkCmdCopyBuffer-pRegions-00117`), so the copy goes in chunks no longer than the shift
   between the two ranges, one `vkCmdCopyBuffer` a chunk, the chunk at the end the shift points to
   first, a barrier between two: a shift of n bytes takes the size over n commands,
-  rounded up, and a copy that takes more than 65,536 is `Limit::OverlappingCopy` (Known gaps of blit
+  rounded up (1 MiB moved by 4 KiB takes 256, with 255 barriers between them, and 1 MiB moved by 64
+  bytes takes 16,384), and a copy that takes more than 65,536 is `Limit::OverlappingCopy` (Known gaps of blit
   encoders). Two ranges on the same bytes copy nothing. Copies in a row, each writing no byte
   another of them reads or writes, share one pair of barriers and may run at once: the first that
   meets one of them, or any other command, waits for them all. Such a run holds 32 ranges, those
@@ -6905,7 +6911,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
   With gaps the bound costs at most 0.13 ms (the Iris Xe), where the runs save 2.2 to 3.5 ms.
   Copies with gaps on both sides fill a run after 16.
-- A copy between two buffers whose ranges meet, or of an indirect command buffer's commands onto its
+- A copy between buffers whose ranges meet, or of an indirect command buffer's commands onto its
   own, that takes more than 65,536 `vkCmdCopyBuffer`s is refused (`Limit::OverlappingCopy`), where
   Metal copies the bytes: such a copy takes one for each shift's length of its range, so 64 KiB
   moved by one byte go and one byte more does not. Trigger: a guest's copy the limit counts.
