@@ -107,6 +107,14 @@ printed, and whether it ended, ended with a refused call, or stopped at one; wha
 would have done after that call has not run. `undeclared CASE: CODE` names a note the run announced
 and the case does not declare: beside a recording it is a difference.
 
+`layer CASE: CALL: KIND: PLACE` names a word Metal's validation layer would say of the case's first
+call that earns one: a state set to the value it has, a slot set and not used, a pass's own stored
+attachment bound to the draw that writes it, and the other kinds the last lines list. They are read
+from what the case tells its encoders, on any device, so that a case can be mended before a Mac is
+asked. `layer CASE: CALL is not followed` names a call that makes encoders of its own, which are not
+read. No line says that a case is clean: the last one names the kinds of word that are not known, and
+the validation layer's own run on the Mac decides.
+
 ```sh
 conformance vary --cpu render 37              # one row of option-pairs-render.tsv
 ```

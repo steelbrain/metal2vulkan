@@ -97,7 +97,12 @@ impl RtSide<'_> {
         let state = (on.device)
             .new_mesh_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.render_pipelines, state))
+        Ok(self.keep_drawing(
+            |budget| descriptor.reflection(budget),
+            None,
+            &descriptor.color_attachments,
+            state,
+        ))
     }
 
     /// [`crate::case::Side::mesh_pass`]: one render pass over `targets`, each cleared to zero and

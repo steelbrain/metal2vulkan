@@ -5,6 +5,7 @@
 use crate::case::{Case, Side, Venue};
 use crate::device::Venues;
 use crate::known_gaps::{ending, KnownGap};
+use crate::layer_says::{Called, Kind, NOT_FOLLOWED};
 use crate::lost_writes;
 use crate::replay::{replay, Allowances, Replayed};
 use crate::report::Report;
@@ -221,7 +222,8 @@ pub fn replay_rt_on_under(
 /// answered, and say whether each ran to its end. No recording is read, so a case can run on
 /// lavapipe before Metal has answered it: a shader without an end shows there and not on a Mac's
 /// GPU, which the desktop draws with. A note the run announces and nothing declares, which a replay
-/// beside the recording calls a difference, is printed on a line of its own.
+/// beside the recording calls a difference, is printed on a line of its own, and so is each word
+/// Metal's validation layer would say, of the kinds [`crate::layer_says`] follows.
 pub fn alone(venues: Venues, cases: &[Box<dyn Case>]) -> Result<bool, String> {
     let device = crate::rt_side::RtDevice::open(venues)?;
     println!("alone on {}", device.venue().label());
@@ -229,7 +231,11 @@ pub fn alone(venues: Venues, cases: &[Box<dyn Case>]) -> Result<bool, String> {
     for case in cases {
         eprintln!("replaying {}", case.name());
         let mut sites = crate::transcript::Sites::new();
-        let mut side = crate::rt_side::RtSide::new(&device);
+        let called = Called::default();
+        let mut side = crate::watch::Watching::with(
+            crate::rt_side::RtSide::new(&device).listening(),
+            called.clone(),
+        );
         let stopped = case.run(&mut side, &mut sites);
         sites.notices(crate::replay::NOTICES_SITE, &side.announced());
         let ours = sites.finish();
@@ -239,6 +245,20 @@ pub fn alone(venues: Venues, cases: &[Box<dyn Case>]) -> Result<bool, String> {
         let root = ours.root;
         let answers = serde_json::to_string(&root).map_err(|error| error.to_string())?;
         println!("answers {}: {answers}", case.name());
+        let heard = side.inner.heard().expect("the side listens");
+        if let Some((call, words)) = heard.words() {
+            for word in words {
+                println!(
+                    "layer {}: {call}: {}: {}",
+                    case.name(),
+                    word.kind.name(),
+                    word.at
+                );
+            }
+        }
+        for call in called.unfollowed() {
+            println!("layer {}: {call} is not followed", case.name());
+        }
         match (&stopped, root.first_error()) {
             (Err(abort), _) => println!("alone {}: stopped: {}", case.name(), abort.stopped()),
             (Ok(()), Some((at, _))) => println!("alone {}: ended, refused at {at}", case.name()),
@@ -246,6 +266,9 @@ pub fn alone(venues: Venues, cases: &[Box<dyn Case>]) -> Result<bool, String> {
         }
         whole &= stopped.is_ok();
     }
+    let kinds = Kind::ALL.map(Kind::name).join("; ");
+    println!("layer: the words looked for: {kinds}");
+    println!("layer: not known: {NOT_FOLLOWED}");
     Ok(whole)
 }
 
