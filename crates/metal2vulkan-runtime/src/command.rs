@@ -1987,10 +1987,9 @@ impl CommandBuffer {
         // lock that found the device not closed, so ahead of any stop: a stopped submit thread
         // ends what it holds before it stops the completion thread, which retires it.
         work.commit(&self.inner, pending);
-        drop(work);
+        core.work.wake(work);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         crate::encoded::at(&core.work.commit_let_go);
-        core.work.wake();
         drop(core);
         drop(last);
         Ok(())

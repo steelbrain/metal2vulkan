@@ -1815,14 +1815,9 @@ mod on_device {
                 (command_buffer.present_drawable(&drawable, ready)).expect("a present");
             }
             drop(queue);
-            let core = Arc::downgrade(device.core());
             let (gone, last) = mpsc::channel::<()>();
             let last = Mutex::new(last);
             *lock(&device.core().work.commit_let_go) = Some(Arc::new(move || {
-                // What the commit does next: the submit thread takes the command buffer.
-                if let Some(core) = core.upgrade() {
-                    core.work.wake();
-                }
                 let _ = lock(&last).recv_timeout(PATIENCE);
             }));
             let handles = Arc::new(AtomicUsize::new(0));

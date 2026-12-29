@@ -279,6 +279,9 @@ pub(crate) struct Work {
     /// For the device tests: the times the thread was poked to pass again ([`Work::poke`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) pokes: AtomicU64,
+    /// For the device tests: the calls that woke the submit thread ([`Work::wake`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) wakes: AtomicU64,
     /// For the device tests: each Direct3D 11 plane's acquire recorded ([`Upload::hand_over`]),
     /// in recording order, as the plane's image (its address) and the old layout its barrier
     /// names.
@@ -344,6 +347,10 @@ pub(crate) struct WorkState {
     changes: Changes,
     /// Something changed that may let a held segment or group go.
     dirty: bool,
+    /// The submit thread sleeps ([`Work::sleep`]): who changes something under the lock wakes it, and
+    /// makes no call where it is awake, as it then takes the lock and reads what changed before it
+    /// sleeps.
+    asleep: bool,
     /// While a queue holds work for room: the progress value seen complete, and since when none
     /// above it was ([`overdue`](Self::overdue)).
     stood: Option<(u64, Instant)>,
@@ -1303,6 +1310,7 @@ impl Work {
                 awaited: false,
                 changes: Changes::default(),
                 dirty: false,
+                asleep: false,
                 stood: None,
                 closed: false,
                 loss: None,
@@ -1348,6 +1356,8 @@ impl Work {
             handed_over: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             pokes: AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            wakes: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             acquired: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1401,8 +1411,7 @@ impl Work {
         let mut state = self.lock();
         state.paused = true;
         state.dirty = true;
-        drop(state);
-        self.wake();
+        self.wake(state);
         let deadline = Instant::now() + Duration::from_secs(10);
         while !self.lock().parked {
             assert!(
@@ -1419,8 +1428,7 @@ impl Work {
         let mut state = self.lock();
         state.paused = false;
         state.dirty = true;
-        drop(state);
-        self.wake();
+        self.wake(state);
     }
 
     /// For the device tests: whether a flush waits for the submit thread to send the uploads
@@ -1515,16 +1523,44 @@ impl Work {
         )
     }
 
-    /// Wakes the submit thread after a change [`WorkState`] recorded.
-    pub(crate) fn wake(&self) {
-        self.changed.notify_one();
+    /// Lets the work lock go after a change recorded in `state`, and wakes the submit thread where
+    /// it sleeps. The thread marks its sleep under the lock and gives the lock up as it falls asleep
+    /// ([`sleep`](Self::sleep)), so a change made under the lock finds the mark, or comes before the
+    /// thread's last look at what changed.
+    pub(crate) fn wake(&self, state: MutexGuard<'_, WorkState>) {
+        let asleep = state.asleep;
+        drop(state);
+        if asleep {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            self.wakes.fetch_add(1, Ordering::SeqCst);
+            self.changed.notify_one();
+        }
+    }
+
+    /// The submit thread sleeps until a change wakes it ([`wake`](Self::wake)), for `limit` at most:
+    /// it alone sleeps on [`changed`](Self::changed), and looks at `state` before each sleep.
+    fn sleep<'a>(
+        &self,
+        mut state: MutexGuard<'a, WorkState>,
+        limit: Option<Duration>,
+    ) -> MutexGuard<'a, WorkState> {
+        state.asleep = true;
+        state = match limit {
+            None => (self.changed.wait(state)).unwrap_or_else(PoisonError::into_inner),
+            Some(limit) => {
+                let slept = self.changed.wait_timeout(state, limit);
+                slept.unwrap_or_else(PoisonError::into_inner).0
+            }
+        };
+        state.asleep = false;
+        state
     }
 
     /// `state` once no thread is out for a segment's recording ([`hand_over`]), whose command buffer
     /// the caller ends: the thread puts what it recorded there first.
     fn all_in<'a>(&'a self, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<'a, WorkState> {
         while state.out {
-            state = (self.changed.wait(state)).unwrap_or_else(PoisonError::into_inner);
+            state = self.sleep(state, None);
         }
         state
     }
@@ -1546,8 +1582,9 @@ impl Work {
     pub(crate) fn poke(&self) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.pokes.fetch_add(1, Ordering::SeqCst);
-        self.lock().dirty = true;
-        self.wake();
+        let mut state = self.lock();
+        state.dirty = true;
+        self.wake(state);
     }
 
     /// Submissions completed through `reached`: where a queue holds a group or a command buffer for
@@ -1603,8 +1640,7 @@ impl Work {
         };
         fifo.send_through = place;
         state.dirty = true;
-        drop(state);
-        self.wake();
+        self.wake(state);
     }
 
     /// Records into the upload of the next commit ([`WorkState::current`]) with `record`, which is
@@ -1668,8 +1704,7 @@ impl Work {
                 return Ok(state);
             }
             let value = state.flush_awaited();
-            drop(state);
-            self.wake();
+            self.wake(state);
             core.counters.count(Metric::UploadWaits);
             core.done.wait(core, value)?;
             state = self.lock();
@@ -1814,8 +1849,7 @@ impl Work {
         }
         if half {
             state.flush();
-            drop(state);
-            self.wake();
+            self.wake(state);
         }
         Ok(())
     }
@@ -1916,8 +1950,9 @@ impl Work {
                 // value is that of the submission made last, and the call looks again after it.
                 (None, true) => {
                     drop(staging);
-                    let value = self.lock().flush_awaited();
-                    self.wake();
+                    let mut state = self.lock();
+                    let value = state.flush_awaited();
+                    self.wake(state);
                     value
                 }
                 // Other calls finish writing or reading every region's oldest span: a release
@@ -2263,8 +2298,7 @@ impl Work {
             upload.met = upload.held.len();
         }
         state.flush();
-        drop(state);
-        self.wake();
+        self.wake(state);
         true
     }
 
@@ -2437,8 +2471,9 @@ impl Work {
     /// release): a wait for it waits for no command buffer of a group that goes in that
     /// submission.
     pub(crate) fn flush(&self) -> u64 {
-        let value = self.lock().flush_awaited();
-        self.wake();
+        let mut state = self.lock();
+        let value = state.flush_awaited();
+        self.wake(state);
         value
     }
 
@@ -2516,8 +2551,7 @@ impl Work {
         match point.load(Ordering::Relaxed) {
             0 => {
                 let value = state.flush_awaited();
-                drop(state);
-                self.wake();
+                self.wake(state);
                 value
             }
             value => value,
@@ -2550,9 +2584,8 @@ impl Work {
             }
         });
         state.dirty = true;
-        drop(state);
+        self.wake(state);
         drop(uncommitted);
-        self.wake();
     }
 
     /// Closes the device to commits and uploads, and tells the submit thread to end.
@@ -2560,10 +2593,11 @@ impl Work {
         let mut state = self.lock();
         state.closed = true;
         state.dirty = true;
-        self.wake();
         let mut staging = self.staging();
         staging.closed = true;
         self.release_spans(&staging);
+        drop(staging);
+        self.wake(state);
     }
 
     /// At a loss: the submit thread ends everything it holds. The first loss's cause is kept, and
@@ -2576,10 +2610,11 @@ impl Work {
         }
         state.loss.get_or_insert(loss);
         state.dirty = true;
-        self.wake();
         let mut staging = self.staging();
         staging.lost = true;
         self.release_spans(&staging);
+        drop(staging);
+        self.wake(state);
     }
 
     /// The progress value of the last submission.
@@ -4413,18 +4448,12 @@ pub(crate) fn run(core: Arc<Core>) {
         while !state.dirty {
             let limit = work.room_limit();
             state = match state.overdue(work.holds_for_room(), core.done.completed(), limit) {
-                None => work
-                    .changed
-                    .wait(state)
-                    .unwrap_or_else(PoisonError::into_inner),
+                None => work.sleep(state, None),
                 Some(left) if left.is_zero() => {
                     state.send_overdue();
                     state
                 }
-                Some(left) => {
-                    let slept = work.changed.wait_timeout(state, left);
-                    slept.unwrap_or_else(PoisonError::into_inner).0
-                }
+                left => work.sleep(state, left),
             };
         }
         state.dirty = false;
@@ -4434,7 +4463,7 @@ pub(crate) fn run(core: Arc<Core>) {
         {
             while state.paused && !state.closed {
                 state.parked = true;
-                state = (work.changed.wait(state)).unwrap_or_else(PoisonError::into_inner);
+                state = work.sleep(state, None);
             }
             state.parked = false;
         }
@@ -4548,8 +4577,7 @@ fn record_later<'a>(
         return Some(state);
     }
     state.dirty = true;
-    drop(state);
-    core.work.wake();
+    core.work.wake(state);
     None
 }
 
