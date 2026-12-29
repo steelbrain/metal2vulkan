@@ -65,9 +65,18 @@ pub struct CommandRecord {
     pub vertex_strides: Vec<u32>,
     /// `setFragmentBuffer:offset:atIndex:`, as `vertex_buffers`.
     pub fragment_buffers: Vec<Option<u64>>,
-    /// `setRenderPipelineState:`; `None` where no call set one, and for a command that inherits the
-    /// encoder's.
+    /// `setRenderPipelineState:`, the state object the call was given, the CPU's or a function's;
+    /// `None` where no call set one, for a command that inherits the encoder's, and for one whose
+    /// [`render_pipeline_state_id`](Self::render_pipeline_state_id) no state had that lived when
+    /// the copy was encoded and whose ID the program had asked for.
     pub render_pipeline_state: Option<RenderPipelineState>,
+    /// The `gpuResourceID` of that state, by which the command's record names it where a function
+    /// or a copy may have written the record, whoever set it; 0 where no call set one, and for a
+    /// command that inherits the encoder's. Another number beside no
+    /// [`render_pipeline_state`](Self::render_pipeline_state) is that of a state that is gone: a
+    /// function gave the command an ID the program kept past its state, or one of an earlier
+    /// process. The record keeps such a number until the command is given another state or reset.
+    pub render_pipeline_state_id: u64,
     /// `setBarrier`.
     pub barrier: bool,
 }
@@ -409,18 +418,25 @@ impl CommandRecords {
         let primitive_type = (PrimitiveType::ALL.iter().copied())
             .find(|&of| word(&bytes[place(layout.draws(self.count(), n, of))..], 0) != 0)
             .unwrap_or(PrimitiveType::Triangle);
+        let (state, id) = match &self.drawn {
+            Some(drawn) => {
+                let at = place(layout.state(self.count(), n));
+                let id = word(&bytes[at..], 0);
+                (drawn.get(&id).cloned(), id.into())
+            }
+            None => {
+                let state = run.and_then(|(run, _)| run.state.clone());
+                let id = state.as_ref().map(RenderPipelineState::gpu_resource_id);
+                (state, id.unwrap_or_default())
+            }
+        };
         CommandRecord {
             draw: self.draw(layout, record, primitive_type),
             vertex_buffers: buffers(layout.vertex_slots(), IndirectDrawLayout::vertex_slot),
             vertex_strides,
             fragment_buffers: buffers(layout.fragment_slots(), IndirectDrawLayout::fragment_slot),
-            render_pipeline_state: match &self.drawn {
-                Some(drawn) => {
-                    let at = place(layout.state(self.count(), n));
-                    drawn.get(&word(&bytes[at..], 0)).cloned()
-                }
-                None => run.and_then(|(run, _)| run.state.clone()),
-            },
+            render_pipeline_state: state,
+            render_pipeline_state_id: id,
             barrier: run.is_some_and(|(run, first)| run.barrier && first),
         }
     }

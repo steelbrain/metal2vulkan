@@ -1390,6 +1390,7 @@ field	metal2vulkan-runtime::CommandRecord.barrier	pub barrier: bool
 field	metal2vulkan-runtime::CommandRecord.draw	pub draw: Option<RecordedDraw>
 field	metal2vulkan-runtime::CommandRecord.fragment_buffers	pub fragment_buffers: Vec<Option<u64>>
 field	metal2vulkan-runtime::CommandRecord.render_pipeline_state	pub render_pipeline_state: Option<RenderPipelineState>
+field	metal2vulkan-runtime::CommandRecord.render_pipeline_state_id	pub render_pipeline_state_id: u64
 field	metal2vulkan-runtime::CommandRecord.vertex_buffers	pub vertex_buffers: Vec<Option<u64>>
 field	metal2vulkan-runtime::CommandRecord.vertex_strides	pub vertex_strides: Vec<u32>
 field	metal2vulkan-runtime::ComputePipelineDescriptor.buffers	pub buffers: BTreeMap<u32, metal::Mutability>

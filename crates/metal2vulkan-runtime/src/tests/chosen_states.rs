@@ -25,6 +25,8 @@
 //!   reset since, before a command buffer with no kernel. The records of a buffer that neither meets
 //!   name none.
 //! - The words of a state the program let go of draw nothing, and the runtime keeps none alive.
+//! - A command read back tells its state's number, whoever set it, and one a kernel gave tells it
+//!   with no state once the program let go of that, in a copy of the commands too, until a reset.
 //! - The device holds no more after 200 executions than after 100: drawn under a visibility mode,
 //!   of commands that draw nothing, and refused.
 
@@ -867,6 +869,84 @@ mod on_device {
             let drew = scene.drawn(name, |e| execute(name, e, &scene.commands));
             let want = scene.drawn(name, |e| scene.direct(name, e, &[RESET, 0]));
             assert_eq!(drew, want, "{name}");
+        });
+    }
+
+    /// The number of each command's state in `commands`, as a copy of its records tells it, and
+    /// whether the record gives the state.
+    fn numbers(name: &str, scene: &Scene, commands: &IndirectCommandBuffer) -> Vec<(u64, bool)> {
+        let length = commands.records_length(commands.size());
+        let mut own = Buffers::sized(&scene.device, length);
+        let into = own.of(&scene.device, &vec![0; length as usize]);
+        let command_buffer = scene.begun();
+        let mut blit = ok(name, command_buffer.blit_command_encoder());
+        let all = 0..commands.size();
+        let records = blit.copy_indirect_commands_to_buffer(commands, all, &into, 0);
+        let records = ok(name, records);
+        blit.end_encoding();
+        ran(name, &command_buffer);
+        let contents = into.contents().expect("a Shared buffer");
+        let bytes: Vec<u8> = (0..length as usize)
+            // SAFETY: the byte lies in the buffer, which no GPU work uses any more.
+            .map(|at| unsafe { contents.add(at).read_volatile() })
+            .collect();
+        (ok(name, records.commands(&bytes)).iter())
+            .map(|command| {
+                let state = command.render_pipeline_state.as_ref();
+                let id = command.render_pipeline_state_id;
+                assert!(
+                    state.is_none_or(|state| state.gpu_resource_id() == id),
+                    "{name}"
+                );
+                (id, state.is_some())
+            })
+            .collect()
+    }
+
+    /// A command read back tells the number of its state, the CPU's before any record names one, and
+    /// a kernel's once no state has it any more, which nothing but a reset or another state clears.
+    #[test]
+    fn every_device_tells_the_number_of_a_command_s_state_that_is_gone() {
+        each_form(|name, _, device| {
+            let Some(mut scene) = Scene::new(name, &device, 3) else {
+                return;
+            };
+            let [d, ..] = descriptors(&scene.library, 1, None);
+            let own = state(name, &device, &d);
+            set(name, &scene.commands, 1, &own);
+            let read = numbers(name, &scene, &scene.commands);
+            let mine = own.gpu_resource_id();
+            assert_ne!(mine, 0, "{name}");
+            assert_eq!(read, [(0, false), (mine, true), (0, false)], "{name}: set");
+            drop(own);
+
+            let gone = state(name, &device, &d);
+            let id = gone.gpu_resource_id();
+            let command_buffer = scene.begun();
+            scene.choose(name, &command_buffer, &[gone], &[0, LEFT, LEFT]);
+            ran(name, &command_buffer);
+            drop(command_buffer);
+            let held = [(id, false), (mine, true), (0, false)];
+            let read = numbers(name, &scene, &scene.commands);
+            assert_eq!(read, held, "{name}: a kernel's");
+
+            // Copied, which has the CPU's states written into both buffers' records.
+            let copy = scene.own(name, &[1, 1, 1]);
+            let command_buffer = scene.begun();
+            let mut blit = ok(name, command_buffer.blit_command_encoder());
+            ok(
+                name,
+                blit.copy_indirect_command_buffer(&scene.commands, 0..3, &copy, 0),
+            );
+            blit.end_encoding();
+            ran(name, &command_buffer);
+            assert_eq!(numbers(name, &scene, &copy), held, "{name}: a copy's");
+            let read = numbers(name, &scene, &scene.commands);
+            assert_eq!(read, held, "{name}: still the kernel's");
+
+            ok(name, scene.commands.reset(0..2));
+            let read = numbers(name, &scene, &scene.commands);
+            assert_eq!(read, [(0, false); 3], "{name}: reset");
         });
     }
 

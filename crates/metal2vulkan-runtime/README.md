@@ -954,13 +954,21 @@ enables it (Chosen by a query, "Capture and replay"):
   one's, and nothing else of the device: its commands draw as they did where every buffer they name
   is at its address, where the consumer gives each command that sets its own state that state again
   before the commit that puts the bytes back, one made with the number it had
-  (`CommandRecords::commands` names the state of each, whoever set it), and the device's indirect
-  command zeros are at theirs, which a slot nothing is bound to and a command that reads no index
-  name. `Device::indirect_command_zeros` answers the capture of the zeros
-  (`None` for a device that made no indirect command buffer, which makes nothing), and
-  `Device::replay_indirect_command_zeros(capture, identity)` takes them again, with the captured
-  blocks and before the device's first indirect command buffer (`Refusal::IndirectCommandZeros`
-  otherwise); they read zero in every command buffer committed after it.
+  (`CommandRecords::commands` names the state of each, whoever set it, and tells the number of one
+  that is gone; `CommandRecords::dispatches` the same of a dispatch. That order is the contract for
+  both, though a dispatch runs alike in the other, as setting its state writes the number its bytes
+  hold), and the device's indirect command zeros are at theirs, which a slot nothing is
+  bound to and a command that reads no index name. `Device::indirect_command_zeros` answers the
+  capture of the zeros (`None` for a device that made no indirect command buffer, which makes
+  nothing), and `Device::replay_indirect_command_zeros(capture, identity)` takes them again, with
+  the captured blocks and before the device's first indirect command buffer
+  (`Refusal::IndirectCommandZeros` otherwise); they read zero in every command buffer committed
+  after it.
+- Nothing clears the number of a state that is gone from the bytes of commands put back: a state
+  that has that number in the later process, granted it or taking it as the next past every one
+  granted, is the one the command then runs. So a consumer saves no buffer with such a command
+  (`CommandRecord::render_pipeline_state_id` or `DispatchRecord::compute_pipeline_state_id` other
+  than 0 beside no state).
 - A Managed buffer with a device copy owes that copy what waits for a commit that names the
   buffer: the ranges `didModifyRange:` named and no commit took, or one took whose command buffer
   ended without running, the first bytes of a new buffer no commit has named, and the copies back
@@ -11099,7 +11107,9 @@ of its command buffer reads: a render pass's end orders its writes before every 
   into a buffer of the program's, and the `CommandRecords` it answers reads them there once the
   command buffer completed: each command's draw, the device addresses of its buffers, its strides,
   its barrier and its own pipeline state, whichever of the CPU, a function and a blit encoded it.
-  `RenderPipelineState::is` says whether that state is an object the program holds.
+  `RenderPipelineState::is` says whether that state is an object the program holds, and
+  `CommandRecord::render_pipeline_state_id` is its number: 0 where the command has none, and beside
+  no state that of one that is gone, which a function gave the command.
   Of a buffer of dispatches it reads (`CommandRecords::dispatches`) each command's dispatch, stage-in
   region, threadgroup memory lengths and imageblock size beside its buffers, strides, barrier and
   state (`ComputePipelineState::is`), and a buffer encoded from the reading alone runs alike. The
