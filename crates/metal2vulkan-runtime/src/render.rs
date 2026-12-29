@@ -1704,6 +1704,7 @@ impl Main {
         if let Some(pipeline) = self.get() {
             return Ok(pipeline);
         }
+        crate::submit::hand_over();
         let began = host_time();
         let pipeline = self.waited(make)?;
         let ended = host_time();

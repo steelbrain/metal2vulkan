@@ -288,6 +288,7 @@ fn kernel_pipeline(
     if let Some(&(_, _, pipeline)) = made.iter().find(|(held, ..)| *held == kernel) {
         return Ok(pipeline);
     }
+    crate::submit::hand_over();
     let began = host_time();
     let words = own_kernel(kernel, core.translator.profile()).map_err(Error::translation)?;
     let module = module(core, &words)?;

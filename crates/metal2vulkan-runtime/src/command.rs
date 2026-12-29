@@ -1077,6 +1077,9 @@ pub(crate) struct Pending {
     /// Scheduled while its queue held it, not staged, for room (`WorkState::hold`), numbered in
     /// the order of those holds: its staging schedules it no more.
     pub(crate) held: Option<u64>,
+    /// Its next segment is being recorded by a thread that gave up its place as the submit thread for
+    /// it (`submit::hand_over`).
+    pub(crate) out: bool,
     /// The host time at its commit ([`host_time`](crate::host_time)).
     pub(crate) committed: u64,
     /// What names the cause of its wait to be scheduled, set as it is committed
@@ -1953,6 +1956,7 @@ impl CommandBuffer {
             withdrawn: None,
             error: state.ended,
             held: None,
+            out: false,
             committed: state.times.kernel_start,
             since: Since::default(),
             uncommitted,

@@ -642,47 +642,42 @@ fn as_many_handlers_stay_as_there_are_threads_but_one() {
     });
 }
 
-/// A thread of the completion side that found every slot of `Gauges::threads` held as it started,
-/// and joins the side only once a thread with a slot has left it, takes that slot.
+/// A thread that finds every slot of `Gauges::threads` held as it starts takes that of the next to
+/// end, as one in the submit thread's place does.
 #[test]
-fn a_thread_that_joins_behind_one_that_left_is_listed() {
+fn a_thread_started_with_every_slot_held_takes_that_of_the_next_to_end() {
     each_device(|name, _, device| {
-        let (core, counters) = (device.core(), device.counters());
+        let counters = device.counters();
         let listed = || counters.gauges().threads;
         let full = listed();
         if full.contains(&0) {
             // An OS whose thread ids the runtime does not read.
             return assert_eq!(full, [0; 6], "{name}: a slot free as the device is made");
         }
-        // Counted as the side's, as every thread of it is ahead of its start.
-        let start = |body: Box<dyn FnOnce() + Send>| {
-            assert!(core.done.one_more(&counters), "{name}: one more");
-            crate::device::start(std::thread::Builder::new(), &counters, body).expect("a thread")
+        let start = || {
+            let ((says, said), (ends, end)) = (mpsc::channel(), mpsc::channel::<()>());
+            let body = move || {
+                let _ = says.send(os_thread_id());
+                let _ = end.recv_timeout(PATIENCE);
+            };
+            let thread = crate::device::start(std::thread::Builder::new(), &counters, body);
+            let id = said.recv_timeout(PATIENCE).expect("it started");
+            (thread.expect("a thread"), id, ends)
         };
-        let ((joins, joined), (go, goes)) = (mpsc::channel(), mpsc::channel::<()>());
-        let (side, counts) = (Arc::clone(core), counters.clone());
-        let late = start(Box::new(move || {
-            let _ = goes.recv_timeout(PATIENCE);
-            side.done.joins(&counts);
-            let _ = joins.send(os_thread_id());
-            let _ = goes.recv_timeout(PATIENCE);
-            side.done.leaves(&counts);
-        }));
-        // The one that leaves has the slot of a thread of the device's, which takes it again below.
-        let (side, counts) = (Arc::clone(core), counters.clone());
-        let leaver = start(Box::new(move || {
-            counts.slot_of(full[0], os_thread_id());
-            side.done.leaves(&counts);
-        }));
-        leaver.join().expect("the thread that leaves");
-        go.send(()).expect("the late thread waits");
-        let id = joined.recv_timeout(PATIENCE).expect("it joined");
+        // The slot of a thread of the device's, which takes it again below.
+        counters.slot_of(full[0], 0);
+        let (first, ended, ends) = start();
+        let (late, id, stays) = start();
+        let before = listed();
+        drop(ends);
+        first.join().expect("the first thread");
         let after = listed();
-        go.send(()).expect("the late thread waits");
+        drop(stays);
         late.join().expect("the late thread");
         counters.slot_of(0, full[0]);
+        assert!(before.contains(&ended) && !before.contains(&id), "{name}");
         assert!(
-            after.contains(&id),
+            after.contains(&id) && !after.contains(&ended),
             "{name}: {after:?} leaves out {id}, which stays"
         );
         assert_eq!(listed(), full, "{name}: the device's own again");

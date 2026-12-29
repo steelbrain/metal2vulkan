@@ -81,7 +81,7 @@ use crate::capture::CopyIn;
 use crate::command::{
     self, CbInner, CommandBufferError, DeviceLoss, Gpu, Handler, Handlers, Pending, Returned,
 };
-use crate::counters::{os_thread_id, Counters, Gauge, Metric, HANDLER_STEPS};
+use crate::counters::{Counters, Gauge, Metric, HANDLER_STEPS};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::event::{EventInner, Listener};
@@ -232,9 +232,6 @@ struct DoneState {
     vacant: bool,
     /// The thread that led has ended, and every standby ends too: nothing takes `fire` any more.
     over: bool,
-    /// The ids of the completion side's threads that found no slot of `Gauges::threads` free
-    /// ([`Done::joins`]).
-    slotless: Vec<u64>,
     /// A value the counter read and the host wait then reported not reached: the next GPU wait is
     /// for it, so the thread sleeps until the wait agrees rather than reading the counter again.
     behind: Option<u64>,
@@ -489,7 +486,6 @@ impl Done {
                 watching: false,
                 vacant: false,
                 over: false,
-                slotless: Vec::new(),
                 behind: None,
                 stop: false,
                 lost: false,
@@ -921,35 +917,6 @@ impl Done {
     pub(crate) fn one_less(&self, counters: &Counters) {
         self.threads.fetch_sub(1, Ordering::SeqCst);
         counters.fall(Gauge::CompletionThreads);
-    }
-
-    /// The calling thread, counted, joins the completion side. One that found no slot of
-    /// `Gauges::threads` free takes that of the next of the side's threads that ends
-    /// ([`leaves`](Self::leaves)), so the threads that stay are the ones listed.
-    pub(crate) fn joins(&self, counters: &Counters) {
-        let id = os_thread_id();
-        // Under the lock a thread that leaves frees its slot under: one freed since this thread
-        // started is found here.
-        let mut state = self.lock();
-        if !counters.has_slot(id) && !counters.slot_of(0, id) {
-            state.slotless.push(id);
-        }
-    }
-
-    /// The calling thread leaves the completion side as it ends.
-    pub(crate) fn leaves(&self, counters: &Counters) {
-        let id = os_thread_id();
-        let mut state = self.lock();
-        match state.slotless.iter().position(|&other| other == id) {
-            Some(at) => {
-                state.slotless.swap_remove(at);
-            }
-            None => {
-                counters.slot_of(id, state.slotless.pop().unwrap_or(0));
-            }
-        }
-        drop(state);
-        self.one_less(counters);
     }
 
     /// From the submit thread: handlers it came to, in their order, each command buffer's before
@@ -1996,10 +1963,9 @@ pub(crate) fn run_standby(core: Arc<Core>) {
 /// or stands by.
 fn serve(core: &Arc<Core>, mut leads: bool) {
     let _over = Over(&core.done);
-    core.done.joins(&core.counters);
     loop {
         if leads && lead(core) || !stand_by(core) {
-            return core.done.leaves(&core.counters);
+            return core.done.one_less(&core.counters);
         }
         leads = true;
     }

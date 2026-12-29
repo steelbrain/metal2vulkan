@@ -19,6 +19,9 @@
 //!   the running, an execution of a state of another format than the pass's, whole, beside which the
 //!   rest of the pass draws.
 //! - A program that lets go of everything behind the commit ends the device once the execution ran.
+//! - While the pipeline of a state a kernel chose is made, what other queues committed runs, an
+//!   execution of such a state on another queue among it, and the queue's own order holds; and a
+//!   device let go of meanwhile ends once the make did.
 //! - Commands whose states the CPU set draw with them beside ones a kernel gives others, though the
 //!   records name the CPU's only from the kernel's declaration or a copy on: set before it, behind it
 //!   up to the commit, by another thread meanwhile, copied from another buffer, and reset; and set or
@@ -32,7 +35,9 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{fill, finished, ran, shared_event, Arena, Busy};
+    use crate::tests::command::on_device::{
+        fill, finished, ran, shared_event, within, Arena, Busy,
+    };
     use crate::tests::draw::on_device::{library, pass, read, stage, state, target, Buffers, SIDE};
     use crate::tests::indirect::on_device::{commands, each_form, kernel, ok, words};
     use crate::tests::later::rounds_hold_alike;
@@ -43,13 +48,15 @@ mod on_device {
         IndirectCommandType, IndirectCommandsKind, KeptWhole, Library, LoadAction, MemoryClass,
         PixelFormat, PrimitiveType, RefusedExecution, RenderCommandEncoder, RenderPassDescriptor,
         RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, StorageMode,
-        StoreAction, TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
-        VisibilityResultType, YCbCrMatrix, YCbCrRange,
+        StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage, TriangleFillMode,
+        VisibilityResultMode, VisibilityResultType, YCbCrMatrix, YCbCrRange,
     };
-    use metal2vulkan::metal::{BlendFactor, BlendOperation, ColorWriteMask};
+    use metal2vulkan::metal::{
+        BlendFactor, BlendOperation, ColorWriteMask, PrimitiveTopologyClass,
+    };
     use metal2vulkan_devtools::fixtures_dir;
-    use std::sync::{Arc, Mutex};
-    use std::time::Instant;
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     /// A plan's words that name no state: the command reset, and left as it is.
     const RESET: u32 = u32::MAX;
@@ -1050,6 +1057,117 @@ mod on_device {
                 Some((CommandBufferStatus::Completed, None, 0)),
                 "{name}"
             );
+        });
+    }
+
+    /// The states of [`descriptors`], of a content of their own no pipeline is made of yet.
+    fn fresh(name: &str, scene: &Scene) -> [RenderPipelineState; 4] {
+        descriptors(&scene.library, 1, None).map(|mut d| {
+            d.input_primitive_topology = PrimitiveTopologyClass::Triangle;
+            crate::tests::draw::on_device::unfinished(name, &scene.device, &d)
+        })
+    }
+
+    /// Commits to `scene`'s queue an execution of commands of [`fresh`] states in the fill mode
+    /// `fill`, whose pipelines are not made yet, and answers the command buffer once the thread that records it gave up its place as the submit
+    /// thread (`GateAt::HandedOver`), its target, and what lets that thread go on.
+    fn out(
+        name: &str,
+        scene: &mut Scene,
+        plan: &[u32],
+        fill: TriangleFillMode,
+    ) -> (CommandBuffer, Texture, mpsc::Sender<()>) {
+        let device = scene.device.clone();
+        let states = fresh(name, scene);
+        let ((arrived, arrives), (go, goes)) = (mpsc::channel(), mpsc::channel());
+        (device.core().pool).gate(crate::memory::GateAt::HandedOver, (arrived, goes));
+        let color = target(
+            &device,
+            PixelFormat::RGBA8Unorm,
+            TextureUsage::RENDER_TARGET,
+        );
+        let command_buffer = scene.begun();
+        scene.choose(name, &command_buffer, &states, plan);
+        pass_of(name, &command_buffer, &pass(&color, None), |e| {
+            ok(name, e.set_triangle_fill_mode(fill));
+            execute(name, e, &scene.commands);
+        });
+        ok(name, command_buffer.commit());
+        (arrives.recv_timeout(Duration::from_secs(30))).expect("the thread at its gate");
+        (command_buffer, color, go)
+    }
+
+    #[test]
+    fn every_device_goes_on_with_other_queues_while_a_chosen_state_s_pipeline_is_made() {
+        const PLAN: [u32; 4] = [0, 1, 0, 2];
+        each_form(|name, _, device| {
+            let Some(mut scene) = Scene::new(name, &device, 4) else {
+                return;
+            };
+            let Some(mut other) = Scene::new(name, &device, 4) else {
+                return;
+            };
+            let want = scene.drawn(name, |e| scene.direct(name, e, &PLAN));
+            let listed = || device.counters().gauges().threads;
+            let before = listed();
+            let (command_buffer, color, go) = out(name, &mut scene, &PLAN, TriangleFillMode::Fill);
+            let behind = scene.begun();
+            ok(name, behind.commit());
+            // Another queue's draws, and its own execution of states no pipeline is made of either,
+            // which makes them itself.
+            assert_eq!(other.drawn(name, |e| other.direct(name, e, &PLAN)), want);
+            let states = fresh(name, &other);
+            let chosen = other.begun();
+            other.choose(name, &chosen, &states, &PLAN);
+            let beside = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            pass_of(name, &chosen, &pass(&beside, None), |e| {
+                execute(name, e, &other.commands);
+            });
+            ran(name, &chosen);
+            assert_eq!(read(&beside, 4), want, "{name}: the other queue's");
+            for waiting in [&command_buffer, &behind] {
+                assert_ne!(waiting.status(), CommandBufferStatus::Completed, "{name}");
+            }
+            drop(go);
+            finished(name, &behind);
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            assert_eq!(read(&color, 4), want, "{name}");
+            // The thread that took the place goes on alone, and gives it up again.
+            let want = scene.drawn(name, |e| {
+                ok(name, e.set_triangle_fill_mode(TriangleFillMode::Lines));
+                scene.direct(name, e, &PLAN);
+            });
+            let (again, color, go) = out(name, &mut scene, &PLAN, TriangleFillMode::Lines);
+            drop(go);
+            finished(name, &again);
+            assert_eq!(read(&color, 4), want, "{name}: once more");
+            // The device lists the thread that has the place by then, and none that gave it up.
+            within("the slot of a thread that gave its place up", || {
+                !listed().contains(&0) && listed() != before
+            });
+        });
+    }
+
+    #[test]
+    fn every_device_closes_once_the_pipeline_of_a_chosen_state_is_made() {
+        each_form(|name, _, device| {
+            let Some(mut scene) = Scene::new(name, &device, 4) else {
+                return;
+            };
+            let (command_buffer, color, go) =
+                out(name, &mut scene, &[0, 1, 0, 1], TriangleFillMode::Fill);
+            let lets_go = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                drop(go);
+            });
+            drop((command_buffer, color, scene, device));
+            assert!(lets_go.is_finished(), "{name}: the device waited");
+            lets_go.join().expect("the thread that lets go");
         });
     }
 

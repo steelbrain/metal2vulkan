@@ -182,7 +182,8 @@ them over this crate's items:
 
 ### Teardown
 
-The runtime runs six threads per device, and more only while handlers that stay hold some: the
+The runtime runs six threads per device, and more only while handlers that stay hold some or a
+pipeline is made for what the submit thread records (Queues, command buffers and events): the
 block-maker, which makes the pool's allocations ahead of need and the runtime's fixed-size internals
 off every caller's thread (Memory blocks and buffers) and frees device memory, the submit thread,
 the completion thread, the host thread, which runs the completion thread's rounds for what the host
@@ -11144,13 +11145,16 @@ of its command buffer reads: a render pass's end orders its writes before every 
   one state as above, and submits the rest. The commands draw in their order, and nothing blocks at a
   call or at the commit. The command buffer stays one: its status, its handlers and its GPU times are
   the whole's, and work of another queue goes on meanwhile, but for one that waits on a fence it
-  updates. One wait serves every execution of the command buffer until something writes the commands
-  again (`Metrics::indirect_state_trips`). The states found are the ones that live whose
-  `gpu_resource_id` the program asked for, or that the CPU gave a command; the runtime keeps none alive
-  for it. A command whose word names none draws nothing. Commands whose states the CPU alone set take no
-  part of this, and their records name none: the words of those set so far are written once an encoder
-  first lets a function give the buffer's commands states or copy them, or a blit copies commands to or
-  from it, and each state set later is written with its call.
+  updates. So it does while a pipeline is made for what the thread records: another thread takes its
+  place as the submit thread before the make, and it ends once what it recorded is in the queue's
+  list. One thread is out so at a time: where one is, a second queue's make holds up every queue.
+  One wait serves every execution of the command buffer until something writes the commands again
+  (`Metrics::indirect_state_trips`). The states found are the ones that live whose `gpu_resource_id`
+  the program asked for, or that the CPU gave a command; the runtime keeps none alive for it. A
+  command whose word names none draws nothing. Commands whose states the CPU alone set take no part
+  of this, and their records name none: the words of those set so far are written once an encoder
+  first lets a function give the buffer's commands states or copy them, or a blit copies commands to
+  or from it, and each state set later is written with its call.
 - A command of a buffer made with `supportDynamicAttributeStride` binds a vertex buffer at a stride of
   its own (`IndirectRenderCommand::set_vertex_buffer_with_attribute_stride`, or a function's
   `set_vertex_buffer` with a stride), which a layout of `MTLBufferLayoutStrideDynamic` fetches at. The
@@ -11777,9 +11781,7 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
 - An execution of render commands whose states a function chose (above) waits for the command
   buffer's own part before it, where Metal draws on: the GPU idles from that part's end until the
   CPU has recorded and submitted the rest, once for all executions that no write of their commands
-  parts, and the pass is a rendering before it, one for it and one behind it. The submit thread
-  records it, so where a state's pipeline for the pass is not made yet, that make holds up what every
-  queue has committed, not this one's alone, until it ends. As every execution of
+  parts, and the pass is a rendering before it, one for it and one behind it. As every execution of
   indirect commands does, it makes the command buffer one that may read and write memory it names
   nowhere (`CommandBuffer::writes_unbound`): what is released from its commit on is freed once it has
   retired, and a synchronize of a Managed buffer it names copies. A visibility result

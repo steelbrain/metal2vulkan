@@ -1470,6 +1470,9 @@ pub(crate) type Gate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<(
 /// For the device tests: where a thread meets a gate of the pool's list.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) enum GateAt {
+    /// The thread that records what a command buffer left for the GPU's answer (`crate::later`), once
+    /// another took its place as the submit thread, before the pipeline it makes or waits for.
+    HandedOver,
     /// A step of the idle rule ([`idle_step`]) that freed no allocation, with the pool's lock
     /// dropped, before its look at the staging regions.
     Window,

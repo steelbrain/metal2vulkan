@@ -87,7 +87,7 @@ use crate::tiled;
 use crate::times;
 use crate::unsubmitted::{self, By, Spent, UnsubmittedCause};
 use ash::vk;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -360,6 +360,9 @@ pub(crate) struct WorkState {
     dropped: bool,
     /// The command buffers scheduled while held for room so far ([`WorkState::hold`]).
     holds: u64,
+    /// A thread that gave up its place as the submit thread still records a segment
+    /// ([`hand_over`]), of the command buffer [`Pending::out`] marks: one at a time.
+    out: bool,
     /// How long the submit thread was busy with submissions, for the cause
     /// of a command buffer's wait, and what it has been busy with since a host time not counted
     /// yet ([`WorkState::busy_until`]).
@@ -1306,6 +1309,7 @@ impl Work {
                 ended: false,
                 dropped: false,
                 holds: 0,
+                out: false,
                 spent: Spent::default(),
                 busy: None,
                 private_overs: PrivateOvers::default(),
@@ -1514,6 +1518,15 @@ impl Work {
     /// Wakes the submit thread after a change [`WorkState`] recorded.
     pub(crate) fn wake(&self) {
         self.changed.notify_one();
+    }
+
+    /// `state` once no thread is out for a segment's recording ([`hand_over`]), whose command buffer
+    /// the caller ends: the thread puts what it recorded there first.
+    fn all_in<'a>(&'a self, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<'a, WorkState> {
+        while state.out {
+            state = (self.changed.wait(state)).unwrap_or_else(PoisonError::into_inner);
+        }
+        state
     }
 
     /// The host is about to raise an event's value: the uploads of the calls it made so far go
@@ -3069,7 +3082,11 @@ impl WorkState {
         for index in 0..self.fifos.len() {
             let wait = match self.awaits(&self.fifos[index]) {
                 Awaits::Event(wait) => wait,
-                Awaits::Commit | Awaits::Part(_) | Awaits::Room | Awaits::Nothing => continue,
+                Awaits::Commit
+                | Awaits::Part(_)
+                | Awaits::Recorded
+                | Awaits::Room
+                | Awaits::Nothing => continue,
             };
             let fifo = &mut self.fifos[index];
             let at = fifo.head().map(|head| (head.seq, head.next));
@@ -3133,7 +3150,7 @@ impl WorkState {
         let mut best: Option<(usize, bool, u64)> = None;
         for (index, fifo) in self.fifos.iter().enumerate() {
             let (entry, waits) = match self.awaits(fifo) {
-                Awaits::Commit | Awaits::Event(_) | Awaits::Part(_) => continue,
+                Awaits::Commit | Awaits::Event(_) | Awaits::Part(_) | Awaits::Recorded => continue,
                 Awaits::Nothing => (fifo.entries.front(), false),
                 Awaits::Room => (
                     fifo.entries.iter().find(|entry| entry.held().is_none()),
@@ -3178,8 +3195,8 @@ impl WorkState {
         if pending.error.is_some() {
             return Awaits::Nothing;
         }
-        if let Some(value) = fifo.part().or_else(|| self.part_updates(pending)) {
-            return Awaits::Part(value);
+        if let Some(part) = fifo.held_part().or_else(|| self.part_updates(pending)) {
+            return part;
         }
         let segments = &pending.gpu.segments;
         if let Some(wait) = unmet(&segments[pending.next]) {
@@ -3207,10 +3224,10 @@ impl WorkState {
         }
     }
 
-    /// The progress value of the part that a command buffer waits for ([`Fifo::part`]) which was
-    /// committed before `waiter` and updates a fence `waiter` waits on: Metal, which holds none for its
-    /// own part, has the update submitted.
-    fn part_updates(&self, waiter: &Pending) -> Option<u64> {
+    /// What a command buffer waits for ([`Fifo::held_part`]) which was committed before `waiter` and
+    /// updates a fence `waiter` waits on: Metal, which holds none for its own part, has the update
+    /// submitted.
+    fn part_updates(&self, waiter: &Pending) -> Option<Awaits> {
         if !waiter.gpu.fences.waits() {
             return None;
         }
@@ -3219,7 +3236,7 @@ impl WorkState {
                 .filter(|head| {
                     head.seq < waiter.seq && head.gpu.fences.updates_for(&waiter.gpu.fences)
                 })
-                .and_then(|_| fifo.part())
+                .and_then(|_| fifo.held_part())
         })
     }
 
@@ -3229,9 +3246,10 @@ impl WorkState {
         head.committed.as_mut()
     }
 
-    /// Whether a queue's head waits for its own part before it ([`Awaits::Part`]).
+    /// Whether a queue's head waits for its own part before it or for the recording of its next
+    /// segment ([`Awaits::Part`], [`Awaits::Recorded`]).
     fn holds_part(&self) -> bool {
-        self.fifos.iter().any(|fifo| fifo.part().is_some())
+        self.out || self.fifos.iter().any(|fifo| fifo.held_part().is_some())
     }
 
     /// The place to which a host wait to come sends what `fifo` holds for room, its group or, with
@@ -3250,7 +3268,7 @@ impl WorkState {
     fn may_go_for_room(&self, fifo: &Fifo) -> bool {
         fifo.group.is_some()
             || match self.awaits(fifo) {
-                Awaits::Commit | Awaits::Event(_) | Awaits::Part(_) => false,
+                Awaits::Commit | Awaits::Event(_) | Awaits::Part(_) | Awaits::Recorded => false,
                 Awaits::Room | Awaits::Nothing => true,
             }
     }
@@ -4036,12 +4054,18 @@ impl Fifo {
         self.head().filter(|head| head.next > 0)
     }
 
-    /// The progress value of its head's own part that the head's next segment waits for, where that
-    /// part is not seen complete ([`Later::waits`](crate::later::Later::waits)).
-    fn part(&self) -> Option<u64> {
-        let head = self.begun().filter(|head| head.error.is_none())?;
+    /// What its head's next segment waits for of the head's own: the progress value of the part before
+    /// it, where that is not seen complete ([`Later::waits`](crate::later::Later::waits)), or its
+    /// recording, which a thread is out for.
+    fn held_part(&self) -> Option<Awaits> {
+        let head = self.head().filter(|head| head.error.is_none())?;
+        if head.out {
+            return Some(Awaits::Recorded);
+        }
         let runs = (self.in_flight.front()).is_some_and(|&(value, _)| value <= head.value);
-        (runs && waits_part(&head.gpu.segments[head.next])).then_some(head.value)
+        let begun = head.next > 0;
+        (begun && runs && waits_part(&head.gpu.segments[head.next]))
+            .then_some(Awaits::Part(head.value))
     }
 
     /// Whether it holds a group that goes now: at teardown (`stop`), where a host wait is to come
@@ -4158,6 +4182,10 @@ enum Awaits {
     /// updates a fence it waits on, to be seen complete, at this progress value (`crate::later`): the
     /// completion wakes the thread ([`WorkState::wakes_at`]).
     Part(u64),
+    /// The thread that records its next segment, or that of a command buffer that updates a fence it
+    /// waits on, having given up its place as the submit thread for a pipeline ([`hand_over`]): it
+    /// wakes the one that took the place.
+    Recorded,
     /// Room ([`room`]), no segment of it staged: a completion leaves it ([`WorkState::wakes_at`]),
     /// or the queue goes through to it (a host wait, a fence's waiter, [`ROOM_LIMIT`]) or stops.
     Room,
@@ -4342,14 +4370,23 @@ pub(crate) fn run(core: Arc<Core>) {
             };
             // A group held never reached the GPU: its command buffers end as in flight only where
             // an earlier segment of theirs did.
-            end_held(&core, state, error);
+            end_held(&core, work.all_in(state), error);
             state = work.lock();
         } else {
-            state = pass(&core, state);
+            let records;
+            (state, records) = pass(&core, state);
             // A pass that met the loss left the groups its queues hold: the next round, begun with
             // the device lost, ends them with the rest, before a stop's end below, which looks
             // for none.
             if state.lost() {
+                continue;
+            }
+            if let Some(index) = records {
+                let Some(held) = record_later(&core, state, index) else {
+                    // Another has this thread's place.
+                    return;
+                };
+                state = held;
                 continue;
             }
         }
@@ -4404,33 +4441,126 @@ pub(crate) fn run(core: Arc<Core>) {
     }
 }
 
+/// What the submit thread records behind a commit (`crate::later`), while it does.
+struct Recording {
+    core: Arc<Core>,
+    /// The command buffer's place in the commit order.
+    seq: u64,
+    /// Another thread has this one's place.
+    handed: bool,
+}
+
+thread_local! {
+    static RECORDS: RefCell<Option<Recording>> = const { RefCell::new(None) };
+}
+
+/// The calling thread is about to make a pipeline, or to wait for one another thread makes. Where it
+/// is the submit thread, recording what a command buffer left for the GPU's answer (`crate::later`),
+/// another takes its place first, as neither the make nor the wait may hold up what other queues
+/// committed: the command buffer's own queue waits ([`Awaits::Recorded`]), and this thread ends once
+/// what it recorded is in the list. One is out so at a time: where one is, or the system starts no
+/// thread, this one makes the pipeline in its place. Any other thread goes on at once.
+pub(crate) fn hand_over() {
+    RECORDS.with_borrow_mut(|records| {
+        let Some(recording) = records.as_mut().filter(|recording| !recording.handed) else {
+            return;
+        };
+        let core = &recording.core;
+        if !core.work.lock().goes_out(recording.seq) {
+            return;
+        }
+        recording.handed = crate::device::take_over(core);
+        if !recording.handed {
+            core.work.lock().comes_in(recording.seq);
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if recording.handed {
+            (core.pool).meet(|at| matches!(at, crate::memory::GateAt::HandedOver));
+        }
+    });
+}
+
+impl WorkState {
+    /// A thread goes out for the next segment of the command buffer numbered `seq`: false where one
+    /// is out already.
+    fn goes_out(&mut self, seq: u64) -> bool {
+        if self.out {
+            return false;
+        }
+        if let Some((_, pending)) = self.numbered(seq) {
+            pending.out = true;
+            self.out = true;
+        }
+        self.out
+    }
+
+    /// The thread out for the command buffer numbered `seq` is back: that command buffer, where the
+    /// list holds it.
+    fn comes_in(&mut self, seq: u64) -> Option<&mut (Arc<CbInner>, Pending)> {
+        self.out = false;
+        let head = self.numbered(seq)?;
+        head.1.out = false;
+        Some(head)
+    }
+
+    /// The queue's head numbered `seq` in the commit order.
+    fn numbered(&mut self, seq: u64) -> Option<&mut (Arc<CbInner>, Pending)> {
+        (self.fifos.iter_mut())
+            .filter_map(|fifo| fifo.entries.front_mut()?.committed.as_mut())
+            .find(|(_, pending)| pending.seq == seq)
+    }
+}
+
 /// Records the next segment of the head of the FIFO at `index` (`crate::later`), with the work lock let
-/// go: only this thread takes a committed command buffer out of a FIFO, or a FIFO out of the list.
+/// go: only the submit thread takes a committed command buffer out of a FIFO, or a FIFO out of the
+/// list. `None` where another took this thread's place meanwhile ([`hand_over`]): it wakes that one.
 fn record_later<'a>(
-    core: &'a Core,
+    core: &'a Arc<Core>,
     mut state: MutexGuard<'a, WorkState>,
     index: usize,
-) -> MutexGuard<'a, WorkState> {
+) -> Option<MutexGuard<'a, WorkState>> {
     let left = state.head_mut(index).and_then(|(_, pending)| {
-        (pending.gpu.segments.get_mut(pending.next)).and_then(|segment| segment.later.take())
+        let segment = pending.gpu.segments.get_mut(pending.next)?;
+        Some((pending.seq, segment.later.take()?))
     });
-    let Some(left) = left else {
-        return state;
+    let Some((seq, left)) = left else {
+        return Some(state);
     };
     let now = times::host_time();
     drop(state);
+    RECORDS.set(Some(Recording {
+        core: Arc::clone(core),
+        seq,
+        handed: false,
+    }));
     let ran = (left.command_types(), left.run(core));
+    let handed = RECORDS.take().is_some_and(|recording| recording.handed);
     let mut state = core.work.lock();
-    state.busy = Some((now, By::Submission));
-    if let Some((cb, pending)) = state.head_mut(index) {
+    let head = match handed {
+        true => state.comes_in(seq),
+        false => state.head_mut(index),
+    };
+    if let Some((cb, pending)) = head {
         later::put(core, cb, pending, ran);
     }
-    state
+    if !handed {
+        state.busy = Some((now, By::Submission));
+        return Some(state);
+    }
+    state.dirty = true;
+    drop(state);
+    core.work.wake();
+    None
 }
 
 /// One pass of the submit thread: stages what is ready in commit order, submits each group that
 /// goes as it closes, then each group its queue no longer holds, then an upload to flush alone.
-fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<'a, WorkState> {
+/// Answers the FIFO whose head's next segment is to be recorded next ([`record_later`]), where the
+/// pass ended there.
+fn pass<'a>(
+    core: &'a Core,
+    mut state: MutexGuard<'a, WorkState>,
+) -> (MutexGuard<'a, WorkState>, Option<usize>) {
     let work = &core.work;
     // Marked before the completed value is read: a completion the read misses sees the mark and
     // wakes the thread.
@@ -4443,6 +4573,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
     // (`WorkState::goes_before`), before anything more is staged: nothing staged after it
     // passes it, so no waiter goes ahead of a signal it staged.
     let mut then: Option<usize> = None;
+    let mut records = None;
     let last = loop {
         // At a loss, a submission of this pass's or one any other thread met, the pass ends: each
         // is set under this lock (`Work::lose`), as each commit is taken under it, so what is
@@ -4471,8 +4602,8 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
             Step::Staged => continue,
             Step::Goes(index) => index,
             Step::Records(index) => {
-                state = record_later(core, state, index);
-                continue;
+                records = Some(index);
+                break now;
             }
         };
         let index = match state.goes_before(index) {
@@ -4525,7 +4656,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
         core.done.end_all(core, ended);
         state = work.lock();
     }
-    state
+    (state, records)
 }
 
 impl Batch {

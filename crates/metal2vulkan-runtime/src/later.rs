@@ -11,8 +11,11 @@
 //! (`submit::Awaits::Part`), and no other queue but one that waits on a fence the command buffer
 //! updates: Metal, which has no such hold, would have submitted the update. It then records, with the
 //! work lock let go, and the segments recorded go in the place of the one left
-//! ([`Gpu::fill_later`]). The command buffer is one all the same: its status, times and handlers are
-//! those of the whole, and what each part keeps goes back as the whole retires.
+//! ([`Gpu::fill_later`]). Where that needs a pipeline no one made yet, the thread hands its place to
+//! another first (`submit::hand_over`), so no other queue's work waits for the make: it records on,
+//! puts what it recorded in the list, and ends. The command buffer is one all the same: its status,
+//! times and handlers are those of the whole, and what each part keeps goes back as the whole
+//! retires.
 //!
 //! What records may refuse what the GPU named: none of it runs, the rest of the command buffer does,
 //! and [`CommandBuffer::take_refused_executions`] answers the error.
@@ -71,8 +74,8 @@ impl Later {
         self.command_types
     }
 
-    /// Records it, on the submit thread, with no lock held: the record made, or `None` where it holds
-    /// nothing for the GPU.
+    /// Records it, on the submit thread or the one that was it, with no lock held: the record made, or
+    /// `None` where it holds nothing for the GPU.
     ///
     /// Err: what recorded it answers, or [`Error::Vulkan`] where its commands do not end.
     pub(crate) fn run(self, core: &Core) -> Result<Option<Box<Gpu>>, Error> {
