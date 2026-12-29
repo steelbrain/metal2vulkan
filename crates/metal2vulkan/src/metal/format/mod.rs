@@ -193,7 +193,7 @@ pub enum FormatEmulation {
     /// `half` of each `float` written there (fitted to the conformance cases
     /// `ycbcr-converted-targets-420f-601-float` and `-444f-601-float`, whose colours are finer
     /// than a `half` holds), and one of 10-bit codes as the nearest toward zero
-    /// (`write_conversion`; of its `_sRGB` twins not measured). `metal2vulkan-runtime`
+    /// (`write_conversion`). `metal2vulkan-runtime`
     /// renders a texture held as its planes through such an image of its own and stores it into
     /// the texture's two planes at the pass's end: an `RGB8_444_2P` or `RGB8_420_2P` texture by
     /// its draws ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)), a `YCBCR8_420_2P`, `YCBCR8_422_2P`,
@@ -2283,14 +2283,15 @@ pub(crate) enum WriteConversion {
 /// every code of `float` draws into `YCBCR10_420_2P`, `YCBCR10_422_2P` and `YCBCR10_444_2P` over
 /// `x420`, `xf20`, `x422`, `xf22`, `x444` and `xf44`, and nearest even of the same draw into
 /// `YCBCR8_444_2P` over `444v`, digests `bind::ycbcr_store`'s tests hold; an Apple M3 Max under
-/// the same: `RGB10_420_2P`, `RGB10_422_2P` and `RGB10_444_2P`), but for their `_sRGB` twins,
-/// whose draws of a `float` that is no `half` are not measured (a NaN a NaN, the device's encoding
-/// of it, `PrecisionNote::DeviceNanEncoding`, where what Metal's tile holds of one is not
-/// measured), and alpha as written: an Apple M3 Max under macOS 27.0.1 stores the 4:2:0 chroma
-/// codes of those `half`s at all 64 means of the conformance case `ycbcr-plane-targets-420-sweep`,
-/// 20 of them drawn between two codes where a `half` rounded toward zero stores the lower code, and
-/// at the two ties of `-420-draw`. A packed one's pass is refused (`Exact`). `None` for a format
-/// that is no color attachment.
+/// the same: `RGB10_420_2P`, `RGB10_422_2P` and `RGB10_444_2P`, and the twins
+/// `YCBCR10_420_2P_sRGB` and `YCBCR10_444_2P_sRGB`, the conformance cases
+/// `ycbcr-converted-targets-x420-601-srgb-float` and `-x444-601-srgb-float`) (a NaN a NaN, the
+/// device's encoding of it, `PrecisionNote::DeviceNanEncoding`, where what Metal's tile holds of
+/// one is not measured), and alpha as written: an Apple M3 Max under macOS 27.0.1 stores the 4:2:0
+/// chroma codes of those `half`s at all 64 means of the conformance case
+/// `ycbcr-plane-targets-420-sweep`, 20 of them drawn between two codes where a `half` rounded
+/// toward zero stores the lower code, and at the two ties of `-420-draw`. A packed one's pass is
+/// refused (`Exact`). `None` for a format that is no color attachment.
 pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
     use ChannelWrite as C;
     use PixelFormat as P;
@@ -2316,7 +2317,7 @@ pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
     // `pipeline::YCbCrDraw`, under the pass's note). A packed one's pass is refused
     // (`ycbcr_pass_refused`).
     if ycbcr_renders(pf) {
-        let ten = ycbcr_format(pf).is_some_and(|f| f.bits == 10 && f.reads != YCbCrReads::Srgb);
+        let ten = ycbcr_format(pf).is_some_and(|f| f.bits == 10);
         let half = Some(match ten {
             true => C::HalfTowardZero,
             false => C::FloatNearestEven {

@@ -5234,21 +5234,21 @@ same colour with the larger mantissas.
   usage, renders through an image of floats as a
   two-plane RGB texture does (above), but that a `float` a fragment function writes into one of the
   three 10-bit formats goes to its `half` toward zero, as Metal's tile takes it (an Apple M4, macOS
-  27.0.1; into the `_sRGB` twins, not measured, to the nearest-even `half`), its planes made for
-  shader read and write, never as attachments. A pass that loads it draws each texel's colour into
-  the image as a read of the texture gives it: the planes' codes converted by the texture's range
-  and matrix to a step of 1/2048, which a `half` holds exactly, a 4:2:0 texel's chroma by the 9, 3,
-  3 and 1 filter (`Metrics::ycbcr_load_draws`). A pass that stores it, by an action other than
-  `DontCare`, and begins its rendering ends with one dispatch of the runtime's store kernel
-  (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes through
-  storage views of their own, out of every resource ID's reach, each plane at home in the general
-  layout. A plane already in the counted copy for another cause is at home in the general layout
-  too, and that layout's cost on its image is not measured. The kernel works each texel's codes by Metal's rule, in integers: each
-  channel's `half` clamped to `[0, 1]` and taken to its step of 1/2048, each code a fixed-point
-  row of the three steps rounded half up and clamped, a 4:2:0 chroma code the mean of its 2 x 2
-  group's sums rounded half up, a 10-bit code the high ten bits of its word
-  (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`). It writes each code to its plane's
-  normalized storage view as a `float`, the code over 255 or the word over 65535, which the
+  27.0.1, and into the `_sRGB` twins of the 4:2:0 and the 4:4:4 one an Apple M3 Max), its planes
+  made for shader read and write, never as attachments. A pass that loads it draws each texel's
+  colour into the image as a read of the texture gives it: the planes' codes converted by the
+  texture's range and matrix to a step of 1/2048, which a `half` holds exactly, a 4:2:0 texel's
+  chroma by the 9, 3, 3 and 1 filter (`Metrics::ycbcr_load_draws`). A pass that stores it, by an
+  action other than `DontCare`, and begins its rendering ends with one dispatch of the runtime's
+  store kernel (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes
+  through storage views of their own, out of every resource ID's reach, each plane at home in the
+  general layout. A plane already in the counted copy for another cause is at home in the general
+  layout too, and that layout's cost on its image is not measured. The kernel works each texel's
+  codes by Metal's rule, in integers: each channel's `half` clamped to `[0, 1]` and taken to its
+  step of 1/2048, each code a fixed-point row of the three steps rounded half up and clamped, a
+  4:2:0 chroma code the mean of its 2 x 2 group's sums rounded half up, a 10-bit code the high ten
+  bits of its word (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`). It writes each code to its
+  plane's normalized storage view as a `float`, the code over 255 or the word over 65535, which the
   device rounds to the plane's code, either code nearest the value times the format's largest
   code (`PrecisionNote::DeviceColorConversion`, which the pass carries). That rule, fitted to the conformance family
   `ycbcr-converted-targets` (33 cases over `420v`, `420f`, `444v`, `444f`, `x420` and `xf20`
