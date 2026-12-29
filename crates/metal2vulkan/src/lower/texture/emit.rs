@@ -1604,6 +1604,9 @@ pub(crate) fn class_write_words(class: StorageImageClass) -> u32 {
         StorageImageClass::SharedExponentBits => SHARED_EXPONENT_WORDS,
         StorageImageClass::Planes(PlaneStore::Codes) => PLANES_WORDS,
         StorageImageClass::Planes(PlaneStore::Converted(..)) => PLANES_WORDS + CONVERTED_WORDS,
+        StorageImageClass::Planes(PlaneStore::Encoded(..)) => {
+            PLANES_WORDS + CONVERTED_WORDS + ENCODED_WORDS
+        }
         _ => 0,
     }
 }
@@ -1616,6 +1619,19 @@ const PLANES_WORDS: u32 = 32 + 3 * 5 + 2 * 7;
 /// (six instructions each), the luma row split in two (sixteen), the two chroma rows (seven each),
 /// the three codes over 255 (three each), and the constants.
 const CONVERTED_WORDS: u32 = (3 * 6 + 16 + 2 * 7 + 3 * 3) * 6 + 30 * 4;
+
+/// The words an encoded write's codes add, at most: each step's knots (nine halvings of six
+/// instructions, and about forty for its two divisions), and the table of 513 knots.
+const ENCODED_WORDS: u32 = 3 * (9 * 6 + 40) * 5 + 5 * 513;
+
+/// Whether a slot declared `decl` writes the planes of an `_sRGB` texture, whose codes the sRGB
+/// curve's knots encode.
+pub(super) fn encodes_planes(decl: ImageDecl) -> bool {
+    matches!(
+        decl.class,
+        StorageImageClass::Planes(PlaneStore::Encoded(..))
+    )
+}
 
 /// The words of [`shared_exponent_word`], at most: three channels' extract, clamp and mantissa
 /// (about twelve instructions each), the exponent's six, the word's placement, and the constants.
@@ -2346,7 +2362,14 @@ fn planes_write(
     let next = fb.binary(BinOp::IAdd, first, one)?;
     let element = fb.access_chain(array, &[next])?;
     let chroma = fb.load(element, MemAccess::default())?;
-    let texels = crate::pipeline::plane_texels(fb, store, texel)?;
+    let knots = match (store, cx.decl.families.texture.knots) {
+        (PlaneStore::Encoded(..), Some(knots)) => Some(fb.module().global_value(knots)?),
+        (PlaneStore::Encoded(..), None) => {
+            return Err(cx.fail("the sRGB curve's knots are not declared"))
+        }
+        _ => None,
+    };
+    let texels = crate::pipeline::plane_texels(fb, store, knots, texel)?;
     let mut cond = within;
     if w.guard {
         let size = fb.query(ImageQuery::Size, luma)?;

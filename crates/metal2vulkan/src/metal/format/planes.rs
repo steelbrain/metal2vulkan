@@ -72,10 +72,9 @@ pub fn plane_formats(pf: PixelFormat) -> Option<[PixelFormat; 2]> {
 
 /// The storage choice of a slot a function writes a texture of `pf` through, held as its planes
 /// ([`plane_formats`]) over a surface of `range` and `matrix` (`LoweringInputs::storage_images`):
-/// `RGB8_444_2P` and `YCBCR8_444_2P`, whose texels a kernel's write stores into both planes (an
+/// `RGB8_444_2P`, `YCBCR8_444_2P` and its `_sRGB` twin, whose texels a kernel's write stores into both planes (an
 /// Apple M3 Max, macOS 27.0.1). `None` for a 4:2:0 format, whose texels the write leaves as they
-/// are there, for an `_sRGB` twin, whose write's codes are not recorded, and for every other
-/// format.
+/// are there, and for every other format.
 pub fn plane_store_choice(
     pf: PixelFormat,
     (range, matrix): (YCbCrRange, YCbCrMatrix),
@@ -85,6 +84,9 @@ pub fn plane_store_choice(
         (8, false, ChromaSubsampling::Chroma444, YCbCrReads::Codes) => PlaneStore::Codes,
         (8, false, ChromaSubsampling::Chroma444, YCbCrReads::Converted) => {
             PlaneStore::Converted(range, matrix)
+        }
+        (8, false, ChromaSubsampling::Chroma444, YCbCrReads::Srgb) => {
+            PlaneStore::Encoded(range, matrix)
         }
         _ => return None,
     };

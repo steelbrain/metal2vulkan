@@ -478,10 +478,12 @@ impl Arith {
 
 /// The luma and the chroma plane's texels of a function's write of `texel` (a `vec4` of `f32`) to
 /// a texture of 8-bit 4:4:4 codes held as its planes (`StorageImageClass::Planes`): `(Y, 0, 0, 1)`
-/// and `(Cb, Cr, 0, 1)`, each code over 255 as `store` names it.
+/// and `(Cb, Cr, 0, 1)`, each code over 255 as `store` names it, an encoded one's through the curve
+/// `knots` holds.
 pub(crate) fn plane_texels(
     fb: &mut FunctionBuilder<'_>,
     store: PlaneStore,
+    knots: Option<Value>,
     texel: Value,
 ) -> BResult<[Value; 2]> {
     let [y, cb, cr] = match store {
@@ -489,8 +491,8 @@ pub(crate) fn plane_texels(
             let mut lane = |c| fb.composite_extract(texel, &[c]);
             [lane(1)?, lane(2)?, lane(0)?]
         }
-        PlaneStore::Converted(range, matrix) => {
-            let a = Arith::of(fb, (range, matrix), 8, None)?;
+        PlaneStore::Converted(range, matrix) | PlaneStore::Encoded(range, matrix) => {
+            let a = Arith::of(fb, (range, matrix), 8, knots)?;
             let n = a.steps(fb, texel)?;
             let [cb, cr] = a.chroma;
             [a.luma_code(fb, n)?, a.code(fb, cb, n)?, a.code(fb, cr, n)?]

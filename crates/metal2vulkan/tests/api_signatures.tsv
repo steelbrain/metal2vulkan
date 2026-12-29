@@ -10823,6 +10823,7 @@ variant	metal2vulkan::pipeline::PatchDomain::Quad	Quad
 variant	metal2vulkan::pipeline::PatchDomain::Triangle	Triangle
 variant	metal2vulkan::pipeline::PlaneStore::Codes	Codes
 variant	metal2vulkan::pipeline::PlaneStore::Converted	Converted(YCbCrRange, YCbCrMatrix)
+variant	metal2vulkan::pipeline::PlaneStore::Encoded	Encoded(YCbCrRange, YCbCrMatrix)
 variant	metal2vulkan::pipeline::PrecisionNote::ArgumentPixelSamplerScaling	ArgumentPixelSamplerScaling
 variant	metal2vulkan::pipeline::PrecisionNote::BicubicFilterArithmetic	BicubicFilterArithmetic
 variant	metal2vulkan::pipeline::PrecisionNote::BlendedWriteRounding	BlendedWriteRounding

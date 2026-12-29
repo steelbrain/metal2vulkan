@@ -1061,8 +1061,8 @@ pub struct Declared {
     /// The second-plane array, where the function reads a texture held as its planes
     /// (`planes::declare`).
     pub planes: Option<GlobalId>,
-    /// The sRGB curve's knots, where such a texture may be of an `_sRGB` format
-    /// (`planes::knots`).
+    /// The sRGB curve's knots, where such a texture may be of an `_sRGB` format, or a slot writes
+    /// one's planes (`planes::knots`).
     pub knots: Option<GlobalId>,
     /// The arrays and routines of the texture buffers held as words (`words`).
     pub words: words::WordsDecl,
@@ -1118,6 +1118,14 @@ pub fn declare(
         if plan.families.texture.srgb_planes || plan.families.access.heap_srgb_planes {
             d.knots = Some(planes::knots(mb)?);
         }
+    }
+    // The curve's knots are also those of a write of an `_sRGB` texture's planes.
+    if d.knots.is_none()
+        && slots
+            .values()
+            .any(|s| s.decl.is_some_and(emit::encodes_planes))
+    {
+        d.knots = Some(planes::knots(mb)?);
     }
     // And each sampled slot's class (`sampler::IdentitySampling`), which no read declares.
     for (_, i) in samplers.sampled_slots() {

@@ -5130,8 +5130,8 @@ same colour with the larger mantissas.
   `YCBCR10_420_2P` over an `xf20` one for shader read and write, an Apple M3 Max, macOS 27.0.1).
   Its planes hold no storage element, so a shader's write of a 4:2:0 one through a slot leaves its
   texels as they were and the command buffer completes, as on plain Metal, whose API validation
-  stops that dispatch ("Non-writeable texture format"). A write of an `RGB8_444_2P` or
-  `YCBCR8_444_2P` one, or of a view of one in its own format, at a slot of a function the runtime
+  stops that dispatch ("Non-writeable texture format"). A write of an `RGB8_444_2P`,
+  `YCBCR8_444_2P` or `YCBCR8_444_2P_sRGB` one, or of a view of one, at a slot of a function the runtime
   lowers stores into both planes, as Metal's does: the function's variant
   (`StorageImageClass::Planes`) writes each texel's luma code through the luma plane's storage view
   and its Cb and Cr codes through the chroma plane's, the codes a pass's store works
@@ -5139,9 +5139,8 @@ same colour with the larger mantissas.
   (Set 1 and index grants), never at the texture's index. Both planes of a texture made for shader
   writes so take the storage usage, and a plane whose linear tiling lacks it is the counted copy;
   of Metal's unknown usage they go without it there, and a write is `Gap::StorageElement`. So is,
-  of any of these textures, a slot declared `access::read_write`; a write declared by
-  `use_resource`, which reaches the texture by its resource ID; and a write of an `_sRGB` 4:4:4
-  one, whose codes on Metal are not recorded. An
+  of any of these textures, a slot declared `access::read_write`, and a write declared by
+  `use_resource`, which reaches the texture by its resource ID. An
   `RGB8_420_2P` or `RGB10_420_2P` texture of an odd width or height is refused at its making where
   its usage has render target or is Metal's unknown usage (`Refusal::YCbCrTargetExtent`), as Metal
   makes neither and makes it for shader read alone (the conformance cases

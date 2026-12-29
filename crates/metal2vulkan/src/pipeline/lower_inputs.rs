@@ -1406,6 +1406,8 @@ pub enum PlaneStore {
     /// `YCBCR8_444_2P`: the texel's colour converted by the surface's range and matrix as Metal
     /// stores a pass's texel, in integers (`OwnKernel::YCbCrStore`).
     Converted(YCbCrRange, YCbCrMatrix),
+    /// `YCBCR8_444_2P_sRGB`: the same of the colour encoded by Metal's sRGB curve.
+    Encoded(YCbCrRange, YCbCrMatrix),
 }
 
 /// The alias view of a storage image created with `MUTABLE_FORMAT`.

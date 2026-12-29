@@ -83,7 +83,8 @@ use metal2vulkan::metal::{
     PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
 use metal2vulkan::pipeline::{
-    ConvertedLayout, ConvertedPlanes, LevelTexels, PrecisionNote, SampleAspect, StorageImageChoice,
+    ConvertedLayout, ConvertedPlanes, LevelTexels, PlaneStore, PrecisionNote, SampleAspect,
+    StorageImageChoice, StorageImageClass,
 };
 use metal2vulkan::vk::ComponentMapping;
 use std::ops::Range;
@@ -6563,6 +6564,28 @@ pub(crate) struct StorageAlias {
     pub(crate) form: AliasForm,
 }
 
+impl StorageAlias {
+    /// The alias of a view in `pf` of the texture of this one, which is held as its two planes over
+    /// a surface whose range and matrix its form holds.
+    fn of_planes(self, pf: PixelFormat) -> Option<StorageAlias> {
+        let AliasForm::Choice(choice) = self.form else {
+            return None;
+        };
+        let conversion = match choice.class {
+            StorageImageClass::Planes(PlaneStore::Converted(range, matrix))
+            | StorageImageClass::Planes(PlaneStore::Encoded(range, matrix)) => (range, matrix),
+            // The codes themselves, which no twin encodes.
+            StorageImageClass::Planes(_) => return Some(self),
+            _ => return None,
+        };
+        let choice = formats::plane_store_choice(pf, conversion)?;
+        Some(StorageAlias {
+            form: AliasForm::Choice(choice),
+            ..self
+        })
+    }
+}
+
 /// What a variant of a function lowers a slot bound to a texture written through its storage
 /// alias under. The key of such a variant holds it ([`crate::kernel_map::Aliases`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -10804,9 +10827,8 @@ impl Texture {
             body: Body::Image(Arc::clone(image)),
             format: inner.format,
             storage_reads: inner.storage_reads,
-            // A function's write of a 4:4:4 one stores into the same planes; its sRGB twin's codes
-            // are not built (`metal::format::plane_store_choice`).
-            alias: (inner.alias).filter(|_| pixel_format == inner.descriptor.pixel_format),
+            // A function's write of a 4:4:4 one stores into the same planes, by the view's format.
+            alias: inner.alias.and_then(|alias| alias.of_planes(pixel_format)),
             views_usage: inner.views_usage,
             attachment_word: None,
             unit: inner.unit,
@@ -14251,11 +14273,10 @@ impl Buffer {
     /// whose usage has no `RenderTarget`, into `RGB10_420_2P`, into a converted 4:2:0 one of
     /// an odd width or height or into a converted one whose planes take no store is
     /// [`Gap::YCbCrPlanes`] at the pass's start. A shader's write through a slot leaves the texels
-    /// of a 4:2:0 one as they are, as Metal's does, and stores the codes of an `RGB8_444_2P` or
-    /// `YCBCR8_444_2P` texel, or a view's in the same format, into both planes
+    /// of a 4:2:0 one as they are, as Metal's does, and stores the codes of a 4:4:4 one's texel, or
+    /// a view's, into both planes
     /// (`metal::format::plane_store_choice`), as a pass's store works them. The texture has no
-    /// storage element: a write of an `_sRGB` 4:4:4 one, whose texels Metal writes, or of a 4:4:4
-    /// one of unknown usage whose planes' linear tiling lacks storage, a write by a function the
+    /// storage element: a write of a 4:4:4 one of unknown usage whose planes' linear tiling lacks storage, a write by a function the
     /// consumer compiled, an `access::read_write` slot, and a write declared by
     /// [`use_resource`](crate::ComputeCommandEncoder::use_resource), is [`Gap::StorageElement`].
     ///

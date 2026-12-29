@@ -188,8 +188,8 @@ fn an_srgb_storage_write_takes_the_devices_conversion() {
 
 /// A write of a 4:4:4 texture held as its two planes (`StorageImageClass::Planes`), of `float` and
 /// of `half` texels, stores through two elements of the run its `PushField::TextureLevelBase`
-/// names: the codes themselves for `RGB8_444_2P`, and for `YCBCR8_444_2P` the steps' codes, of
-/// either range. Each records `PrecisionNote::DeviceColorConversion`, no NaN's note among them, on
+/// names: the codes themselves for `RGB8_444_2P`, and for `YCBCR8_444_2P` and its `_sRGB` twin the
+/// steps' codes, of either range. Each records `PrecisionNote::DeviceColorConversion`, no NaN's note among them, on
 /// every committed profile the identity domains derive, and validates. A `read_write` slot under
 /// the choice, whose texels no one element holds, and an integer one are not representable.
 #[test]
@@ -216,6 +216,10 @@ fn a_write_of_two_planes_stores_through_both_elements_of_its_run() {
         ),
         converted(YCbCrRange::Video),
         converted(YCbCrRange::Full),
+        (
+            PixelFormat::YCBCR84442PSRGB,
+            (YCbCrRange::Video, YCbCrMatrix::Bt601),
+        ),
     ] {
         let choice = plane_store_choice(pf, conversion).expect("a 4:4:4 format's choice");
         let mut inputs = LowerInputs::new();
@@ -267,7 +271,7 @@ fn a_write_of_two_planes_stores_through_both_elements_of_its_run() {
     for pf in [
         PixelFormat::YCBCR84202P,
         PixelFormat::RGB84202P,
-        PixelFormat::YCBCR84442PSRGB,
+        PixelFormat::YCBCR84202PSRGB,
         PixelFormat::R8Unorm,
     ] {
         let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);

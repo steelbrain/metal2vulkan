@@ -759,11 +759,29 @@ pub(crate) mod on_device {
                 }
                 if pf == YCBCR && view {
                     let twin = viewed(PixelFormat::YCBCR84442PSRGB, next());
-                    let answer = written(name, &queue, &write, &twin, &fills);
-                    assert!(
-                        refused(&answer, PixelFormat::YCBCR84442PSRGB),
-                        "{name}: a view in the sRGB twin: {answer:?}"
-                    );
+                    (written(name, &queue, &write, &twin, &fills))
+                        .unwrap_or_else(|error| panic!("{name}: a view in the twin: {error}"));
+                    let got = planes(&rule, &bytes(&surface));
+                    // Every code of the conformance case
+                    // `ycbcr-converted-targets-444v-601-srgb-written` is Metal's; here the greys'.
+                    for (k, value) in values.iter().enumerate() {
+                        let [v, g, b, _] = *value;
+                        if (v, v) != (g, b) {
+                            continue;
+                        }
+                        let v = f64::from(v);
+                        let encoded = match v <= 0.0031308 {
+                            true => 12.92 * v,
+                            false => 1.055 * v.powf(1.0 / 2.4) - 0.055,
+                        };
+                        let off = f64::from(got.luma[k]) - encoded * 255.0;
+                        assert!(off.abs() <= 1.01, "{name}: a grey {v} of the twin: {off}");
+                        let pair = got.chroma[k].map(i64::from);
+                        assert!(
+                            pair.iter().all(|c| (127..=129).contains(c)),
+                            "{name}: a grey {v} of the twin: {pair:?}"
+                        );
+                    }
                 }
             }
             println!("{name}: 4:4:4 textures written by a kernel into both planes");
