@@ -4532,6 +4532,12 @@ named states the rule in full.
   held, while the same kernel's store of the run value is written (the fixture
   `sfold_fast_poison`, case `2d9a7e3091e1f9d9`; the case stays out of the corpus, whose comparisons
   are exact).
+- **A buffer a function reads only for an `fma` that a NaN function constant decides reflects as
+  unused.** One NaN operand makes a fused multiply-add a NaN whatever the others hold, so the
+  translation folds it, and the pipeline's reflection answers `isUsed` false for a buffer whose
+  every read went into such an operation. Metal keeps the read, and answers true on an Apple M3 Max
+  under macOS 27.0.1 (the conformance case `reflection-folded-operations`). No value the function
+  computes differs by it.
 - **A linked function's constant without a value reads as zero too**, where the function was made
   specialized (section 3, "Linked functions: names and constants"). Metal makes that pipeline,
   and its read is undefined: a kernel storing `x * scale + 1` of such a function stored nothing on

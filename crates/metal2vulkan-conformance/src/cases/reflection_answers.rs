@@ -27,6 +27,7 @@
 //! | `reflection-constant-branches`, `-initializers`, `-loops`, `-pointers` | which functions list a constant that a module's initializer reads: by a branch, a definedness query, a loop, a stored pointer |
 //! | `reflection-encoders`, `reflection-encoder-reads` | buffers of each plain struct, argument buffers of a texture and each constant type, and argument buffers whose every member is read |
 //! | `reflection-filled-tables` | a kernel that binds a buffer to an intersection function table |
+//! | `reflection-folded-operations` | a buffer whose every read goes into an operation a constant NaN or zero decides |
 //! | `reflection-function-addresses` | a kernel lists no constant of a visible function it calls or takes the address of, and lists those of a plain function it calls |
 //! | `reflection-function-kinds` | required and optional constants, and the attributes and patch of triangle and quad patches of 3, 16 and 32 points |
 //! | `reflection-leftovers` | explicit imageblocks of a tile function and a kernel, a fragment function's imageblock, pipeline states in an argument buffer, and indices a constant shifts or computes |
@@ -44,6 +45,7 @@
 //! | `reflection-tables` | a visible function table, and the visible function itself |
 //! | `reflection-tessellation` | a patch's vertex descriptor, in a pipeline of no fragment function |
 //! | `reflection-vertex-inputs` | an attribute no instruction reads, and one a constant gates |
+//! | `reflection-without-optimization` | bindings a function reads through its own variables and passes to functions of its own, as a build without optimization keeps them |
 //!
 //! Two answers of these fixtures are left out. `reflection_computed_indices`' library reflection
 //! gives indices no value of its constant makes (28, 4294967236 and 18), so there is no answer to
@@ -120,6 +122,32 @@ fn int_at(index: u32, value: i32) -> ConstantValue {
         data_type: DataType::Int,
         bytes: value.to_le_bytes().to_vec(),
     }
+}
+
+/// The kernels of `shader_programs/handles_by_value`.
+const BY_VALUE: &[&str] = &[
+    "handles_returned_and_passed",
+    "pointers_nested_and_passed",
+    "handles_chosen_and_passed",
+    "handles_of_a_buffer_passed",
+    "a_table_s_sampler_passed",
+    "bindings_of_program_scope",
+];
+
+/// The constants of `sfold`: both zeros, a quiet and a signalling NaN, and a NaN of `half`.
+fn deciding() -> Vec<ConstantValue> {
+    let floats = [0, 0x8000_0000, 0xffc1_2345, 0x7f81_2345];
+    let halves = [0, 0x8000, 0x7d01];
+    let of = |index: usize, data_type, bytes: &[u8]| ConstantValue {
+        at: ConstantAt::Index(index as u32),
+        data_type,
+        bytes: bytes.to_vec(),
+    };
+    let floats = floats.map(u32::to_le_bytes).into_iter().enumerate();
+    let halves = halves.map(u16::to_le_bytes).into_iter().enumerate();
+    (floats.map(|(at, bytes)| of(at, DataType::Float, &bytes)))
+        .chain(halves.map(|(at, bytes)| of(4 + at, DataType::Half, &bytes)))
+        .collect()
 }
 
 /// The kernels `entries`, each a pipeline of its own name.
@@ -920,6 +948,25 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                 "reflection-stage-in",
                 "reflection/stage_in",
                 &["reflection_stage_in"],
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || {
+                let program = ReflectedProgram::specialized("sfold", deciding());
+                vec![("decided", program)]
+            },
+            ..of_functions(
+                "reflection-folded-operations",
+                "engine/sfold_fast",
+                &["sfold"],
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || kernels(BY_VALUE),
+            ..of_functions(
+                "reflection-without-optimization",
+                "shader_programs/handles_by_value",
+                BY_VALUE,
             )
         },
         ReflectionAnswersCase {
