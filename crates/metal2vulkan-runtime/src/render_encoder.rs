@@ -8147,11 +8147,12 @@ impl RenderCommandEncoder {
             self.facts.held = false;
             self.push_filled = false;
         }
+        // Nothing to record, and nothing to note of facts that are to be found again.
+        if none || instance_count == 0 {
+            return Ok(self.facts.held);
+        }
         if !self.facts.held && !self.facts_again()? {
             return Ok(false);
-        }
-        if none || instance_count == 0 {
-            return Ok(true);
         }
         if self.core.tracks_no_copies() {
             self.building().overs_untracked();
