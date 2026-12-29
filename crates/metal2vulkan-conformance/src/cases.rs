@@ -48,6 +48,7 @@ pub mod asked_more;
 pub mod asked_once;
 pub mod astc_textures;
 pub mod attached_depth_reads;
+pub mod attachments_by_lot;
 pub mod attribute_choices;
 pub mod attribute_classes;
 pub mod attribute_formats;
@@ -998,6 +999,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(encoders_by_lot::all()),
         copies_by_lot::all(),
         views_by_lot::all(),
+        boxed(attachments_by_lot::all()),
         boxed(primitives_by_lot::all()),
         boxed(passes_by_lot::all()),
         boxed(viewport_ends::all()),

@@ -4179,13 +4179,13 @@ const RX_550_ALONE: [&str; 30] = [
 /// ten-bit one, which the RTX 2080 (NVIDIA 620.85.02) does not: job 136608. It alone loses stencil
 /// beside a depth level that was written: jobs 130078, 130220 and 130439. A case of a stencil of its
 /// own in each level shows that fault again (191684) and the RTX 2080 answers it as Metal (191405),
-/// and so do two cases of the option pairs (148100 and 148099); the RTX 3090 stands beside it by the
-/// first three jobs and has not run these three. In six more cases it
+/// and so do two cases of the option pairs (148100 and 148099) and attachments drawn by lot (194781
+/// and 194026); the RTX 3090 stands beside it by the first three jobs and has not run these four. In six more cases it
 /// keeps the rounding of a conversion to `half` and back, sums a dot product as Metal does, and
 /// packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757. The Radeon 780M
 /// has unified memory as Metal's GPU has, and the RX 7900 XTX has not; and it takes a heap's depth
 /// texture at an offset of 64 KiB, where the RX 7900 XTX asks for 128: jobs 146727 and 146728.
-const AS_METAL: [(&str, &str); 21] = [
+const AS_METAL: [(&str, &str); 23] = [
     ("texture-routes-slots", "RTX 5080"),
     ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
     ("program-hlf-half-buffer", "RTX 5080"),
@@ -4199,6 +4199,8 @@ const AS_METAL: [(&str, &str); 21] = [
     (STENCIL_BESIDE_DEPTH, "RTX 2080"),
     (STENCIL_OF_EACH, "RTX 3090"),
     (STENCIL_OF_EACH, "RTX 2080"),
+    (STENCIL_BY_LOT, "RTX 3090"),
+    (STENCIL_BY_LOT, "RTX 2080"),
     ("option-pairs-transfer-into", "RTX 3090"),
     ("option-pairs-transfer-into", "RTX 2080"),
     ("option-pairs-transfer-out", "RTX 3090"),
@@ -4210,6 +4212,7 @@ const AS_METAL: [(&str, &str); 21] = [
 ];
 const STENCIL_BESIDE_DEPTH: &str = "depth-written-in-one-level-or-slice-then-tested";
 const STENCIL_OF_EACH: &str = "stencil-written-in-each-level-or-slice-then-tested";
+const STENCIL_BY_LOT: &str = "attachments-with-depths-apart";
 
 /// Each case of `rows` that names some cards of a family of [`ALIKE`] and not the others, with the
 /// cards it leaves out but for [`AS_METAL`]'s.
