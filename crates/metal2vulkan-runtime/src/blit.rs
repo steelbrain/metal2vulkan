@@ -1783,7 +1783,7 @@ impl BlitCommandEncoder {
             copies.map(|(first, into, size)| buffer_to_buffer(from, first, to, into, size, false));
         let [of_records, of_strips] = copies;
         let copies = [of_records?, of_strips?];
-        let drawn = (commands.states().chosen(&range)?).then(|| commands.drawn_states());
+        let drawn = (commands.states().chosen(&range)).then(|| commands.drawn_states());
         let runs = (commands.states()).snapshot(building.uncommitted(), range.clone());
         let mut named = Vec::new();
         for dispatches in runs.iter().filter_map(|run| run.dispatches()) {
@@ -1811,14 +1811,14 @@ impl BlitCommandEncoder {
         Ok(read)
     }
 
-    /// Copies what lies past the records of `commands`' render commands
-    /// ([`Records::strips`](crate::indirect::Records::strips)), as every command before this one left
-    /// it, to `destination`, which it fills.
+    /// Copies the memory of `commands`, a buffer of render commands, from its byte `first` on, as
+    /// every command before this one left it, to `destination`, which it fills.
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
-    pub(crate) fn copy_strips(
+    pub(crate) fn copy_records(
         &mut self,
         commands: &IndirectCommandBuffer,
+        first: u64,
         destination: &Buffer,
     ) -> Result<(), Error> {
         let (layout, capacity) = (commands.layout(), commands.size());
@@ -1834,8 +1834,7 @@ impl BlitCommandEncoder {
             base: at,
             len: destination.length(),
         };
-        let size = u64::from(capacity) * u64::from(layout.strip_bytes());
-        let chunks = buffer_to_buffer(from, layout.strips(capacity, 0), to, 0, size, false)?;
+        let chunks = buffer_to_buffer(from, first, to, 0, from.len - first, false)?;
         self.building().keep_commands(commands);
         if let Some(chunks) = chunks {
             let sides = reaches((records, reached), chunks);

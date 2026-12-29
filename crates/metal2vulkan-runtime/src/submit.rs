@@ -4533,7 +4533,7 @@ fn record_later<'a>(
         seq,
         handed: false,
     }));
-    let ran = (left.command_types(), left.run(core));
+    let ran = (left.command_types(), left.run(core, seq));
     let handed = RECORDS.take().is_some_and(|recording| recording.handed);
     let mut state = core.work.lock();
     let head = match handed {

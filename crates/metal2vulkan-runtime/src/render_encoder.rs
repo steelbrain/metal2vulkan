@@ -8544,7 +8544,7 @@ impl RenderCommandEncoder {
         if buffer.meshes().is_err() {
             buffer.check_draws()?;
         }
-        if buffer.states().chosen(&range)? && !range.is_empty() {
+        if !range.is_empty() && buffer.states().read_first(&range) {
             return self.execute_chosen(buffer, range, held);
         }
         let runs = (buffer.states()).runs(self.building().uncommitted(), range);
@@ -11823,7 +11823,7 @@ fn executed(
 ) -> Result<&'static [CommandDraw], Error> {
     let kinds = buffer.draws().executed(state, tessellation_stages)?;
     Ok(match indices {
-        Some(indices) => of_strips(kinds, indices.block().is_some()),
+        Some(indices) => of_strips(kinds, indices.bound().is_some()),
         None => kinds,
     })
 }

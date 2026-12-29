@@ -34,12 +34,13 @@ use crate::error::Error;
 use crate::IndirectCommandType;
 
 /// What records a [`Later`], into the command buffer it is given, no encoder of which is open as it
-/// returns.
+/// returns, for the one committed at the place it is given in the device's commit order.
+///
 /// What it holds holds no handle of the program's device ([`Device::aside`]), as nothing a command
 /// buffer in flight keeps does: the program's last handle is the device's last.
 ///
 /// [`Device::aside`]: crate::Device::aside
-type Record = Box<dyn FnOnce(&CommandBuffer) -> Result<(), Error> + Send>;
+type Record = Box<dyn FnOnce(&CommandBuffer, u64) -> Result<(), Error> + Send>;
 
 /// Commands to be recorded once the submit thread reaches their segment.
 pub(crate) struct Later {
@@ -74,13 +75,14 @@ impl Later {
         self.command_types
     }
 
-    /// Records it, on the submit thread or the one that was it, with no lock held: the record made, or
+    /// Records it, a part of the command buffer committed at `place` in the device's commit order, on
+    /// the submit thread or the one that was it, with no lock held: the record made, or
     /// `None` where it holds nothing for the GPU.
     ///
     /// Err: what recorded it answers, or [`Error::Vulkan`] where its commands do not end.
-    pub(crate) fn run(self, core: &Core) -> Result<Option<Box<Gpu>>, Error> {
+    pub(crate) fn run(self, core: &Core, place: u64) -> Result<Option<Box<Gpu>>, Error> {
         let Later { into, record, .. } = self;
-        record(&into)?;
+        record(&into, place)?;
         into.finish_aside(core)
     }
 }

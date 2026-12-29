@@ -1005,8 +1005,9 @@ impl fmt::Display for FaultPlace {
 }
 
 /// The device's own ranges a shader reaches by device address, by the `VkBuffer` that spans each,
-/// and the last [`FREED`] freed, oldest first: noted as each is made and freed, and read only at a
-/// loss ([`report`]).
+/// and the last [`FREED`] freed, oldest first: noted as each is made and freed, and read at a loss
+/// ([`report`]) and for the buffer that indices a command's record names lie in
+/// ([`Pool::reached`](crate::memory::Pool::reached)).
 #[derive(Default)]
 pub(crate) struct Spans(Mutex<Book>);
 
@@ -1017,6 +1018,21 @@ struct Book {
 }
 
 impl Spans {
+    /// The buffer, its address and its length of each imported and exported block not freed yet.
+    pub(crate) fn own(&self) -> Vec<(vk::Buffer, u64, u64)> {
+        let book = lock(&self.0);
+        let own = |kind| {
+            matches!(
+                kind,
+                RangeKind::Import | RangeKind::Export(_) | RangeKind::Sparse
+            )
+        };
+        (book.live.iter())
+            .filter(|(_, span)| own(span.kind))
+            .map(|(&buffer, span)| (buffer, span.address, span.len))
+            .collect()
+    }
+
     /// `buffer`'s range, `len` bytes at `address`, was made. A block of no buffer (an opaque
     /// handle's surface allocation, which holds only the surface's plane images) has no device
     /// address, and is not noted.

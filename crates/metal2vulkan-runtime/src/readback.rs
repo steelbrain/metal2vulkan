@@ -141,19 +141,22 @@ pub(crate) unsafe fn dispatch_records<'a>(records: NonNull<u8>, length: usize) -
     unsafe { std::slice::from_raw_parts(records.as_ptr(), length) }
 }
 
-/// The words that name the pipeline states of an indirect command buffer's commands, as the copy of
-/// them that a pass made before it executes the commands left them
+/// The words that name the pipeline states of an indirect command buffer's commands, or its records
+/// whole, as the copy of them that a pass made before it executes the commands left them
 /// (`crate::render_encoder::chosen_states`).
 ///
 /// Bound: a word is only looked up among the pipeline states the device keeps for functions to name,
 /// and decides which of them one command of the reading command buffer draws with: of none, the
-/// command draws nothing, and one that no draw of the pass takes refuses that execution alone.
+/// command draws nothing, and one that no draw of the pass takes refuses that execution alone. A
+/// record's primitive type is one of Metal's, and the address, count and type of its indices are
+/// only looked up among the device's buffers in use: where one holds them all, that one command's
+/// draw reads them there, and else it draws nothing.
 ///
 /// # Safety
 ///
 /// `words` maps `length` bytes for as long as the answer is used, the copy into them completed and
 /// its writes are visible to the host, and nothing writes them again meanwhile.
-pub(crate) unsafe fn state_words<'a>(words: NonNull<u8>, length: usize) -> &'a [u8] {
+pub(crate) unsafe fn render_records<'a>(words: NonNull<u8>, length: usize) -> &'a [u8] {
     // SAFETY: by the caller.
     unsafe { std::slice::from_raw_parts(words.as_ptr(), length) }
 }

@@ -1356,6 +1356,23 @@ impl Share {
     }
 }
 
+/// The device's buffers that a command buffer in flight may bind ([`Pool::reached`]), by address:
+/// each with its address and its length.
+pub(crate) struct Reached(Vec<(vk::Buffer, u64, u64)>);
+
+impl Reached {
+    /// The buffer that the `len` bytes at device address `address` lie in, and their offset in it;
+    /// none where no buffer holds them all.
+    pub(crate) fn at(&self, address: u64, len: u64) -> Option<(vk::Buffer, u64)> {
+        let below = self.0.partition_point(|&(_, first, _)| first <= address);
+        (self.0[..below].iter().rev()).find_map(|&(buffer, first, length)| {
+            let offset = address - first;
+            let end = offset.checked_add(len)?;
+            (end <= length).then_some((buffer, offset))
+        })
+    }
+}
+
 /// The pool: every allocation of each class, and the ranges of each that no block holds. Where the
 /// pool keeps the Private blocks taken for buffers alone apart ([`Store`]), they are a class of
 /// their own in what follows.
@@ -1762,6 +1779,9 @@ struct State {
     /// Imported and exported blocks given back, with the imports' releases, for the block-maker
     /// thread to free, each with its [`Wait`].
     owned: VecDeque<(Given, Wait)>,
+    /// The buffers of those out of [`owned`](Self::owned) to be freed, one a thread that frees one
+    /// ([`given_step`]).
+    taken: Vec<vk::Buffer>,
     /// Memory of its own other threads' objects held, given back for the block-maker thread to
     /// free, each with when it was given back, on the idle rule's clock ([`Pool::clock`]).
     loose: VecDeque<(Loose, u64)>,
@@ -2046,6 +2066,7 @@ impl Pool {
                 unmade: [None; STORES],
                 freed: Default::default(),
                 freeing: Vec::new(),
+                taken: Vec::new(),
                 free_next: 0,
                 // The device's fixed-size internals: the block-maker thread's first work.
                 asked: [true; INTERNALS],
@@ -3361,6 +3382,28 @@ impl Pool {
         Ok(self.took(memory, started, true))
     }
 
+    /// The device's buffers, those of `spans`' imported and exported blocks among them, that live
+    /// until the command buffer committed at `place` retires, one in flight that may reach past what
+    /// it keeps ([`Reaching`]): each that holds a block, as what is given back from here on waits for
+    /// that command buffer, and each whose last block was given back since its commit.
+    pub(crate) fn reached(&self, spans: &crate::fault::Spans, place: u64) -> Reached {
+        let state = self.lock();
+        let mut buffers = spans.own();
+        let going = |buffer: vk::Buffer| {
+            let mut given = state.owned.iter();
+            state.taken.contains(&buffer)
+                || given.any(|(own, wait)| own.memory.buffer == buffer && !wait.holds(place))
+        };
+        if !(state.taken.is_empty() && state.owned.is_empty()) {
+            buffers.retain(|&(buffer, ..)| !going(buffer));
+        }
+        let live = |of: &&Allocation| of.live != 0 || of.wait.holds(place);
+        let pool = state.allocations.iter().flatten().filter(live);
+        buffers.extend(pool.map(|of| (of.buffer, of.address, of.len)));
+        buffers.sort_unstable_by_key(|&(_, address, _)| address);
+        Reached(buffers)
+    }
+
     /// Takes back a block taken with [`take`](Self::take): its bytes are a free range of its
     /// allocation at once.
     pub(crate) fn give_back(&self, memory: Memory) {
@@ -3583,6 +3626,14 @@ impl State {
             self.freeing.swap_remove(at);
         }
         (self.counters).set(Gauge::FreesInFlight, self.freeing.len() as u64);
+    }
+
+    /// The thread that took the block of `buffer` out of [`owned`](Self::owned) freed it, or put it
+    /// back.
+    fn put_down(&mut self, buffer: vk::Buffer) {
+        if let Some(at) = self.taken.iter().position(|&each| each == buffer) {
+            self.taken.swap_remove(at);
+        }
     }
 
     /// The next internal asked of the block-maker thread that it makes now: a parameter ring's
@@ -4522,6 +4573,8 @@ fn given_step<'a>(
 ) -> (MutexGuard<'a, State>, Look) {
     let pool = &core.pool;
     let (mut given, wait) = state.owned.pop_front().expect("the oldest is over");
+    let buffer = given.memory.buffer;
+    state.taken.push(buffer);
     let free = Freeing::begin(pool, &mut state);
     drop(state);
     let binding = !bound(core, given.bind);
@@ -4538,6 +4591,7 @@ fn given_step<'a>(
         // Another thread may have put one back meanwhile: the waits rise along the queue.
         let at = (state.owned).partition_point(|&(_, other)| other < wait);
         state.owned.insert(at, (given, wait));
+        state.put_down(buffer);
         return (state, Look::Waits);
     }
     if let Some(since) = given.bind_since {
@@ -4547,7 +4601,9 @@ fn given_step<'a>(
     let len = given.memory.len;
     let release = free_own(core, given, Some(free));
     core.counters.fall_by(Gauge::UnfreedBytes, len);
-    (pool.lock(), Look::Freed(release))
+    let mut state = pool.lock();
+    state.put_down(buffer);
+    (state, Look::Freed(release))
 }
 
 /// The oldest memory given back that waits for nothing ([`Loose`]), freed with the pool's lock

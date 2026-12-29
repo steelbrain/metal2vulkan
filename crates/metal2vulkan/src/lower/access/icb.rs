@@ -32,9 +32,9 @@
 //! - A plain or an indexed draw writes the word of its primitive type, and 0 at every other
 //!   type's ([`Records::draws`]), so that a consumer that draws a buffer of several types runs each
 //!   command under its own. Each type the function names, or that it finds one as it runs, is a
-//!   fact ([`RuntimeFact::EncodedDraw`]). An indexed draw of a strip, or of a type the function
-//!   finds as it runs, is refused: the index that restarts a strip is one the consumer states with
-//!   the index buffer it binds, and only the function knows the buffer.
+//!   fact ([`RuntimeFact::EncodedDraw`]), with whether the draw is indexed: the index that restarts
+//!   a strip is one the consumer states with the index buffer it binds, which only the record of an
+//!   indexed strip names.
 //! - `draw_indexed_primitives` writes the index token's data (the
 //!   indices' address, `count` indices' bytes and the index type of the overload),
 //!   `VkDrawIndexedIndirectCommand` (`count`, the instances, first index 0, the base vertex and the
@@ -103,7 +103,7 @@ use crate::air::intrinsics::{AirIntrinsic, CommandStage, IndirectCommand};
 use crate::air::ir::{Callee, Inst, InstKind, Value, ValueId};
 use crate::bind::graphics::{tessellation_factor_scale, LARGEST_FACTOR_SCALE};
 use crate::budget::Meter;
-use crate::error::{AccessCause, Capability, DiagName, Error, Feature, Unsupported};
+use crate::error::{AccessCause, Capability, Error, Feature, Unsupported};
 use crate::lower::arith::legal::{FloatFmt, Form, Held};
 use crate::lower::arith::texel_round::{self, HalfRounding};
 use crate::lower::arith::LoweredConst;
@@ -146,7 +146,7 @@ pub enum Write {
         /// The attribute stride (`i64`) a vertex buffer is bound with, of its own.
         stride: Option<ValueId>,
     },
-    /// An indexed draw of `primitive`, no strip: `count` indices of 16 or 32 bits (`wide`) at
+    /// An indexed draw of `primitive`: `count` indices of 16 or 32 bits (`wide`) at
     /// `indices`.
     Indexed {
         primitive: Primitive,
@@ -351,8 +351,6 @@ fn factor_scale(cx: &SelectCx<'_>, v: Value) -> Result<FactorScale, Error> {
 /// The primitive type `v` of a draw, `indexed` or not, stated of the function
 /// ([`RuntimeFact::EncodedDraw`]): each constant that reaches it, or that it is found as the
 /// function runs.
-///
-/// Err: the refusal of an indexed draw that may be a strip.
 fn primitive(cx: &mut SelectCx<'_>, v: Value, indexed: bool) -> Result<Primitive, Error> {
     let mut types: Vec<Option<PrimitiveType>> = Vec::new();
     for raw in dispatch::integers(cx, v) {
@@ -360,19 +358,6 @@ fn primitive(cx: &mut SelectCx<'_>, v: Value, indexed: bool) -> Result<Primitive
         if !types.contains(&of) {
             types.push(of);
         }
-    }
-    let list = |of: &Option<PrimitiveType>| {
-        matches!(
-            of,
-            Some(PrimitiveType::Point | PrimitiveType::Line | PrimitiveType::Triangle)
-        )
-    };
-    if indexed && !types.iter().all(list) {
-        return Err(
-            Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands)
-                .naming(DiagName::new("an indexed draw of a strip"))
-                .into(),
-        );
     }
     for &primitive_type in &types {
         cx.facts.insert(RuntimeFact::EncodedDraw {

@@ -41,6 +41,13 @@ pub const PRIMITIVES: &str = "shader-commands-primitives";
 pub const MESHES: &str = "shader-commands-mesh-writes";
 pub const BESIDE: &str = "shader-commands-beside-an-answer";
 
+/// The notices of draws whose vertex function writes `[[point_size]]` and whose fragment's color is a
+/// `half4` the state blends.
+const POINTS: [Degradation; 2] = [
+    Degradation::HalfOutputFastMathBlend,
+    Degradation::DevicePointSize,
+];
+
 /// The notices of a draw of patches: Vulkan's own tessellator.
 const PATCHES: [Degradation; 4] = [
     Degradation::TessellationFactorEdgeCases,
@@ -54,7 +61,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     vec![
         Box::new(Scene::new(DISPATCHES, dispatches)),
         Box::new(Scene::new(DRAWS, draws).announcing(&PATCHES)),
-        Box::new(Scene::new(PRIMITIVES, primitives)),
+        Box::new(Scene::new(PRIMITIVES, primitives).announcing(&POINTS)),
         Box::new(Scene::new(MESHES, meshes)),
         Box::new(Scene::new(BESIDE, beside)),
     ]

@@ -456,17 +456,17 @@ the runtime's, the command line's, the compile worker's and every validation too
   runs back into it, is a plain access of the argument buffer's memory there, reading or writing
   that word, as Metal's Tier 2 argument buffer is laid out as the equivalent C structure. A
   command's `set_vertex_buffer`, with an attribute stride or without, and `set_fragment_buffer`, its
-  `draw_primitives` of any primitive type and `draw_indexed_primitives` of a constant one that is no
-  strip (each at a place of its own, with a word of 1 for the type it names and of 0 for each other,
-  `IndirectDrawLayout::draws`),
+  `draw_primitives` and `draw_indexed_primitives` of any primitive type (each at a place of its own,
+  with a word of 1 for the type it names and of 0 for each other, `IndirectDrawLayout::draws`),
   its `draw_patches` (a plain draw's arguments of patches, the factors' and the patch
   indices' addresses in the index token's place, and the factor scale rounded to `half`), its `draw_indexed_patches` (the same, and the
   control-point indices' address past that place), its `reset` and its `copy_command` (another
   command's record, where both buffers' commands hold the same slots) write them, each only where
   the command's index is below the buffer's capacity (a copy's source too); a function that copies
   states `RuntimeFact::CommandCopies`, as a record names its pipeline state by a number alone, and one
-  that draws states each type it names, or that it finds one as it runs (`RuntimeFact::EncodedDraw`),
-  as a pipeline draws one topology. A kernel's
+  that draws states each type it names, or that it finds one as it runs, and whether of an indexed
+  draw (`RuntimeFact::EncodedDraw`), as a pipeline draws one topology, and the index buffer that says
+  where a strip restarts is one the consumer binds. A kernel's
   `compute_command`, its `set_kernel_buffer`, `set_threadgroup_memory_length`,
   `concurrent_dispatch_threadgroups`, `concurrent_dispatch_threads`, `set_stage_in_region`,
   `set_barrier`, `clear_barrier`, `set_compute_pipeline_state`, `copy_command` and `reset` write the

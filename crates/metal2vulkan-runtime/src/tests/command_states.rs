@@ -9,7 +9,6 @@ use metal2vulkan::pipeline::{IndirectDrawLayout, RuntimeFact};
 use crate::command_functions::Types;
 use crate::command_records::{CommandRecords, RecordedDraw};
 use crate::command_states::{CommandStates, Primitives, StripIndices, Uncommitted};
-use crate::error::{Error, Gap, IndirectCommandsKind};
 use crate::indirect::{CommandDraws, IndirectCommandType, Records};
 
 /// The types of a function's draws that name `each`.
@@ -128,7 +127,7 @@ fn a_function_s_copies_take_what_the_cpu_set() {
         two.iter().map(several).collect::<Vec<_>>(),
         [vec![Triangle, Point]]
     );
-    assert!(matches!(into.chosen(&(0..2)), Ok(false)));
+    assert!(!into.read_first(&(0..2)));
     drop(by);
 
     let by = Uncommitted::of(0);
@@ -149,15 +148,10 @@ fn a_function_s_copies_take_what_the_cpu_set() {
     };
     assert!(from.set_primitives((0, 4), strip).is_ok());
     assert!((into.takes_copies(&by, &from.draws_copied_from(&by))).is_ok());
-    assert!(matches!(
-        into.chosen(&(1..2)),
-        Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-            kind: IndirectCommandsKind::CommandCopies
-        }))
-    ));
+    assert!(into.strips() && into.read_first(&(1..2)) && !into.chosen(&(1..2)));
     drop(by);
     into.reset(0..2);
-    assert!(matches!(into.chosen(&(0..2)), Ok(false)), "after a reset");
+    assert!(!into.read_first(&(0..2)), "after a reset");
 }
 
 /// A command read back names the type its record does and the strides it was bound with, whatever

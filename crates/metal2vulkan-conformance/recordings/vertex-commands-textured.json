@@ -277,7 +277,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "fc314bacf02b8c722d48eeb76b0ce6fcf1190b1ac9a19c56e89d0e58fc7b5f2b"
+                          "hex": "8475b41f406ed1038df914aa7b835eb19ae4421fec57f8b85ce7840a4236f47c"
                         }
                       }
                     },
@@ -497,7 +497,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "fef08f85a5568c12e60c164c810eee04502b12d609f45d852d849457d2443829"
+                          "hex": "1f0a16a5be74ce9426388a41b52c22ab6dd7ff3ba8b46734a375a8ea38d25c39"
                         }
                       }
                     },

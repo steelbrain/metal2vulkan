@@ -13,6 +13,10 @@
 //! indexed strips binds their index buffer itself ([`StripIndices`]). Commands of triangles that
 //! inherit the encoder's state are one run, for which nothing is kept.
 //!
+//! Where a function gave a command an indexed strip, or copied one, its record alone says where the
+//! indices lie, as its record alone says which state a function gave it: the CPU reads both before
+//! the execution is recorded ([`CommandStates::read_first`], `crate::render_encoder::chosen_states`).
+//!
 //! The runs are the ones the commands had when the execution was encoded, where Metal reads each
 //! command as the GPU reaches it. So a command that a command buffer executes, copies or copies over
 //! keeps what it had there until that command buffer is committed and waits for nothing the program
@@ -157,22 +161,31 @@ const BOUND: u64 = 1 << 32;
 /// index buffer bound before it, and its commands have one in common: each one's draw starts at its
 /// own first index there ([`StripIndices::of`]).
 ///
-/// The block is held weakly: Metal keeps no command's buffers, so a command's strip whose index
-/// buffer is gone draws nothing.
+/// A command's strip whose index buffer is gone draws nothing.
 #[derive(Clone)]
 pub(crate) struct StripIndices {
     index_type: IndexType,
-    /// The block the GPU reads the indices in.
-    block: Weak<Block>,
-    /// The offset in the block's `VkBuffer` that it is bound at, a multiple of [`BOUND`].
+    lie: Lie,
+    /// The offset in the `VkBuffer` that it is bound at: a multiple of [`BOUND`] in a block's.
     at: u64,
+}
+
+/// What the indices of a strip lie in.
+#[derive(Clone)]
+enum Lie {
+    /// The block the GPU reads them in, which the CPU's call named. Held weakly: Metal keeps no
+    /// command's buffers.
+    Block(Weak<Block>),
+    /// The buffer their address in a command's record lies in, as the CPU read it for the one
+    /// execution being recorded (`crate::memory::Reached`).
+    Reached(vk::Buffer),
 }
 
 impl StripIndices {
     /// Those whose block is gone, which draw nothing.
     const GONE: StripIndices = StripIndices {
         index_type: IndexType::UInt16,
-        block: Weak::new(),
+        lie: Lie::Block(Weak::new()),
         at: 0,
     };
 
@@ -186,11 +199,20 @@ impl StripIndices {
         let at = place - place % BOUND;
         let indices = StripIndices {
             index_type,
-            block,
+            lie: Lie::Block(block),
             at,
         };
         // Below 2^31: `BOUND` holds as many of the smaller indices.
         (indices, ((place - at) / size) as u32)
+    }
+
+    /// Those of type `index_type` that a command's record names, `buffer` bound at its byte `at`.
+    pub(crate) fn reached(index_type: IndexType, buffer: vk::Buffer, at: u64) -> StripIndices {
+        StripIndices {
+            index_type,
+            lie: Lie::Reached(buffer),
+            at,
+        }
     }
 
     /// What tells its binding from another of the same block: the index type and the offset.
@@ -199,14 +221,20 @@ impl StripIndices {
         (self.index_type, self.at)
     }
 
-    /// The block; none where it is gone.
+    /// The block the CPU's call named; none where it is gone, or a record names the indices.
     pub(crate) fn block(&self) -> Option<Arc<Block>> {
-        self.block.upgrade()
+        match &self.lie {
+            Lie::Block(block) => block.upgrade(),
+            Lie::Reached(_) => None,
+        }
     }
 
     /// What `vkCmdBindIndexBuffer` takes for them; none where the block is gone.
     pub(crate) fn bound(&self) -> Option<(vk::Buffer, u64, vk::IndexType)> {
-        let (buffer, _) = self.block()?.memory.range(0);
+        let buffer = match self.lie {
+            Lie::Block(_) => self.block()?.memory.range(0).0,
+            Lie::Reached(buffer) => buffer,
+        };
         let ty = metal2vulkan::metal::state::index_type(self.index_type);
         Some((buffer, self.at, vk::IndexType::from_raw(ty.as_raw())))
     }
@@ -215,9 +243,12 @@ impl StripIndices {
 impl PartialEq for StripIndices {
     /// Whether one binding reads both.
     fn eq(&self, other: &StripIndices) -> bool {
-        self.index_type == other.index_type
-            && self.at == other.at
-            && self.block.ptr_eq(&other.block)
+        let same = match (&self.lie, &other.lie) {
+            (Lie::Block(own), Lie::Block(other)) => own.ptr_eq(other),
+            (Lie::Reached(own), Lie::Reached(other)) => own == other,
+            _ => false,
+        };
+        same && (self.index_type, self.at) == (other.index_type, other.at)
     }
 }
 
@@ -245,12 +276,34 @@ impl Primitives {
         }
     }
 
-    /// Those of the draws of `primitive_type` functions encode, none of which is an indexed strip.
-    fn encoded(primitive_type: PrimitiveType) -> Primitives {
+    /// Those of an indexed draw of `primitive_type`, a strip, of `indices`; with none, of a buffer
+    /// that is gone.
+    pub(crate) fn strip(
+        primitive_type: PrimitiveType,
+        indices: Option<StripIndices>,
+    ) -> Primitives {
         Primitives {
             primitive_type,
-            indices: strips(primitive_type).then_some(StripIndices::GONE),
+            indices: Some(indices.unwrap_or(StripIndices::GONE)),
         }
+    }
+
+    /// Those of the draws of `primitive_type` functions encode where none is an indexed strip.
+    fn encoded(primitive_type: PrimitiveType) -> Primitives {
+        match strips(primitive_type) {
+            true => Primitives::strip(primitive_type, None),
+            false => Primitives::new(primitive_type),
+        }
+    }
+
+    /// Takes the indices of `other`, of a command one execution draws with its own. Answers whether
+    /// one does.
+    pub(crate) fn takes(&mut self, other: &Primitives) -> bool {
+        let takes = self.alike(other);
+        if takes && self.indices.is_none() {
+            self.indices.clone_from(&other.indices);
+        }
+        takes
     }
 
     /// Whether one execution draws both `self` and `other`: a strip with no indices reads none
@@ -462,11 +515,8 @@ impl Run {
             (own, _) => own.is_none(),
         };
         let dispatched = dispatched && self.meshed().map(|(meshed, _)| meshed) == look.meshed;
-        let takes = state && dispatched && !look.barrier && self.primitives.alike(look.primitives);
+        let takes = state && dispatched && !look.barrier && self.primitives.takes(look.primitives);
         if takes {
-            if self.primitives.indices.is_none() {
-                (self.primitives.indices).clone_from(&look.primitives.indices);
-            }
             self.commands.end = command + 1;
         }
         takes
@@ -555,15 +605,12 @@ pub(crate) struct Copied {
     states: [Option<RenderPipelineState>; 2],
     /// One of them has a barrier.
     barrier: bool,
-    /// One of them draws an indexed strip, whose index buffer an execution binds from what the CPU
-    /// set of the command ([`StripIndices`]).
-    strips: bool,
 }
 
 impl Copied {
     /// Whether it holds nothing.
     fn is_empty(&self) -> bool {
-        self.states[0].is_none() && !self.barrier && !self.strips
+        self.states[0].is_none() && !self.barrier
     }
 
     /// Puts `state` among its states, where it is not among them and they are not two yet.
@@ -577,13 +624,12 @@ impl Copied {
 
     /// Takes what `other` holds too. Answers whether that is anything more.
     fn take(&mut self, other: &Copied) -> bool {
-        let held = |of: &Copied| (of.states.iter().flatten().count(), of.barrier, of.strips);
+        let held = |of: &Copied| (of.states.iter().flatten().count(), of.barrier);
         let before = held(self);
         for state in other.states.iter().flatten() {
             self.add(state);
         }
         self.barrier |= other.barrier;
-        self.strips |= other.strips;
         held(self) != before
     }
 }
@@ -1223,7 +1269,9 @@ impl CommandStates {
                 }
                 for primitives in &states.primitives {
                     held.types.add(primitives.primitive_type);
-                    held.copied.strips |= primitives.indices.is_some();
+                    if primitives.indices.is_some() {
+                        held.types.add_strips();
+                    }
                 }
                 held.copied.barrier |= states.barriers.contains(&true);
                 states.held = Some(held.clone());
@@ -1277,29 +1325,34 @@ impl CommandStates {
     /// Whether the pipeline state of one of commands `range`, draws, is one a function chose, which
     /// its record's word alone names: a function may have given it one, or copied over it a command
     /// of another state than its own or one of several.
-    ///
-    /// Err: [`IndirectCommandsKind::CommandCopies`] where one may be a copy of an indexed strip.
-    pub(crate) fn chosen(&self, range: &Range<u32>) -> Result<bool, Error> {
+    pub(crate) fn chosen(&self, range: &Range<u32>) -> bool {
         if !self.kept() {
-            return Ok(false);
+            return false;
         }
         let states = lock(&self.states);
         let given = states.types.states();
         let Some(copied) = states.copied.as_deref() else {
-            return Ok(given);
+            return given;
         };
-        if copied.strips {
-            return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-                kind: IndirectCommandsKind::CommandCopies,
-            }));
-        }
         let of = states.of.get(places(range)).unwrap_or_default();
-        Ok(given
+        given
             || match &copied.states {
                 [None, _] => false,
                 [Some(copied), None] => of.iter().flatten().any(|own| !own.is(copied)),
                 [Some(_), Some(_)] => true,
-            })
+            }
+    }
+
+    /// Whether one of the draws may be an indexed strip that a function encoded or copied, whose
+    /// record alone says where its indices lie.
+    pub(crate) fn strips(&self) -> bool {
+        self.kept() && lock(&self.states).types.strips()
+    }
+
+    /// Whether an execution of commands `range`, draws, is recorded once the CPU read their records
+    /// (`crate::render_encoder::chosen_states`).
+    pub(crate) fn read_first(&self, range: &Range<u32>) -> bool {
+        self.chosen(range) || self.strips()
     }
 
     /// How often a command buffer let something write the commands, so far.

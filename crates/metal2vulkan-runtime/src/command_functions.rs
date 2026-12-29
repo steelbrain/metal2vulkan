@@ -55,27 +55,33 @@ use metal2vulkan::metal::PrimitiveType;
 use metal2vulkan::pipeline::{RuntimeFact, Stage};
 
 use crate::command::Building;
-use crate::command_states::{Dispatched, HeldDraws, Uncommitted};
+use crate::command_states::{strips, Dispatched, HeldDraws, Uncommitted};
 use crate::device::lock;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
 use crate::indirect::{IndirectCommandBuffer, Records};
 use crate::pipeline::ComputePipelineState;
 
 /// The primitive types functions may give the draws of a buffer: a bit for each
-/// `MTLPrimitiveType`. And whether they may give one its pipeline state.
+/// `MTLPrimitiveType`. And whether one may be an indexed strip, and whether they may give one its
+/// pipeline state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Types(u8);
 
 impl Types {
     /// The bit of triangles, the type of a command nothing else is known of.
     const TRIANGLES: u8 = 1 << PrimitiveType::Triangle as u8;
-    /// The bit of a pipeline state, past every type's.
+    /// The bit of an indexed strip, past every type's: only its record says where its indices lie.
+    const STRIPS: u8 = 1 << 6;
+    /// The bit of a pipeline state.
     const STATE: u8 = 1 << 7;
 
     /// Takes `fact`, of a function. Answers whether it is of a draw the function encodes.
     pub(crate) fn state(&mut self, fact: RuntimeFact) -> bool {
-        let primitive_type = match fact {
-            RuntimeFact::EncodedDraw { primitive_type, .. } => primitive_type,
+        let (primitive_type, indexed) = match fact {
+            RuntimeFact::EncodedDraw {
+                primitive_type,
+                indexed,
+            } => (primitive_type, indexed),
             RuntimeFact::EncodedDrawState => {
                 self.0 |= Self::STATE;
                 return true;
@@ -85,6 +91,9 @@ impl Types {
         for of in PrimitiveType::ALL {
             if primitive_type.is_none_or(|own| own == *of) {
                 self.add(*of);
+                if indexed && strips(*of) {
+                    self.add_strips();
+                }
             }
         }
         true
@@ -98,6 +107,16 @@ impl Types {
     /// Takes `primitive_type` too.
     pub(crate) fn add(&mut self, primitive_type: PrimitiveType) {
         self.0 |= 1 << primitive_type.as_raw();
+    }
+
+    /// Takes an indexed strip too, whose type it holds.
+    pub(crate) fn add_strips(&mut self) {
+        self.0 |= Self::STRIPS;
+    }
+
+    /// Whether one of them may be an indexed strip.
+    pub(crate) fn strips(self) -> bool {
+        self.0 & Self::STRIPS != 0
     }
 
     /// Whether a function may give a draw its pipeline state.
@@ -195,8 +214,9 @@ impl Stated {
         building: &mut Building,
         commands: &IndirectCommandBuffer,
     ) -> Result<(), Error> {
-        if self.draws.states() && commands.dispatches().is_err() {
-            building.chooses(commands);
+        let strips = self.draws.strips() && commands.check_draws().is_ok();
+        if strips || self.draws.states() && commands.dispatches().is_err() {
+            building.chooses(commands, strips);
         }
         let by = building.uncommitted();
         let named = match commands.layout() {

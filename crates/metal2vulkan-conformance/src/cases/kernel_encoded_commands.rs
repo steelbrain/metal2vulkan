@@ -22,6 +22,8 @@
 //! | [`HOSTS`] | commands beside what only the host sets: copies of commands that each have a pipeline state, and draws into a buffer that holds a strip |
 //! | [`COPIED`] | copies of draws with what the host set of them beside their buffers: beside another program's buffer whose commands each have a pipeline state, each with one state, and of three primitive types |
 //! | [`STRIPS`] | copies of draws of indexed strips, whose indices each lie at a place of their own |
+//! | [`BESIDE_MESHES`] | copies of draws by an encoder that declares a buffer of mesh draws written beside theirs |
+//! | [`RESTARTS`] | draws of indexed strips of 16-bit and of 32-bit indices in one buffer, of a type the kernel names or reads and as copies of the host's, those that inherit the encoder's pipeline state and those that have each their own, some of which restart: side by side and over one another |
 //! | [`TEXTURED`] | draws a vertex function encodes, each with an argument buffer of its own |
 //! | [`VERTEX_TYPES`] | draws of points, lines and strips that vertex functions encode, the buffer declared ahead of the first of them |
 //! | [`DISPATCHES`] | dispatches that inherit the encoder's kernel and buffers, and the host's of a kernel that reports its region |
@@ -33,7 +35,7 @@
 //! GPU writes counts at most the buffer's commands. No fixture loops.
 
 use crate::case::{Abort, ArgumentSlot, Case, Handle, STAGE_FRAGMENT, STAGE_VERTEX};
-use crate::compute_pass::{ComputeStep, PassResource, USAGE_WRITE};
+use crate::compute_pass::{ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE};
 use crate::degradation::Degradation;
 use crate::indirect_commands::{
     ComputeCommandStep, EncodedCommand, IcbDescriptor, RenderCommandStep,
@@ -70,6 +72,8 @@ pub const ROUTED: &str = "kernel-commands-beside-their-states";
 pub const HOSTS: &str = "kernel-commands-beside-the-hosts";
 pub const COPIED: &str = "kernel-commands-copied-as-the-host-set-them";
 pub const STRIPS: &str = "kernel-commands-copies-of-indexed-strips";
+pub const BESIDE_MESHES: &str = "kernel-commands-copied-beside-mesh-draws";
+pub const RESTARTS: &str = "kernel-commands-strips-that-restart";
 pub const TEXTURED: &str = "vertex-commands-textured";
 pub const VERTEX_TYPES: &str = "vertex-commands-of-several-types";
 pub const DISPATCHES: &str = "kernel-commands-dispatches";
@@ -91,18 +95,19 @@ pub fn all() -> Vec<Box<dyn Case>> {
         })),
         Box::new(Scene::new(ATTRIBUTES, attributes)),
         Box::new(Scene::new(PATCH_SCALE, patch_scales).announcing(&TESSELLATED)),
-        Box::new(Scene::new(TYPED, typed)),
+        Box::new(Scene::new(TYPED, typed).announcing(&BLENDED_POINTS)),
         // The vertex function of these draws writes `[[point_size]]`.
         Box::new(Scene::new(SEVERAL, several).announcing(&[Degradation::DevicePointSize])),
         // Beside it, its fragment's color is a `half4` the state blends.
-        Box::new(Scene::new(ROUTED, routed).announcing(&[
-            Degradation::HalfOutputFastMathBlend,
-            Degradation::DevicePointSize,
-        ])),
+        Box::new(Scene::new(ROUTED, routed).announcing(&BLENDED_POINTS)),
         Box::new(Scene::new(HOSTS, hosts).announcing(&[Degradation::DevicePointSize])),
         Box::new(Scene::new(COPIED, copied).announcing(&[Degradation::DevicePointSize])),
-        Box::new(Scene::new(STRIPS, strips)),
-        Box::new(Scene::new(TEXTURED, textured)),
+        Box::new(Scene::new(STRIPS, strips).announcing(&[Degradation::DevicePointSize])),
+        Box::new(
+            Scene::new(BESIDE_MESHES, beside_meshes).announcing(&[Degradation::DevicePointSize]),
+        ),
+        Box::new(Scene::new(RESTARTS, restarts)),
+        Box::new(Scene::new(TEXTURED, textured).announcing(&BLENDED_POINTS)),
         Box::new(
             Scene::new(VERTEX_TYPES, vertex_types).announcing(&[Degradation::DevicePointSize]),
         ),
@@ -114,6 +119,13 @@ pub fn all() -> Vec<Box<dyn Case>> {
         }),
     ]
 }
+
+/// The notices of draws whose vertex function writes `[[point_size]]` and whose fragment's color is a
+/// `half4` the state blends.
+const BLENDED_POINTS: [Degradation; 2] = [
+    Degradation::HalfOutputFastMathBlend,
+    Degradation::DevicePointSize,
+];
 
 /// The notices a pipeline that tessellates for commands announces, each of which states a scale.
 const TESSELLATED: [Degradation; 4] = [
@@ -1822,6 +1834,250 @@ fn strips(b: &mut Bench<'_>) {
     });
 }
 
+/// The copies of [`strips`], of draws without indices, by an encoder that says it writes a buffer of
+/// mesh draws too, which its kernel does not reach.
+fn beside_meshes(b: &mut Bench<'_>) {
+    b.row("draws", |b| {
+        let copy = b.kernel("icb_command_copies", "icb_copies_render")?;
+        let spec = RenderPipelineSpec::new("icb_merged_vertex", "icb_merged_fragment", &WORDS);
+        let pipeline = b.pipeline("icb_merged_draws", &spec.for_indirect_commands())?;
+        let marks = b.words(&[51, 52, 53, 54])?;
+        let frame = b.floats(&FRAME)?;
+        let corners = b.floats(&cells())?;
+        let encoded: Vec<EncodedCommand> = (0..N)
+            .map(|i| {
+                let bound = [(marks, u64::from(4 * i)), (frame, 0), (corners, 0)];
+                let mut steps: Vec<_> = (bound.into_iter().zip(0..))
+                    .map(
+                        |((buffer, offset), index)| RenderCommandStep::VertexBuffer {
+                            buffer,
+                            offset,
+                            index,
+                        },
+                    )
+                    .collect();
+                steps.push(RenderCommandStep::Draw {
+                    primitive: PrimitiveType::Triangle,
+                    first: 3 * i,
+                    count: 3,
+                    instances: 1,
+                    base_instance: 0,
+                });
+                EncodedCommand::Render(steps)
+            })
+            .collect();
+        let descriptor = own_buffers(IndirectCommandType::DRAW, 3, 0);
+        let from = b.commands(&descriptor, &encoded)?;
+        let into = b.commands(&descriptor, &blank(N))?;
+        let meshes = IcbDescriptor {
+            max_mesh_buffer_bind_count: 1,
+            ..own_buffers(IndirectCommandType::DRAW_MESH_THREADGROUPS, 0, 0)
+        };
+        let meshes = b.commands(&meshes, &blank(1))?;
+        let table = b.arguments(&[ArgumentSlot::Commands(into), ArgumentSlot::Commands(from)])?;
+        let copies = b.words(&[0, 3, 1, 2, 2, 1, 3, 0])?;
+        let mut copying = vec![ComputeStep::Pipeline(copy)];
+        for (buffer, index) in [(table, 0), (copies, 1)] {
+            copying.push(ComputeStep::Buffer {
+                buffer,
+                offset: 0,
+                index,
+            });
+        }
+        for (commands, usage) in [
+            (into, USAGE_WRITE),
+            (from, USAGE_READ),
+            (meshes, USAGE_WRITE),
+        ] {
+            copying.push(ComputeStep::UseResource {
+                resource: PassResource::Commands(commands),
+                usage,
+            });
+        }
+        copying.push(ComputeStep::DispatchThreads {
+            grid: [N, 1, 1],
+            threads: [1; 3],
+        });
+        let (target, pass) = words_target(b)?;
+        let mut steps = vec![RenderStep::Pipeline(pipeline)];
+        steps.extend(using(&[marks, frame, corners]));
+        // The last command's copy is not executed: its cell stays as it was cleared.
+        steps.push(executing(into, 0, N - 1));
+        b.render(&[
+            RenderWork::Compute {
+                dispatching: Dispatching::Serial,
+                steps: copying,
+            },
+            RenderWork::Pass(pass.drawing(steps)),
+        ])?;
+        b.shows_texels("texels", target, SIZE, Element::U32, 4)
+    });
+}
+
+/// Strips of indices of either width, some of which restart, by a kernel's draws and by its copies.
+fn restarts(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "shader_programs/strip_restarts";
+    const SIDE: [u32; 2] = [32, 8];
+    /// The places of two triangles, one over the other, of a segment in each, and of the vertex that
+    /// 65535 is of 32-bit indices: the first triangle's, across its hypotenuse.
+    const PLACES: [[f32; 2]; 16] = {
+        let mut places = [[0.0; 2]; 16];
+        places[0] = [0.25, 0.25];
+        places[1] = [3.25, 0.25];
+        places[2] = [0.25, 3.25];
+        places[3] = [0.25, 4.25];
+        places[4] = [3.25, 4.25];
+        places[5] = [0.25, 7.25];
+        places[6] = [0.5, 1.5];
+        places[7] = [3.5, 1.5];
+        places[8] = [0.5, 5.5];
+        places[9] = [3.5, 5.5];
+        places[15] = [3.25, 3.25];
+        places
+    };
+    /// Where the indices of either width restart, and the runs the plans draw of them.
+    const RESTART: u32 = u32::MAX;
+    const INDICES: [u32; 15] = [
+        0, 1, 2, RESTART, 3, 4, 5, // Both triangles, apart.
+        1, 2, 65535, // Of 32 bits, a third.
+        6, 7, RESTART, 8, 9, // Both segments, apart.
+    ];
+    const LINES: PrimitiveType = PrimitiveType::LineStrip;
+    const TRIANGLES: PrimitiveType = PrimitiveType::TriangleStrip;
+    const LIST: PrimitiveType = PrimitiveType::Triangle;
+    /// A draw's type, whether its indices are of 32 bits, the first of them and their count.
+    type Plan = (PrimitiveType, bool, u32, u32);
+    const APART: [Plan; 7] = [
+        (TRIANGLES, false, 0, 7),
+        (TRIANGLES, true, 0, 7),
+        (TRIANGLES, true, 7, 3),
+        (LINES, false, 10, 5),
+        (LINES, true, 10, 5),
+        (LIST, false, 0, 3),
+        (LIST, true, 4, 3),
+    ];
+    /// Each covers some of the ones before it, of the other width but for the list's.
+    const OVER: [Plan; 7] = [
+        (TRIANGLES, true, 0, 7),
+        (TRIANGLES, false, 4, 3),
+        (TRIANGLES, true, 7, 3),
+        (LIST, false, 0, 3),
+        (LINES, true, 10, 5),
+        (LINES, false, 10, 2),
+        (TRIANGLES, true, 4, 3),
+    ];
+    for (row, by, own) in [
+        ("named", Some("srs_named"), false),
+        ("read", Some("srs_read"), false),
+        ("copied", None, false),
+        ("copied-with-their-states", None, true),
+    ] {
+        for (how, plans, across) in [("apart", APART, 4.0), ("over-one-another", OVER, 0.0)] {
+            b.row(&format!("{row}/{how}"), |b| {
+                let count = plans.len() as u32;
+                let mut pipelines = Vec::new();
+                for fragment in ["srs_fragment", "srs_fragment_beyond"] {
+                    let spec = RenderPipelineSpec::new("srs_vertex", fragment, &WORDS);
+                    pipelines.push(b.pipeline(FIXTURE, &spec.for_indirect_commands())?);
+                }
+                let places = b.floats(&PLACES.concat())?;
+                let across = b.floats(&[across])?;
+                let narrow: Vec<u8> = (INDICES.iter())
+                    .flat_map(|&index| (index as u16).to_le_bytes())
+                    .collect();
+                let narrow = b.buffer(&narrow)?;
+                let wide = b.words(&INDICES)?;
+                let descriptor = IcbDescriptor {
+                    inherit_pipeline_state: !own,
+                    ..inherited(IndirectCommandType::DRAW_INDEXED)
+                };
+                let into = b.commands(&descriptor, &blank(count))?;
+                let work = match by {
+                    Some(entry) => {
+                        let words: Vec<u32> = (plans.iter())
+                            .flat_map(|&(of, wide, first, count)| {
+                                [of.as_raw(), u32::from(wide), first, count]
+                            })
+                            .collect();
+                        let buffers = vec![
+                            (b.arguments(&[ArgumentSlot::Commands(into)])?, 0),
+                            (b.words(&words)?, 0),
+                            (narrow, 0),
+                            (wide, 0),
+                        ];
+                        encoding(b.kernel(FIXTURE, entry)?, buffers, count)
+                    }
+                    None => {
+                        let encoded: Vec<EncodedCommand> = (plans.iter().zip(0..))
+                            .map(|(&(primitive, is_wide, first, count), at)| {
+                                let (index_type, indices, size) = match is_wide {
+                                    true => (IndexType::UInt32, wide, 4),
+                                    false => (IndexType::UInt16, narrow, 2),
+                                };
+                                let state = pipelines[at as usize % 2];
+                                let mut steps = match own {
+                                    true => vec![RenderCommandStep::Pipeline(state)],
+                                    false => Vec::new(),
+                                };
+                                steps.push(RenderCommandStep::DrawIndexed {
+                                    primitive,
+                                    count,
+                                    index_type,
+                                    indices,
+                                    offset: u64::from(size * first),
+                                    instances: 1,
+                                    base_vertex: 0,
+                                    base_instance: at,
+                                });
+                                EncodedCommand::Render(steps)
+                            })
+                            .collect();
+                        let from = b.commands(&descriptor, &encoded)?;
+                        let held = [ArgumentSlot::Commands(into), ArgumentSlot::Commands(from)];
+                        let table = b.arguments(&held)?;
+                        // Command `i` into place `i`.
+                        let copies: Vec<u32> = (0..count).flat_map(|i| [i, i]).collect();
+                        let buffers = vec![(table, 0), (b.words(&copies)?, 0)];
+                        encoding(
+                            b.kernel("icb_command_copies", "icb_copies_render")?,
+                            buffers,
+                            count,
+                        )
+                    }
+                };
+                let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, SIDE))?;
+                let mut steps = vec![
+                    RenderStep::Pipeline(pipelines[0]),
+                    RenderStep::VertexBuffers {
+                        buffers: vec![(places, 0), (across, 0)],
+                        first: 0,
+                    },
+                    // The first triangle in the encoder's own draw, past the commands' cells or below
+                    // them all: Metal's validation layer calls a binding that only commands read unused.
+                    RenderStep::DrawIndexed {
+                        primitive: LIST,
+                        count: 3,
+                        index_type: IndexType::UInt32,
+                        indices: wide,
+                        offset: 0,
+                        instances: 1,
+                        base_vertex: 0,
+                        base_instance: count,
+                    },
+                ];
+                steps.extend(using(&[narrow, wide]));
+                steps.push(executing(into, 0, count));
+                let clear = PassColor::cleared(target, [0.0; 4]);
+                b.render(&[
+                    work,
+                    RenderWork::Pass(RenderPass::clearing(vec![clear]).drawing(steps)),
+                ])?;
+                b.shows_texels("texels", target, SIDE, Element::U32, 4)
+            });
+        }
+    }
+}
+
 // ---- Commands a vertex function encodes ----------------------------------------------------------
 
 fn textured(b: &mut Bench<'_>) {
@@ -1890,7 +2146,19 @@ fn textured(b: &mut Bench<'_>) {
             let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
             let size = [side; 2];
             let target = b.target(&TargetSpec::plain(color, size))?;
-            let encoded = RenderPass::sized([1, 1]).drawing(vec![
+            // What the vertex function's table names, and what those name.
+            let reached = |stages| {
+                let textures =
+                    textures
+                        .iter()
+                        .map(move |&texture| RenderStep::UseResourceInStages {
+                            resource: StepResource::Texture(texture),
+                            usage: ResourceUsage::READ,
+                            stages,
+                        });
+                using(&entries).into_iter().chain(textures)
+            };
+            let mut encoding = vec![
                 RenderStep::Pipeline(encoder),
                 RenderStep::vertex_buffer(table, 0),
                 RenderStep::vertex_buffer(indices, 1),
@@ -1906,19 +2174,12 @@ fn textured(b: &mut Bench<'_>) {
                     count: 1,
                     instances: COMMANDS,
                 },
-            ]);
+            ];
+            encoding.splice(1..1, reached(RenderStages::VERTEX));
+            let encoded = RenderPass::sized([1, 1]).drawing(encoding);
             let mut steps = vec![RenderStep::Pipeline(pipeline)];
-            steps.extend(using(&entries));
             steps.extend(using(&[indices]));
-            steps.extend(
-                textures
-                    .iter()
-                    .map(|&texture| RenderStep::UseResourceInStages {
-                        resource: StepResource::Texture(texture),
-                        usage: ResourceUsage::READ,
-                        stages: RenderStages::FRAGMENT,
-                    }),
-            );
+            steps.extend(reached(RenderStages::FRAGMENT));
             steps.extend(executed.map(|i| executing(commands, i, 1)));
             b.render(&[
                 RenderWork::Pass(encoded),

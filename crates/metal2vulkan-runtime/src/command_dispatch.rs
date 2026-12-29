@@ -624,7 +624,7 @@ impl ComputeCommandEncoder {
         if prepared {
             encoder.goes_on_for(self);
         }
-        let record = move |_: &CommandBuffer| {
+        let record = move |_: &CommandBuffer, _: u64| {
             let runs = own.runs(&runs, &ran, state.as_ref())?;
             let held = held.as_ref().map(|(range, offset)| (range, *offset));
             encoder.execute((&commands, layout), &runs, held)?;

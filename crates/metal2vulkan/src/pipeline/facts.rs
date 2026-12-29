@@ -203,7 +203,10 @@ pub enum RuntimeFact {
     /// names as a constant, or none where it finds the type as it runs. A command's record holds a
     /// word for each type (`IndirectDrawLayout::draws`), and a pipeline draws one topology: the
     /// consumer joins these to the types the CPU gave the commands the function may write, and
-    /// where there are several draws each command once under each, its count that type's word.
+    /// where there are several draws each command once under each, its count that type's word. An
+    /// `indexed` draw of a strip restarts it at an index that the type of the index buffer the
+    /// consumer binds names, and that buffer the command's record alone names: the consumer reads it
+    /// there before it draws.
     EncodedDraw {
         primitive_type: Option<PrimitiveType>,
         indexed: bool,

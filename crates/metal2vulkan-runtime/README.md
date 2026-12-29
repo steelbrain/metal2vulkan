@@ -6114,7 +6114,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   buffer, at offsets and lengths from the call's checked region; the words that name the
   pipeline states a function gave the commands of an indirect command buffer, each looked up among
   the states the device keeps for functions to name, which decide only which of them a command of
-  that execution draws with, or that it draws nothing; and the records of an indirect command
+  that execution draws with, or that it draws nothing; the records of its commands that may be
+  indexed strips a function gave, of which each one's primitive type is one of Metal's and the
+  address, count and type of its indices decide only which of the device's buffers in use that one
+  command's draw reads them in, one that holds them all, or that it draws nothing; and the records of an indirect command
   buffer's dispatches, whose states are looked up the same way, and whose threadgroup sizes and
   memory lengths are checked against the limits an encoder's own are before a pipeline is made for
   them, which decide what a command of that execution runs, or that the execution is refused. The
@@ -11141,7 +11144,8 @@ of its command buffer reads: a render pass's end orders its writes before every 
   by the `gpuResourceID` it reads of an argument buffer, and copies commands of several. Which state a
   command then has its record's word says (`IndirectDrawLayout::state`, `IndirectMeshLayout::state`),
   once the GPU ran the function, and a draw's pipeline is bound before it. So an execution of such
-  commands has the submit thread read the words (`crate::later`). The call ends the rendering where it
+  commands has the submit thread read the words (`crate::later`), or, where one of the commands may be
+  an indexed strip that a function encoded or copied, their records whole (below). The call ends the rendering where it
   stands, storing every attachment, copies the words into memory the CPU reads, leaves a place for the
   execution in the command buffer and goes on with the pass behind it. The submit thread, once it sees
   the command buffer's own part so far completed, records the execution there, in runs of neighbours of
@@ -11194,7 +11198,13 @@ of its command buffer reads: a render pass's end orders its writes before every 
   indices in two blocks (or in two 4 GiB parts of one), are runs of their own. The command does not keep its index buffer, as Metal's does
   not: a strip whose indices' block is gone when the execution is encoded draws nothing, where Metal
   defines nothing. Giving an executed command's strip indices in another block before that command
-  buffer commits is refused as another primitive type is (`IndirectCommandsKind::StateAfterExecution`). An
+  buffer commits is refused as another primitive type is (`IndirectCommandsKind::StateAfterExecution`).
+  The buffer of an indexed strip that a function encoded, or copied, only the command's record names, so
+  the CPU reads the records before it records such an execution, as it reads the states functions gave
+  (above): it finds each strip's indices by their address among the device's buffers that hold a block
+  in use, and binds the one they lie in, at the place where the draw's first index is theirs.
+  Neighbours whose indices one binding reads are one run; each strip a function encoded is one of its
+  own. An
   execution of indexed lists binds an index buffer first too, once in a command buffer that has bound
   none: from GFX11 on, RADV otherwise lets a list restart where a strip of the command buffer before
   it, in the same submission, did.
@@ -11671,16 +11681,18 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   takes those from the buffers the function's encoder declares (`useResource:usage:`): the ones it
   declares written may then hold any command of the ones it declares. Copies of commands of several
   pipeline states between them, the ones copied over included, have the state their records' words name
-  (above). Copies of an indexed strip are refused where they are executed or copied out
-  (`IndirectCommandsKind::CommandCopies`); where one of the commands has a barrier, every command that
+  (above), and copies of an indexed strip read the indices their records name (below); where one of the
+  commands has a barrier, every command that
   may be a copy waits for the ones before it. An encoder that declares no buffer of draws written is
   refused the function (`UndeclaredCommands`) while an indirect command buffer lives on the device whose
   commands hold any of these.
-- A function's `draw_indexed_primitives` of a strip, or of a primitive type it finds as it runs, is
-  the translator's refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). A strip
-  restarts at the all-ones index of its index type, which the drivers here take from the last
-  `vkCmdBindIndexBuffer` (above), and which buffer and index type a function's command has only the GPU
-  knows, so there is nothing right to bind. The CPU's indexed strips draw.
+- An execution of commands that may be indexed strips a function encoded or copied
+  (`render_command::draw_indexed_primitives` of a strip, or of a primitive type the function finds as it
+  runs; `render_command::copy_command`) parts its pass and waits for the GPU once, as one whose states
+  a function chose does (below), where Metal draws on. Vulkan names the index that restarts a strip by
+  the type of the index buffer bound, and RADV (Mesa 26.3.2) takes that from the last
+  `vkCmdBindIndexBuffer` alone (above), so the runtime binds each strip's own once it knows it. A strip
+  whose indices lie in no buffer in use draws nothing.
 - A function that gives a command a primitive type no function before it could, while another command
   buffer that may run after it executes or copies the buffer's commands (one not yet committed, or
   held as a dispatch's new size says, below), is refused where its encoder declares or calls it
@@ -11795,7 +11807,8 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   states loses on both Radeons, and on the RTX 2080 gains from 8 states on. Where another
   state that the runtime records at the call (below)
   holds, they run once under each of the states asked for by the call, however many.
-- An execution of render commands whose states a function chose (above) waits for the command
+- An execution of render commands whose states a function chose (above), or of which one may be an
+  indexed strip a function encoded or copied, waits for the command
   buffer's own part before it, where Metal draws on: the GPU idles from that part's end until the
   CPU has recorded and submitted the rest, once for all executions that no write of their commands
   parts, and the pass is a rendering before it, one for it and one behind it. As every execution of

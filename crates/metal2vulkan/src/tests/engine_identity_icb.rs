@@ -8,8 +8,8 @@
 //!   validate on every profile with device addresses.
 //! - A kernel's plain triangle draws (`engine/icb_merged_draws.ll`'s `icb_merged_triangles`)
 //!   compile and validate on the same profiles, as do its plain draws of points and of lines
-//!   (`icb_merged_points`, `icb_merged_lines`); an indexed draw of a strip is refused,
-//!   `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
+//!   (`icb_merged_points`, `icb_merged_lines`), and an indexed draw of a strip, or of a type the
+//!   kernel reads.
 //! - A plain draw writes 1 at the word of the primitive type it names, a constant or a value the
 //!   kernel reads, and 0 at every other's, and a vertex buffer's attribute stride where the
 //!   buffer's commands hold strides alone: run on the CPU interpreter.
@@ -36,7 +36,7 @@
 use crate::budget::Budget;
 use crate::cache::VariantKey;
 use crate::device::{Device, VkFeature};
-use crate::error::{Error, Feature, Needs};
+use crate::error::{Error, Feature};
 use crate::library::Library;
 use crate::lower::select::Plan;
 use crate::metal::{
@@ -128,11 +128,11 @@ fn a_kernels_patch_draws_into_commands_compile_under_the_identity_domains() {
     }
 }
 
-/// A kernel's plain draws of points and of lines compile, validate and state their type; an indexed
-/// draw of a strip, or of a type the kernel reads, is refused: the index that restarts a strip is
-/// the consumer's, with the index buffer it binds.
+/// A kernel's plain draws of points and of lines compile, validate and state their type, as does an
+/// indexed draw of a strip, or of a type the kernel reads, which the consumer draws once it read
+/// where the indices lie.
 #[test]
-fn a_kernels_draws_of_other_types_compile_and_an_indexed_strip_is_refused() {
+fn a_kernels_draws_of_other_types_compile_and_state_their_type() {
     let draws = engine_fixture("icb_merged_draws");
     let indexed = engine_text("icb_merged_indexed");
     for stem in PROFILES {
@@ -151,20 +151,28 @@ fn a_kernels_draws_of_other_types_compile_and_an_indexed_strip_is_refused() {
             let a = compile(&draws, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
         }
-        for (of, taken) in [("1", true), ("4", false), ("%7", false)] {
-            let text = indexed.replace(
-                "i32 %7, i32 3, i32 %21",
-                &format!("i32 %7, i32 {of}, i32 %21"),
-            );
-            assert_ne!(text, indexed);
-            match compile(&llvm_assemble_text(&text), "icb_indexed_16", &p) {
-                Ok(_) if taken => {}
-                Err(Error::Unsupported(u)) if !taken => assert_eq!(
-                    (u.feature, u.needs),
-                    (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
-                    "{stem}: type {of}"
-                ),
-                other => panic!("{stem}: type {of}: {:?}", other.map(|_| ())),
+        for entry in ["icb_indexed_16", "icb_indexed_32"] {
+            for (of, primitive_type) in [
+                ("1", Some(PrimitiveType::Line)),
+                ("4", Some(PrimitiveType::TriangleStrip)),
+                ("%7", None),
+            ] {
+                let what = format!("{stem}: {entry}: type {of}");
+                let text = indexed.replace(
+                    "i32 %7, i32 3, i32 %21",
+                    &format!("i32 %7, i32 {of}, i32 %21"),
+                );
+                assert_ne!(text, indexed);
+                let bc = llvm_assemble_text(&text);
+                let (plan, _) =
+                    typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                let stated = RuntimeFact::EncodedDraw {
+                    primitive_type,
+                    indexed: true,
+                };
+                assert!(plan.facts.contains(&stated), "{what}");
+                let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             }
         }
     }

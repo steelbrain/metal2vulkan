@@ -3863,7 +3863,8 @@ counted! {
     /// The times a command buffer waits for its own part so far, for the CPU to read which pipeline
     /// states a function gave the draws it executes next
     /// ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer)),
-    /// or a kernel the dispatches, where the program asked many for their ID, or which threadgroup
+    /// or where the indices of the indexed strips lie that one encoded or copied, or which states a
+    /// kernel gave the dispatches, where the program asked many for their ID, or which threadgroup
     /// sizes and threadgroup memory lengths a kernel gave them that it found as it ran:
     /// one for all executions with no write of their commands in between, one for each of commands of
     /// such sizes while a texture over a buffer in an image of its own, or a heap placement whose bytes

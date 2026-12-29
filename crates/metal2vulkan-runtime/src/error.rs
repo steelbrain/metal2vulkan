@@ -2341,9 +2341,11 @@ impl TextureBytesCause {
 pub enum IndirectCommandsKind {
     /// An execution of render commands of which a function may have chosen the pipeline states
     /// (`render_command::set_render_pipeline_state`, or `render_command::copy_command` of commands of
-    /// several), in a pass that does not go on in another rendering, for the reason given
-    /// ([`KeptWhole::AttachmentRead`], [`KeptWhole::Planes`]): the commands are drawn once the CPU
-    /// read which state each has, in a rendering of their own.
+    /// several), or of which it may have encoded or copied an indexed strip
+    /// (`render_command::draw_indexed_primitives`), in a pass that does not go on in another
+    /// rendering, for the reason given ([`KeptWhole::AttachmentRead`], [`KeptWhole::Planes`]): the
+    /// commands are drawn once the CPU read which state and which index buffer each has, in a
+    /// rendering of their own.
     ChosenStates(KeptWhole),
     /// Any indirect command buffer, on a device with neither form of executions: without
     /// `VK_EXT_device_generated_commands` and `VK_KHR_maintenance5` with their features, and
@@ -2394,13 +2396,6 @@ pub enum IndirectCommandsKind {
     /// The same set again is no change, and once every such command buffer can run the command takes
     /// any, however far the GPU is.
     StateAfterExecution,
-    /// An execution of render commands a function may have copied
-    /// (`render_command::copy_command`), or their copy out
-    /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)),
-    /// where one of the commands it may have copied draws an indexed strip: no record holds where its
-    /// indices lie, and which command the function copied only the GPU reads. The commands it may
-    /// copy are those of the buffers its encoder declares.
-    ///
     /// An execution of dispatches a kernel may have copied
     /// (`compute_command::copy_command`), or their copy out
     /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)),

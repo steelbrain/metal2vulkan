@@ -38,6 +38,7 @@ mod changed_between;
 mod choice;
 mod chosen_handles;
 mod chosen_states;
+mod chosen_strips;
 mod chroma_makes;
 mod chroma_pairs;
 mod chroma_time;

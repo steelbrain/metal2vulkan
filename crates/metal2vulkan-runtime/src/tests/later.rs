@@ -108,6 +108,7 @@ fn leave(
 ) {
     let core = Arc::clone(command_buffer.device().expect("open").core());
     let aside = command_buffer.queue().aside(&core);
+    let record = move |into: &CommandBuffer, _: u64| record(into);
     let later = Later::new(waits, TYPES, aside, Box::new(record));
     let left = command_buffer.building(|building| {
         let at = building.leaves_segment()?;

@@ -30,6 +30,11 @@ impl Wait {
     pub(crate) fn place(self) -> Option<u64> {
         (self.0 > 0).then_some(self.0)
     }
+
+    /// Whether it waits for the one committed at `place`, of [`Reaching`]'s.
+    pub(crate) fn holds(self, place: u64) -> bool {
+        self.0 >= place
+    }
 }
 
 /// The command buffers committed and not yet retired that may reach past what they keep.
