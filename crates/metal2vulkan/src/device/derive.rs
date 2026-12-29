@@ -12,8 +12,8 @@ use crate::device::description::{AllocationLimits, DeviceDescription};
 use crate::device::function_storage;
 use crate::device::metal::MetalDeviceProperties;
 use crate::device::profile::{
-    DescriptorCaps, DeviceProfile, EnabledCaps, FormatTable, FragmentCaps, ImageCaps, Independence,
-    LeafCaps, ProfileFields,
+    DescriptorCaps, DeviceProfile, EnabledCaps, Faults, FormatTable, FragmentCaps, ImageCaps,
+    Independence, LeafCaps, ProfileFields,
 };
 use crate::device::requirements::{
     ApiVersion, FloatControl, FloatWidth, FormatUsage, SubgroupOp, VkExtension, VkFeature, VkLimit,
@@ -61,7 +61,8 @@ impl Device {
     ///
     /// No identity decides anything: the description's `driver_id`, `driver_version`,
     /// `vendor_id`, `device_id` and `device_name` are not read; a fault the consumer knows its
-    /// driver to have it states as one ([`DeviceDescription::quantize_to_f16_unusable`]). The
+    /// driver to have it states as one ([`DeviceDescription::quantize_to_f16_unusable`],
+    /// [`DeviceDescription::counter_sums_unusable`]). The
     /// rasterizer splits clipped coverage and the tessellator orders triangles as the device does
     /// (each module records its static note, `PrecisionNote::ClippedCoverageSplit` and
     /// `PrecisionNote::TessellationTriangleOrder`), `InterpolateAtOffset` reads from the pixel's center as GLSL.std.450 states, and a thread's
@@ -89,7 +90,7 @@ impl Device {
         }
         crate::device::enables::check_invariants(&desc)?;
         identity_domains(&desc)?;
-        let profile = DeviceProfile::of(derive_fields(&desc), desc.quantize_to_f16_unusable);
+        let profile = DeviceProfile::of(derive_fields(&desc), Faults::of(&desc));
         let metal = MetalDeviceProperties::derive(&profile, &desc.allocation);
         Ok(Device(Arc::new(DeviceInner {
             fingerprint: profile.fingerprint(),

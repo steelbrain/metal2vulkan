@@ -31,6 +31,9 @@
 //! - `sums-closed-by-the-compiler`: loops that only add up, which the compiler replaces by a sum it
 //!   takes in 65 bits, of squares from either end and of every third number, of products with
 //!   factors the thread reads and with factors below zero, and as a place of a list.
+//! - `sums-of-a-counter-in-64-bits`: loops that add up 64-bit numbers which count up themselves and
+//!   which the compiler leaves loops, without its optimizations and, of two lanes or one inside
+//!   another, with them; one that adds up what it reads; and a pointer walked by a counter.
 //!
 //! # Why this family is safe
 //!
@@ -72,6 +75,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("objects-in-order", in_order),
         // Row: none, core Metal
         Scene::new("sums-closed-by-the-compiler", closed_sums),
+        // Row: none, core Metal
+        Scene::new("sums-of-a-counter-in-64-bits", counter_sums),
     ]
 }
 
@@ -491,6 +496,45 @@ fn closed_sums(b: &mut Bench<'_>) {
         b.row(name, |b| {
             let (read, out) = (b.words(&COUNTS)?, b.zeroed(4 * THREADS as usize)?);
             let kernel = b.kernel("shader_programs/closed_sums", name)?;
+            dispatched(b, kernel, &[read, out], Vec::new())?;
+            let words = b.read(out, 4 * THREADS as usize)?;
+            b.shows("a word a thread", words, Element::U32, THREADS);
+            Ok(())
+        });
+    }
+}
+
+fn counter_sums(b: &mut Bench<'_>) {
+    // Counts from none to the most a kernel takes, below bits that are no part of one.
+    const COUNTS: [u32; THREADS as usize] = [
+        0,
+        1,
+        0x3000_0002,
+        0x9e37_0007,
+        0x0001_0064,
+        0x7fff_1235,
+        0x0000_0bfe,
+        0xffff_ffff,
+    ];
+    let optimized = ["ks_lanes", "ks_counted", "ks_loaded"];
+    let unoptimized = [
+        "ks_up",
+        "ks_started",
+        "ks_squares",
+        "ks_signed",
+        "ks_twice",
+        "ks_lanes",
+        "ks_counted",
+        "ks_nested",
+        "ks_loaded",
+        "ks_walked",
+    ];
+    let rows = (optimized.map(|name| (name, "shader_programs/counter_sums", ""))).into_iter();
+    let plain = unoptimized.map(|name| (name, "shader_programs/counter_sums_o0", "-unoptimized"));
+    for (name, fixture, how) in rows.chain(plain) {
+        b.row(&format!("{name}{how}"), |b| {
+            let (read, out) = (b.words(&COUNTS)?, b.zeroed(4 * THREADS as usize)?);
+            let kernel = b.kernel(fixture, name)?;
             dispatched(b, kernel, &[read, out], Vec::new())?;
             let words = b.read(out, 4 * THREADS as usize)?;
             b.shows("a word a thread", words, Element::U32, THREADS);

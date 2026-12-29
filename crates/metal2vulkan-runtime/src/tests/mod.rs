@@ -59,6 +59,8 @@ mod copies_of_two_bytes;
 mod copy_cause;
 mod copy_out;
 mod copy_over;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod counter_sums;
 mod cube_reads;
 mod cube_views;
 mod d3d11;

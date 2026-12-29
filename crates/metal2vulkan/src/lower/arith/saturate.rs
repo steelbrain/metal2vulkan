@@ -25,6 +25,9 @@
 //! instruction; Metal's compiler makes a choice of such a branch, so none is looked for: one whose
 //! block does anything else that driver answers right.
 //!
+//! **Of a running sum**, each step [`super::running`] marks, for that vendor's compiler too: `x + y` or
+//! `x - y`, computed in two parts.
+//!
 //! **Of narrower numbers**, the differences [`super::difference`] marks alone, for Mesa's compiler for
 //! Intel's GPUs. A sum or a step takes no such form there.
 
@@ -48,6 +51,10 @@ pub enum Saturation {
     Difference(Value, Value),
     /// `x - y` of any two numbers, as `-(y - x)` ([`super::difference`]).
     Turned(Value, Value),
+    /// `x + y` of any two numbers, `x` the running sum, in two parts ([`super::running`]).
+    Running(Value, Value),
+    /// `x - y` of any two numbers, as `x + -y` in two parts.
+    RunningLess(Value, Value),
     /// `x - -c` of a constant `c`, or 0 where `-c` is larger.
     Less(Value, Value),
     /// `x + c` of a positive constant `c`, or the largest signed number where that is larger.
@@ -67,6 +74,8 @@ impl Saturation {
             Saturation::Sum(x, y)
             | Saturation::Difference(x, y)
             | Saturation::Turned(x, y)
+            | Saturation::Running(x, y)
+            | Saturation::RunningLess(x, y)
             | Saturation::Less(x, y)
             | Saturation::SignedSum(x, y)
             | Saturation::SignedLess(x, y) => {
@@ -96,6 +105,8 @@ pub fn emit(
         Saturation::Sum(x, y)
         | Saturation::Difference(x, y)
         | Saturation::Turned(x, y)
+        | Saturation::Running(x, y)
+        | Saturation::RunningLess(x, y)
         | Saturation::Less(x, y)
         | Saturation::SignedSum(x, y)
         | Saturation::SignedLess(x, y) => (x, Some(y)),
@@ -126,6 +137,11 @@ pub fn emit(
             let turned = fb.binary(BinOp::ISub, y, x)?;
             fb.unary(UnOp::SNegate, turned)
         }
+        Saturation::Running(..) => math::sum_in_parts(fb, f, x, y),
+        Saturation::RunningLess(..) => {
+            let less = fb.unary(UnOp::SNegate, y)?;
+            math::sum_in_parts(fb, f, x, less)
+        }
         Saturation::Less(..) => {
             let none = ops::splat(fb, f, 0)?;
             let y = fb.binary(BinOp::ISub, none, y)?;
@@ -144,6 +160,19 @@ pub fn takes(cx: &SelectCx<'_>, at: InstId, kind: &InstKind, f: Form) -> Option<
     const MAX: IntFn = IntFn::Max(Sign::Unsigned);
     const MIN: IntFn = IntFn::Min(Sign::Unsigned);
     match f.held {
+        Held::Int { bits: 64, .. } if cx.families.arith.running.contains_key(&at) => {
+            // What is added stands second.
+            let first = |a| cx.families.arith.running.get(&at) == Some(&a);
+            return match *kind {
+                InstKind::BinOp { op, a, b, .. } => match op {
+                    AirBin::Add if first(a) => Some(Saturation::Running(b, a)),
+                    AirBin::Add => Some(Saturation::Running(a, b)),
+                    AirBin::Sub => Some(Saturation::RunningLess(a, b)),
+                    _ => None,
+                },
+                _ => None,
+            };
+        }
         Held::Int { bits: 64, .. } => {}
         // A mask stands between a legalized difference and its reader, and keeps them apart.
         Held::Int { .. } if !f.legalized() && cx.families.arith.turned.contains(&at) => {

@@ -1401,6 +1401,8 @@ fn select_body(
     cx.families.arith.held_at_float = arith::half_chain::plan(cx, m)?;
     // The differences computed the other way round, before any of them is selected.
     cx.families.arith.turned = arith::difference::plan(cx, m)?;
+    // The running sums computed in two parts, before any of their steps is selected.
+    cx.families.arith.running = arith::running::plan(cx, m)?;
 
     for (b, block) in body.blocks.iter() {
         for id in block.inst_ids() {

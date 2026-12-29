@@ -280,6 +280,19 @@ fn sum_in_halves(
     Ok(([lo, hi], past))
 }
 
+/// `x + y` of 64-bit lanes for a running sum `x`, in two parts: `y` and the low half of `x` as a 64-bit
+/// sum, to whose high half that of `x` is added. No 64-bit addition reads `x` whole, so a compiler
+/// finds no running sum ([`super::running`]). Taking `y` apart instead, its low half added to `x` whole
+/// and its high half after, would leave that sum where the high half is known to be zero.
+pub fn sum_in_parts(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<Value> {
+    let (lo, high) = halves(fb, f, x)?;
+    let lo = widen(fb, f, lo)?;
+    let sum = bin(fb, BinOp::IAdd, y, lo)?;
+    let (lo, hi) = halves(fb, f, sum)?;
+    let hi = bin(fb, BinOp::IAdd, hi, high)?;
+    joined(fb, f, lo, hi)
+}
+
 /// `x + y` (`add`) or `x - y` on unsigned 64-bit lanes, held at the end of the type it leaves, in
 /// halves ([`sum_in_halves`]). The difference is `!(!x + y)`, below 0 where that sum leaves the type.
 fn saturated_u64(

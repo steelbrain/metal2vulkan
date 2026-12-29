@@ -2213,8 +2213,8 @@ fn join(core: &Arc<Core>, threads: Threads) {
 }
 
 /// The description of `raw` the translator is made of, with what device creation enables of
-/// `capabilities`: its Vulkan queries, and of the driver-bug rows the one the translator works
-/// around ([`DriverBug::QuantizeToF16`]); no other driver or GPU identity, and no fact measured on
+/// `capabilities`: its Vulkan queries, and of the driver-bug rows the two the translator works
+/// around ([`DriverBug::QuantizeToF16`], [`DriverBug::CounterSums`]); no other driver or GPU identity, and no fact measured on
 /// one, applies. `Device::from_queries` makes the translator of it: a buffer argument is the
 /// guest's address of the buffer, a push field, and a texture or a sampler its resource ID.
 ///
@@ -2234,6 +2234,8 @@ unsafe fn description(
         .map(|mut description| {
             description.quantize_to_f16_unusable =
                 (capabilities.driver_bugs).contains(&DriverBug::QuantizeToF16);
+            description.counter_sums_unusable =
+                (capabilities.driver_bugs).contains(&DriverBug::CounterSums);
             description
         })
         .map_err(Error::translation)

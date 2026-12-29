@@ -32,6 +32,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 # `examples/capture_replay_repro/`, `examples/multisample_stencil_copy_repro.rs`,
 # `examples/multisample_format_copy_repro.rs`, `examples/plane_resolve_repro.rs`,
 # `examples/alias_compression_repro.rs`,
+# `examples/counter_sum_repro.rs`,
 # `examples/wrong_pages_repro/`,
 # `examples/input_attachment_layer_repro.rs`, `examples/raster_order_repro.rs`, on Android too, `examples/indirect_patch_instances_repro.rs`,
 # on macOS too, and `examples/drawless_resolve_repro.rs` on all four platforms) use Vulkan's types
@@ -154,3 +155,10 @@ name = "drawless_resolve_repro"
 # Linux and Windows; elsewhere it says so and exits.
 [[example]]
 name = "alias_compression_repro"
+
+# A program, for the driver-bug table's row of 64-bit sums of a counter
+# (`metal2vulkan-runtime/src/driver_bugs.rs`, its `repro`): a minimal repro of a driver whose compiler
+# ends the process on a loop that only adds up a 64-bit counter, two pipelines made and none run, with
+# no part of this repository in it. Linux and Windows; elsewhere it says so and exits.
+[[example]]
+name = "counter_sum_repro"

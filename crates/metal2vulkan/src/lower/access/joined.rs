@@ -167,6 +167,7 @@ fn through(
                 base,
                 konst,
                 terms: more,
+                ..
             })) => {
                 m.tick(more.len() as u32)?;
                 offset = offset.wrapping_add(*konst);

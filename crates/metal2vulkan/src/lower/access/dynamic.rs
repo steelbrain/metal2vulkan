@@ -75,6 +75,7 @@ use crate::air::ir::{
 use crate::budget::Meter;
 use crate::device::requirements::VkFeature;
 use crate::error::{AccessCause, Error};
+use crate::lower::arith::math::sum_in_parts;
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -212,6 +213,9 @@ pub enum DynStrategy {
         base: ValueId,
         konst: u64,
         terms: WideGepTerms,
+        /// Whether the terms are added in two parts: a step of a pointer a loop walks by what counts
+        /// up itself (`arith::running`).
+        running: bool,
     },
     /// `bitcast`, `addrspacecast`, or `freeze`: the operand itself.
     Copy { of: ValueId },
@@ -309,8 +313,9 @@ impl DynStrategy {
     /// An upper estimate of the SPIR-V words one use emits.
     pub fn words(&self) -> u32 {
         match self {
-            DynStrategy::Gep { terms, .. } => {
-                16u32.saturating_add(20u32.saturating_mul(terms.len() as u32))
+            DynStrategy::Gep { terms, running, .. } => {
+                let term = if *running { 70u32 } else { 20 };
+                16u32.saturating_add(term.saturating_mul(terms.len() as u32))
             }
             DynStrategy::Copy { .. } => 2,
             DynStrategy::Select { .. } => 6,
@@ -589,7 +594,13 @@ pub fn select(
         } if result_wide => {
             let base = wide_operand(cx, *base)?;
             let (konst, terms) = super::gep_offset_wide(cx, *src_ty, indices)?;
-            DynStrategy::Gep { base, konst, terms }
+            let running = cx.families.arith.running.contains_key(&at);
+            DynStrategy::Gep {
+                base,
+                konst,
+                terms,
+                running,
+            }
         }
         InstKind::Cast {
             op: CastOp::Bitcast | CastOp::AddrSpaceCast,
@@ -1071,7 +1082,12 @@ pub fn emit(
     s: &DynStrategy,
 ) -> BResult<()> {
     let r = match s {
-        DynStrategy::Gep { base, konst, terms } => {
+        DynStrategy::Gep {
+            base,
+            konst,
+            terms,
+            running,
+        } => {
             let mut at = cx.operand(fb, *base)?;
             if *konst != 0 {
                 let c = fb.u64_value(*konst)?;
@@ -1084,7 +1100,16 @@ pub fn emit(
                     let s = fb.u64_value(*stride)?;
                     x = fb.binary(BinOp::IMul, x, s)?;
                 }
-                at = fb.binary(BinOp::IAdd, at, x)?;
+                at = match running {
+                    true => {
+                        let held = Held::Int {
+                            bits: 64,
+                            container: 64,
+                        };
+                        sum_in_parts(fb, Form { held, lanes: 1 }, at, x)?
+                    }
+                    false => fb.binary(BinOp::IAdd, at, x)?,
+                };
             }
             at
         }

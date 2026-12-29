@@ -1935,6 +1935,7 @@ field	metal2vulkan::device::DescriptorCaps.update_after_bind_uniform_texel_buffe
 field	metal2vulkan::device::DescriptorCaps.update_unused_while_pending	pub update_unused_while_pending: bool
 field	metal2vulkan::device::DeviceDescription.allocation	pub allocation: AllocationLimits
 field	metal2vulkan::device::DeviceDescription.api_version	pub api_version: ApiVersion
+field	metal2vulkan::device::DeviceDescription.counter_sums_unusable	pub counter_sums_unusable: bool
 field	metal2vulkan::device::DeviceDescription.device_id	pub device_id: u32
 field	metal2vulkan::device::DeviceDescription.device_name	pub device_name: String
 field	metal2vulkan::device::DeviceDescription.device_type	pub device_type: Option<vk::PhysicalDeviceType>
@@ -9799,6 +9800,7 @@ variant	metal2vulkan-runtime::ZerosRefused::Capture	Capture
 variant	metal2vulkan-runtime::ZerosRefused::Made	Made
 variant	metal2vulkan-runtime::floor::DriverBug::AliasCompression	AliasCompression
 variant	metal2vulkan-runtime::floor::DriverBug::CaptureReplay	CaptureReplay
+variant	metal2vulkan-runtime::floor::DriverBug::CounterSums	CounterSums
 variant	metal2vulkan-runtime::floor::DriverBug::DrawlessResolve	DrawlessResolve
 variant	metal2vulkan-runtime::floor::DriverBug::IndirectPatchInstances	IndirectPatchInstances
 variant	metal2vulkan-runtime::floor::DriverBug::InputAttachmentReads	InputAttachmentReads

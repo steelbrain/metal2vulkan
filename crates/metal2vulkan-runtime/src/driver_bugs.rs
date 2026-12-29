@@ -414,6 +414,25 @@ const ROWS: &[Row] = rows! {
         repro: "https://github.com/steelbrain/metal2vulkan/issues/154",
         dies: "each_row_applies_to_its_own_driver_alone",
     },
+    // NVIDIA's driver: making a pipeline whose shader holds a loop that only adds up 64-bit numbers
+    // which count up themselves (`for (uint64_t i = 0; i < n; ++i) s += i;`) ends the process with
+    // an illegal instruction in the driver's compiler library. Read by the repro, which makes two
+    // pipelines and runs nothing: on an RTX 5080 Laptop GPU at 615.71.09 the process ends, where the
+    // sum's bits from 32 on are kept; the same sum cut to 32 bits is made. An RTX 2080 at 620.85.02
+    // makes both. Whether the version or the card's generation decides was not read, so the range is
+    // open at both ends: it closes when a card of the first kind makes the repro's pipelines on a
+    // newer driver. What the compiler does was not seen; that it puts the sum's closed form there,
+    // whose product takes more than 64 bits, is inferred from the loops it takes: a sum of 32-bit
+    // numbers, one of numbers read from memory, and one whose loop holds anything else that it must
+    // keep. There the translator adds the halves of such a sum apart
+    // (`DeviceDescription::counter_sums_unusable`), and the first card makes every loop found to end
+    // the process.
+    DriverBug {
+        bug: DriverBug::CounterSums,
+        driver: vk::DriverId::NVIDIA_PROPRIETARY,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/counter_sum_repro.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

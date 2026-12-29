@@ -1707,6 +1707,13 @@ pub enum DriverBug {
     /// modules round a `half` by integer arithmetic there, to Metal's value. They hold the
     /// instruction on no device with `shaderFloat16`, so the row changes nothing on one.
     QuantizeToF16,
+    /// NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`), every version: making a pipeline whose
+    /// shader holds a loop that only adds up 64-bit numbers which count up themselves, such as
+    /// `s += i`, can end the process in the driver's compiler. It does on an RTX 5080 Laptop GPU at
+    /// 615.71.09, and does not on an RTX 2080 at 620.85.02; no newer version was read on a card of
+    /// the first kind. The translator's modules add the halves of such a sum apart there
+    /// (`DeviceDescription::counter_sums_unusable`).
+    CounterSums,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.

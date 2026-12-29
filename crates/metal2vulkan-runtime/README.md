@@ -7839,6 +7839,15 @@ cache is answered compile-required on both.
   translator writes a field of a literal, and a literal shifted down, in forms the driver does not
   misread; a number that becomes a literal of 16 bits only inside the driver, as a loop's
   index does where the driver unrolls the loop, still meets the fault.
+- On NVIDIA's driver a loop that only adds up 64-bit numbers which count up themselves takes one
+  32-bit addition more each turn (the driver-bug row `floor::DriverBug::CounterSums`), on cards that
+  would make the pipeline with the plain loop too. The row holds every version and every card: the
+  process ended on an RTX 5080 Laptop GPU at 615.71.09 and did not on an RTX 2080 at 620.85.02, and
+  whether the version or the card decides is not known. A loop of that shape alone pays. On that RTX
+  2080, in GPU time over 65,536 threads of 4,000 turns, one that does nothing else took 20% longer
+  (0.221 against 0.184 ms), and one with three shifts and three exclusive ors beside the sum 6%
+  longer (0.480 against 0.452 ms). A loop that adds up numbers read from memory, and one whose
+  sum has 32 bits, are as they were.
 - A state of a kernel whose function was specialized with a required function constant left
   without a value is refused (`Error::Translation`) where the translator's reading of that
   constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose
@@ -8182,7 +8191,12 @@ cache is answered compile-required on both.
   not Metal's; the round trip, equality, distances inside an object and its alignment are), and so do
   those of a threadgroup pointer, one that the kernel stores in memory its threads share too, but not
   a thread pointer's in a kernel whose recursion keeps its variables on a call stack
-  (`AccessCause::PointerInteger`).
+  (`AccessCause::PointerInteger`). Three more shapes are refused that Metal makes: a thread
+  pointer made of a number (`(thread uint *)~0ul`), a threadgroup pointer compared with one made of a
+  number, and a pointer to a variable of the thread's own that is kept in threadgroup memory.
+- A structure of more than 256 numbers that a function hands over whole is refused where the compiler
+  left the call (`Error::Translation`, `AccessCause::AccessType`), as it does without its
+  optimizations. Metal makes such a function.
 - A 64-bit texture atomic (`atomic_min` or `atomic_max` on a `ulong` texture), which Metal's
   feature set tables give the Apple8 family and later ("GPU devices in the Apple8 family support
   64-bit atomic minimum and maximum using ulong, on both buffers and textures, only on macOS"),
@@ -12351,6 +12365,13 @@ ended the process in the driver's compiler on a Tesla P4 at 528.24 and 536.25, o
 Max-Q at 581.29 made a guest desktop's pipelines with it. No version between was seen, nor any below
 528.24, and the row holds them all. Its cards with `shaderFloat16` hold the instruction in no
 module.
+
+A loop that only adds up 64-bit numbers which count up themselves (`s += i`), and which Metal's
+compiler left a loop, is the device's 64-bit addition on every driver but NVIDIA's. That one is one
+of the driver-bug row `floor::DriverBug::CounterSums` (`src/driver_bugs.rs`) at every version: there
+the translator adds the two halves of such a sum apart, to the same number, as making a pipeline with
+the plain loop ended the process in the driver's compiler on an RTX 5080 Laptop GPU at 615.71.09
+(Known gaps of pipeline states).
 
 `sparseBinding` (`VkPhysicalDeviceFeatures`) chooses no form: device creation enables it only
 where the device offers imports over several dma-bufs (`Device::import_dma_bufs`, Imported

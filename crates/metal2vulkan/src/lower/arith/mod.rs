@@ -78,6 +78,7 @@ pub mod narrow;
 pub mod ops;
 pub mod output_precision;
 pub mod pack;
+pub mod running;
 pub mod saturate;
 pub mod srgb;
 pub mod texel_round;
@@ -196,8 +197,8 @@ pub enum ArithStrategy {
         form: Form,
     },
     /// A sum, a difference or a step of 64-bit lanes held at the end of their type, computed from
-    /// other values than the instruction's operands, or a difference computed the other way round
-    /// ([`saturate`], [`difference`]).
+    /// other values than the instruction's operands, a difference computed the other way round, or a
+    /// step of a running sum computed in two parts ([`saturate`], [`difference`], [`running`]).
     Saturate {
         s: saturate::Saturation,
         form: Form,
@@ -708,11 +709,14 @@ pub struct ArithPlan {
     /// The value each forwarding `extractvalue` reads ([`aggregate::forwarded`]).
     pub forwards: BTreeMap<InstId, Value>,
     /// What each instruction that holds 64-bit lanes at the end of their type, or is one of
-    /// [`ArithPlan::turned`], computes ([`ArithStrategy::Saturate`]), whose values it reads instead
-    /// of its operands.
+    /// [`ArithPlan::turned`] or [`ArithPlan::running`], computes ([`ArithStrategy::Saturate`]), whose
+    /// values it reads instead of its operands.
     pub saturations: BTreeMap<InstId, saturate::Saturation>,
     /// The differences computed the other way round and negated ([`difference`]).
     pub turned: BTreeSet<InstId>,
+    /// The additions and subtractions of 64-bit running sums, and the steps of pointers, computed in
+    /// two parts ([`running`]), each with what it adds.
+    pub running: BTreeMap<InstId, Value>,
     /// The `half` additions, subtractions and products held at `float` precision, unrounded,
     /// between a chain's roundings on a device without `shaderFloat16` ([`half_chain`]).
     pub held_at_float: BTreeSet<InstId>,
@@ -1589,8 +1593,8 @@ fn sign(s: AirSign) -> Sign {
 }
 
 /// The strategy of instruction `at` (`inst`), with operands of form `f`, where it is a sum, a
-/// difference or a step held at the end of its type, or a difference computed the other way round
-/// ([`saturate`]); the plan records what it reads.
+/// difference or a step held at the end of its type, a difference computed the other way round, or
+/// a step of a running sum computed in two parts ([`saturate`]); the plan records what it reads.
 /// None is looked for in a chunked vector: Metal's integer vectors have at most four lanes.
 fn saturation(
     cx: &mut SelectCx<'_>,

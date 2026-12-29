@@ -61,7 +61,8 @@ const NVIDIA_580: u32 = nvidia(580, 0, 0);
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
 /// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
 /// every version; the opaque surface compression row on NVIDIA's in [`NVIDIA_COMPRESSED`] and the
-/// alias compression row from [`NVIDIA_580`] on, and the quantize row below [`NVIDIA_581_29`]; the
+/// alias compression row from [`NVIDIA_580`] on, the quantize row below [`NVIDIA_581_29`], and the
+/// counter sums row at every version; the
 /// multisample stencil and format copy rows and the plane resolve row on Intel's for Windows from
 /// [`INTEL_101_2140`] on, and the wrong pages row in [`INTEL_LEGACY`] alone; the raster-order
 /// writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each at every
@@ -79,22 +80,31 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
                 DriverBug::OpaqueSurfaceCompression,
                 DriverBug::AliasCompression,
                 DriverBug::QuantizeToF16,
+                DriverBug::CounterSums,
             ]
         }
         vk::DriverId::NVIDIA_PROPRIETARY if NVIDIA_COMPRESSED.contains(&version) => &[
             DriverBug::CaptureReplay,
             DriverBug::OpaqueSurfaceCompression,
             DriverBug::AliasCompression,
+            DriverBug::CounterSums,
         ],
-        vk::DriverId::NVIDIA_PROPRIETARY if version >= NVIDIA_581_29 => {
-            &[DriverBug::CaptureReplay, DriverBug::AliasCompression]
-        }
+        vk::DriverId::NVIDIA_PROPRIETARY if version >= NVIDIA_581_29 => &[
+            DriverBug::CaptureReplay,
+            DriverBug::AliasCompression,
+            DriverBug::CounterSums,
+        ],
         vk::DriverId::NVIDIA_PROPRIETARY if version >= NVIDIA_580 => &[
             DriverBug::CaptureReplay,
             DriverBug::AliasCompression,
             DriverBug::QuantizeToF16,
+            DriverBug::CounterSums,
         ],
-        vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay, DriverBug::QuantizeToF16],
+        vk::DriverId::NVIDIA_PROPRIETARY => &[
+            DriverBug::CaptureReplay,
+            DriverBug::QuantizeToF16,
+            DriverBug::CounterSums,
+        ],
         vk::DriverId::INTEL_PROPRIETARY_WINDOWS => {
             match (version >= INTEL_101_2140, INTEL_LEGACY.contains(&version)) {
                 (false, false) => &[DriverBug::CaptureReplay],
@@ -166,6 +176,9 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// The quantize row applies to it at 528.24 and 536.25, where the fault was reported, and at every
 /// version below 581.29, and not at 581.29, where a card without `shaderFloat16` ran the same guest
 /// system, or past it; and to no other driver ID.
+/// The counter sums row applies to it at 615.71.09, where the repro's process ended, at 620.85.02,
+/// where a card of another generation made both its pipelines, and at every version below and past
+/// them, its range being open at both ends, and not to NVK's ID, which drives the same cards.
 /// The shader tile-image colour read row applies to ARM's proprietary driver at v1.r49p1
 /// (`0x0c401000`), where cross-format tile reads corrupted output, and at every version below and
 /// past it, and not to PanVK's ID, which drives the same GPUs.
@@ -311,7 +324,7 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// graphics pipeline libraries where Vulkan names AMD's open-source or proprietary driver, the
 /// linear plane pitch row where it names RADV, the capture-replay row and no capture and replay
 /// where it names NVIDIA's or AMD's proprietary driver or Intel's for Windows, the opaque surface
-/// compression row on NVIDIA's from 580.178.04 to below 615.71.09, the raster-order writes row where it names Qualcomm's, the input attachment reads row there from 512.800.64,
+/// compression row on NVIDIA's from 580.178.04 to below 615.71.09, the counter sums row on NVIDIA's, the raster-order writes row where it names Qualcomm's, the input attachment reads row there from 512.800.64,
 /// the drawless resolve row there from 512.842.3, the indirect
 /// patch instances row where it names KosmicKrisp, the layered input reads row where it names
 /// lavapipe, the shader tile-image colour read row and no tile-image colour reads where it names

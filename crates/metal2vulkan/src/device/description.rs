@@ -66,6 +66,14 @@ pub struct DeviceDescription {
     /// It is part of the profile's fingerprint where it is true alone.
     #[cfg_attr(feature = "serde", serde(default))]
     pub quantize_to_f16_unusable: bool,
+    /// The device's 64-bit sum of a counter is unusable: a loop that only adds up 64-bit numbers
+    /// which count up themselves may end the process in the driver's compiler. No Vulkan query says
+    /// so, so it is false until a consumer that knows its driver to have the fault sets it, as
+    /// [`DeviceDescription::quantize_to_f16_unusable`] is. A module compiled for the device then
+    /// adds the two halves of such a sum apart, to the same number. It is part of the profile's
+    /// fingerprint where it is true alone.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub counter_sums_unusable: bool,
 }
 
 /// A device's allocation sizes, [`DeviceDescription::allocation`]: device facts that size
@@ -112,6 +120,7 @@ impl DeviceDescription {
             khr_format_feature_flags2: false,
             allocation: AllocationLimits::default(),
             quantize_to_f16_unusable: false,
+            counter_sums_unusable: false,
         }
     }
 

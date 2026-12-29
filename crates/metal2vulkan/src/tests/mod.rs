@@ -50,6 +50,7 @@ mod engine_constant_views;
 mod engine_convert_rounding;
 mod engine_converter_module_flags;
 mod engine_copy;
+mod engine_counter_sums;
 mod engine_coverage_loop;
 mod engine_dead_fetch;
 mod engine_dead_reads;
