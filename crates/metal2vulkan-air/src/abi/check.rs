@@ -13,7 +13,9 @@ use crate::budget::Meter;
 use crate::container::{FunctionStage, LibraryFunction};
 use crate::error::{AbiError, Location};
 use crate::error::{Error, Feature, Unsupported};
-use crate::ir::{AddrSpace, Const, FuncId, Global, Module, Section, Type, TypeId, TypeLayouts};
+use crate::ir::{
+    AddrSpace, Const, FuncId, Global, Module, Section, Type, TypeId, TypeLayouts, TypeTable,
+};
 use crate::metal::DataType;
 
 /// Check `abi` against `m` (and, for typed-pointer bitcode, the pointees). `layouts` are the
@@ -197,7 +199,7 @@ fn entry(
         }
         if let (Some(layouts), Some(pointee)) = (layouts, pointees.param(e.func, p.param as usize))
         {
-            pointee_check(abi, layouts, p, pointee, &arg_site, meter)?;
+            pointee_check(abi, (m.types(), layouts), p, pointee, &arg_site, meter)?;
         }
     }
     outputs(m, e, ret, site)?;
@@ -309,7 +311,7 @@ fn core_image_kernel(
                 entry: site.entry.clone(),
                 arg: Some(p.param),
             };
-            core_image_pointee_check(layouts, p, pointee, &arg_site)?;
+            core_image_pointee_check((m.types(), layouts), p, pointee, &arg_site, meter)?;
         }
     }
     match (&k.output, m.types().get(ret)) {
@@ -322,20 +324,36 @@ fn core_image_kernel(
 
 /// The ABI cross-check of a Core Image kernel parameter with a typed-pointer pointee: a pointer's
 /// `air.arg_type_size` and `air.arg_type_align_size` against the DataLayout of its pointee, as
-/// for a buffer. No other role states a pointee size.
+/// for a buffer: a reference to an array states its element ([`declared_size`]). A matrix is an
+/// array of vectors here, and states its whole size. No other role states a pointee size.
 pub(super) fn core_image_pointee_check(
-    layouts: &TypeLayouts,
+    (types, layouts): (&TypeTable, &TypeLayouts),
     p: &CoreImageParam,
     pointee: TypeId,
     site: &Site,
+    meter: &mut Meter,
 ) -> Result<(), Error> {
-    let CoreImageRole::Pointer { size, align, .. } = p.role else {
+    let CoreImageRole::Pointer {
+        size,
+        align,
+        layout,
+        ..
+    } = p.role
+    else {
         return Ok(());
     };
-    let Some(layout) = layouts.get(pointee) else {
+    let Some(whole) = layouts.alloc_size(pointee) else {
         return Ok(());
     };
-    size_and_align(Some(size), Some(align), layout.alloc_size, site)
+    let described = layout.is_some();
+    let declared = declared_size((types, layouts), pointee, Some(size), described, meter)?;
+    let matrix = !described && whole != 0 && whole == u64::from(size);
+    let declared = if matrix {
+        whole
+    } else {
+        declared.unwrap_or(whole)
+    };
+    size_and_align(Some(size), Some(align), declared, site)
 }
 
 /// A Core Image kernel parameter's role against its IR type. A texture or sampler handle is a
@@ -480,10 +498,11 @@ fn read_through_constant(role: &ParamRole, space: Option<AddrSpace>) -> bool {
 }
 
 /// `air.arg_type_size`, `air.arg_type_align_size`, `air.buffer_size`, and `air.struct_type_info` of
-/// a pointer parameter against the DataLayout of its pointee.
+/// a pointer parameter against the DataLayout of its pointee, or of that pointee's element where it
+/// is an array ([`declared_size`]).
 pub(super) fn pointee_check(
     abi: &AirAbi,
-    layouts: &TypeLayouts,
+    (types, layouts): (&TypeTable, &TypeLayouts),
     p: &ParamBinding,
     pointee: TypeId,
     site: &Site,
@@ -493,7 +512,9 @@ pub(super) fn pointee_check(
         ParamRole::Buffer(b) | ParamRole::ArgumentBuffer(b) | ParamRole::Threadgroup(b) => b,
         _ => return Ok(()),
     };
-    let Some(layout) = layouts.get(pointee) else {
+    let described = buffer.layout.is_some();
+    let Some(element) = declared_size((types, layouts), pointee, p.ty.size, described, meter)?
+    else {
         return Ok(());
     };
     // The size of the argument's declared type, which reflection answers. A plain buffer's may
@@ -501,15 +522,15 @@ pub(super) fn pointee_check(
     // front end declares a byte buffer (`uchar`, `air.arg_type_size 1`) behind a `float *` or
     // `uint *` parameter, and Apple's compiler a by-value argument as one `char` behind a pointer
     // to its struct, and Metal makes a pipeline of both. Elsewhere the declared type is the
-    // pointee: an argument buffer's stated size is the stride memory reads its elements at, and a
-    // struct layout's members are its pointee's fields.
+    // pointee or its element: an argument buffer's stated size is the stride memory reads its
+    // elements at, and a struct layout's members are the element's fields.
     let declared = match (&p.role, buffer.layout, p.ty.size) {
         (ParamRole::Buffer(_), None, Some(size)) => u64::from(size),
-        _ => layout.alloc_size,
+        _ => element,
     };
     size_and_align(p.ty.size, p.ty.align, declared, site)?;
     // `air.buffer_size` is the size of the referenced object, which is an array of the declared
-    // type for a reference to an array (`constant T (&)[n]`).
+    // type for a reference to an array (`constant T (&)[n]`), and is stated of a known length alone.
     if buffer
         .buffer_size
         .is_some_and(|s| declared == 0 || u64::from(s) % declared != 0)
@@ -518,10 +539,39 @@ pub(super) fn pointee_check(
     }
     if let Some(r) = buffer.layout {
         let mut done = BTreeSet::new();
-        fits(abi, r, layout.alloc_size, site, &mut done, meter)?;
+        fits(abi, r, element, site, &mut done, meter)?;
         meter.release(DONE_ENTRY.saturating_mul(done.len()));
     }
     Ok(())
+}
+
+/// The size of the type a pointer parameter declares, from its pointee: the pointee's own, or for a
+/// reference or a pointer to an array (`T (&)[]`, `T (&)[4]`, `T (*)[4]`, arrays of arrays), whose
+/// pointee is the whole array, the innermost element's. Apple's compiler states that element's size
+/// and members in `air.arg_type_size` and `air.struct_type_info` whatever the length, in every
+/// address space and at every stage. A packed vector is an array of two to four numbers in AIR and
+/// is one such element: it is taken for one where the size `stated` is its own and no layout
+/// describes the element (`described`). `None` for a type without a size.
+fn declared_size(
+    (types, layouts): (&TypeTable, &TypeLayouts),
+    pointee: TypeId,
+    stated: Option<u32>,
+    described: bool,
+    meter: &mut Meter,
+) -> Result<Option<u64>, Error> {
+    let mut element = pointee;
+    let mut packed = None;
+    while let Some(Type::Array { elem, len }) = types.get(element) {
+        meter.tick(1)?;
+        packed = (!described && (2..=4).contains(len))
+            .then(|| layouts.alloc_size(element))
+            .flatten();
+        element = *elem;
+    }
+    let number = matches!(types.get(element), Some(Type::Int(_)))
+        || types.get(element).is_some_and(Type::is_float);
+    let vector = packed.filter(|&size| number && stated.map(u64::from) == Some(size));
+    Ok(vector.or_else(|| layouts.alloc_size(element)))
 }
 
 /// `air.arg_type_size` and `air.arg_type_align_size` of a pointer against the size its declared

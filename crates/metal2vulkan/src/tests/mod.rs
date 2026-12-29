@@ -30,6 +30,7 @@ mod engine_arena_rounds;
 mod engine_argument_buffer_causes;
 mod engine_arith;
 mod engine_arith_causes;
+mod engine_array_references;
 mod engine_array_size_level;
 mod engine_async_copy;
 mod engine_atomics;
