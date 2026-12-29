@@ -92,6 +92,7 @@ linked-functions-of-one-name-referred-to
 pass-pipeline-color-unattached
 pass-pipeline-color-unattached-between
 pass-sequence-color-actions
+passes-over-read-words
 pipeline-handler-compute-descriptor-options-refused
 pipeline-handler-compute-function-options-refused
 pipeline-handler-compute-function-refused

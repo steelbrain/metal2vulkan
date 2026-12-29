@@ -3902,8 +3902,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   declares a read of such a target until the target goes (`Gauges::two_plane_textures` counts one
   held in two planes from there). So too a pass renders into a colour
   texture made without `RenderTarget` usage whose image has the attachment usage, which it takes for
-  the passes that resolve into it, or for its levels (Known gaps of textures) (Metal's validation stops both; `Refusal::AttachmentUsage` names
-  why another is refused).
+  the passes that resolve into it, or renders through its word (Known gaps of textures) (Metal's
+  validation stops both; `Refusal::AttachmentUsage` names why another is refused).
 
 ### A texture's contents, saved and restored
 
@@ -4423,20 +4423,23 @@ same colour with the larger mantissas.
   into which the translator's pipeline writes Metal's word and a `Clear` writes the word of
   Metal's clear. Copies move its bytes, the two formats' texels being the same size. On such a
   device every single-sample texture of the format whose usage has `RenderTarget` (Metal's
-  unknown usage among them) is made so, sampled or not, and so is one without it that shaders read,
-  of more than one level, where the device's blits do not filter the format: `generate_mipmaps`
-  draws its levels (the conformance case `mipmaps-of-read-words`), and a pass renders into it as
-  into a target, as plain Metal does. A texture of one level keeps its own format, and a pass over
-  it stays refused (`Refusal::AttachmentUsage` of `AttachmentUsageCause::Image`), where plain Metal
-  renders into it. The mutable flag's cost on a target's sampled
-  reads, against an image of its own format without the flag: on an RTX 3090, 4096x4096 RG16Unorm,
-  200 runs, one sequential pass: +0.05% at the median, inside the runs' spread; not measured on
-  other cards. The cost of the word's image on the sampled reads of a texture of several levels,
-  against an image of its own format: 4096x4096, one linear sample for each four texels of level 0,
-  medians of 31 dispatches by turns, five rounds. On an RTX 2080 (NVIDIA, its clock held),
-  `RGB9E5Float`, `A1BGR5Unorm`, `ABGR4Unorm`, `BGRA4Unorm` and `R8Unorm_sRGB`: from -1.5% to +0.5%
-  where the texels are noise, inside the runs' spread, and 8% to 40% less where they are flat. On an
-  RX 550 (RADV), `RGB9E5Float`: within 0.13% on both. The bytes are the same. An
+  unknown usage among them) is made so, sampled or not, and so is one without it, but a 3D
+  one of one level: a pass renders into it as into a target, as plain Metal does (the conformance
+  case `passes-over-read-words`; Metal's validation layer calls the missing usage an error), and
+  `generate_mipmaps` draws its levels (`mipmaps-of-read-words`). Over a buffer or a surface's
+  plane one without the usage keeps an image of its own format, and a pass over it is refused
+  (`Refusal::AttachmentUsage` of `AttachmentUsageCause::Image`), where plain Metal renders into
+  it. The mutable flag's cost on a
+  target's sampled reads, against an image of its own format without the flag: on an RTX 3090,
+  4096x4096 RG16Unorm, 200 runs, one sequential pass: +0.05% at the median, inside the runs'
+  spread; not measured on other cards. The cost of the word's image on the sampled reads of a
+  texture without the usage, of one level and of several, against an image of its own format:
+  4096x4096, one linear sample for each four texels of level 0, medians of 31 dispatches by turns,
+  five rounds. On an RTX 2080 (NVIDIA, its clock held), `RGB9E5Float`, `A1BGR5Unorm`,
+  `ABGR4Unorm`, `BGRA4Unorm` and `R8Unorm_sRGB`: from -1.5% to +0.7% where the texels are noise,
+  inside the runs' spread, and 8% to 40% less where they are flat. On an RX 550 (RADV),
+  `RGB9E5Float`: within 0.13% on both. The bytes are the same, but for one level on the RX 550,
+  whose image takes 128 KiB more beside its 64 MiB. An
   `R8Unorm_sRGB` clear stores the 8-bit codes of the sRGB transfer of each channel in `f64`, where
   Metal's clear encodes through its twelve-bit table: the two may store different codes near the
   half between two of them, where an Apple M3 Max stored the lower one

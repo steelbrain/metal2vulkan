@@ -3134,7 +3134,7 @@ impl Device {
             // format query may answer for a 2D image that is not cube-compatible (Vulkan's
             // "Allowed Extent Values": `maxImageDimension2D`, at least 4,096). The widest is
             // planned.
-            let plan = match self.prepare(&at(LINEAR_WIDTHS[LINEAR_WIDTHS.len() - 1])) {
+            let plan = match self.prepare_over(&at(LINEAR_WIDTHS[LINEAR_WIDTHS.len() - 1])) {
                 Ok((_, plan, _)) => plan,
                 Err(error) if usage == read => return Err(error),
                 Err(_) => continue,
@@ -3188,7 +3188,7 @@ impl Device {
             for width in LINEAR_WIDTHS {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pixel_format, width, 3);
                 d.usage = usage;
-                let (shape, plan) = match self.prepare(&d) {
+                let (shape, plan) = match self.prepare_over(&d) {
                     Ok((shape, plan, _)) => (shape, plan),
                     Err(error) if usage == read => return Err(error),
                     Err(_) => break,
@@ -3273,7 +3273,7 @@ impl Device {
     /// where it makes none.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn linear_memory_alignment(&self, d: &TextureDescriptor) -> Option<u64> {
-        let (shape, plan, _) = self.prepare(d).ok()?;
+        let (shape, plan, _) = self.prepare_over(d).ok()?;
         linear_layout(self.core(), d, &shape, &plan).map(|(_, needs)| needs.alignment)
     }
 
@@ -3281,7 +3281,7 @@ impl Device {
     /// advertises for its subresource (`VkSubresourceLayout::size`), `None` where it makes none.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn linear_subresource_size(&self, d: &TextureDescriptor) -> Option<u64> {
-        let (shape, plan, _) = self.prepare(d).ok()?;
+        let (shape, plan, _) = self.prepare_over(d).ok()?;
         linear_layout(self.core(), d, &shape, &plan).map(|(layout, _)| layout.size)
     }
 
@@ -3294,7 +3294,7 @@ impl Device {
         d: &TextureDescriptor,
     ) -> Option<bool> {
         let d = buffer.over_descriptor(d);
-        let (shape, plan, _) = self.prepare(&d).ok()?;
+        let (shape, plan, _) = self.prepare_over(&d).ok()?;
         let (_, needs) = linear_layout(self.core(), &d, &shape, &plan)?;
         Some(needs.memory_type_bits & Ground::of(self.core(), buffer).memory_types != 0)
     }
@@ -3509,6 +3509,18 @@ impl Device {
         let (shape, usage) = own_checks(&d)?;
         let plan = plan(self.core(), &d, usage, &shape)?;
         Ok((shape, plan, usage))
+    }
+
+    /// [`prepare`](Self::prepare) of a texture whose image lies over a buffer or is a surface's
+    /// plane, with the plan of an image of the texture's own format ([`Plan::own_format`]).
+    ///
+    /// Err: as [`prepare`](Self::prepare).
+    fn prepare_over(
+        &self,
+        descriptor: &TextureDescriptor,
+    ) -> Result<(Shape, Plan, TextureUsage), Error> {
+        let (shape, plan, usage) = self.prepare(descriptor)?;
+        Ok((shape, plan.own_format(), usage))
     }
 
     /// [`prepare`](Self::prepare) of a texture of the runtime's own that the samples of `aspect` of
@@ -4537,9 +4549,15 @@ pub(crate) struct Plan {
     /// format holds ([`Plan::own_views`]: `VUID-VkImageViewCreateInfo-usage-02274`, `-08931`).
     /// Its attachment views are of the word's format ([`TextureObject::attachment`]), and copies
     /// move its bytes, the two formats' texels being the same size. So is the image of a texture
-    /// whose usage lacks `RenderTarget`, whose levels only a draw through the word makes
-    /// ([`Plan::levels_word`]). `None` for every other texture, a multisampled one among them.
+    /// whose usage lacks `RenderTarget`, which plain Metal renders into too, and whose levels only
+    /// a draw through the word makes ([`Plan::passed_word`]). `None` for every other texture, a
+    /// multisampled one among them.
     attachment_word: Option<WordAttachment>,
+    /// What an image of the texture's own format lists for its views, of a texture whose usage
+    /// lacks `RenderTarget` and whose image is its word's (`attachment_word`): the image it is made
+    /// with where it lies over a buffer or is a surface's plane ([`Plan::own_format`]). `None` for
+    /// every other texture.
+    own_formats: Option<Vec<vk::Format>>,
     /// A pass renders the image's depth at sample positions of its own
     /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions)):
     /// the image is made with `VK_IMAGE_CREATE_SAMPLE_LOCATIONS_COMPATIBLE_DEPTH_BIT_EXT`, which
@@ -4580,8 +4598,8 @@ pub(crate) struct Plan {
     /// `RenderTarget` usage, where the format's features hold the attachment and the device's image
     /// format query makes the image with it at the texture's extent ([`plan`]). So does a 3D
     /// texture of more than one level made for views in other formats, whose levels through such a
-    /// view the runtime draws (`crate::blit`'s levels), and a texture of any of the types whose
-    /// levels it draws through a word ([`Plan::levels_word`]). A linear image in place over a
+    /// view the runtime draws (`crate::blit`'s levels), and a texture whose image is its word's
+    /// ([`Plan::passed_word`]). A linear image in place over a
     /// buffer takes it on its own terms (`linear_resolves`).
     resolves: bool,
     /// The linear image of a texture in place over a buffer of the runtime's own memory takes the
@@ -4668,37 +4686,42 @@ impl Plan {
         usage
     }
 
-    /// The word whose attachment views `generate_mipmaps` draws the levels of a texture of `d` and
-    /// the plan through (`crate::blit`'s levels), of one that is no render target, over an image of
-    /// `image`: where it has more than one, shaders read it, the device's blits do not filter it
-    /// there, and the device samples its format and renders its word alone
+    /// The word through which a pass renders into a texture of `d` and the plan that is no render
+    /// target, and `generate_mipmaps` draws its levels (`crate::blit`'s levels): of a one-sample
+    /// texture whose format the device samples as itself and renders as its word alone
     /// (`WordAttachment::of`). `None` for every other texture.
-    fn levels_word(
-        &self,
-        core: &Core,
-        d: &TextureDescriptor,
-        image: vk::Format,
-    ) -> Option<WordAttachment> {
-        use vk::FormatFeatureFlags2 as F;
+    fn passed_word(&self, core: &Core, d: &TextureDescriptor) -> Option<WordAttachment> {
         let pf = d.pixel_format;
-        if d.mipmap_level_count < 2 || !self.read || self.attachment_word.is_some() {
+        if d.sample_count != 1 || self.attachment_word.is_some() {
             return None;
         }
         let word = WordAttachment::of(pf, core.translator.profile())?;
-        let filters = F::BLIT_SRC | F::BLIT_DST | F::SAMPLED_IMAGE_FILTER_LINEAR;
-        let (held, formats) = ((pf, self.emulation), [self.format, image]);
-        let drawn = formats::direct_format(pf).map(vk::Format::from) == Some(self.format)
-            && !crate::blit::makes_levels(core, held, formats, filters);
-        drawn.then_some(word)
+        (formats::direct_format(pf).map(vk::Format::from) == Some(self.format)).then_some(word)
     }
 
     /// Makes the image one of `word`'s format, which its attachment views are of
-    /// (`attachment_word`). What the image of the texture's own format lists for its views.
-    fn hold_word(&mut self, word: WordAttachment) -> Vec<vk::Format> {
-        let own = self.view_formats.clone();
+    /// (`attachment_word`), and keeps what the image of the texture's own format lists
+    /// (`own_formats`).
+    fn hold_word(&mut self, word: WordAttachment) {
+        self.own_formats = Some(self.view_formats.clone());
         list_word(&mut self.view_formats, self.format, word);
         self.attachment_word = Some(word);
-        own
+    }
+
+    /// The plan with an image of the texture's own format, where [`hold_word`](Self::hold_word)
+    /// made it one of the word's: no pass renders or resolves into it.
+    fn own_format(mut self) -> Plan {
+        self.drop_word();
+        self
+    }
+
+    /// [`own_format`](Self::own_format), of the plan in place.
+    fn drop_word(&mut self) {
+        if let Some(own) = self.own_formats.take() {
+            self.view_formats = own;
+            self.attachment_word = None;
+            self.resolves = false;
+        }
     }
 
     /// Gives a texture of `d` made for shader writes and not for reads a sampled view where it has
@@ -4762,6 +4785,7 @@ impl Plan {
             plane_loop: false,
             plane_inputs: false,
             view_formats: self.view_formats.clone(),
+            own_formats: self.own_formats.clone(),
             ..*self
         }
     }
@@ -4830,6 +4854,7 @@ impl Plan {
             },
             extended: false,
             attachment_word: None,
+            own_formats: None,
             attachment_reads: false,
             aspects: vk::ImageAspectFlags::COLOR,
             unit: None,
@@ -4886,6 +4911,7 @@ impl Plan {
             extended: false,
             alias: None,
             view_formats: self.view_formats.clone(),
+            own_formats: self.own_formats.clone(),
             ..*self
         }
     }
@@ -5012,7 +5038,8 @@ pub(crate) fn slices(d: &TextureDescriptor) -> u32 {
 /// extended for its views' storage (`Plan::extended`), extended too. Where the texture is the
 /// counted copy, why ([`OverCause`]). Where it lies in place in a block of the runtime's own,
 /// whether its linear image takes the colour attachment usage for a pass's resolves
-/// (`Plan::linear_resolves`).
+/// (`Plan::linear_resolves`). `plan` is left with the image of the texture's own format, in place
+/// or copied, where it is no render target ([`Plan::own_format`]).
 fn check_over(
     core: &Core,
     d: &TextureDescriptor,
@@ -5022,6 +5049,7 @@ fn check_over(
     rows: (u64, u64),
 ) -> Result<Result<Laid, OverCause>, Error> {
     over_rows(d, plan, ground, rows)?;
+    plan.drop_word();
     let base = match ground.kind {
         Ok(laid) => laid,
         Err(cause) => return Ok(Err(cause)),
@@ -6230,28 +6258,23 @@ fn planned(
     let volume = d.texture_type == TextureType::Type3D
         && d.mipmap_level_count > 1
         && usage.contains(TextureUsage::PIXEL_FORMAT_VIEW);
-    // A texture whose levels only a draw through its word makes is an image of the word's format,
-    // which takes the usage (`Plan::levels_word`), a 3D one too. `own` is what the image of its
-    // own format lists.
-    let own = plan
-        .levels_word(core, d, plan.format)
-        .map(|word| plan.hold_word(word));
+    let layered = matches!(
+        d.texture_type,
+        TextureType::Type2D | TextureType::Type2DArray | TextureType::Cube | TextureType::CubeArray
+    );
+    // One whose format the device renders as its word alone is an image of the word's format, which
+    // takes the usage (`Plan::passed_word`), and so is a 3D texture of more than one level, for its
+    // levels.
+    let word = (plan.passed_word(core, d)).filter(|_| layered || d.mipmap_level_count > 1);
+    if let Some(word) = word {
+        plan.hold_word(word);
+    }
     plan.resolves = plan.samples == vk::SampleCountFlags::TYPE_1
         && plan.aspects == vk::ImageAspectFlags::COLOR
         && !image_usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
-        && (plan
-            .supported
-            .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
-            || own.is_some())
-        && (volume
-            || own.is_some()
-            || matches!(
-                d.texture_type,
-                TextureType::Type2D
-                    | TextureType::Type2DArray
-                    | TextureType::Cube
-                    | TextureType::CubeArray
-            ));
+        && (word.is_some()
+            || ((plan.supported).contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+                && (volume || layered)));
     let resolve_usage = match plan.resolves {
         true => vk::ImageUsageFlags::COLOR_ATTACHMENT,
         false => vk::ImageUsageFlags::empty(),
@@ -6268,20 +6291,18 @@ fn planned(
     // Where the query does not make the image with the attachment usage at the texture's
     // samples, extent and layers, it is made without it, of its own format, and a pass does not
     // resolve into it.
+    let samples = plan.samples;
     let fits = |properties: &Option<vk::ImageFormatProperties>| {
         properties.is_some_and(|p| {
             let max = [p.max_extent.width, p.max_extent.height, p.max_extent.depth];
-            p.sample_counts.contains(plan.samples)
+            p.sample_counts.contains(samples)
                 && shape.extent.iter().zip(max).all(|(&e, m)| e <= m)
                 && shape.layers <= p.max_array_layers
         })
     };
     if plan.resolves && !fits(&properties) {
         plan.resolves = false;
-        if let Some(own) = own {
-            plan.attachment_word = None;
-            plan.view_formats = own;
-        }
+        plan.drop_word();
         let flags = plan.flags(shape) | cube_flag(cube);
         query = plan.query(shape, vk::ImageTiling::OPTIMAL, image_usage, flags);
         properties = ask(&query);
@@ -6301,7 +6322,6 @@ fn planned(
     // Whether the query makes the image at the texture's sample count. The query intersects the
     // counts of each usage, and the sampled usage's can be fewer than the attachment's (a
     // sampled integer format's need be one alone, any other format's one and four).
-    let samples = plan.samples;
     let takes = |properties: &Option<vk::ImageFormatProperties>| {
         properties.is_some_and(|p| p.sample_counts.contains(samples))
     };
@@ -6898,6 +6918,7 @@ fn form(
         home,
         extended: false,
         attachment_word,
+        own_formats: None,
         positions: false,
         attachment_reads: false,
         aspects,
@@ -10518,9 +10539,8 @@ impl Texture {
         // The view renders through its word where the image is of the word's format or lists it,
         // with the attachment usage (`Plan`'s `attachment_word`); else a pass's attachment of it is
         // the format's gap, as on a device without the word.
-        // So are a view's levels drawn, whatever its usage (`Plan::levels_word`).
-        let word =
-            (plan.attachment_word).or_else(|| plan.levels_word(&inner.core, &d, image.format));
+        // So is it of a view that is no render target (`Plan::passed_word`).
+        let word = (plan.attachment_word).or_else(|| plan.passed_word(&inner.core, &d));
         let attachment_word = word.filter(|word| {
             let format: vk::Format = word.word_format().into();
             image.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
@@ -12378,7 +12398,7 @@ pub(crate) trait TextureObject {
 
     /// Why no pass renders into it where its usage has no `RenderTarget`; `None` where one does,
     /// as plain Metal's does: a colour texture of one sample whose image holds its format as
-    /// itself, or as its word for its levels (`Plan::levels_word`), and has the attachment usage,
+    /// itself, or as its word (`Plan::passed_word`), and has the attachment usage,
     /// which it takes for the passes that resolve into it
     /// ([`resolve_attachment`](Self::resolve_attachment)).
     fn unrendered(&self) -> Option<AttachmentUsageCause> {
@@ -15306,7 +15326,7 @@ impl Device {
         &self,
         d: &TextureDescriptor,
     ) -> Result<crate::surface::PlanePlan, Error> {
-        let plan = self.prepare(d)?.1.unextended();
+        let plan = self.prepare_over(d)?.1.unextended();
         if plan.attachment_word.is_some() {
             return Err(Error::Unsupported(Gap::TextureFormat {
                 pixel_format: d.pixel_format,
@@ -15349,7 +15369,7 @@ impl Device {
     ) -> Result<Texture, Error> {
         let core = self.core();
         let d = *descriptor;
-        let (shape, plan, usage) = self.prepare(&d)?;
+        let (shape, plan, usage) = self.prepare_over(&d)?;
         // With no index, a plane shaders reach is reached through its views alone.
         if index.is_some() && !reached(d.pixel_format, usage) {
             return Err(Error::Refused(Refusal::TextureIndex { index }));

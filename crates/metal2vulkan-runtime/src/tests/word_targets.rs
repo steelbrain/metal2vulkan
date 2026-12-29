@@ -27,9 +27,10 @@
 //!   of the format is `Gap::TextureFormat`.
 //!
 //! `generate_mipmaps` of one draws each level below its first from the one above, every field's code
-//! within one of the mean's. So it does of a texture of such a format that shaders read and no pass
-//! renders, whose image is one of the word's format where it has more than one level and the device's
-//! blits do not filter its own.
+//! within one of the mean's. So it does of a texture of such a format made without `RenderTarget`
+//! usage, whose image is one of the word's format too, and into which a pass renders as into a
+//! target, as plain Metal does; one over a buffer keeps an image of its own format, and no pass
+//! renders into it.
 //!
 //! In a heap of a Private block, a word target in a heap range exactly its heap answer
 //! (`Device::heap_texture_size_and_align`, of the image plan the texture is made by, its create
@@ -608,16 +609,14 @@ mod on_device {
         });
     }
 
-    /// A texture shaders read and no pass renders, of a format the device renders through its word:
-    /// where it has more than one level and the device's blits do not filter its format, its image is
-    /// one of the word's format, and its levels are drawn as a word target's ([`draws_levels`]),
-    /// through the texture itself, through a view of it, and through a view in the format of a
-    /// texture of another; else its image is of its own format. A pass renders into the one image as
-    /// into a target's, and not into the other. A heap's answer for the texture is the one it is
-    /// placed by.
+    /// A texture made without `RenderTarget` usage, of a format the device renders through its word:
+    /// its image is one of the word's format, but a 3D one's of one level, and its levels are drawn
+    /// as a word target's ([`draws_levels`]), through the texture itself, through a view of it, and
+    /// through a view in the format of a texture of another. A pass renders into it, of several
+    /// levels or of one, and into a view of one level, as into a target. A heap's answer for the
+    /// texture is the one it is placed by.
     #[test]
-    fn every_device_draws_the_levels_of_a_word_texture_no_pass_renders() {
-        use ash::vk::FormatFeatureFlags2 as F;
+    fn every_device_renders_a_word_texture_made_without_the_usage() {
         const READ: TextureUsage = TextureUsage::SHADER_READ;
         each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 3)).expect("a grant");
@@ -626,17 +625,14 @@ mod on_device {
                 let (pf, _, word) = held;
                 let word_format: ash::vk::Format = word.word_format().into();
                 let own: ash::vk::Format = direct_format(pf).expect("its own format").into();
-                let filters = F::BLIT_SRC | F::BLIT_DST | F::SAMPLED_IMAGE_FILTER_LINEAR;
-                let drawn = !(device.core().format_features(own).1).contains(filters);
                 for usage in [READ, READ | TextureUsage::SHADER_WRITE] {
                     for shape in SHAPES {
                         let name = &format!("{name}: {pf:?}, {:?}, {usage:?}", shape.0);
                         let d = levelled(pf, usage, shape);
                         let texture = (device.new_texture(&d, Some(1)))
                             .unwrap_or_else(|e| panic!("{name}: {e}"));
-                        let image = if drawn { word_format } else { own };
                         assert!(
-                            texture.image_format() == image,
+                            texture.image_format() == word_format,
                             "{name}: the image's format"
                         );
                         draws_levels(name, &device, held, shape, [&texture; 2]);
@@ -648,27 +644,24 @@ mod on_device {
                         one.mipmap_level_count = 1;
                         let one = (device.new_texture(&one, Some(3)))
                             .unwrap_or_else(|e| panic!("{name}: of one level: {e}"));
-                        assert!(one.image_format() == own, "{name}: of one level");
-                        // A pass renders into the one through its word, as plain Metal renders into
-                        // a texture of any usage, and into none whose image takes no attachment.
-                        if drawn && shape.0 == TextureType::Type2D {
-                            clears_as_a_target(name, &queue, &texture, (2 * SIDE * SIDE, held));
-                        }
-                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let volume = shape.0 == TextureType::Type3D;
+                        let image = if volume { own } else { word_format };
+                        assert!(one.image_format() == image, "{name}: of one level");
+                        // A pass renders into each through its word, as plain Metal renders into a
+                        // texture of any usage.
                         if shape.0 == TextureType::Type2D {
-                            let passed =
-                                command_buffer.render_command_encoder(&pass(&one, Some([1.0; 4])));
-                            assert!(
-                                matches!(
-                                    passed,
-                                    Err(Error::Refused(Refusal::AttachmentUsage {
-                                        cause: AttachmentUsageCause::Image,
-                                        ..
-                                    }))
-                                ),
-                                "{name}: a pass over one level: {:?}",
-                                passed.err()
-                            );
+                            let texels = 2 * SIDE * SIDE;
+                            let level =
+                                (texture.new_texture_view(pf, shape.0, 1..2, 0..1, Some(2)))
+                                    .unwrap_or_else(|e| panic!("{name}: a view of a level: {e}"));
+                            for (what, target, texels) in [
+                                ("several levels", &texture, texels),
+                                ("one level", &one, texels),
+                                ("a view of one level", &level, texels / 4),
+                            ] {
+                                let name = &format!("{name}: {what}");
+                                clears_as_a_target(name, &queue, target, (texels, held));
+                            }
                         }
                     }
                 }
@@ -689,32 +682,77 @@ mod on_device {
                     Err(Error::Refused(why)) => println!("word textures: {name}: {why:?}"),
                     Err(e) => panic!("{name}: {e}"),
                 }
-                if drawn {
-                    let mut d = levelled(pf, READ, SHAPES[1]);
-                    d.storage_mode = StorageMode::Private;
-                    let fit = (device.heap_texture_size_and_align(&d))
-                        .unwrap_or_else(|e| panic!("{name}: {e}"));
-                    let len = MemoryClass::Private.block_len();
-                    let block = (device.take_block(MemoryClass::Private, len)).expect("a block");
-                    let mut range = HeapRange {
-                        block: block.id,
-                        offset: 0,
-                        len: fit.size - 1,
-                    };
-                    // The answer is what the image takes: a byte less holds it no more.
-                    let short = device.new_heap_texture_for_views(&d, range, 0);
-                    assert!(
-                        matches!(short, Err(Error::Refused(Refusal::HeapTexturePlace { .. }))),
-                        "{name}: placed a byte short: {:?}",
-                        short.err()
-                    );
-                    range.len = fit.size;
-                    let placed = (device.new_heap_texture_for_views(&d, range, 0))
-                        .unwrap_or_else(|e| panic!("{name}: placed by its answer: {e}"));
-                    assert!(placed.image_format() == word_format, "{name}: in a heap");
-                    drop(placed);
-                    (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
-                }
+                let mut d = levelled(pf, READ, SHAPES[1]);
+                d.storage_mode = StorageMode::Private;
+                let fit = (device.heap_texture_size_and_align(&d))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                let len = MemoryClass::Private.block_len();
+                let block = (device.take_block(MemoryClass::Private, len)).expect("a block");
+                let mut range = HeapRange {
+                    block: block.id,
+                    offset: 0,
+                    len: fit.size - 1,
+                };
+                // The answer is what the image takes: a byte less holds it no more.
+                let short = device.new_heap_texture_for_views(&d, range, 0);
+                assert!(
+                    matches!(short, Err(Error::Refused(Refusal::HeapTexturePlace { .. }))),
+                    "{name}: placed a byte short: {:?}",
+                    short.err()
+                );
+                range.len = fit.size;
+                let placed = (device.new_heap_texture_for_views(&d, range, 0))
+                    .unwrap_or_else(|e| panic!("{name}: placed by its answer: {e}"));
+                assert!(placed.image_format() == word_format, "{name}: in a heap");
+                drop(placed);
+                (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            }
+        });
+    }
+
+    /// A texture of a word's format over a buffer, made without `RenderTarget` usage, keeps an image
+    /// of its own format, in place where the device's linear image of that format lies as its rows
+    /// do, and no pass renders into it.
+    #[test]
+    fn a_word_texture_over_a_buffer_keeps_its_own_format() {
+        each_device(|name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 1)).expect("a grant");
+            let queue = device.new_command_queue(1).expect("a queue");
+            for (pf, unit, _) in held_as_words(name, &device) {
+                let name = &format!("{name}: {pf:?}");
+                let own: ash::vk::Format = direct_format(pf).expect("its own format").into();
+                let pitch = (device.minimum_linear_texture_alignment(pf))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                let pitch = (u64::from(SIDE) * unit as u64).next_multiple_of(pitch.max(1));
+                let len = u64::from(SIDE) * pitch;
+                let block = (device.take_block(MemoryClass::Shared, len)).expect("a block");
+                let buffer = (device.new_buffer(block.id, 0, len, None))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
+                d.usage = TextureUsage::SHADER_READ;
+                d.storage_mode = StorageMode::Shared;
+                let cause = (buffer.texture_copy_cause(&d, 0, pitch))
+                    .unwrap_or_else(|e| panic!("{name}: the cause: {e}"));
+                let over = (buffer.new_texture(&d, Some(1), 0, pitch))
+                    .unwrap_or_else(|e| panic!("{name}: over a buffer: {e}"));
+                assert!(over.image_format() == own, "{name}: over a buffer");
+                assert_eq!(over.copied_over().is_some(), cause.is_some(), "{name}");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let passed = command_buffer.render_command_encoder(&pass(&over, Some([1.0; 4])));
+                assert!(
+                    matches!(
+                        passed,
+                        Err(Error::Refused(Refusal::AttachmentUsage {
+                            cause: AttachmentUsageCause::Image,
+                            ..
+                        }))
+                    ),
+                    "{name}: a pass over a buffer's: {:?}",
+                    passed.err()
+                );
+                println!("word textures: {name}: over a buffer, copied for {cause:?}");
+                drop((over, buffer, passed, command_buffer));
+                (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
             }
         });
     }

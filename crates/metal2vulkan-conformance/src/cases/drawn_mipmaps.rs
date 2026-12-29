@@ -15,6 +15,10 @@
 //!   words, at values it holds whole on each level.
 //! - `mipmaps-of-read-words`: the levels of textures of all those formats that no pass draws and the
 //!   host writes, in each texture type, and through a view of one slice.
+//! - `passes-over-read-words`: textures of those formats of one level, made without `RenderTarget`
+//!   usage, which one pass clears and another loads and draws a part of all the same, and a draw
+//!   reads. Plain Metal renders into a texture of any usage; its validation layer calls the
+//!   attachment without the usage an error, so the recorded answer is the plain runs'.
 //!
 //! In the formats' case every mean of four texels is a code of its format, or the linear mean of an
 //! sRGB format lies clear of half-way between two; in the slices' case a half holds it. In the
@@ -61,6 +65,11 @@ pub fn all() -> Vec<Scene> {
         .announcing(&[Degradation::SharedExponentKept]),
         // Row: none, core Metal
         Scene::new("mipmaps-of-read-words", read_words).announcing(&[
+            Degradation::PixelSamplerScaling,
+            Degradation::SharedExponentKept,
+        ]),
+        // Row: none, core Metal
+        Scene::new("passes-over-read-words", passes_over_read_words).announcing(&[
             Degradation::PixelSamplerScaling,
             Degradation::SharedExponentKept,
         ]),
@@ -144,6 +153,36 @@ enum Texel {
     Linear,
 }
 
+impl Texel {
+    /// The value of channel `lane` made from `step`.
+    fn value(self, step: u32, lane: u32) -> f32 {
+        let of = step as f32;
+        match self {
+            Self::Codes => 64.0 * of / 255.0,
+            Self::Tens => 256.0 * of / 1023.0,
+            Self::Whole => 16.0 * of,
+            Self::Quarters => 256.0 + of,
+            Self::Fields(bits) => {
+                let codes = 1u32 << bits[lane as usize];
+                of * (codes / 4) as f32 / (codes - 1) as f32
+            }
+            Self::Linear => of,
+        }
+    }
+
+    /// The texel at `x` and `y` of the turn `turn`: opaque.
+    fn at(self, x: u32, y: u32, turn: u32) -> [f32; 4] {
+        let value = |lane: u32| {
+            let step = match self {
+                Self::Linear => dots(x, y, turn + lane),
+                _ => step(x, y, turn + lane),
+            };
+            self.value(step, lane)
+        };
+        [value(0), value(1), value(2), 1.0]
+    }
+}
+
 fn formats(b: &mut Bench<'_>) {
     use {Element as E, PixelFormat as P, Texel as T};
     for (name, format, texel, element, lanes) in [
@@ -206,30 +245,13 @@ fn chain(
         let reads = Reads::new(b, format, shown)?;
         let mut work = Vec::new();
         for (turn, show) in (0u32..).zip(shows) {
-            let made = |x: u32, y: u32| {
-                let value = |lane: u32| {
-                    let step = step(x, y, turn + lane) as f32;
-                    match texel {
-                        Texel::Codes => 64.0 * step / 255.0,
-                        Texel::Tens => 256.0 * step / 1023.0,
-                        Texel::Whole => 16.0 * step,
-                        Texel::Quarters => 256.0 + step,
-                        Texel::Fields(bits) => {
-                            let codes = 1u32 << bits[lane as usize];
-                            step * (codes / 4) as f32 / (codes - 1) as f32
-                        }
-                        Texel::Linear => dots(x, y, turn + lane) as f32,
-                    }
-                };
-                [value(0), value(1), value(2), 1.0]
-            };
             work.push(drawn(
                 b,
                 draws,
                 (texture, AttachmentPlace::BASE),
                 SIZE,
                 turn > 0,
-                made,
+                |x, y| texel.at(x, y, turn),
             )?);
             work.push(RenderWork::GenerateMipmaps(texture));
             work.push(reads.pass(texture, show));
@@ -404,6 +426,9 @@ fn slices(b: &mut Bench<'_>, format: PixelFormat, texels: (Element, u32)) {
     }
 }
 
+/// The sides of level 0 of the textures that are made to be read alone.
+const READ_SIZE: [u32; 2] = [8, 8];
+
 /// How the host packs a texel of a format of [`read_words`] from a code of 1 to 14 a channel.
 #[derive(Clone, Copy)]
 enum Packs {
@@ -541,7 +566,7 @@ fn read_word(
     (texture_type, slices, planes): (TextureType, u32, u32),
     viewed: bool,
 ) -> Result<(), Abort> {
-    const SIZE: [u32; 2] = [8, 8];
+    const SIZE: [u32; 2] = READ_SIZE;
     let levels = packs.levels(planes);
     let bytes = |slice: u32| -> Vec<u8> {
         (0..planes * SIZE[0] * SIZE[1])
@@ -609,4 +634,89 @@ fn read_word(
         }
     }
     Ok(())
+}
+
+/// The steps of the channels a pass clears to: each a value an `sRGB` format holds whole too.
+const CLEARS: [u32; 3] = [1, 0, 1];
+
+fn passes_over_read_words(b: &mut Bench<'_>) {
+    use {Element as E, PixelFormat as P, Texel as T};
+    for (name, format, texel, texels) in [
+        ("rgb9e5float", P::RGB9E5Float, T::Whole, (E::U32, 1)),
+        (
+            "b5g6r5unorm",
+            P::B5G6R5Unorm,
+            T::Fields([5, 6, 5]),
+            (E::U16, 1),
+        ),
+        (
+            "a1bgr5unorm",
+            P::A1BGR5Unorm,
+            T::Fields([5; 3]),
+            (E::U16, 1),
+        ),
+        (
+            "bgr5a1unorm",
+            P::BGR5A1Unorm,
+            T::Fields([5; 3]),
+            (E::U16, 1),
+        ),
+        ("abgr4unorm", P::ABGR4Unorm, T::Fields([4; 3]), (E::U16, 1)),
+        ("r8unorm-srgb", P::R8UnormSRGB, T::Linear, (E::U8, 1)),
+        ("rg8unorm-srgb", P::RG8UnormSRGB, T::Linear, (E::U8, 2)),
+    ] {
+        b.row(name, |b| {
+            let draws = drawing(b, format)?;
+            let read = TargetSpec::read(format, READ_SIZE).unrendered();
+            let shape = |texture_type, array_length| TargetShape {
+                texture_type,
+                levels: 1,
+                array_length,
+                depth: 1,
+            };
+            for (of, spec, slices, slice) in [
+                ("private", read, 1, 0),
+                ("shared", read.shared(), 1, 0),
+                (
+                    "array",
+                    read.shaped(shape(TextureType::Type2DArray, 2)),
+                    2,
+                    1,
+                ),
+                ("cube", read.shaped(shape(TextureType::Cube, 1)), 6, 4),
+            ] {
+                let texture = b.target(&spec)?;
+                let mut work = Vec::new();
+                for at in 0..slices {
+                    let clear = [0, 1, 2].map(|lane| CLEARS[(at + lane) as usize % CLEARS.len()]);
+                    let [red, green, blue] =
+                        [0, 1, 2].map(|lane| f64::from(texel.value(clear[lane as usize], lane)));
+                    let color = PassColor::cleared(texture, [red, green, blue, 1.0]);
+                    work.push(RenderWork::Pass(RenderPass::clearing(vec![
+                        color.placed(AttachmentPlace::slice(at))
+                    ])));
+                }
+                let place = AttachmentPlace::slice(slice);
+                let made = |x, y| texel.at(x, y, 0);
+                work.push(drawn(b, draws, (texture, place), READ_SIZE, true, made)?);
+                let mut show = None;
+                if slices == 1 {
+                    let shown = [16, 1];
+                    let into = b.target(&TargetSpec::read(format, shown))?;
+                    work.push(Reads::new(b, format, shown)?.pass(texture, into));
+                    show = Some((into, shown));
+                }
+                b.render(&work)?;
+                if let Some((show, shown)) = show {
+                    let (element, lanes) = texels;
+                    b.shows_texels(&format!("{of}-read"), show, shown, element, lanes)?;
+                }
+                for at in 0..slices {
+                    let of = format!("{of}-place-{at}-");
+                    shows_level(b, texture, READ_SIZE, ReadAt::new(0, at), texels, &of)?;
+                }
+            }
+            Ok(())
+        });
+    }
 }

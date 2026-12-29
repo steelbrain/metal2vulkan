@@ -33,7 +33,7 @@
 //!   for shader writes and the device does not store its own format, and lists nothing more than
 //!   a texture of the same format made for shader reads alone does otherwise: a `BGRA8Unorm`
 //!   texture of a device that stores `B8G8R8A8_UNORM` keeps its image, and no texture that shaders
-//!   do not write is made mutable for an alias.
+//!   do not write is made mutable for an alias, but one held as its word lists the word's format.
 //!
 //! Where the device's own image format query does not make the image with
 //! `VK_IMAGE_CREATE_EXTENDED_USAGE_BIT` and the storage usage for its alias's view ([`extends`]),
@@ -755,7 +755,13 @@ mod on_device {
                 );
                 mutable.push(format);
             }
-            if let Some(alias) = alias {
+            // A texture a pass renders through its word lists the word's format, which may be the
+            // alias's (`RGB9E5Float`'s `R32_UINT`).
+            let worded = |alias| {
+                (read.attachment(0, 0, None, 1))
+                    .is_ok_and(|a| a.word.is_some_and(|word| word.word_format() == alias))
+            };
+            if let Some(alias) = alias.filter(|&alias| !worded(alias)) {
                 assert!(
                     !read_list.contains(&alias),
                     "{name}: {format:?}: a texture shaders only read lists its alias {alias:?}"

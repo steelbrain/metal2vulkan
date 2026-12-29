@@ -722,6 +722,7 @@ impl Plan {
             home: vk::ImageLayout::GENERAL,
             extended: viewed,
             attachment_word: None,
+            own_formats: None,
             positions: false,
             attachment_reads: false,
             aspects: held.aspects,

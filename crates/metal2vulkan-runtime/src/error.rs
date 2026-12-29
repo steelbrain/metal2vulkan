@@ -1492,9 +1492,9 @@ pub enum Refusal {
     /// image can be rendered into as it is: a colour texture of one sample, 2D, a 2D array, a cube
     /// or a cube array, whose format the device renders and its image holds as itself, which has
     /// the attachment usage for the passes that resolve into it
-    /// ([`RenderPassKind::ResolveUsage`]), or one whose image holds its word for its levels
-    /// ([`Gap::MipmapFilter`]). Another would need more memory on some devices, and is
-    /// refused with the first cause that holds.
+    /// ([`RenderPassKind::ResolveUsage`]), or whose image holds the word the device renders it
+    /// through (`metal2vulkan::metal::format::WordAttachment`). Another would need more memory on
+    /// some devices, and is refused with the first cause that holds.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: plain Metal clears, loads, draws into
     /// and stores such a texture as one of the usage; Metal's validation stops the descriptor:
@@ -2746,8 +2746,9 @@ pub enum AttachmentUsageCause {
     /// it.
     Samples,
     /// A colour texture whose image has no attachment usage or holds another format than its own:
-    /// one of a type but 2D, a 2D array, a cube or a cube array, a format the device does not
-    /// render, or an image over a buffer whose linear tiling does not render it.
+    /// one of a type but 2D, a 2D array, a cube or a cube array, a format the device renders
+    /// neither as itself nor through its word, or an image over a buffer whose linear tiling does
+    /// not render it, one of a format the device renders through its word among them.
     Image,
 }
 

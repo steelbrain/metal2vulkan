@@ -7,8 +7,8 @@
 //!
 //! A texture the device renders through its word (`metal::format::WordAttachment`) is read as its
 //! own format and written as the words of the means, its image's own format, an unsigned integer
-//! one, being none a blit filters: a render target, and one of more than one level that shaders
-//! read, whose image is one of the word's format for its levels alone (`Plan`'s `levels_word`).
+//! one, being none a blit filters: a render target's, and one's that is none, whose image is of the
+//! word's format too (`Plan`'s `passed_word`).
 //!
 //! The levels of a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture, whose image holds sRGB codes no
 //! Vulkan format decodes, are drawn too: the draw decodes and encodes them itself.
