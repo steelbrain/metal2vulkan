@@ -6025,6 +6025,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   runtime does not cut a command buffer's work into shorter jobs, and joins none to it (the
   grouping bound above). Linux's amdgpu ends a job past its timeout, 2 s by default (Linux 7.3.3),
   and resets the ring, where Metal runs the command buffer within its own watchdog's longer bound.
+- Counter sample buffers are not built (`newCounterSampleBufferWithDescriptor:error:`, a pass
+  descriptor's `sampleBufferAttachments`, `resolveCounters:inRange:destinationBuffer:destinationOffset:`
+  and `sampleTimestamps:gpuTimestamp:`), as no program is known to ask for them. They would be
+  timestamp queries written where a pass starts and ends, whose ticks the resolve copies, and no
+  device that runs a pass's vertex and fragment work at once has an exact start of the fragments.
 - On a device without clock calibration, GPU times are placed by its completions, each later than
   the GPU's own by up to the time the completion thread took to see a completion, and earlier by
   no more than the clocks' drift over 100 ms, never before the command buffer's kernel times allow
@@ -9131,7 +9136,12 @@ cache is answered compile-required on both.
   invocation sees the whole coverage only so: its outputs are then one pass's for every sample
   (`PrecisionNote::LoopedSampleOutputs`), which a colour made of the sample's own attachment value
   could not be; a simdgroup holds each sample's run on Metal; and under early tests the coverage
-  from before them and the samples that pass them are never both one invocation's.
+  from before them and the samples that pass them are never both one invocation's. Neither form that
+  would give each sample its own outputs is Metal's: the other samples' bits worked out from the
+  fragment's barycentrics are wrong where an edge runs through a sample's place and beside
+  clipping, and a draw made once for each sample, with a mask of it alone, is N times the work and
+  puts the overlapping triangles of a draw in another order. A program that needs one of the
+  functions refused opens this again.
 - On a device without `VK_EXT_post_depth_coverage`, a fragment function that reads
   `[[sample_mask, post_depth_coverage]]`, the coverage after the early depth and stencil tests, is
   refused at creation, an `Error::Translation` naming `PostDepthCoverage` and the extension. Of the
@@ -11858,9 +11868,10 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   vertex layout that must draw from base instance 0 (`DrawInput`).
 - Commands draw with the executing encoder's render states, their pipeline state apart, whatever the
   descriptor's other `inherit*` properties say. Not built: a function's
-  `set_imageblock_width_and_height`, whose size a command's record does not hold, and compute commands encoded by a vertex or fragment function: that is the
+  `set_imageblock_width_and_height` of a dispatch, whose size a command's record does not hold and
+  which would run the commands once more for each size a function names, and compute commands encoded by a vertex or fragment function: that is the
   translator's refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
-  command is.
+  command is. No program is known to use either; one that does opens this again.
 - A function's `set_barrier` of a render command is one no record holds, so each command of a buffer
   that a function with one may write draws after the one before it, whichever the function gave it to,
   until the CPU resets them all: a program that sets one runs its commands one behind the other here,
