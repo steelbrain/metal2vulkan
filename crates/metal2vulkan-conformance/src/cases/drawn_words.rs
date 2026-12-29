@@ -11,6 +11,10 @@
 //!   `Constant` layout, which each control point reads of element 0, one of each control point's
 //!   own and one of the patch, in 8- and 16-bit integer formats the `float` attributes convert.
 //!   Two rows, the second from a patch start and a base instance.
+//! - `tessellation-patch-steps`: the same patches from a base instance, whose own attribute's layout
+//!   steps per instance, by two and by three instances. A tile shows the last of its instances.
+//! - `tessellation-control-point-steps`: the same patches, whose control points' layout steps per
+//!   instance and per patch, which Metal documents for a patch's data alone.
 //! - `fragment-buffer-words`: 64 small triangles whose edges cross quads. Float atomics count the
 //!   pixels up and down, which the helpers of a quad and the pixels a function discarded do not
 //!   take part in; a SIMD-group barrier names device memory, which each pixel wrote its word of.
@@ -57,11 +61,23 @@ pub struct DrawnWords {
 }
 
 /// The cases of this module.
-const CASES: [DrawnWords; 3] = [
+const CASES: [DrawnWords; 5] = [
     DrawnWords {
         name: "tessellation-patch-words",
         fixture: "shader_programs/patch_words",
         rows: patches,
+        allowances: tessellation_notices,
+    },
+    DrawnWords {
+        name: "tessellation-patch-steps",
+        fixture: "shader_programs/patch_words",
+        rows: patch_steps,
+        allowances: tessellation_notices,
+    },
+    DrawnWords {
+        name: "tessellation-control-point-steps",
+        fixture: "shader_programs/patch_words",
+        rows: control_point_steps,
         allowances: tessellation_notices,
     },
     DrawnWords {
@@ -88,7 +104,7 @@ fn fragment_notices() -> Vec<Allowance> {
 }
 
 /// Every case of this module.
-pub fn all() -> [DrawnWords; 3] {
+pub fn all() -> [DrawnWords; 5] {
     CASES
 }
 
@@ -237,6 +253,19 @@ const LAYOUTS: [VertexBufferLayout; 3] = [
     layout(2, 8, VertexStepFunction::PerPatch, 1),
 ];
 
+/// [`LAYOUTS`] with the patch's own stepping by `rate` instances.
+const fn stepped_by(rate: u32) -> [VertexBufferLayout; 3] {
+    let [one, points, _] = LAYOUTS;
+    let step = VertexStepFunction::PerInstance;
+    [one, points, layout(2, 8, step, rate)]
+}
+
+/// [`LAYOUTS`] with the control points' own of step function `step`.
+const fn points_by(step: VertexStepFunction) -> [VertexBufferLayout; 3] {
+    let [one, _, patch] = LAYOUTS;
+    [one, layout(1, 4, step, 1), patch]
+}
+
 const fn layout(
     index: u32,
     stride: u32,
@@ -274,53 +303,87 @@ fn factors(count: u32) -> Vec<u8> {
         .collect()
 }
 
+/// A draw of `count` triangle patches from `first`, of `instances` instances from `base_instance`,
+/// whose attributes step by `layouts`; the patch's own buffer holds `elements` elements.
+fn patch_row(
+    name: &'static str,
+    layouts: &'static [VertexBufferLayout; 3],
+    elements: u32,
+    [first, count]: [u32; 2],
+    [base_instance, instances]: [u32; 2],
+) -> Drawn {
+    let shorts = |count: u32, value: fn(u32) -> u32| -> Vec<u8> {
+        (0..count)
+            .flat_map(|k| (value(k) as u16).to_le_bytes())
+            .collect()
+    };
+    Drawn {
+        name,
+        vertex: "pw_patch",
+        fragment: "pw_fragment",
+        targets: &[
+            (PixelFormat::RGBA32Uint, Element::U32),
+            (PixelFormat::RGBA32Float, Element::F32),
+            (PixelFormat::RGBA32Float, Element::F32),
+            (PixelFormat::RGBA32Float, Element::F32),
+        ],
+        side: 8,
+        patches: Some(Patches {
+            attributes: &ATTRIBUTES,
+            layouts,
+            buffers: vec![
+                // Elements past the first, which no control point of a `Constant` layout reads.
+                (0..4 * 3 * PATCHES).map(|k| (200 + 7 * k) as u8).collect(),
+                // Every other one negative.
+                shorts(2 * 3 * PATCHES, |k| match k % 2 {
+                    0 => 1000 + k,
+                    _ => 0u32.wrapping_sub(2000 + k),
+                }),
+                shorts(4 * elements, |k| 65_535 - 11 * k),
+            ],
+            factors: factors(PATCHES),
+        }),
+        words: None,
+        draw: RenderStep::DrawPatches {
+            control_points: 3,
+            first,
+            count,
+            patch_indices: None,
+            patch_index_offset: 0,
+            instances,
+            base_instance,
+        },
+    }
+}
+
 /// What a post-tessellation vertex function and the fragment function behind it read.
 fn patches() -> Vec<Drawn> {
-    let row = |name, first, count, instances, base_instance| {
-        let shorts = |count: u32, value: fn(u32) -> u32| -> Vec<u8> {
-            (0..count)
-                .flat_map(|k| (value(k) as u16).to_le_bytes())
-                .collect()
-        };
-        Drawn {
-            name,
-            vertex: "pw_patch",
-            fragment: "pw_fragment",
-            targets: &[
-                (PixelFormat::RGBA32Uint, Element::U32),
-                (PixelFormat::RGBA32Float, Element::F32),
-                (PixelFormat::RGBA32Float, Element::F32),
-                (PixelFormat::RGBA32Float, Element::F32),
-            ],
-            side: 8,
-            patches: Some(Patches {
-                attributes: &ATTRIBUTES,
-                layouts: &LAYOUTS,
-                buffers: vec![
-                    // Elements past the first, which no control point of a `Constant` layout reads.
-                    (0..4 * 3 * PATCHES).map(|k| (200 + 7 * k) as u8).collect(),
-                    // Every other one negative.
-                    shorts(2 * 3 * PATCHES, |k| match k % 2 {
-                        0 => 1000 + k,
-                        _ => 0u32.wrapping_sub(2000 + k),
-                    }),
-                    shorts(4 * PATCHES, |k| 65_535 - 11 * k),
-                ],
-                factors: factors(PATCHES),
-            }),
-            words: None,
-            draw: RenderStep::DrawPatches {
-                control_points: 3,
-                first,
-                count,
-                patch_indices: None,
-                patch_index_offset: 0,
-                instances,
-                base_instance,
-            },
-        }
-    };
-    vec![row("from-zero", 0, 4, 2, 0), row("from-a-base", 1, 4, 2, 5)]
+    vec![
+        patch_row("from-zero", &LAYOUTS, PATCHES, [0, 4], [0, 2]),
+        patch_row("from-a-base", &LAYOUTS, PATCHES, [1, 4], [5, 2]),
+    ]
+}
+
+/// Four instances from the fifth: the last two are on top, a step apart by three instances and of
+/// one step by two.
+fn patch_steps() -> Vec<Drawn> {
+    /// More elements than any instance's index names.
+    const ELEMENTS: u32 = 12;
+    const BY_TWO: [VertexBufferLayout; 3] = stepped_by(2);
+    const BY_THREE: [VertexBufferLayout; 3] = stepped_by(3);
+    vec![
+        patch_row("by-two", &BY_TWO, ELEMENTS, [0, 4], [5, 4]),
+        patch_row("by-three", &BY_THREE, ELEMENTS, [0, 4], [5, 4]),
+    ]
+}
+
+fn control_point_steps() -> Vec<Drawn> {
+    const BY_INSTANCE: [VertexBufferLayout; 3] = points_by(VertexStepFunction::PerInstance);
+    const BY_PATCH: [VertexBufferLayout; 3] = points_by(VertexStepFunction::PerPatch);
+    vec![
+        patch_row("by-instance", &BY_INSTANCE, PATCHES, [0, 4], [5, 2]),
+        patch_row("by-patch", &BY_PATCH, PATCHES, [1, 4], [0, 2]),
+    ]
 }
 
 /// Fragment functions that write their buffer.

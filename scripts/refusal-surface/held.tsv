@@ -48,7 +48,7 @@ feature	InterfaceComponents	lacks eight-colors-one-of-two-planes-drawn
 feature	UnmatchedVarying	none
 feature	VertexStepRate	host ?
 feature	VertexInputLayout	metal
-feature	Tessellation	case shader-patch-control-point-count
+feature	Tessellation	case tessellation-control-point-steps
 feature	MeshShading	lacks draw-facts-mesh-layers
 feature	TileShading	case drawn-cfit-fragment-tile-memory
 feature	Imageblocks	case drawn-fragment-imageblock-views

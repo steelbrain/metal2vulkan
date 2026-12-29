@@ -22,7 +22,8 @@
 //!   start are involved. A `ushort` parameter holds the input's low 16 bits zero-extended.
 //! - `[[attribute(n)]]` patch inputs (`air.patch_input`) are pulled: fetched once in the function's
 //!   first block from their source buffer at element `patch_id` for a `PerPatch` layout,
-//!   `instance_id` for a `PerInstance` layout of step rate 1, or no element for a `Constant` one,
+//!   `base + (instance_id - base) / rate` for a `PerInstance` layout, whose `base` is the draw's base
+//!   instance and is read where the rate is above 1, or no element for a `Constant` one,
 //!   through the same source-buffer slots and decoding as a vertex function's pulled attributes
 //!   (`stage_io::fetch`, `access::pulled`).
 //! - Control points (`patch_control_point<T>`, `air.patch_control_point_input`): the body calls
@@ -70,8 +71,7 @@
 //!
 //! Refused, `NotImplemented(Tessellation)`: other builtins, an attribute outside the patch input,
 //! a function that does not state its control-point count made for indirect command buffers, whose
-//! commands' records hold no count, a per-instance patch input of step rate above 1, and a step
-//! function the attribute's kind does not name.
+//! commands' records hold no count, and a step function the attribute's kind does not name.
 //!
 //! A SIMD-group or quad-group operation runs as a vertex function's does, over the vertices the
 //! device packs into a subgroup of the evaluation stage (`PrecisionNote::VertexSimdgroupGrouping`),
@@ -128,8 +128,9 @@ fn not_implemented(cause: TessellationCause) -> Error {
 pub enum Element {
     /// The patch index (`PerPatch`).
     Patch,
-    /// The instance index (`PerInstance`, step rate 1).
-    Instance,
+    /// The instance index `i` (`PerInstance`), or, of a draw from instance `b` at a step `rate`
+    /// above 1, `b + (i - b) / rate`.
+    Instance { rate: u32 },
     /// `patch · N + k` for the control-point index `k` of the call (`PerPatchControlPoint`).
     ControlPoint,
     /// None: the attribute's offset alone (`Constant`), for a patch input or a control point.
@@ -589,8 +590,7 @@ fn pulled_read(
                     step_rate,
                 }))
             }
-            1 => Element::Instance,
-            _ => return Err(not_implemented(TessellationCause::InstanceStepRate)),
+            rate => Element::Instance { rate },
         },
         (Kind::Patch | Kind::ControlPoint, VertexStepFunction::Constant) => Element::None,
         _ => return Err(not_implemented(TessellationCause::AttributeStep)),
@@ -630,7 +630,13 @@ fn pulled_read(
     match element {
         Element::Patch => declares(cx, Input::Patch)?,
         Element::ControlPoint => declares(cx, Input::Elements)?,
-        Element::Instance => declares(cx, Input::Instance)?,
+        Element::Instance { rate } => {
+            declares(cx, Input::Instance)?;
+            if rate > 1 {
+                declares(cx, Input::BaseInstance)?;
+                stage_io::draw_bases_enabled(cx)?;
+            }
+        }
         Element::None => {}
     }
     Ok(PatchRead {
@@ -925,7 +931,19 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
         };
         let element = match r.element {
             Element::Patch => Some(load(cx, fb, Input::Patch)?),
-            Element::Instance => Some(load(cx, fb, Input::Instance)?),
+            Element::Instance { rate } => {
+                let i = load(cx, fb, Input::Instance)?;
+                Some(match rate {
+                    1 => i,
+                    _ => {
+                        let base = load(cx, fb, Input::BaseInstance)?;
+                        let past = fb.binary(BinOp::ISub, i, base)?;
+                        let rate = fb.u32_value(rate)?;
+                        let steps = fb.binary(BinOp::UDiv, past, rate)?;
+                        fb.binary(BinOp::IAdd, base, steps)?
+                    }
+                })
+            }
             Element::None => None,
             Element::ControlPoint => {
                 return Err(cx.fail("a control-point read planned as a patch input"))
