@@ -6654,14 +6654,15 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   copies its pixels whole, as Metal's copy takes no plane option: each region names both
   aspects. A size of 0 on an axis a texture lacks copies one
   texel there; on another axis the copy copies nothing.
-- A copy of any kind into level 0 of slice 0 of a texture whose depth passes render records an
-  empty rendering before it: one texel of that level and slice, loaded and stored nowhere, so no
-  texel changes. NVIDIA's driver (620.85.02 and 615.71.09) keeps a coarse depth of that level and
-  slice, and renews it at a copy only where they are what the Vulkan command buffer attached last of
-  the image. Without the rendering a draw is tested against the depths from before the copy, behind
+- A copy of any kind into level 0 of slice 0 of a texture whose depth or stencil passes render
+  records an empty rendering before it: one texel of that level and slice, loaded and stored
+  nowhere, so no texel changes. NVIDIA's driver (620.85.02 and 615.71.09) keeps a coarse depth of
+  that level and slice, and renews it at a copy only where they are what the Vulkan command buffer
+  attached last of the image. Without the rendering a draw is tested against the depths from before the copy, behind
   a pass over another slice or level (a cascade's kept casters copied under the moving ones) and
-  behind an earlier command buffer of the submission that cleared or drew them. The other levels and
-  slices, and a stencil, need none, and no other copy records one.
+  behind an earlier command buffer of the submission that cleared or drew them. On an RTX 2080
+  (620.85.02) an image of a stencil alone is tested so too, behind an earlier command buffer that
+  drew it. The other levels and slices need none, and no other copy records one.
 - `copy_from_texture_slices_and_levels` is `copyFromTexture:sourceSlice:sourceLevel:toTexture:`
   `destinationSlice:destinationLevel:sliceCount:levelCount:`, the source's slices and levels two
   ranges, and `copy_from_texture_to_texture` is `copyFromTexture:toTexture:`: every slice and

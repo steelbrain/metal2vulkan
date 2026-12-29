@@ -9647,15 +9647,10 @@ impl TextureInner {
         self.imaged().positions
     }
 
-    /// Whether its image has a depth aspect.
-    pub(crate) fn holds_depth(&self) -> bool {
-        self.imaged().aspects.contains(vk::ImageAspectFlags::DEPTH)
-    }
-
-    /// Whether passes may render the depth aspect of its image.
-    pub(crate) fn renders_depth(&self) -> bool {
+    /// Whether passes may render its image as a depth or stencil attachment.
+    pub(crate) fn renders_depth_or_stencil(&self) -> bool {
         let attached = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
-        self.holds_depth() && self.imaged().usage.contains(attached)
+        self.imaged().usage.contains(attached)
     }
 
     /// Its image, where its depth may still hold its making's clear to 0
