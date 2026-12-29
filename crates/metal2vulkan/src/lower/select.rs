@@ -1710,7 +1710,8 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// pushed: the dispatch's region, a texture's size (`PushField::TextureSize`), a storage texture's
 /// integer channel widths, its level count
 /// and the first element of its levels' run in set 1's storage array (`PushField::TextureLevels`,
-/// `PushField::TextureLevelBase`), the compute
+/// `PushField::TextureLevelBase`, `PushField::TextureWordBase` for the 64-bit views of a `ulong` texture
+/// an atomic updates, whose texture buffer's memory is `PushField::TexelBufferMemory`), the compute
 /// encoder's stage-in region's address (`PushField::StageInRegionAddress`) and the stride a kernel's stage-in layout
 /// of `MTLBufferLayoutStrideDynamic` reads its buffer's bind at (`PushField::StageInStride`), the
 /// stride of a vertex layout whose
@@ -1730,7 +1731,7 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// kernel's private arena past the floor (`PushField::PrivateArenaAddress`), and of the
 /// pipeline's constant data (`PushField::ConstantDataAddress`); the address of the texture
 /// buffers' swizzle table (`PushField::TexelSwizzles`) and of the textures' level table
-/// (`PushField::HandleLevels`); the draw's viewport
+/// (`PushField::HandleLevels`) and of their 64-bit views (`PushField::HandleWords`); the draw's viewport
 /// count, at or past which a vertex function that writes `[[viewport_array_index]]` stores
 /// `ViewportIndex` 0 (`PushField::ViewportCount`); the draw's viewport depth range, which a
 /// vertex function under the depth range fold folds into its position
@@ -1793,6 +1794,8 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::TextureLevels(_)
         | PushField::TextureSize(_)
         | PushField::TextureLevelBase(_)
+        | PushField::TextureWordBase(_)
+        | PushField::TexelBufferMemory(_)
         | PushField::BicubicTexels(_)
         | PushField::TextureRows(_)
         | PushField::ConstexprSampler(_)
@@ -1809,6 +1812,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::ConstantDataAddress
         | PushField::TexelSwizzles
         | PushField::HandleLevels
+        | PushField::HandleWords
         | PushField::ViewportCount
         | PushField::DepthRangeFold
         | PushField::ViewportFold

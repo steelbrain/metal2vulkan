@@ -28,11 +28,19 @@
 //! **`ulong`**. Metal's `atomic_{min,max}` of a `ulong` texture compare the texel's unsigned 64-bit
 //! value, the low word in R and the high word in G of the `RG32Uint` texture Metal binds, with lane
 //! 0 of the operand, and return nothing (measured on Apple M3 Max, 4096 contending threads exact).
-//! Each is refused on every device (`Unsupported{ImageAtomics}`, not implemented): its one exact
-//! form is a 64-bit image atomic (`shaderImageInt64Atomics`), which no runtime enables. A 64-bit
-//! compare-and-update of an image texel is one atomic, which neither two 32-bit word atomics nor a
-//! lock (Vulkan promises no forward progress to a spinning invocation) can make, and an optimally
-//! tiled image has no memory a buffer atomic could reach.
+//! Each is one 64-bit image atomic (`shaderImageInt64Atomics`) on an `R64_UINT` view of the same
+//! texture, whose texel is that value, so a slot such an atomic updates makes every access of its
+//! texels there: the runtime holds a view of each level in set 1's storage array, a slot's run at
+//! `PushField::TextureWordBase`, a handle's in the table at `PushField::HandleWords` (0, the null
+//! descriptor, for a texture made for no atomic, which a group's reads and writes then reach at its
+//! own element, `emit::words_test`). A device without the feature is refused by its name
+//! (`Unsupported{ImageAtomics}`): a compare-and-update of 64 bits is one atomic, which neither two
+//! 32-bit word atomics nor a lock (Vulkan promises no forward progress to a spinning invocation)
+//! can make, and an optimally tiled image has no memory a buffer atomic could reach. A texture
+//! buffer has: at a slot, whose memory `PushField::TexelBufferMemory` places, its
+//! texels are its memory's `u64`s, read, written and updated there by 64-bit buffer atomics
+//! (`shaderBufferInt64Atomics`) inside its length ([`super::memory_words`]). Through a handle it is
+//! refused, not implemented.
 //!
 //! **Out of bounds**. Metal returns 0 from an atomic outside the texture and changes nothing, and a
 //! compare-exchange there fails and leaves `expected` as passed. A device under robust image access
@@ -42,13 +50,14 @@
 
 use crate::air::intrinsics::{AtomicOp as AirOp, ImageDim, ImageShape, MemFlags, TexRole};
 use crate::air::ir::{Inst, InstId, Value, ValueId};
-use crate::error::{Error, Feature, Unsupported};
+use crate::error::Error;
 use crate::lower::access::atomic::spin;
 use crate::lower::access::local::{self, LocalAccess};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::lower::sync::barrier;
 use crate::memory::arena::Arena;
+use crate::pipeline::sym::PushField;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -59,8 +68,8 @@ use crate::spirv::ir::{
 };
 
 use super::{
-    coord, id, image_access, is_zero, mark, refuse, slot, Coord, ImageRef, Operands, TexelClass,
-    TexelConv, TexelForm,
+    coord, id, image_access, is_zero, mark, memory_words, refuse, slot, Coord, ImageRef, Operands,
+    TexelClass, TexelConv, TexelForm,
 };
 
 /// A texture atomic.
@@ -79,7 +88,7 @@ pub struct TexAtomic {
     /// Leave a texel outside the image alone (no robustness discards the access).
     pub guard: bool,
     /// The result's lowered type: a texel, of which only lane 0 is observed, or a
-    /// compare-exchange's `bool`; `None` for a store.
+    /// compare-exchange's `bool`; `None` for a store and for an update of a `ulong` texel.
     pub result: Option<DemoteTy>,
     /// A load an exit of a loop holding it depends on (`access::atomic::spin`): it acquires image
     /// memory.
@@ -129,15 +138,14 @@ pub(super) fn select(
     texel: (TexelForm, TexelClass),
 ) -> Result<super::TextureStrategy, Error> {
     // A heap group's texture atomic goes through the group's R32 class (`slot::declare_heap`).
-    // Metal's texture atomics take 32-bit integer texels, and a `ulong` texel's `min` and `max`,
-    // which no form is built for (the module's docs).
+    // Metal's texture atomics take 32-bit integer texels, and a `ulong` texel's `min` and `max`
+    // (the module's docs).
     match texel.0.conv {
         TexelConv::I32 => {}
-        TexelConv::U64Words if matches!(op, AirOp::Min | AirOp::Max) => {
-            return Err(Unsupported::not_implemented(Feature::ImageAtomics).into());
-        }
+        TexelConv::U64Words if matches!(op, AirOp::Min | AirOp::Max) => {}
         _ => return Err(refuse()),
     }
+    let words = texel.0.conv == TexelConv::U64Words;
     let signed = texel.1 == TexelClass::Sint;
     // The positions whose only established value is zero.
     let zero_offset = ops.get(TexRole::Offset).is_none_or(|v| is_zero(cx, v));
@@ -170,7 +178,8 @@ pub(super) fn select(
     };
     let at_ = coord(cx, ops, shape)?;
     let guard = slot::write_guard(cx, shape.dim == ImageDim::Buffer);
-    let result = if op == AirOp::Store {
+    // A store has none, nor has an update of a `ulong` texel.
+    let result = if op == AirOp::Store || words {
         None
     } else {
         Some(cx.lowered_repr(Value::Inst(at), inst.ty)?)
@@ -180,6 +189,12 @@ pub(super) fn select(
         None => None,
     };
     mark(cx, image, |u| u.atomic = true);
+    if words && image.heap() {
+        cx.push.insert(PushField::HandleWords);
+    }
+    if words && shape.dim == ImageDim::Buffer {
+        memory_words::check(cx, image)?;
+    }
     let spin = op == AirOp::Load && spin::is_spin(cx, at);
     Ok(super::TextureStrategy::Atomic(TexAtomic {
         image,
@@ -200,6 +215,19 @@ pub(super) fn emit(
     fb: &mut FunctionBuilder<'_>,
     a: &TexAtomic,
 ) -> BResult<Option<SValue>> {
+    if let Some(words) = memory_words::of(cx, fb, &a.image)? {
+        let (Some(v), Some(op)) = (a.value, crate::lower::access::atomic::int_op(a.op, false))
+        else {
+            return Err(cx.fail("an update of a `ulong` texture buffer without its operand"));
+        };
+        let v = cx.operand(fb, v)?;
+        let x = fb.composite_extract(v, &[0])?;
+        words.update(cx, fb, &a.at, move |fb, p| {
+            fb.atomic(op, p, Scope::Device, Semantics::RELAXED, x)?;
+            Ok(())
+        })?;
+        return Ok(None);
+    }
     let (decl, ptr) = match a.image {
         ImageRef::Slot(index) => {
             let slot = cx.plan.families.texture.slots.get(&index);
@@ -226,10 +254,10 @@ pub(super) fn emit(
     let coord = super::emit::coordinate(cx, fb, &decl, &a.at)?;
     let u32_ = fb.uint_ty(32)?;
     let sampled = fb.module().ty(SType::Int {
-        width: 32,
+        width: if decl.whole_words() { 64 } else { 32 },
         signed: a.signed,
     })?;
-    // Lane 0 of a held `<4 x i32>`, as the image's sampled type.
+    // Lane 0 of a held texel, as the image's sampled type.
     let lane = |fb: &mut FunctionBuilder<'_>, v: SValue| -> BResult<SValue> {
         let x = fb.composite_extract(v, &[0])?;
         if a.signed {
@@ -258,7 +286,7 @@ pub(super) fn emit(
     };
     let op = a.op;
     let signed = a.signed;
-    // Whether the operation has a result: a store has none.
+    // Whether the operation has a result, as a store and a `ulong` texel's update have none.
     let returns = a.result.is_some();
     // A volatile image's atomic under the Vulkan model is `Volatile`. A spin read acquires image
     // memory.

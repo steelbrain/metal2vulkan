@@ -317,6 +317,10 @@ pub(crate) struct TextureInner {
     /// draw bound it to a slot written or read at a level other than the constant 0, and given
     /// back with it.
     levels: Made<LevelRun>,
+    /// Of an `RG32Uint` texture made for atomics, its run of level elements that holds the 64-bit
+    /// view of each of its levels, once a dispatch or a draw bound it to a slot whose `ulong`
+    /// texels a texture atomic updates, or may reach it through a handle there; given back with it.
+    words: Made<LevelRun>,
     /// Whether its index's element of set 2 is its second plane, a texture of a format Metal holds
     /// in two planes, which only the functions the runtime lowers for it read
     /// ([`TextureObject::two_plane`], [`Gauge::TwoPlaneTextures`]).
@@ -628,6 +632,39 @@ pub(crate) struct LevelRun {
     /// Whether the textures' level table names the run ([`TextureObject::name_levels`]).
     named: Made<()>,
 }
+
+/// Which views of a texture's levels a run of set 1's level elements holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LevelViews {
+    /// The storage views of its levels, its storage alias's where it has one.
+    Own = 0,
+    /// The 64-bit views (`R64_UINT`) of an `RG32Uint` texture made for atomics ([`WORD_TEXELS`]),
+    /// each texel its `ulong`, the red channel's 32 bits low, through which every access of a slot
+    /// or a handle goes in a function that updates its texels by a texture atomic.
+    Words = 1,
+}
+
+impl LevelViews {
+    /// Those of `bits`, bit `i` the views `i`.
+    pub(crate) fn of(bits: u8) -> impl Iterator<Item = LevelViews> {
+        [LevelViews::Own, LevelViews::Words]
+            .into_iter()
+            .filter(move |&views| bits & 1 << views as u8 != 0)
+    }
+
+    /// The table that names a texture's run of them to a function that reaches it through a handle.
+    pub(crate) fn table(self) -> IndexTable {
+        match self {
+            LevelViews::Own => IndexTable::HandleLevels,
+            LevelViews::Words => IndexTable::HandleWords,
+        }
+    }
+}
+
+/// The format through which a texture atomic updates an `RG32Uint` texel as one 64-bit word
+/// (`shaderImageInt64Atomics`), of the same compatibility class: the image of a texture made for
+/// atomics lists it for its views ([`word_views`]).
+const WORD_TEXELS: vk::Format = vk::Format::R64_UINT;
 
 /// What holds a texture's texels ([`TextureInner`]'s `body`).
 enum Body {
@@ -2685,7 +2722,7 @@ pub(crate) enum Backing {
 /// The unit of a copy between an image and bytes or another image: the aspect, an element's
 /// bytes and the texels an element covers.
 #[derive(Clone, Copy)]
-#[cfg_attr(all(test, any(m2v_gpu, m2v_cpu_icd)), derive(PartialEq))]
+#[cfg_attr(test, derive(PartialEq))]
 pub(crate) struct CopyUnit {
     pub(crate) aspect: vk::ImageAspectFlags,
     pub(crate) bytes: u32,
@@ -2811,11 +2848,11 @@ impl Drop for TextureInner {
             core.pool.release(core, Free::Fetched(element, view));
         }
         // Its run's elements go null before its views go.
-        let levels = self.levels.take();
+        let levels = (self.levels.take().into_iter()).chain(self.words.take());
         // A converted texture's store run likewise, whose elements hold its planes' own storage
         // views: those go with the images, the chroma plane's, which the planes keep, after them.
         let store = (self.planes.as_mut()).and_then(|planes| planes.store_run.take());
-        for run in levels.into_iter().chain(store) {
+        for run in levels.chain(store) {
             let LevelRun {
                 first,
                 levels,
@@ -3702,6 +3739,7 @@ impl Device {
             attachments: AttachmentViews::default(),
             shadow: None,
             levels: Made::default(),
+            words: Made::default(),
             two_plane: false,
             clear_converted,
             plain: false,
@@ -4320,6 +4358,7 @@ impl Device {
             attachments: AttachmentViews::default(),
             shadow,
             levels: Made::default(),
+            words: Made::default(),
             two_plane,
             clear_converted,
             plain: false,
@@ -4441,7 +4480,7 @@ impl Device {
 
 /// What a texture is made of, decided before anything is made.
 #[derive(Clone)]
-#[cfg_attr(all(test, any(m2v_gpu, m2v_cpu_icd)), derive(PartialEq))]
+#[cfg_attr(test, derive(PartialEq))]
 pub(crate) struct Plan {
     format: vk::Format,
     usage: vk::ImageUsageFlags,
@@ -5550,9 +5589,10 @@ fn over_texel(d: &TextureDescriptor, plan: &Plan) -> Result<u64, Error> {
 /// The format features an image of `usage` is used by in a view of `format`, which a linear image
 /// is to keep where the device's optimal image of that format has them: copies (a blit encoder's
 /// copies and fills are transfers; the runtime records no image blit); sampling and its linear
-/// filter; a shader's reads and writes without a format; its atomics, in `R32_UINT` and
-/// `R32_SINT` alone; rendering and blending. A texture atomic reaches an image only through a view
-/// of one of those two formats: Metal's texture atomics need an `R32Uint` or `R32Sint` texture,
+/// filter; a shader's reads and writes without a format; its atomics, in `R32_UINT`, `R32_SINT` and
+/// `R64_UINT` alone; rendering and blending. A texture atomic reaches an image only through a view
+/// of one of those three formats: Metal's texture atomics need an `R32Uint` or `R32Sint` texture,
+/// or an `RG32Uint` one, whose `ulong` texels they reach through its 64-bit view ([`WORD_TEXELS`]),
 /// and the translator refuses an atomic on a texture of any other texel type (`atomic_format` in
 /// its `lower::texture::slot`), so no other format's optimal atomic is asked of its linear tiling.
 /// A texture over a buffer takes this test in each format its image lists ([`linear_keeps`]), as
@@ -5568,7 +5608,10 @@ pub(crate) fn kept_features(
     }
     if usage.contains(vk::ImageUsageFlags::STORAGE) {
         kept |= F::STORAGE_IMAGE | F::STORAGE_READ_WITHOUT_FORMAT | F::STORAGE_WRITE_WITHOUT_FORMAT;
-        if matches!(format, vk::Format::R32_UINT | vk::Format::R32_SINT) {
+        if matches!(
+            format,
+            vk::Format::R32_UINT | vk::Format::R32_SINT | WORD_TEXELS
+        ) {
             kept |= F::STORAGE_IMAGE_ATOMIC;
         }
     }
@@ -6376,6 +6419,12 @@ fn listed(
     if let Some(word) = plan.attachment_word {
         list_word(&mut view_formats, plan.format, word);
     }
+    if word_views(profile, (pf, usage), &plan) {
+        if view_formats.is_empty() {
+            view_formats.push(plan.format);
+        }
+        view_formats.push(WORD_TEXELS);
+    }
     let written = usage.contains(TextureUsage::SHADER_WRITE) && !multisampled(d.texture_type);
     // A texture made for shader writes whose own format the device does not store is written
     // through a view of its format's storage alias, which the image lists (`Plan::alias`).
@@ -6398,6 +6447,23 @@ fn listed(
         plan.storage = plan.padded_storage(profile, alias);
     }
     plan
+}
+
+/// Whether an image of `plan`, of a texture of `pf` and `usage`, lists the 64-bit format a texture
+/// atomic updates a `ulong` texel through ([`WORD_TEXELS`]): Metal's texture atomics take a `ulong`
+/// texture of `RG32Uint` with `ShaderAtomic` usage alone, and the device takes them where it enables
+/// `shaderImageInt64Atomics`, whose optimal tiling of the format has them. No other texture is made
+/// so, nor any on a device without the feature: the list makes the image mutable, which may cost it
+/// its compression.
+fn word_views(
+    profile: &metal2vulkan::device::DeviceProfile,
+    (pf, usage): (PixelFormat, TextureUsage),
+    plan: &Plan,
+) -> bool {
+    pf == PixelFormat::RG32Uint
+        && usage.contains(TextureUsage::SHADER_ATOMIC)
+        && plan.storage
+        && profile.image_int64_atomics()
 }
 
 /// Whether a format held so gives Metal's values through its view, with no conversion in the
@@ -9428,19 +9494,23 @@ impl TextureInner {
 
     /// A single-level storage view of each of its `levels` levels, counted from its first, of its
     /// storage element's type, format and layers ([`storage_view_type`]): the views made for its
-    /// run of level elements ([`TextureObject::hold_levels`]).
+    /// run of level elements ([`TextureObject::hold_levels`]), or of its 64-bit format for the run
+    /// of those (`of`).
     ///
     /// Err: [`Error::Vulkan`] where a view cannot be made; what was made is destroyed.
-    fn level_views(&self, levels: Range<u32>) -> Result<Vec<vk::ImageView>, Error> {
+    fn level_views(&self, of: LevelViews, levels: Range<u32>) -> Result<Vec<vk::ImageView>, Error> {
         let shape = shape(&self.descriptor)?;
         let view_type = storage_view_type(shape.view_type);
         let [level, layer] = self.base();
         let image = self.imaged().image;
         let storage = vk::ImageUsageFlags::STORAGE;
         // A texture written through its storage alias has level views of the alias alone.
-        let (format, usage) = match self.alias {
-            Some(alias) => (alias.format, Some(storage)),
-            None => (self.format, (self.views_usage).map(|usage| usage & storage)),
+        let (format, usage) = match (of, self.alias) {
+            (LevelViews::Words, _) => (WORD_TEXELS, Some(storage)),
+            (LevelViews::Own, Some(alias)) => (alias.format, Some(storage)),
+            (LevelViews::Own, None) => {
+                (self.format, (self.views_usage).map(|usage| usage & storage))
+            }
         };
         let mut views = Vec::with_capacity(levels.len());
         for at in level + levels.start..level + levels.end {
@@ -10589,6 +10659,7 @@ impl Texture {
                 attachments: AttachmentViews::default(),
                 shadow,
                 levels: Made::default(),
+                words: Made::default(),
                 two_plane,
                 clear_converted,
                 plain: false,
@@ -10712,6 +10783,7 @@ impl Texture {
             attachments: AttachmentViews::default(),
             shadow: None,
             levels: Made::default(),
+            words: Made::default(),
             two_plane,
             clear_converted: inner.clear_converted,
             plain: false,
@@ -13216,6 +13288,27 @@ pub(crate) trait TextureObject {
         }
     }
 
+    /// The first element of the run of the same array that holds its levels' 64-bit views
+    /// (`PushField::TextureWordBase`), 0, nil's, where it holds none
+    /// ([`hold_levels`](Self::hold_levels)). A dispatch or a draw that pushes it held the run first.
+    fn word_base(&self) -> u32 {
+        self.object().words.get().map_or(0, |run| run.first)
+    }
+
+    /// The memory of its texels, where it is a texture buffer shaders reach at an index
+    /// (`PushField::TexelBufferMemory`): the address of the first in the bytes they reach of its
+    /// buffer, low word first, its width in texels and 0; zeros, nil's, for any other texture.
+    fn texel_memory(&self) -> [u32; 4] {
+        let inner = self.object();
+        match (&inner.body, &inner.named, inner.index) {
+            (Body::Texels(_), Some(named), Some(_)) => {
+                let at = named.buffer.gpu_address() + named.place.offset;
+                [at as u32, (at >> 32) as u32, inner.descriptor.width, 0]
+            }
+            _ => [0; 4],
+        }
+    }
+
     /// Its run of set 1's level elements, taken where it has more than one level or is written
     /// through its storage alias ([`StorageAlias`]), shaders reach it at an index, and it holds
     /// none yet (`Arrays::place_levels`): a storage view of each of its levels at the run's
@@ -13226,13 +13319,28 @@ pub(crate) trait TextureObject {
     /// thread of the threadgroup wrote it through another, whatever barrier of the threadgroup
     /// stands between (the README's Known gaps of textures). Made at the first dispatch or draw
     /// that binds it to a slot written or read at a level other than the constant 0, or through its
-    /// alias, and given back as it goes; a later bind makes nothing.
+    /// alias, and given back as it goes; a later bind makes nothing. For `views` of 64 bits, the run
+    /// that holds those ([`word_run`](Self::word_run)), which texture slot `slot` asks of the texture
+    /// it holds.
     ///
-    /// Err: [`Limit::LevelElements`] where no free run holds its levels, or it has 16, as many as
+    /// Err: [`Gap::StorageElement`] of `StorageElementCase::WholeWords` where it has no such views,
+    /// and of `StorageElementCase::LowerLevelWords` where the driver updates another level through them;
+    /// [`Limit::LevelElements`] where no free run holds its levels, or it has 16, as many as
     /// the longest run, whose last element stays null (`crate::arrays::STORAGE_NULL`);
     /// [`Error::Vulkan`] where a view cannot be made.
-    fn hold_levels(&self) -> Result<(), Error> {
-        self.level_run().map(drop)
+    fn hold_levels(&self, views: LevelViews, slot: u32) -> Result<(), Error> {
+        match views {
+            LevelViews::Own => self.level_run().map(drop),
+            LevelViews::Words => {
+                let gap = StorageGap {
+                    pixel_format: self.object().descriptor.pixel_format,
+                    case: StorageElementCase::WholeWords,
+                    backing: self.backing(),
+                };
+                let held = self.word_run(Some(slot))?.map(drop);
+                held.ok_or_else(|| gap.refused(Some(slot)))
+            }
+        }
     }
 
     /// Whether a function lowered under `LoweringInputs::alias_handles` writes it through its
@@ -13278,27 +13386,110 @@ pub(crate) trait TextureObject {
     /// through a handle at a level other than the constant 0 finds the run there. Any other
     /// texture's entry is 0, one level. Such a function reaches level 0 through the texture's own
     /// element, which so holds its view by then, a storage alias's too
-    /// ([`stores_by_handle`](Self::stores_by_handle)).
+    /// ([`stores_by_handle`](Self::stores_by_handle)). For `views` of 64 bits, the run that holds
+    /// those in their own table: a function that updates a `ulong` texel through a handle finds
+    /// every level there, the first too, and none of a texture without them.
     ///
     /// Err: as [`hold_levels`](Self::hold_levels).
-    fn name_levels(&self) -> Result<(), Error> {
-        if !self.stores_levels() {
-            return Ok(());
-        }
+    fn name_levels(&self, views: LevelViews) -> Result<(), Error> {
+        let run = match views {
+            LevelViews::Own if !self.stores_levels() => None,
+            LevelViews::Own => self.level_run()?,
+            LevelViews::Words => self.word_run(None)?,
+        };
         let inner = self.object();
-        let (Some(at), Some(run)) = (inner.index, self.level_run()?) else {
+        let (Some(at), Some(run)) = (inner.index, run) else {
             return Ok(());
         };
-        self.stores_by_handle()?;
+        if views == LevelViews::Own {
+            self.stores_by_handle()?;
+        }
         run.named.ensure(|| {
             // An entry written where there is no table would be lost.
-            index_tables::address(&inner.core, IndexTable::HandleLevels)?;
+            index_tables::address(&inner.core, views.table())?;
             // A run holds 15 levels at most.
             let entry = HandleLevels::of(run.first, run.levels as u8);
-            inner.core.arrays.name_levels(at, entry);
+            inner.core.arrays.name_levels(views.table(), at, entry);
             Ok::<_, Error>(())
         })?;
         Ok(())
+    }
+
+    /// Its run of level elements that holds the 64-bit view of each of its levels, taken once, where
+    /// its image lists that format ([`word_views`]) and shaders reach it at an index; `None` for any
+    /// other texture. Texture slot `slot` asks for it, or a function that takes it from an argument
+    /// buffer, `None`.
+    ///
+    /// Err: as [`hold_levels`](Self::hold_levels). A view that starts at a later level is refused where
+    /// the driver-bug row `DriverBug::WordAtomicLevels` applies, whatever the function does with the texture:
+    /// what it updates through an argument buffer the runtime cannot tell.
+    fn word_run(&self, slot: Option<u32>) -> Result<Option<&LevelRun>, Error> {
+        let inner = self.object();
+        let held = inner.format == vk::Format::R32G32_UINT
+            && inner.descriptor.usage.contains(TextureUsage::SHADER_ATOMIC)
+            && (inner.image_of()).is_some_and(|image| image.view_formats.contains(&WORD_TEXELS))
+            && inner.storage_view().is_some();
+        if !held || inner.index.is_none() {
+            return Ok(None);
+        }
+        let [level, _] = self.base();
+        if level > 0
+            && inner
+                .core
+                .has_bug(crate::floor::DriverBug::WordAtomicLevels)
+        {
+            let gap = StorageGap {
+                pixel_format: inner.descriptor.pixel_format,
+                case: StorageElementCase::LowerLevelWords,
+                backing: self.backing(),
+            };
+            return Err(gap.refused(slot));
+        }
+        let run = inner.words.ensure(|| {
+            let levels = inner.descriptor.mipmap_level_count;
+            let views = inner.level_views(LevelViews::Words, 0..levels)?;
+            self.place_run(levels, None, views)
+        });
+        run.map(Some)
+    }
+
+    /// Places a run of level elements that holds `own`, the texture's own storage view of its first
+    /// level, where it is given, and then `views`, the run's own.
+    ///
+    /// Err: [`Limit::LevelElements`]; `views` are destroyed.
+    fn place_run(
+        &self,
+        levels: u32,
+        own: Option<vk::ImageView>,
+        views: Vec<vk::ImageView>,
+    ) -> Result<LevelRun, Error> {
+        let core = &self.object().core;
+        let held: Vec<_> = own.into_iter().chain(views.iter().copied()).collect();
+        // SAFETY: each view is live, of the device and of the texture's image, which is in the
+        // general layout whenever work uses its storage views, until the texture's drop gives
+        // back the run before its views, its own storage view among them.
+        let placed = match levels < crate::floor::LEVEL_RUN {
+            true => unsafe {
+                (core.arrays).place_levels(&core.device, &core.counters, levels, &held)
+            },
+            false => Err(Error::Limit(Limit::LevelElements {
+                max: crate::floor::LEVEL_ELEMENTS,
+            })),
+        };
+        match placed {
+            Ok(first) => Ok(LevelRun {
+                first,
+                levels,
+                views,
+                stored: Made::default(),
+                named: Made::default(),
+            }),
+            Err(error) => {
+                // SAFETY: nothing used the views.
+                unsafe { destroy_views(&core.device, views) };
+                Err(error)
+            }
+        }
     }
 
     /// Its run of level elements ([`hold_levels`](Self::hold_levels)), `None` where it takes none.
@@ -13312,11 +13503,6 @@ pub(crate) trait TextureObject {
             return Ok(None);
         }
         let run = inner.levels.ensure(|| {
-            if levels >= crate::floor::LEVEL_RUN {
-                return Err(Error::Limit(Limit::LevelElements {
-                    max: crate::floor::LEVEL_ELEMENTS,
-                }));
-            }
             let own = inner.storage_view();
             // A texture with a storage alias has a view of its own only where the alias's format is
             // its own (`Plan::padded_storage`), so a run holds views of one format.
@@ -13324,30 +13510,10 @@ pub(crate) trait TextureObject {
                 own.is_none() || (inner.alias).is_none_or(|alias| alias.format == inner.format)
             );
             let views = match own.is_some() || aliased {
-                true => inner.level_views(own.map_or(0, |_| 1)..levels)?,
+                true => inner.level_views(LevelViews::Own, own.map_or(0, |_| 1)..levels)?,
                 false => Vec::new(),
             };
-            let held: Vec<_> = own.into_iter().chain(views.iter().copied()).collect();
-            let core = &inner.core;
-            // SAFETY: each view is live, of the device and of the texture's image, which is in the
-            // general layout whenever work uses its storage views, until the texture's drop gives
-            // back the run before its views, its own storage view among them.
-            let placed =
-                unsafe { (core.arrays).place_levels(&core.device, &core.counters, levels, &held) };
-            match placed {
-                Ok(first) => Ok(LevelRun {
-                    first,
-                    levels,
-                    views,
-                    stored: Made::default(),
-                    named: Made::default(),
-                }),
-                Err(error) => {
-                    // SAFETY: nothing used the views.
-                    unsafe { destroy_views(&core.device, views) };
-                    Err(error)
-                }
-            }
+            self.place_run(levels, own, views)
         });
         run.map(Some)
     }
@@ -14887,6 +15053,7 @@ impl Device {
             attachments: AttachmentViews::default(),
             shadow: None,
             levels: Made::default(),
+            words: Made::default(),
             two_plane: false,
             clear_converted,
             plain: false,
@@ -15229,6 +15396,7 @@ impl Device {
             attachments: AttachmentViews::default(),
             shadow,
             levels: Made::default(),
+            words: Made::default(),
             two_plane: false,
             clear_converted,
             plain: false,
@@ -15303,6 +15471,10 @@ impl Texture {
 #[cfg(test)]
 #[path = "tests/over_listed.rs"]
 mod listed_tests;
+
+#[cfg(test)]
+#[path = "tests/word_views.rs"]
+mod word_view_tests;
 
 #[cfg(test)]
 #[path = "tests/sampled_view.rs"]

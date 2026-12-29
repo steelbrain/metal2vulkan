@@ -893,6 +893,9 @@ codec_enum! {
         CommandHeader,
         TexelSwizzles,
         HandleLevels,
+        TextureWordBase(f0),
+        HandleWords,
+        TexelBufferMemory(f0),
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }

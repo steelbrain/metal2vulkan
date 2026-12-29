@@ -273,6 +273,20 @@ fn split_words(fb: &mut FunctionBuilder<'_>, v: SValue) -> BResult<SValue> {
     fb.composite_construct(ty, &[lo, hi, zero, zero])
 }
 
+/// The `RG32` image texel `(low, high, 0, 1)` of image texel `x` of an `R64ui` image, whose first
+/// lane is the texel's word.
+fn word_texel(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
+    let u = fb.uint_ty(32)?;
+    let word = fb.composite_extract(x, &[0])?;
+    let two = fb.vec_of(u, 2)?;
+    let two = fb.convert(ConvOp::Bitcast, word, two)?;
+    let lo = fb.composite_extract(two, &[0])?;
+    let hi = fb.composite_extract(two, &[1])?;
+    let (zero, one) = (u32s(fb, 1, 0)?, u32s(fb, 1, 1)?);
+    let ty = fb.vec_of(u, 4)?;
+    fb.composite_construct(ty, &[lo, hi, zero, one])
+}
+
 /// The constant `bits` of scalar type `elem`, splatted to `n` lanes.
 fn splat(fb: &mut FunctionBuilder<'_>, elem: TypeId, n: u8, bits: u64) -> BResult<SValue> {
     let s = fb.module().scalar_const(elem, bits)?;
@@ -345,33 +359,54 @@ fn image(
     image: &ImageRef,
     level: Option<ValueId>,
 ) -> BResult<Loaded> {
-    image_as(cx, fb, image, level, false)
+    image_as(cx, fb, image, level, View::Own)
 }
 
-/// [`image`], the unsigned image of the plane a heap handle names where `padded`
-/// ([`padded_image`]).
+/// The view of a heap handle's texture an access goes through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum View {
+    /// The element its group's class declares.
+    Own,
+    /// The unsigned image of the padded plane it names ([`padded_image`]).
+    Padded,
+    /// The 64-bit view of a `ulong` texture a texture atomic may update ([`words_test`]).
+    Words,
+}
+
+impl View {
+    /// The view of an access whose texels are an extended-range format's raw codes, or not.
+    fn of(extended: bool) -> View {
+        match extended {
+            true => View::Padded,
+            false => View::Own,
+        }
+    }
+}
+
+/// [`image`], through view `view` of the texture a heap handle names.
 fn image_as(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     image: &ImageRef,
     level: Option<ValueId>,
-    padded: bool,
+    view: View,
 ) -> BResult<Loaded> {
     let index = match *image {
         ImageRef::Slot(index) => index,
         ImageRef::Heap { group, handle } => {
             let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
-            let declared = match padded {
-                true => padded_declared(cx, group)?,
-                false => heap_declared(cx, group)?,
+            let declared = match view {
+                View::Own => heap_declared(cx, group)?,
+                View::Padded => padded_declared(cx, group)?,
+                View::Words => atomic_declared(cx, group)?,
             };
             let loaded = heap_loaded(cx, fb, declared, h, level)?;
-            return Ok(match padded {
-                true => Loaded {
+            return Ok(match view {
+                View::Own | View::Words => loaded,
+                View::Padded => Loaded {
                     flagged: None,
                     ..loaded
                 },
-                false => loaded,
             });
         }
     };
@@ -482,7 +517,8 @@ pub(crate) fn slot_image(
 
 /// Element `level` (`None`: 0) of slot `slot`'s level views, and whether the level is below the
 /// bound texture's level count (`PushField::TextureLevels`). The views are the run of the set-1
-/// array `ptr` points to from the element the slot's `PushField::TextureLevelBase` names. The
+/// array `ptr` points to from the element the slot's `PushField::TextureLevelBase` names
+/// ([`level_base`]). The
 /// constant level 0 is the run's first element; any other level is clamped below the count first
 /// (the first element for a count of 0), so the access never leaves the views, and indexes them
 /// `NonUniform` where the level is not a constant.
@@ -504,7 +540,7 @@ fn level_element(
     let element = if constant == Some(0) {
         first_level(cx, fb, slot, ptr)?
     } else {
-        let first = cx.push_field(fb, PushField::TextureLevelBase(slot))?;
+        let first = level_base(cx, fb, slot)?;
         let one = u32s(fb, 1, 1)?;
         let some = fb.glsl(GlslOp::UMax, &[count, one])?;
         let top = fb.binary(BinOp::ISub, some, one)?;
@@ -529,8 +565,25 @@ pub(super) fn first_level(
     slot: crate::pipeline::sym::SlotRef,
     ptr: SValue,
 ) -> BResult<SValue> {
-    let first = cx.push_field(fb, crate::pipeline::sym::PushField::TextureLevelBase(slot))?;
+    let first = level_base(cx, fb, slot)?;
     fb.access_chain(ptr, &[first])
+}
+
+/// The first element of slot `slot`'s level views: of its texture's 64-bit views where the slot is
+/// declared of them.
+fn level_base(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    slot: crate::pipeline::sym::SlotRef,
+) -> BResult<SValue> {
+    use crate::pipeline::sym::PushField;
+    let words = (cx.plan.families.texture.slots.values())
+        .any(|s| s.slot == slot && s.decl.is_some_and(|d| d.whole_words()));
+    let field = match words {
+        true => PushField::TextureWordBase(slot),
+        false => PushField::TextureLevelBase(slot),
+    };
+    cx.push_field(fb, field)
 }
 
 /// A heap element. Element 0, a null handle's, is a null descriptor, which answers as Metal's nil
@@ -731,13 +784,17 @@ pub(super) fn heap_loaded(
     level: Option<ValueId>,
 ) -> BResult<Loaded> {
     let element = heap_element_index(cx, fb, h)?;
-    let (element, within) = match level {
-        Some(level) => {
-            let level = cx.operand(fb, level)?;
+    let level = match level {
+        Some(level) => Some(cx.operand(fb, level)?),
+        None => None,
+    };
+    let (element, within) = match (level, declared.1.whole_words()) {
+        (level, true) => super::levels::words_element(cx, fb, element, level)?,
+        (Some(level), false) => {
             let (element, within) = super::levels::element(cx, fb, element, level)?;
             (element, Some(within))
         }
-        None => (element, None),
+        (None, false) => (element, None),
     };
     let e = heap_element_at(cx, fb, declared, (element, h))?;
     Ok(Loaded {
@@ -748,20 +805,57 @@ pub(super) fn heap_loaded(
     })
 }
 
+/// The class and declaration heap group `group`'s texture atomics go through.
+fn atomic_declared(
+    cx: &mut EmitCx<'_>,
+    group: u32,
+) -> BResult<(crate::pipeline::sym::ImageHandleClass, ImageDecl)> {
+    let heap = cx.plan.families.texture.heap.get(&group);
+    match heap.and_then(|h| h.atomic) {
+        Some(declared) => Ok(declared),
+        None => Err(cx.fail(format!("heap group {group} has no atomic class"))),
+    }
+}
+
+/// Whether the `ulong` texture of access `image`'s handle has 64-bit views, where its heap group's
+/// atomics go through them; `None` for any other image. A group's reads and writes take the same
+/// view its atomics do where the texture has one, as a barrier in a shader orders two accesses only
+/// through one reference, and the texture's own element where it was made for no atomic.
+fn words_test(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    image: ImageRef,
+) -> BResult<Option<SValue>> {
+    let ImageRef::Heap { group, handle } = image else {
+        return Ok(None);
+    };
+    let heap = cx.plan.families.texture.heap.get(&group);
+    if !(heap.and_then(|h| h.atomic)).is_some_and(|(_, d)| d.whole_words()) {
+        return Ok(None);
+    }
+    let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
+    let element = heap_element_index(cx, fb, h)?;
+    let (first, _) = super::levels::words_element(cx, fb, element, None)?;
+    let zero = u32s(fb, 1, 0)?;
+    fb.binary(BinOp::INotEqual, first, zero).map(Some)
+}
+
 /// The pointer to the element of heap handle `handle` in the array of heap group `group`'s `R32`
-/// class, and that class's declaration: the pointer a texture atomic's `OpImageTexelPointer` takes.
+/// class, or to the 64-bit view of its `ulong` texture, and that class's declaration: the pointer a
+/// texture atomic's `OpImageTexelPointer` takes.
 pub(crate) fn heap_element_pointer(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     group: u32,
     handle: ValueId,
 ) -> BResult<(ImageDecl, SValue)> {
-    let h = cx.plan.families.texture.heap.get(&group);
-    let Some((class, decl)) = h.and_then(|h| h.atomic) else {
-        return Err(cx.fail(format!("heap group {group} has no atomic class")));
-    };
+    let (class, decl) = atomic_declared(cx, group)?;
     let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
     let element = heap_element_index(cx, fb, h)?;
+    let element = match decl.whole_words() {
+        true => super::levels::words_element(cx, fb, element, None)?.0,
+        false => element,
+    };
     Ok((decl, heap_pointer_of(cx, fb, class, element)?))
 }
 
@@ -1292,6 +1386,18 @@ pub(crate) fn to_image(
         }
         StorageImageClass::SharedExponentBits => shared_exponent_word(fb, form, x, half_up)?,
     };
+    // The words of a texel an image holds as one.
+    let x = match decl.whole_words() {
+        true => {
+            let two = fb.vector_shuffle(x, x, &[0, 1])?;
+            let u64_ = fb.uint_ty(64)?;
+            let word = fb.convert(ConvOp::Bitcast, two, u64_)?;
+            let zero = splat(fb, u64_, 1, 0)?;
+            let ty = fb.vec_of(u64_, 4)?;
+            fb.composite_construct(ty, &[word, zero, zero, zero])?
+        }
+        false => x,
+    };
     match decl.x_channel && form.lanes == 4 {
         true => x_channel_write(fb, x),
         false => Ok(x),
@@ -1787,17 +1893,47 @@ fn unchecked_in_range(
 /// codes through its unsigned image, decoded, in one arm and the read of any other texture in the
 /// other.
 fn read_texel<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<SValue> {
+    if let Some(words) = super::memory_words::of(cx, fb, &r.image)? {
+        return words.read(cx, fb, &r.at);
+    }
+    if let Some(test) = words_test(cx, fb, r.image)? {
+        let words: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+            let texel = read_as(cx, fb, r, View::Words)?;
+            Ok(ArmEnd::FallThrough(vec![texel]))
+        });
+        let own: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+            let texel = read_as(cx, fb, r, View::Own)?;
+            Ok(ArmEnd::FallThrough(vec![texel]))
+        });
+        let merged = fb.if_(cx, test, words, Some(own))?.0;
+        return match merged[..] {
+            [texel] => Ok(texel),
+            _ => Err(cx.fail("missing `ulong` read")),
+        };
+    }
     let Some(test) = padded_test(cx, fb, r.image)? else {
-        return read_as(cx, fb, r);
+        return read_as(cx, fb, r, View::of(r.extended.is_some()));
     };
     // The code an out-of-bounds fetch reads is not Metal's texel there, so the shader selects it.
     let mut raw = r.clone();
     raw.extended = Some(crate::metal::format::ExtendedRange::Rg10X12);
     raw.check = super::ReadCheck::Shader;
-    let codes: ArmFn<'_, EmitCx<'c>> =
-        Box::new(move |fb, cx| Ok(ArmEnd::FallThrough(vec![read_as(cx, fb, &raw)?])));
-    let plain: ArmFn<'_, EmitCx<'c>> =
-        Box::new(move |fb, cx| Ok(ArmEnd::FallThrough(vec![read_as(cx, fb, r)?])));
+    let codes: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+        Ok(ArmEnd::FallThrough(vec![read_as(
+            cx,
+            fb,
+            &raw,
+            View::Padded,
+        )?]))
+    });
+    let plain: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+        Ok(ArmEnd::FallThrough(vec![read_as(
+            cx,
+            fb,
+            r,
+            View::of(r.extended.is_some()),
+        )?]))
+    });
     let merged = fb.if_(cx, test, codes, Some(plain))?.0;
     match merged[..] {
         [texel] => Ok(texel),
@@ -1805,9 +1941,13 @@ fn read_texel<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -
     }
 }
 
-/// The texel of read `r` through the image it names: under `r.extended`, a heap handle's unsigned
-/// image.
-fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<SValue> {
+/// The texel of read `r` through view `through` of the image it names.
+fn read_as<'c>(
+    cx: &mut EmitCx<'c>,
+    fb: &mut FunctionBuilder<'_>,
+    r: &Read,
+    through: View,
+) -> BResult<SValue> {
     // A two-plane 3D texture's read takes its first texel ([`planes_volume`]).
     let volume = decl_of(cx, &r.image).is_some_and(|d| planes_volume(&d));
     // A storage read's level is its level views'; a sampled read's, its `Lod`.
@@ -1821,7 +1961,7 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
         img,
         within,
         flagged,
-    } = image_as(cx, fb, &r.image, view, r.extended.is_some())?;
+    } = image_as(cx, fb, &r.image, view, through)?;
     // A sampled cube's element is its cube view, whose read samples it ([`cube_face_texel`]),
     // checked in the shader; selection gives such a read no other form.
     if decl.dim == Dim::Cube {
@@ -1948,6 +2088,11 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
         (true, None) => fb.fetch(img, coord, &ops)?,
         (false, _) => fb.read(img, coord, &ops, mem)?,
     };
+    // A texel held as one word, as the two words of `RG32` it is.
+    let texel = match decl.whole_words() {
+        true => word_texel(fb, texel)?,
+        false => texel,
+    };
     // A read the device's robustness bounds is answered zero out of bounds, which is Metal's texel
     // only where the texel is the image's own: a decode of it, or of texels beside it, tests the
     // read's operands itself, in its own arm.
@@ -2013,6 +2158,22 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
 /// Write `w`: where its handle names a texture stored through a view of another format
 /// (`super::alias`), the texel as that stores it, else as [`write_plain`] does.
 fn write<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
+    if let Some(words) = super::memory_words::of(cx, fb, &w.image)? {
+        let v = cx.operand(fb, w.value)?;
+        return words.write(cx, fb, (&w.at, v));
+    }
+    if let Some(test) = words_test(cx, fb, w.image)? {
+        let words: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+            write_as(cx, fb, w, View::Words)?;
+            Ok(ArmEnd::FallThrough(Vec::new()))
+        });
+        let own: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+            write_as(cx, fb, w, View::Own)?;
+            Ok(ArmEnd::FallThrough(Vec::new()))
+        });
+        fb.if_(cx, test, words, Some(own))?;
+        return Ok(());
+    }
     let Some((h, test)) = super::alias::test(cx, fb, w)? else {
         return write_plain(cx, fb, w);
     };
@@ -2032,25 +2193,30 @@ fn write<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BR
 /// ([`padded_test`]), else the texel as any other texture stores it.
 fn write_plain<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
     let Some(test) = padded_test(cx, fb, w.image)? else {
-        return write_as(cx, fb, w);
+        return write_as(cx, fb, w, View::of(w.extended.is_some()));
     };
     let mut raw = w.clone();
     raw.extended = Some(crate::metal::format::ExtendedRange::Rg10X12);
     let codes: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
-        write_as(cx, fb, &raw)?;
+        write_as(cx, fb, &raw, View::Padded)?;
         Ok(ArmEnd::FallThrough(Vec::new()))
     });
     let plain: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
-        write_as(cx, fb, w)?;
+        write_as(cx, fb, w, View::of(w.extended.is_some()))?;
         Ok(ArmEnd::FallThrough(Vec::new()))
     });
     fb.if_(cx, test, codes, Some(plain))?;
     Ok(())
 }
 
-/// Write `w` through the image it names: under `w.extended`, a heap handle's unsigned image.
-fn write_as(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
-    let loaded = image_as(cx, fb, &w.image, w.level, w.extended.is_some())?;
+/// Write `w` through view `view` of the image it names.
+fn write_as(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    w: &Write,
+    view: View,
+) -> BResult<()> {
+    let loaded = image_as(cx, fb, &w.image, w.level, view)?;
     write_texel(cx, fb, w, loaded)
 }
 

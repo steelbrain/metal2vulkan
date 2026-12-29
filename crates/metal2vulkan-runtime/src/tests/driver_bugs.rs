@@ -77,8 +77,8 @@ const MESA_26_3_0: u32 = vk::make_api_version(0, 26, 3, 0);
 /// version, and the input attachment reads row on Qualcomm's from [`QUALCOMM_512_800_64`] and the
 /// drawless resolve row from [`QUALCOMM_512_842_3`]; the layered input reads row on lavapipe at
 /// every version; the shader tile-image colour read row on ARM's proprietary driver at every
-/// version; and the integer bounds row on ANV and RADV in [`MESA_BOUNDS_26_2`] and at
-/// [`MESA_26_3_0`].
+/// version; the integer bounds row on ANV and RADV in [`MESA_BOUNDS_26_2`] and at
+/// [`MESA_26_3_0`]; and the word atomic levels row on ANV at every version.
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     let bounds = MESA_BOUNDS_26_2.contains(&version) || version == MESA_26_3_0;
     match driver {
@@ -142,7 +142,10 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
             DriverBug::WordsBesideTexels,
         ],
         vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch, DriverBug::WordsBesideTexels],
-        vk::DriverId::INTEL_OPEN_SOURCE_MESA if bounds => &[DriverBug::IntegerBounds],
+        vk::DriverId::INTEL_OPEN_SOURCE_MESA if bounds => {
+            &[DriverBug::IntegerBounds, DriverBug::WordAtomicLevels]
+        }
+        vk::DriverId::INTEL_OPEN_SOURCE_MESA => &[DriverBug::WordAtomicLevels],
         vk::DriverId::QUALCOMM_PROPRIETARY if version >= QUALCOMM_512_842_3 => &[
             DriverBug::RasterOrderWrites,
             DriverBug::InputAttachmentReads,
@@ -204,6 +207,9 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// and to no other driver ID: not Intel's driver for Windows or AMD's own, which drive the same GPUs,
 /// nor NVK, lavapipe or KosmicKrisp, which share Mesa's version and do not call the pass, nor Turnip
 /// and V3DV, which do from 26.0 on and are not measured.
+/// The word atomic levels row applies to ANV at 26.2.6, where an update of level 1 reached level 0 on
+/// an Iris Xe, and at every version below and past it, and not to Intel's driver for Windows, which
+/// drives the same GPUs, nor to another driver of Mesa's.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -359,7 +365,7 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// patch instances row where it names KosmicKrisp, the layered input reads row where it names
 /// lavapipe, the shader tile-image colour read row and no tile-image colour reads where it names
 /// ARM's proprietary driver, the integer bounds row on ANV and RADV from Mesa 26.2.0 to 26.2.6 and at
-/// 26.3.0, and no row elsewhere. Its capabilities line is printed, for the leg's
+/// 26.3.0, the word atomic levels row on ANV, and no row elsewhere. Its capabilities line is printed, for the leg's
 /// log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]

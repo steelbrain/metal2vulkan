@@ -815,6 +815,7 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("buffers", gauges.buffers),
         ("textures", gauges.textures),
         ("level_elements", gauges.level_elements),
+        ("index_tables", gauges.index_tables),
         ("samplers", gauges.samplers),
         ("lod_clamp_variants", gauges.lod_clamp_variants),
         ("pipelines", gauges.pipelines),

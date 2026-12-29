@@ -4284,6 +4284,11 @@ counted! {
     /// is released and its work retired: at most 4,096 of textures of 9 to 15 levels, and 32,760 of
     /// textures of two ([`Limit::LevelElements`](crate::Limit::LevelElements)).
     level_elements: u64 = LevelElements,
+    /// The device's tables by the index of a resource ID, 256 KiB each: the texture buffers'
+    /// swizzles, the textures' levels and the `RG32Uint` textures' 64-bit views, each made at the
+    /// first launch of a function that looks one up, or with the first texture buffer read through a
+    /// swizzle, and living as long as the device. No Metal counterpart.
+    index_tables: u64 = IndexTables,
     /// `VkPipeline`s.
     pipelines: u64 = Pipelines,
     /// Compiled kernels: each the translation of one compute pipeline content (its descriptor's

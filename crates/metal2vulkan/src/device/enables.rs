@@ -355,9 +355,8 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
         // Described, never enabled: a depth comparison records `RestrictedDepthRange` on every
         // device (`lower::texture::depth_comparison`), and Vulkan clamps a fragment depth itself.
         E::ExtDepthRangeUnrestricted => fact(false, None, &[]),
-        // Described, never enabled: a `ulong` texture's atomics are refused on every device
-        // (`lower::texture::atomic`), so the core reads none of it.
-        E::ExtShaderImageAtomicInt64 => fact(false, None, &[]),
+        // A `ulong` texture's atomics (`lower::texture::atomic`).
+        E::ExtShaderImageAtomicInt64 => fact(true, None, &[]),
         // Described, never enabled: the core reads none of its properties.
         E::ExtSampleLocations => fact(false, None, &[]),
         // Only the colour feature, where an ordered input can implement a blend in the fragment

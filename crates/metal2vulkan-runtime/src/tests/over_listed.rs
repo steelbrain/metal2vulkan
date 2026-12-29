@@ -191,7 +191,7 @@ fn placed(plan: &Plan, keeps: impl Fn(&Plan) -> bool) -> Option<OverCause> {
 
 /// The stems of the committed profiles of real devices: each whose `provenance.source` is other
 /// than `derived`.
-fn device_profiles() -> Vec<String> {
+pub(super) fn device_profiles() -> Vec<String> {
     let dir = metal2vulkan_devtools::validation_dir().join("profiles");
     let mut stems = Vec::new();
     for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {

@@ -197,6 +197,7 @@ pub const fn shape(f: PushField) -> FieldShape {
         | PushField::ConstantDataAddress
         | PushField::TexelSwizzles
         | PushField::HandleLevels
+        | PushField::HandleWords
         | PushField::StageInRegionAddress => FieldShape::U64,
         // A Metal address, low word first: the same eight bytes as a `u64`, readable without
         // `shaderInt64`.
@@ -207,6 +208,8 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::DepthRangeFold => FieldShape::UVec4Array(1),
         // The map of a draw's viewport, four `f32`s' bits.
         PushField::ViewportFold => FieldShape::UVec4Array(1),
+        // A texture buffer's memory, its address and its width.
+        PushField::TexelBufferMemory(_) => FieldShape::UVec4Array(1),
         // The alpha test reference's code.
         PushField::AlphaTestReference => FieldShape::U32,
         // Eight samples' positions, two bytes each.
@@ -242,13 +245,14 @@ pub const fn shape(f: PushField) -> FieldShape {
             FieldShape::U32
         }
         // A texture's mipmap level count, its first level's size and its levels' first storage
-        // element, an acceleration
-        // structure's instance count, the render encoder's viewport count, the render pass's array
-        // length, a kernel stage-in buffer's bound stride, a storage texture's integer channels'
-        // widths, a bicubic slot's format treatment.
+        // element, of its own words or its 64-bit ones, an acceleration structure's instance count,
+        // the render encoder's viewport count, the render pass's array length, a kernel stage-in
+        // buffer's bound stride, a storage texture's integer channels' widths, a bicubic slot's
+        // format treatment.
         PushField::TextureLevels(_)
         | PushField::TextureSize(_)
         | PushField::TextureLevelBase(_)
+        | PushField::TextureWordBase(_)
         | PushField::TextureIntegerChannels(_)
         | PushField::BicubicTexels(_)
         | PushField::InstanceCount(_)

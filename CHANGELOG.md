@@ -32,6 +32,9 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   render target can store through a copy when a plane's linear tiling lacks storage. A texture of
   `RGB10_420_2P` over `x420` or `xf20` supports reads, samples and gathers of its 10-bit codes.
   Render passes into it are refused.
+  `atomic_min` and `atomic_max` of a `ulong` texture run on a device with
+  `shaderImageInt64Atomics`, and those of a texture buffer at a slot on one with
+  `shaderBufferInt64Atomics`; a texture buffer in an argument buffer refuses them.
   Where `floor::Capabilities::raster_order` holds (or coherent tile-image reads hold), a colour
   input attachment sees writes by earlier primitives of the same draw at the fragment's pixel.
   With that ordering, 32-bit float targets (`R32Float`, `RG32Float`, `RGBA32Float`) that lack

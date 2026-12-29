@@ -496,6 +496,22 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/words_beside_texels_repro/main.rs",
     },
+    // Mesa's Intel driver (ANV): a chip before Xe2 has no 64-bit atomic of a typed surface, so the
+    // driver turns each into one of plain memory at an address the shader computes
+    // (`brw_nir_lower_texel_address`): from the image's address, its pitches, the texel's place and
+    // the view's first layer. The view's level is not among them, so an update through a view of a
+    // later level reaches the first level's texel at the same place, and the later level keeps what it
+    // held. Measured on an Iris Xe of RPL-P at 26.2.6 by the repro: a view of level 0 of a later layer
+    // is right, each view of level 1 wrong; reads and writes that are no atomic keep the level. By the
+    // source 26.3.3 does the same. No other form of the update reaches the texel: an image atomic names
+    // no level of its own, and Vulkan gives no address of an optimal image's texel. So the texture is
+    // refused where a function would update it so.
+    DriverBug {
+        bug: DriverBug::WordAtomicLevels,
+        driver: vk::DriverId::INTEL_OPEN_SOURCE_MESA,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/word_atomic_level_repro.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

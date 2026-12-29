@@ -2928,7 +2928,16 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   4,096 of nine to fifteen, or a mix. A texture bound so where no free run holds its levels, or one
   of more than 15 levels, past the 16,384 texels a side every device answers, is
   `Limit::LevelElements`, and the dispatch or draw does not run. No grant and no resource ID reaches
-  the level elements. `Metrics::level_field_commands` counts the dispatches and draws that push a
+  the level elements. The levels of an `RG32Uint` texture made with `ShaderAtomic` usage have 64-bit
+  views too (`R64_UINT`), on a device with `shaderImageInt64Atomics`, in a run of their own whatever
+  the level count, held in the same way from the first dispatch or draw that binds the texture to a
+  slot whose `ulong` texels its function updates by a texture atomic: every access of the function
+  at that slot takes the run, whose first element is pushed (`PushField::TextureWordBase`). A
+  texture made without that usage is refused at such a slot (`Refusal::TextureUsageAtSlot`), and so
+  is one whose image lists no such format, a view of a texture of another format
+  (`Gap::StorageElement` of `StorageElementCase::WholeWords`), and on ANV a texture view that starts
+  at a later level (`StorageElementCase::LowerLevelWords`, Known gaps of pipeline states).
+  `Metrics::level_field_commands` counts the dispatches and draws that push a
   texture's level count, these and those of a function that asks `get_num_mip_levels` of a storage
   texture.
 - A function that reads or writes a storage texture at such a level through a handle (an argument
@@ -2946,7 +2955,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   reaches. Making a texture or a pipeline takes no run, and no other function looks at the table. The
   entry goes back to 0 as the texture leaves its index, once its work has retired. An entry of 0 is a
   texture of one level, its own element, so an access at another level of a texture no encoder
-  declared is dropped, or reads zeros.
+  declared is dropped, or reads zeros. A function that updates `ulong` texels through a handle finds
+  the run of a texture's 64-bit views in a second such table (`PushField::HandleWords`), made and
+  written in the same way, and takes every level from it, level 0 too. An entry of 0 there is a
+  texture without those views, one made without `ShaderAtomic` usage: the function's reads and writes
+  go to its own element, and an update of it is dropped.
 - A `get_num_mip_levels` of a `read_write` texture a function loads from an argument buffer is the
   level count of the sampled view the sampled array holds at the same element, a texture view's
   own over the view's levels. Every texture such a member may hold is made with `ShaderRead`
@@ -8257,10 +8270,25 @@ cache is answered compile-required on both.
 - A 64-bit texture atomic (`atomic_min` or `atomic_max` on a `ulong` texture), which Metal's
   feature set tables give the Apple8 family and later ("GPU devices in the Apple8 family support
   64-bit atomic minimum and maximum using ulong, on both buffers and textures, only on macOS"),
-  is refused on every device: a state over a function that calls one is `Error::Translation` of
-  `Unsupported{ImageAtomics}`, not implemented. Its one exact form is a 64-bit image atomic
-  (`shaderImageInt64Atomics`), which device creation does not enable; no form over 32-bit
-  atomics is exact.
+  is a 64-bit image atomic (`shaderImageInt64Atomics`), and of a texture buffer a 64-bit buffer
+  atomic (`shaderBufferInt64Atomics`) of its memory: no form over 32-bit atomics is exact. On a
+  device without the feature, a state over a function that calls one is `Error::Translation` of
+  `Unsupported{ImageAtomics}`, which names it. On every device, one of a texture buffer that the
+  function takes from an argument buffer is refused, not implemented: its handle names an element
+  and no address. On Mesa's Intel driver a texture view that starts at a level other than its
+  texture's first is refused where a function would update its `ulong` texels so:
+  `Gap::StorageElement` of `StorageElementCase::LowerLevelWords`, by the driver-bug row
+  `floor::DriverBug::WordAtomicLevels` (`src/driver_bugs.rs`). That driver computes the texel's address
+  in the shader and leaves the view's level out, so the update reaches the texture's first level
+  (measured on an Iris Xe at Mesa 26.2.6; the repro is
+  `crates/metal2vulkan-devtools/examples/word_atomic_level_repro.rs`). A view of a later slice at the
+  first level is right there, and so are reads and writes at every level. At a slot the refusal comes
+  as the view is bound, where the function updates that slot. Of an argument buffer the runtime cannot
+  tell which texture a function updates, so its dispatch or draw is refused where the encoder declared
+  any such view of a texture made with `ShaderAtomic` usage (`useResource:usage:`), one the function
+  only reads too. The row holds every version and every GPU of the driver, Intel's Xe2 among them,
+  where by its source the GPU updates the texel itself: the table names a driver and its versions
+  alone.
 - An atomic of a `texturecube` or `texturecube_array`, which Metal's feature set tables give from the
   Apple10 family alone, is refused on every device, as `Error::Translation` of
   `Unsupported{CubeAtomics}`, not implemented.
@@ -12121,6 +12149,7 @@ Presenting runs on the runtime's own device.
 | `VK_KHR_maintenance8` | device, where listed | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand, through the optional feature `maintenance8` below |
 | `VK_EXT_extended_dynamic_state` | device, where listed | no state and no form of the runtime's: every render pipeline's dynamic state is Vulkan 1.3's. Enabled, with the extended-dynamic-state feature below, for a driver that keys work of its own on it (Extended dynamic state, below) |
 | `VK_EXT_sample_locations` | device, where listed | a render pass's sample positions (`RenderPassDescriptor::sample_positions`), as the dynamic sample locations of pipelines made for them, where its properties hold what `Device::programmable_sample_positions_supported` asks; it has no feature |
+| `VK_EXT_shader_image_atomic_int64` | device, where listed | `atomic_min` and `atomic_max` of a `ulong` texture, with `shaderImageInt64Atomics` (64-bit image atomics, below); `sparseImageInt64Atomics` stays off, as no image is sparse |
 | `VK_EXT_custom_border_color` | device, where reported from the image | Vulkan requires it of a device that enables the border swizzle below; none of its features is enabled |
 | `VK_EXT_border_color_swizzle` | device, where reported from the image | an opaque-black border sampled through a view whose component mapping is not the identity, defined and read through that mapping (Border swizzle, below) |
 | `VK_EXT_device_generated_commands` | device, with indirect command buffers | an indirect command buffer's execution, through `deviceGeneratedCommands`, enabled where the device reports it with the limits an execution needs (Indirect command buffers, above) |
@@ -12258,6 +12287,19 @@ sample; elsewhere it refuses the function at creation, an `Error::Translation` n
 | Min-LOD feature | Structure | Used for |
 |---|---|---|
 | `shaderResourceMinLod` | `VkPhysicalDeviceFeatures` | a sample's `min_lod_clamp`, the device's own level-of-detail clamp |
+
+### 64-bit image atomics
+
+An `atomic_min` or `atomic_max` of a `ulong` texture has one form, a 64-bit image atomic over an
+`R64_UINT` view of the texture. Where the device lists `VK_EXT_shader_image_atomic_int64` and reports
+the feature below, device creation enables it, and the translator builds the function; elsewhere it
+refuses the function at creation, an `Error::Translation` naming `ImageAtomics` and
+`shaderImageInt64Atomics` (Known gaps of pipeline states). Those of a texture buffer are 64-bit
+buffer atomics (Chosen by a query).
+
+| Image-atomic feature | Structure | Used for |
+|---|---|---|
+| `shaderImageInt64Atomics` | `VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT` | `atomic_min` and `atomic_max` of a `ulong` texture |
 
 ### Fill modes
 

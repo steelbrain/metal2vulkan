@@ -172,7 +172,9 @@
 //! is not a constant, and the level 0 the first element. A texture of one level is its own run
 //! (its resource ID's element), and nil's run is element 0, the null descriptor, of count 0. An
 //! access through a handle finds the texture's run in a table of the device by the index of its
-//! resource ID ([`levels`]).
+//! resource ID ([`levels`]). A `ulong` texture a texture atomic updates is reached so at every
+//! level, its first too, in a run of its own of 64-bit views, and a `ulong` texture buffer as the
+//! memory it is ([`atomic`], [`memory_words`]).
 //!
 //! **Size queries at a level** (`emit::level_extent`). A width, height, or depth query at a level
 //! that is not the constant 0, of a sampled or storage texture, answers Metal's
@@ -212,6 +214,7 @@ mod emit;
 
 pub(crate) mod extended_unorm;
 mod levels;
+pub(crate) mod memory_words;
 pub(crate) mod planes;
 mod rows;
 mod slice;
@@ -433,6 +436,16 @@ pub struct Read {
     pub coherent: Option<Coherence>,
 }
 
+/// The words a read or write of `texel` adds, at most, where the function may update a texel of
+/// `image` as one 64-bit word: the same access of its 64-bit view in a second arm, or in its memory.
+fn word_view_words(image: ImageRef, texel: TexelForm) -> u32 {
+    match (texel.conv, image.heap()) {
+        (TexelConv::U64Words, true) => 192 + levels::WORDS,
+        (TexelConv::U64Words, false) => memory_words::WORDS,
+        _ => 0,
+    }
+}
+
 /// The estimated words of read `r`: coordinate assembly, the access, the texel conversion, and the
 /// status composite; the clamps, the in-bounds test, and the out-of-bounds select (with its
 /// alpha); the level views' count, index clamp, level test, and select; a heap element's access
@@ -450,6 +463,7 @@ fn read_words(r: &Read) -> u32 {
             0
         }
         + if r.image.heap() { 32 } else { 0 }
+        + word_view_words(r.image, r.texel)
         + if r.padded {
             // The format test, unsigned fetch, check and conversion in the second arm.
             224 + crate::lower::arith::extended_range::DECODE_WORDS
@@ -918,6 +932,7 @@ impl TextureStrategy {
                         0
                     }
                     + if w.aliased { alias::WRITE_WORDS } else { 0 }
+                    + word_view_words(w.image, w.texel)
                     + match (w.image.heap(), w.level) {
                         (true, Some(_)) => levels::WORDS,
                         _ => 0,

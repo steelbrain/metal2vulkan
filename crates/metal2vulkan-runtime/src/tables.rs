@@ -8,8 +8,10 @@ use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::Building;
 use crate::encoder::{bounds, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
 use crate::error::{Error, Refusal};
+use crate::index_tables::{IndexTable, IndexTables};
 use crate::kept::{Handle, Lent};
 use crate::over;
+use crate::pipeline::FieldValue;
 use crate::render::TABLES;
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
@@ -387,5 +389,46 @@ impl Tables {
     /// texture of several levels holds its run, which the draw's or dispatch's checks took.
     pub(crate) fn level_base(&self, slot: u32) -> u32 {
         self.texture(slot).map_or(0, |t| t.level_base())
+    }
+
+    /// The first element of the run of 64-bit views of the texture at `slot`
+    /// ([`TextureObject::word_base`]), 0 where none is.
+    pub(crate) fn word_base(&self, slot: u32) -> u32 {
+        self.texture(slot).map_or(0, |t| t.word_base())
+    }
+
+    /// The memory of the texture buffer at `slot` ([`TextureObject::texel_memory`]), zeros where
+    /// none is.
+    pub(crate) fn texel_memory(&self, slot: u32) -> [u32; 4] {
+        self.texture(slot).map_or([0; 4], |t| t.texel_memory())
+    }
+
+    /// Writes `value` at the start of `bytes`, where it is one of those that few functions read: the
+    /// address of a table of the device (`named`), a texture's run of level elements, or a texture
+    /// buffer's memory.
+    ///
+    /// Out of line: a launch that pushes none of them pays nothing for them.
+    #[inline(never)]
+    pub(crate) fn write_seldom(&self, named: &IndexTables, value: FieldValue, bytes: &mut [u8]) {
+        let table = |which| {
+            let at = named.at(which);
+            [at as u32, (at >> 32) as u32, 0, 0]
+        };
+        let (words, len) = match value {
+            FieldValue::TexelSwizzles => (table(IndexTable::TexelSwizzles), 2),
+            FieldValue::HandleLevels => (table(IndexTable::HandleLevels), 2),
+            FieldValue::HandleWords => (table(IndexTable::HandleWords), 2),
+            FieldValue::TextureLevelBase(slot) => ([self.level_base(slot), 0, 0, 0], 1),
+            FieldValue::TextureWordBase(slot) => ([self.word_base(slot), 0, 0, 0], 1),
+            FieldValue::TexelBufferMemory(slot) => (self.texel_memory(slot), 4),
+            _ => {
+                debug_assert!(false, "a field another arm writes");
+                ([0; 4], 0)
+            }
+        };
+        let places = bytes.as_chunks_mut::<4>().0.iter_mut();
+        for (to, word) in places.zip(words).take(len) {
+            *to = word.to_le_bytes();
+        }
     }
 }

@@ -62,19 +62,19 @@ fn recommendations_are_closed_fixed_points_on_every_committed_profile() {
             );
         }
         // Every listed feature with a member is recommended (the committed profiles list only
-        // exposed features whose extensions' requirements are listed), except the features of the
-        // extensions the core never enables, or only where a blend reads its colour in order:
-        // `VK_EXT_shader_image_atomic_int64` and `VK_EXT_rasterization_order_attachment_access`.
-        let unread = [
-            VkFeature::ShaderImageInt64Atomics,
-            VkFeature::RasterizationOrderColorAttachmentAccess,
-        ];
-        for e in [
-            VkExtension::ExtShaderImageAtomicInt64,
-            VkExtension::ExtRasterizationOrderAttachmentAccess,
-        ] {
-            assert!(!rec.extensions.contains(&e), "{stem}: {e:?}");
-        }
+        // exposed features whose extensions' requirements are listed), except the feature of the
+        // extension the core enables only where a blend reads its colour in order:
+        // `VK_EXT_rasterization_order_attachment_access`.
+        let unread = [VkFeature::RasterizationOrderColorAttachmentAccess];
+        let ordered = VkExtension::ExtRasterizationOrderAttachmentAccess;
+        assert!(!rec.extensions.contains(&ordered), "{stem}");
+        // `VK_EXT_shader_image_atomic_int64` comes with its feature.
+        assert_eq!(
+            rec.extensions
+                .contains(&VkExtension::ExtShaderImageAtomicInt64),
+            (desc.features).contains(&VkFeature::ShaderImageInt64Atomics),
+            "{stem}"
+        );
         for &f in &desc.features {
             assert_eq!(
                 rec.features.contains(&f),

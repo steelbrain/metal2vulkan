@@ -18,7 +18,7 @@ use crate::fence::Fence;
 use crate::floor;
 use crate::function_table::VisibleFunctionTable;
 use crate::hazard::{Access, Dependency, Hazards, Marked, OVER};
-use crate::index_tables::{address, IndexTable};
+use crate::index_tables::{self, IndexTables};
 use crate::indirect::IndirectCommandBuffer;
 use crate::indirect::UNCHECKED_BOUNDS;
 use crate::kept::{Handle, Lent, Loan, Uncounted};
@@ -35,7 +35,7 @@ use crate::render::TABLES;
 use crate::ring::CHUNK;
 use crate::sampler::SamplerState;
 use crate::tables::{Bound, Tables};
-use crate::texture::{live_padded_plane, Region, Texture, TextureInner, TextureObject};
+use crate::texture::{live_padded_plane, LevelViews, Region, Texture, TextureInner, TextureObject};
 use ash::vk;
 use metal2vulkan::device::DeviceProfile;
 use metal2vulkan::metal::TextureUsage;
@@ -442,8 +442,7 @@ struct DispatchFacts {
     moved: u8,
     /// The nil buffer's address where a buffer argument the kernels reach is bound to nothing
     /// (`Ring::nil`), else 0, and the zero range's where the kernels check a load (`Ring::zero`),
-    /// else 0, and the texture buffers' swizzle table's and the textures' level table's where they
-    /// look one up (`crate::index_tables`), else 0 each, found with the alignments.
+    /// else 0, found with the alignments.
     nil: Owns,
     /// A texture slot the kernel writes is bound to a view through the storage usage its image
     /// took for the view's format alone ([`TextureObject::extended_view`]), found with the
@@ -2105,18 +2104,28 @@ impl ComputeCommandEncoder {
                 match field.value {
                     FieldValue::TextureLevelBase(slot) => {
                         if let Some(texture) = table.texture(slot) {
-                            texture.hold_levels()?;
+                            texture.hold_levels(LevelViews::Own, slot)?;
+                        }
+                        levels = true;
+                    }
+                    FieldValue::TextureWordBase(slot) => {
+                        if let Some(texture) = table.texture(slot) {
+                            texture.hold_levels(LevelViews::Words, slot)?;
                         }
                         levels = true;
                     }
                     FieldValue::TextureLevels(_) => levels = true,
                     // Those of each texture it may reach through a handle: declared, or bound where
                     // a choice takes a slot's beside an argument buffer's.
-                    FieldValue::HandleLevels => {
-                        self.declared.name_levels()?;
+                    FieldValue::HandleLevels | FieldValue::HandleWords => {
+                        let views = match field.value {
+                            FieldValue::HandleWords => LevelViews::Words,
+                            _ => LevelViews::Own,
+                        };
+                        self.declared.name_levels(views)?;
                         for &(slot, _) in &ran.usages {
                             if let Some(texture) = table.texture(slot) {
-                                texture.name_levels()?;
+                                texture.name_levels(views)?;
                             }
                         }
                     }
@@ -2143,6 +2152,7 @@ impl ComputeCommandEncoder {
         }
         let inner: &Compiled = variant.unwrap_or(inner);
         let core = &*self.core;
+        let named = &core.arrays.tables;
         let limits = &core.limits;
         // A kernel that writes no memory has no effect a program can observe: once checked as
         // Metal checks it, the dispatch records nothing, binds nothing and reads no indirect
@@ -2288,11 +2298,9 @@ impl ComputeCommandEncoder {
             // The nil buffer and the zero range where the module that runs reads them, which the
             // facts hold for the state's own module: each is one address, whichever asked.
             if !std::ptr::eq(interface, &state.compiled.whole.interface) {
-                let ((nil, zero, [texels, levels]), _) =
-                    check_alignments(core, table, interface, false)?;
+                let ((nil, zero), _) = check_alignments(core, table, interface, false)?;
                 let held = &mut self.facts.nil;
-                let tables = [held.2[0].max(texels), held.2[1].max(levels)];
-                *held = (held.0.max(nil), held.1.max(zero), tables);
+                *held = (held.0.max(nil), held.1.max(zero));
             }
             if interface.reaches_commands && !prepared {
                 // What it encodes of commands that no record holds goes to each buffer it may
@@ -2363,7 +2371,7 @@ impl ComputeCommandEncoder {
                 self.facts.turn = None;
             }
             if self.facts.filled {
-                let facts = (table, self.facts.nil, core.bases, self.facts.rows);
+                let facts = (table, (self.facts.nil, named), core.bases, self.facts.rows);
                 let kept = self.parameters.refill(interface, facts, moved);
                 recording(&mut self.building).again.views &= kept;
             }
@@ -2520,7 +2528,7 @@ impl ComputeCommandEncoder {
                     let regions = (&region, stage_in, [address, 0]);
                     self.parameters.fill(
                         (interface, self.facts.filled),
-                        (table, self.facts.nil, align, self.facts.rows),
+                        (table, (self.facts.nil, named), align, self.facts.rows),
                         past,
                         ids,
                         regions,
@@ -2584,7 +2592,7 @@ impl ComputeCommandEncoder {
                     own = [address, BufferObject::gpu_address(buffer) + offset];
                 }
                 let regions = (&region, stage_in, own);
-                let facts = (table, self.facts.nil, align, self.facts.rows);
+                let facts = (table, (self.facts.nil, named), align, self.facts.rows);
                 self.parameters
                     .fill((interface, self.facts.filled), facts, past, ids, regions);
                 self.facts.filled = true;
@@ -2607,7 +2615,7 @@ impl ComputeCommandEncoder {
                 let own = arena.map_or([0; 2], |(_, address, _)| [address, 0]);
                 self.parameters.fill(
                     (interface, false),
-                    (table, self.facts.nil, align, self.facts.rows),
+                    (table, (self.facts.nil, named), align, self.facts.rows),
                     past,
                     ids,
                     (&[0; 32], 0, own),
@@ -2711,6 +2719,7 @@ impl ComputeCommandEncoder {
             return Ok(false);
         };
         let (state, core, table) = (&pipeline.inner, &*self.core, &self.tables[0]);
+        let named = &core.arrays.tables;
         let (inner, kernel) = (&state.compiled, &state.compiled.whole);
         let interface = &kernel.interface;
         debug_assert!(self.plain(), "facts kept past a change");
@@ -2773,7 +2782,7 @@ impl ComputeCommandEncoder {
             if moved.1 != 0 {
                 building.replaced(table, interface, moved.1);
             }
-            let facts = (table, self.facts.nil, core.bases, 0);
+            let facts = (table, (self.facts.nil, named), core.bases, 0);
             building.again.views &= self.parameters.refill(interface, facts, moved);
         }
         let accesses = Accesses::<false> {
@@ -2794,7 +2803,7 @@ impl ComputeCommandEncoder {
         #[cfg(debug_assertions)]
         self.parameters.check_kept(
             interface,
-            (table, self.facts.nil, core.bases, 0),
+            (table, (self.facts.nil, named), core.bases, 0),
             None,
             &state.numbered.ids,
             (&region, 0, [0; 2]),
@@ -3147,26 +3156,29 @@ pub(crate) fn check_arguments(
 }
 
 /// The addresses of the runtime's own memory a launch's parameters hold, each 0 where they hold
-/// none: the nil buffer's (`Ring::nil`), the zero range's (`Ring::zero`) and the texture buffers'
-/// swizzle table's and the textures' level table's (`crate::index_tables`).
-type Owns = (u64, u64, [u64; 2]);
+/// none: the nil buffer's (`Ring::nil`) and the zero range's (`Ring::zero`).
+type Owns = (u64, u64);
+
+/// What a launch's parameters are filled from: its tables, the runtime's own memory they name, the
+/// device's tables among it (`crate::index_tables`), how its bases are placed, and the slots that
+/// take their textures' rows.
+type Sources<'a> = (&'a Tables, (Owns, &'a IndexTables), Bases, u128);
 
 /// [`check_alignment`] of each buffer bound in `slots` that `interface` reaches, its uniform views'
-/// by their masks (`Interface::uniform_masks`), the nil buffer's
-/// address where one it reaches is bound to nothing (`Ring::nil`), else 0, the zero range's
-/// where it checks a load (`Ring::zero`), else 0, and the texture buffers' swizzle table's and the
-/// textures' level table's where it looks one up, else 0 each. A `set_bytes` copy is at a multiple of 16 in the
-/// ring, which every mask divides, and so is the nil buffer. Where `words`, a buffer whose
-/// argument's alignment is 8 or 16, bound at a multiple of 4 below it, is not refused: the mask
-/// of those slots, bit `i` slot `i`, which plain Metal runs, each element at its own address
-/// (`LoweringInputs::word_bound_buffers`).
+/// by their masks (`Interface::uniform_masks`), the nil buffer's address where one it reaches is
+/// bound to nothing (`Ring::nil`), else 0, the zero range's where it checks a load (`Ring::zero`),
+/// else 0; the device's tables it looks one up in are made.
+/// A `set_bytes` copy is at a multiple of 16 in the ring, which every mask divides, and so is the
+/// nil buffer. Where `words`, a buffer whose argument's alignment is 8 or 16, bound at a multiple of
+/// 4 below it, is not refused: the mask of those slots, bit `i` slot `i`, which plain Metal runs,
+/// each element at its own address (`LoweringInputs::word_bound_buffers`).
 fn check_alignments(
     core: &Core,
     table: &Tables,
     interface: &Interface,
     words: bool,
 ) -> Result<(Owns, u32), Error> {
-    let (mut nil, mut zero, mut texels, mut levels, mut bound) = (0, 0, 0, 0, 0);
+    let (mut nil, mut zero, mut bound) = (0, 0, 0);
     let mut check = |slot: u32, mask: u64| -> Result<(), Error> {
         match table.buffers.get(slot as usize) {
             Some(Bound::Buffer { buffer, offset, .. }) => {
@@ -3193,8 +3205,6 @@ fn check_alignments(
             FieldValue::BufferAddress { slot, mask } => check(slot, mask)?,
             FieldValue::BindOffset { slot, mask } if set0(slot) => check(slot, mask)?,
             FieldValue::ZeroAddress => zero = core.ring.zero(core)?,
-            FieldValue::TexelSwizzles => texels = address(core, IndexTable::TexelSwizzles)?,
-            FieldValue::HandleLevels => levels = address(core, IndexTable::HandleLevels)?,
             _ => {}
         }
     }
@@ -3203,7 +3213,10 @@ fn check_alignments(
             check(slot, mask)?;
         }
     }
-    Ok(((nil, zero, [texels, levels]), bound))
+    if interface.tables != 0 {
+        index_tables::hold(core, interface.tables)?;
+    }
+    Ok(((nil, zero), bound))
 }
 
 /// The length of `set_bytes` data, which a shader reaches as it reaches a buffer argument's bytes:
@@ -3311,7 +3324,7 @@ impl Parameters {
     fn fill(
         &mut self,
         (interface, filled): (&Interface, bool),
-        facts: (&Tables, Owns, Bases, u128),
+        facts: Sources<'_>,
         past: Option<&Slots>,
         sampler_ids: &[u32],
         regions: (&[u8; 32], u64, [u64; 2]),
@@ -3384,7 +3397,7 @@ impl Parameters {
     fn refill(
         &mut self,
         interface: &Interface,
-        facts: (&Tables, Owns, Bases, u128),
+        facts: Sources<'_>,
         (moved, replaced): (u32, u32),
     ) -> bool {
         // A slot past the table has no bit, and may answer another's: nothing is bound at one where
@@ -3441,7 +3454,7 @@ impl Parameters {
     fn check_kept(
         &self,
         interface: &Interface,
-        facts: (&Tables, Owns, Bases, u128),
+        facts: Sources<'_>,
         past: Option<&Slots>,
         sampler_ids: &[u32],
         regions: (&[u8; 32], u64, [u64; 2]),
@@ -3508,7 +3521,7 @@ impl Parameters {
         &mut self,
         fields: &[Field],
         interface: &Interface,
-        (table, (nil, zero, [texels, levels]), align, rows): (&Tables, Owns, Bases, u128),
+        (table, ((nil, zero), named), align, rows): Sources<'_>,
         sampler_ids: &[u32],
         (region, stage_in, [arena, counts]): (&[u8; 32], u64, [u64; 2]),
     ) {
@@ -3547,11 +3560,14 @@ impl Parameters {
                     bytes[at..at + 8].copy_from_slice(&bounds);
                 }
                 FieldValue::ZeroAddress => bytes[at..at + 8].copy_from_slice(&zero.to_le_bytes()),
-                FieldValue::TexelSwizzles => {
-                    bytes[at..at + 8].copy_from_slice(&texels.to_le_bytes());
-                }
-                FieldValue::HandleLevels => {
-                    bytes[at..at + 8].copy_from_slice(&levels.to_le_bytes());
+                // What few functions read.
+                FieldValue::TexelSwizzles
+                | FieldValue::HandleLevels
+                | FieldValue::HandleWords
+                | FieldValue::TextureLevelBase(_)
+                | FieldValue::TextureWordBase(_)
+                | FieldValue::TexelBufferMemory(_) => {
+                    table.write_seldom(named, field.value, &mut bytes[at..]);
                 }
                 FieldValue::TextureId(slot) => {
                     let id = match table.texture(slot) {
@@ -3579,10 +3595,6 @@ impl Parameters {
                 FieldValue::TextureSize(slot) => {
                     let size = table.texture_size(slot);
                     bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
-                }
-                FieldValue::TextureLevelBase(slot) => {
-                    let first = table.level_base(slot);
-                    bytes[at..at + 4].copy_from_slice(&first.to_le_bytes());
                 }
                 FieldValue::ConstexprSampler(place) => {
                     let index = sampler_ids.get(place).copied().unwrap_or(0);

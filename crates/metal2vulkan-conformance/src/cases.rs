@@ -510,6 +510,7 @@ pub mod whole_copy_pairs;
 pub mod whole_programs;
 pub mod wide_int_attributes;
 pub mod wide_points;
+pub mod word_texels;
 pub mod words_and_slots;
 pub mod worked_words;
 pub mod write_after_read;
@@ -1022,6 +1023,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(stencils_and_reads::all()),
         boxed(extended_range_depths::all()),
         boxed(words_and_slots::all()),
+        boxed(word_texels::all()),
         boxed(worked_words::all()),
         boxed(imageblock_lanes::all()),
         boxed(imageblock_slices::all()),

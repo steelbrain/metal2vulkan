@@ -19,27 +19,32 @@
 //! needs (six storage images, a storage format) refuses it with the typed device gap, which the
 //! tests accept and count.
 //!
-//! Metal's `ulong` `atomic_{min,max}` (the owned fixture `unk_ulong_atomics`) compare the texel's
-//! unsigned 64-bit value and return nothing. Their one exact form is a 64-bit image atomic, which
-//! no runtime enables, so they are refused on every profile (`Unsupported{ImageAtomics}`, not
-//! implemented).
+//! Metal's `ulong` `atomic_{min,max}` (the owned fixtures `unk_ulong_atomics` and `word_texels`)
+//! compare the texel's unsigned 64-bit value and return nothing. Each is one 64-bit atomic: of an
+//! `R64_UINT` view of the texture, or of a texture buffer's memory. The interpreter models no image
+//! of 64-bit texels, so these tests hold the modules, and the conformance family `word_texels` what
+//! they do on a device.
 
 use std::collections::BTreeMap;
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::error::{Error, Feature, Needs, Unsupported};
+use crate::error::{Capability, Error, Feature, Needs};
+use crate::library::FunctionArtifact;
 use crate::lower::select::Plan;
 use crate::metal::PixelFormat;
 use crate::pipeline::interface::SlotInterface;
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, SampledType, SlotClass, Stage};
+use crate::pipeline::sym::{
+    HandleClass, PushField, ResourceKind, ResourceSlot, SampledType, SlotClass, Stage,
+};
 use crate::pipeline::testing::{
-    compile, engine_fixture, link_and_validate, profile_without, spirv_insts, texture_slot,
-    typed_module,
+    compile, count_op, engine_dir, engine_fixture, link_and_validate, llvm_assemble, profile,
+    profile_without, spirv_insts, texture_slot, typed_module,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
+use crate::spv::Op;
 
 use super::identity_harness;
 
@@ -48,6 +53,7 @@ const OP_TYPE_IMAGE: u16 = crate::spv::Op::TypeImage as u16;
 const OP_CAPABILITY: u16 = crate::spv::Op::Capability as u16;
 const FORMAT_UNKNOWN: u32 = 0;
 const FORMAT_RG32UI: u32 = 35;
+const FORMAT_R64UI: u32 = crate::spv::ImageFormat::R64ui as u32;
 /// `Int64ImageEXT`.
 const CAPABILITY_INT64_IMAGE: u32 = 5016;
 
@@ -412,27 +418,177 @@ fn ulong_slots_are_rg32_images_of_ulong_texels() {
     assert!(compiled > 0);
 }
 
-/// `unk_ulong_atomics`: a `ulong` texture's `atomic_max` and `atomic_min` (1D, 1D array, 2D at
-/// 16-bit coordinates, 2D array, 3D, buffer) are refused on every profile,
-/// `Unsupported{ImageAtomics}` not implemented, as is `unk_ulong_atomic_rw`, which also reads and
-/// writes another `ulong` slot, where no device gap of that slot comes first.
-#[test]
-fn ulong_atomics_are_refused_on_every_device() {
-    let bc = engine_fixture("unk_ulong_atomics");
-    let refusal = |u: &Unsupported| {
-        u.feature == Feature::ImageAtomics && matches!(u.needs, Needs::NotImplemented)
-    };
-    let profiles = profiles();
-    let mut refused = 0;
-    for (stem, p) in &profiles {
-        for entry in ["unk_ulong_atomics", "unk_ulong_atomic_rw"] {
-            match compile(&bc, entry, p) {
-                Err(Error::Unsupported(u)) if refusal(&u) => refused += 1,
-                Err(Error::Unsupported(u))
-                    if entry == "unk_ulong_atomic_rw" && matches!(u.needs, Needs::AnyOf(_)) => {}
-                other => panic!("{stem}: {entry}: {:?}", other.map(|_| ())),
-            }
+/// Profiles of four drivers with `shaderImageInt64Atomics`.
+const WHOLE: [&str; 4] = [
+    "amd-780m-radv",
+    "intel-irisxe-anv",
+    "nvidia-rtx50-linux",
+    "lavapipe",
+];
+
+/// The owned fixture `forms/word_texels`, assembled.
+fn word_texels() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("../forms/word_texels.ll"))
+}
+
+/// The declared format of each storage image type of `words`, with the width of its sampled type.
+fn storage_images(words: &[u32]) -> Vec<(u32, u32)> {
+    let ints: BTreeMap<u32, u32> = insts(words)
+        .into_iter()
+        .filter(|(o, _)| *o == OP_TYPE_INT)
+        .map(|(_, w)| (w[1], w[2]))
+        .collect();
+    let mut out = Vec::new();
+    for (o, w) in insts(words) {
+        if o == OP_TYPE_IMAGE && w[7] == 2 {
+            out.push((w[8], ints.get(&w[2]).copied().unwrap_or(0)));
         }
     }
-    assert!(refused >= profiles.len(), "{refused}");
+    out
+}
+
+/// Whether `words` declares the capability of 64-bit images.
+fn whole_images(words: &[u32]) -> bool {
+    insts(words)
+        .iter()
+        .any(|(o, w)| *o == OP_CAPABILITY && w[1] == CAPABILITY_INT64_IMAGE)
+}
+
+/// How often `a` pushes `field`.
+fn pushed(a: &FunctionArtifact, field: impl Fn(PushField) -> bool) -> usize {
+    let fields = a.interface.push.fields.iter();
+    fields.filter(|f| field(f.field)).count()
+}
+
+/// Whether `result` is `Unsupported{ImageAtomics}` that names `feature`.
+fn names<T>(result: Result<T, Error>, feature: VkFeature) -> bool {
+    let named = vec![vec![Capability::Feature(feature)]];
+    matches!(result, Err(Error::Unsupported(u))
+        if u.feature == Feature::ImageAtomics && u.needs == Needs::AnyOf(named.clone()))
+}
+
+/// `atomic_max` and `atomic_min` of a `ulong` texture (1D, 1D array, 2D at 16-bit coordinates, 2D
+/// array, 3D) are each one 64-bit atomic of an `R64ui` image, and a texture buffer's one of its
+/// memory. In a function that updates one texture and reads and writes another, the first alone is
+/// an image of 64-bit texels.
+#[test]
+fn a_ulong_texel_is_updated_by_one_64_bit_atomic() {
+    let bc = engine_fixture("unk_ulong_atomics");
+    for stem in WHOLE {
+        let p = profile(stem).expect("profile");
+        for (entry, whole, others, atomics) in [
+            ("unk_ulong_atomics", 5, None, [6, 6]),
+            ("unk_ulong_atomic_rw", 1, Some(1), [1, 0]),
+        ] {
+            let what = format!("{stem}: {entry}");
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let words = &a.module.words;
+            let images = storage_images(words);
+            let (wide, narrow): (Vec<_>, Vec<_>) =
+                (images.iter()).partition(|&&i| i == (FORMAT_R64UI, 64));
+            assert_eq!(wide.len(), whole, "{what}: {images:?}");
+            assert!(narrow.iter().all(|&&(_, width)| width == 32), "{what}");
+            if let Some(others) = others {
+                assert_eq!(narrow.len(), others, "{what}: {images:?}");
+            }
+            assert!(whole_images(words), "{what}");
+            let made = [Op::AtomicUMax, Op::AtomicUMin].map(|op| count_op(words, op));
+            assert_eq!(made, atomics, "{what}");
+            assert!(
+                (a.requirements.features).contains(&VkFeature::ShaderImageInt64Atomics),
+                "{what}"
+            );
+            let runs = pushed(&a, |f| matches!(f, PushField::TextureWordBase(_)));
+            assert_eq!(runs, whole, "{what}");
+        }
+    }
+}
+
+/// A device without `shaderImageInt64Atomics` refuses the update of a `ulong` texture by that name,
+/// and one without `shaderBufferInt64Atomics` that of a `ulong` texture buffer.
+#[test]
+fn a_ulong_texel_s_update_names_the_feature_it_lacks() {
+    let image = VkFeature::ShaderImageInt64Atomics;
+    let buffer = VkFeature::ShaderBufferInt64Atomics;
+    let bc = word_texels();
+    let less = profile_without("lavapipe", &[image]).expect("profile");
+    for entry in ["wt_race", "wt_race_least", "wt_race_slices", "wt_held"] {
+        assert!(names(compile(&bc, entry, &less), image), "{entry}");
+    }
+    compile(&bc, "wt_line", &less).expect("a texture buffer asks nothing of an image");
+    let less = profile_without("lavapipe", &[buffer]).expect("profile");
+    assert!(names(compile(&bc, "wt_line", &less), buffer));
+    compile(&bc, "wt_race", &less).expect("an image asks nothing of a buffer");
+}
+
+/// A `ulong` texture buffer a function updates is its memory alone: no access of it takes a texel
+/// buffer, its address and width are pushed once, and no image is of 64-bit texels.
+#[test]
+fn an_updated_ulong_texture_buffer_is_its_memory() {
+    let bc = word_texels();
+    for stem in WHOLE {
+        let p = profile(stem).expect("profile");
+        let a = compile(&bc, "wt_line", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let words = &a.module.words;
+        assert!(!whole_images(words), "{stem}");
+        for op in [Op::ImageRead, Op::ImageWrite, Op::ImageTexelPointer] {
+            assert_eq!(count_op(words, op), 0, "{stem}: {op:?}");
+        }
+        let made = [
+            Op::AtomicUMax,
+            Op::AtomicUMin,
+            Op::AtomicLoad,
+            Op::AtomicStore,
+        ]
+        .map(|op| count_op(words, op));
+        assert_eq!(made, [1, 1, 2, 1], "{stem}");
+        let field = |f| matches!(f, PushField::TexelBufferMemory(_));
+        assert_eq!(pushed(&a, field), 1, "{stem}");
+    }
+}
+
+/// An argument buffer's `ulong` textures, some of them updated: the table of the 64-bit views is
+/// pushed once beside that of the levels, and both the 64-bit images and the textures' own are
+/// bound, the second for a texture made for no atomic.
+#[test]
+fn an_argument_buffer_s_ulong_textures_are_updated() {
+    let bc = word_texels();
+    for stem in WHOLE {
+        let p = profile(stem).expect("profile");
+        let a = compile(&bc, "wt_held", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let (table, words) =
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        for field in [PushField::HandleWords, PushField::HandleLevels] {
+            assert_eq!(pushed(&a, |f| f == field), 1, "{stem}: {field:?}");
+        }
+        assert!(whole_images(&words), "{stem}");
+        let types: Vec<SampledType> = (table.bindings.keys())
+            .filter_map(|k| match k.kind {
+                ResourceKind::Heap(HandleClass::Image(c)) => Some(c.sampled_type),
+                _ => None,
+            })
+            .collect();
+        assert!(types.contains(&SampledType::Uint64), "{stem}: {types:?}");
+        assert!(types.contains(&SampledType::Uint), "{stem}: {types:?}");
+    }
+}
+
+/// The update of an argument buffer's `ulong` texture buffer has no form: `Unsupported{ImageAtomics}`,
+/// not implemented.
+#[test]
+fn an_argument_buffer_s_ulong_texture_buffer_is_not_updated() {
+    let bc = word_texels();
+    for stem in WHOLE {
+        let p = profile(stem).expect("profile");
+        match compile(&bc, "wt_held_line", &p) {
+            Err(Error::Unsupported(u)) => assert_eq!(
+                (&u.feature, &u.needs),
+                (&Feature::ImageAtomics, &Needs::NotImplemented),
+                "{stem}"
+            ),
+            other => panic!("{stem}: {:?}", other.map(|_| ())),
+        }
+    }
 }

@@ -243,6 +243,13 @@ impl DeviceProfile {
         .find_map(|(limit, required)| self.over(limit, u64::from(required)))
     }
 
+    /// Whether the device enables `shaderImageInt64Atomics`: atomics of 64-bit image texels, which
+    /// Vulkan then requires of an optimally tiled `R64_UINT` image, and through which a texture
+    /// atomic updates a `ulong` texel.
+    pub fn image_int64_atomics(&self) -> bool {
+        self.fields().leaf.image_int64_atomics
+    }
+
     /// Whether a kernel compiled for the profile reaches each constant-space buffer argument that
     /// it would reach through a storage buffer of set 0 ([`binds_kernel_buffers`](Self::binds_kernel_buffers))
     /// through a uniform buffer of set 0 instead, at binding [`KERNEL_BUFFER_BINDINGS`] past the
@@ -606,6 +613,7 @@ pub struct LeafCaps {
     pub storage_buffer_16bit: bool,
     pub buffer_int64_atomics: bool,
     pub shared_int64_atomics: bool,
+    pub image_int64_atomics: bool,
     pub vertex_stores_and_atomics: bool,
     pub fragment_stores_and_atomics: bool,
 }

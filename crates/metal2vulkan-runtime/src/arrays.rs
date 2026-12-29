@@ -643,7 +643,7 @@ impl Arrays {
                 _ => None,
             };
             if displaced {
-                (self.tables).write(IndexTable::HandleLevels, index, 0);
+                self.unname(index);
             }
             elements.texels = texels.or(displaced.then_some([vk::BufferView::null(); 2]));
             // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
@@ -684,7 +684,7 @@ impl Arrays {
             let null = vk::ImageView::null();
             elements = Elements::texture(None, Some(null), Some(NULL_SAMPLED));
             elements.plane = self.plane_set().map(|set| (set, NULL_SAMPLED));
-            (self.tables).write(IndexTable::HandleLevels, index, 0);
+            self.unname(index);
         }
         elements.texels = Some(views);
         (self.tables).write(IndexTable::TexelSwizzles, index, swizzle.0);
@@ -777,7 +777,7 @@ impl Arrays {
             let mut elements = Elements::texture(None, Some(null), second.then_some(NULL_SAMPLED));
             elements.plane = self.plane_set().map(|set| (set, NULL_SAMPLED));
             elements.texels = texels.then_some([vk::BufferView::null(); 2]);
-            (self.tables).write(IndexTable::HandleLevels, index, 0);
+            self.unname(index);
             // SAFETY: the caller's contract; the lock is held, so no object is placed there
             // before its elements are null.
             unsafe { self.write(device, index, &elements) };
@@ -1163,18 +1163,31 @@ impl Arrays {
         }
     }
 
-    /// Names the run of level elements of the texture of `owner` at `index` in the textures' level
-    /// table, as `entry`, where the texture still owns the index. The entry goes as the texture
-    /// vacates the index, or as another object displaces it there.
+    /// Names a run of level elements of the texture of `owner` at `index` in `table`, the textures'
+    /// level table or that of their 64-bit views, as `entry`, where the texture still owns the
+    /// index. The entry goes as the texture vacates the index, or as another object displaces it
+    /// there.
     ///
     /// The run stays the texture's until then, and no pending work reads the entry but by a level
     /// of a texture no program declared: the texture takes its entry at the first launch that may
     /// read it.
-    pub(crate) fn name_levels(&self, (index, owner): (u32, Owner), entry: HandleLevels) {
+    pub(crate) fn name_levels(
+        &self,
+        table: IndexTable,
+        (index, owner): (u32, Owner),
+        entry: HandleLevels,
+    ) {
         let grants = lock(&self.grants);
         if grants.owns(IndexClass::Texture, index, owner) {
-            (self.tables).write(IndexTable::HandleLevels, index, entry.0);
+            (self.tables).write(table, index, entry.0);
         }
+    }
+
+    /// Clears what [`name_levels`](Self::name_levels) wrote of `index`, whose texture leaves it. The
+    /// caller holds the grants' lock.
+    fn unname(&self, index: u32) {
+        (self.tables).write(IndexTable::HandleLevels, index, 0);
+        (self.tables).write(IndexTable::HandleWords, index, 0);
     }
 
     /// The texture of `levels` levels whose run is at `first` goes: each of its elements is null

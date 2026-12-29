@@ -2977,6 +2977,7 @@ impl Drop for Core {
         // SAFETY: the device is idle; nothing reads the ring.
         let ring_blocks = unsafe { self.ring.destroy(&self.device) };
         let mut owned: Vec<_> = self.arrays.tables.take().collect();
+        let tables = owned.len();
         owned.extend(self.zero_source.take());
         // SAFETY: the device is idle, and nothing made from it is left but these objects.
         let owned = unsafe {
@@ -2997,7 +2998,7 @@ impl Drop for Core {
             self.device.destroy_device(None);
             owned
         };
-        // The ring's, the zero source's and the swizzle table's gauges fall last, once the `VkDevice` is destroyed:
+        // The ring's, the zero source's and the tables' gauges fall last, once the `VkDevice` is destroyed:
         // where the block-maker thread made them, every gauge reads zero only when the teardown
         // has made its last Vulkan call, so a consumer whose last handle dropped in a handler can
         // wait for that before it exits.
@@ -3005,5 +3006,6 @@ impl Drop for Core {
             self.counters.fall(Gauge::Blocks);
         }
         self.counters.fall_by(Gauge::RingBlocks, ring_blocks as u64);
+        self.counters.fall_by(Gauge::IndexTables, tables as u64);
     }
 }

@@ -918,6 +918,8 @@ pub enum RangeKind {
     TexelSwizzles,
     /// The table of the levels of the textures functions reach through handles.
     HandleLevels,
+    /// The table of the 64-bit views of the textures functions update through handles.
+    HandleWords,
     /// A region of an indirect command buffer's execution's preprocess memory.
     Preprocess,
 }
@@ -932,6 +934,7 @@ impl fmt::Display for RangeKind {
             RangeKind::RingBlock => f.write_str("parameter ring block"),
             RangeKind::TexelSwizzles => f.write_str("texture buffer swizzle table"),
             RangeKind::HandleLevels => f.write_str("texture level table"),
+            RangeKind::HandleWords => f.write_str("texture 64-bit view table"),
             RangeKind::Preprocess => f.write_str("preprocess region"),
         }
     }

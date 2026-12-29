@@ -2102,7 +2102,9 @@ pub enum Gap {
     /// the format: not written without a format where they lack
     /// `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`
     /// (`VUID-vkCmdDispatch-OpTypeImage-07029`), not read without one where they lack the read bit
-    /// (`-07030`). The UHD Graphics 630's
+    /// (`-07030`). A slot whose `ulong` texels a texture atomic updates asks the 64-bit views of an
+    /// `RG32Uint` texture made for atomics (`StorageElementCase::WholeWords`), and no driver-bug row
+    /// that leaves such a view's level out (`StorageElementCase::LowerLevelWords`). The UHD Graphics 630's
     /// Windows driver (101.2145) answers neither bit for any format, so there a texture buffer a
     /// function writes, or reads through `access::read_write`, is refused, `R32Uint` included, but
     /// at a slot a texture atomic updates. With no slot: a dispatch whose kernel, or a draw whose
@@ -3226,6 +3228,14 @@ pub enum StorageElementCase {
     /// (`R10Unorm_X6`, `RG10Unorm_X12`) on a device that does not write its unsigned format
     /// without a format, which a slot alone reaches.
     SlotAlias,
+    /// A texture at a slot whose `ulong` texels a texture atomic updates, made with `ShaderAtomic`
+    /// usage, whose image has no 64-bit view: an `RG32Uint` view of a texture of another format, or
+    /// a texture of a format that holds no `ulong` texel.
+    WholeWords,
+    /// A texture view of a level other than its image's first, whose `ulong` texels a texture atomic
+    /// updates, or may through an argument buffer, on a driver whose 64-bit image atomics leave the
+    /// view's level out ([`DriverBug::WordAtomicLevels`](crate::floor::DriverBug::WordAtomicLevels)).
+    LowerLevelWords,
 }
 
 /// What holds a texture's texels ([`Gap::StorageElement`]). Metal's counterpart is what the
@@ -4803,6 +4813,21 @@ impl fmt::Display for Gap {
                 "an OpenCL-mode kernel's texture slot {slot} bound to a 1D texture, which Apple's \
                  OpenCL never binds, is not built"
             ),
+            Gap::StorageElement {
+                slot,
+                case: StorageElementCase::LowerLevelWords,
+                ..
+            } => {
+                f.write_str("the update of a texture view's `ulong` texels by a texture atomic")?;
+                if let Some(slot) = slot {
+                    write!(f, " at texture slot {slot}")?;
+                }
+                f.write_str(
+                    " is not built where the view starts at a level other than its texture's \
+                     first: this driver updates the first level in its place \
+                     (DriverBug::WordAtomicLevels)",
+                )
+            }
             Gap::StorageElement {
                 slot: Some(slot),
                 pixel_format,

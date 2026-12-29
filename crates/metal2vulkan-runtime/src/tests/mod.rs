@@ -421,6 +421,7 @@ mod wide_lines;
 mod widened_shifts;
 mod word_sums;
 mod word_targets;
+mod word_texels;
 mod words_beside_texels;
 mod write_after_read;
 mod xr_source_color;

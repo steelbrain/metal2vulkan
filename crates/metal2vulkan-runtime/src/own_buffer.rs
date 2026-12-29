@@ -52,6 +52,7 @@ impl OwnKind {
             OwnKind::RingBlock => Some(RangeKind::RingBlock),
             OwnKind::IndexTable(IndexTable::TexelSwizzles) => Some(RangeKind::TexelSwizzles),
             OwnKind::IndexTable(IndexTable::HandleLevels) => Some(RangeKind::HandleLevels),
+            OwnKind::IndexTable(IndexTable::HandleWords) => Some(RangeKind::HandleWords),
             OwnKind::Preprocess { .. } => Some(RangeKind::Preprocess),
             OwnKind::Staging | OwnKind::ZeroSource => None,
         }

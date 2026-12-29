@@ -153,6 +153,12 @@ impl ImageDecl {
         }
     }
 
+    /// Whether the image holds each `ulong` texel as one 64-bit word (`R64ui`), as a texture atomic
+    /// updates it, not as the two words of `RG32`.
+    pub(crate) fn whole_words(&self) -> bool {
+        self.format == crate::spv::ImageFormat::R64ui
+    }
+
     /// Intern the image type.
     pub fn declare(&self, mb: &mut ModuleBuilder) -> BResult<TypeId> {
         let sampled_type = match self.texel {
@@ -161,6 +167,7 @@ impl ImageDecl {
                 width: 32,
                 signed: true,
             })?,
+            TexelClass::Uint64 if self.whole_words() => mb.uint_ty(64)?,
             // A `ulong` slot is an `RG32` unsigned image.
             TexelClass::Uint | TexelClass::Uint64 => mb.uint_ty(32)?,
         };
@@ -339,7 +346,9 @@ pub struct HeapPlan {
     /// queried, sampled, or updated by a texture atomic.
     pub decl: Option<ImageDecl>,
     /// The `R32ui` / `R32i` class and declaration a texture atomic on the group goes through, set
-    /// by [`finish`]: [`HeapPlan::class`] itself where that is the group's `R32` class.
+    /// by [`finish`]: [`HeapPlan::class`] itself where that is the group's `R32` class. The `R64ui`
+    /// one of a group of `ulong` textures, whose elements the table at `PushField::HandleWords`
+    /// names.
     pub atomic: Option<(ImageHandleClass, ImageDecl)>,
     /// Under `LoweringInputs::padded_handles`, the unsigned class and declaration a padded plane's
     /// texels are reached through, set by [`finish`]: the same binding's.
@@ -416,20 +425,23 @@ fn declare_heap(cx: &SelectCx<'_>, h: &HeapPlan, shape: ImageShape) -> Result<He
     // that access, the group is refused by `declare_heap_as`, naming them. So does a query of a texture
     // that need not be the one updated.
     let r32 = declare_heap_as(cx, h, shape, true)?;
-    if h.uses.read || h.uses.write || h.uses.either {
+    // A `ulong` texture's `R64ui` views are elements of their own, which a texture made for no
+    // atomic has none of, so the group's queries stay on its members' own elements.
+    let words = r32.1.whole_words();
+    if h.uses.read || h.uses.write || h.uses.either || words {
         return Ok((declare_heap_as(cx, h, shape, false)?, Some(r32)));
     }
     Ok((r32, Some(r32)))
 }
 
-/// A heap group's class and declaration, and those of its texture atomic's `R32` class.
+/// A heap group's class and declaration, and those of its texture atomic's `R32` or `R64` class.
 type HeapDecl = (
     (ImageHandleClass, ImageDecl),
     Option<(ImageHandleClass, ImageDecl)>,
 );
 
-/// [`declare_heap`]'s class of group `h`: the `R32ui` / `R32i` class of its shape where `r32`,
-/// else the formatless (or sampled) one.
+/// [`declare_heap`]'s class of group `h`: the `R32ui` / `R32i` class of its shape, or its `R64ui`
+/// one for `ulong` texels, where `r32`, else the formatless (or sampled) one.
 fn declare_heap_as(
     cx: &SelectCx<'_>,
     h: &HeapPlan,
@@ -563,9 +575,17 @@ fn declare_heap_as(
         (false, _) => None,
         (true, TexelClass::Uint) => Some((crate::spv::ImageFormat::R32ui, vk::Format::R32_UINT)),
         (true, TexelClass::Sint) => Some((crate::spv::ImageFormat::R32i, vk::Format::R32_SINT)),
-        (true, _) => return Err(refuse()),
+        // A `ulong` texel's words are one element of the array, of the 64-bit view the runtime
+        // places for it (`PushField::HandleWords`).
+        (true, TexelClass::Uint64) => {
+            whole_words(cx, buffer)?;
+            Some((crate::spv::ImageFormat::R64ui, vk::Format::R64_UINT))
+        }
+        (true, TexelClass::Float) => return Err(refuse()),
     };
-    if let Some((_, vk_format)) = atomic {
+    // The feature a 64-bit texel's update asks requires the format's atomics of optimal images.
+    let asked = atomic.filter(|&(_, format)| format != vk::Format::R64_UINT);
+    if let Some((_, vk_format)) = asked {
         let usage = match buffer {
             true => FormatUsage::StorageTexelBufferAtomic,
             false => FormatUsage::StorageImageAtomic,
@@ -628,12 +648,25 @@ fn declare_heap_as(
         }
         .into());
     }
-    // A heap `ulong` texture would need a heap class of its own (its `RG32` declaration is not
-    // the formatless class's); not implemented.
-    if texel == TexelClass::Uint64 {
-        return Err(refuse());
-    }
     Ok((class, decl))
+}
+
+/// The feature a `ulong` texel's update as one 64-bit word needs: `shaderImageInt64Atomics`, whose
+/// device takes atomics of an optimally tiled `R64_UINT` image of every type (Vulkan's required
+/// formats). A texture buffer's words are its memory's, reached at a slot alone
+/// (`PushField::TexelBufferMemory`): through a handle, whose table entry holds an element, it is
+/// not built.
+fn whole_words(cx: &SelectCx<'_>, buffer: bool) -> Result<(), Error> {
+    if buffer {
+        return Err(Unsupported::not_implemented(Feature::ImageAtomics).into());
+    }
+    if !cx.profile.fields().leaf.image_int64_atomics {
+        return Err(needs(
+            Feature::ImageAtomics,
+            VkFeature::ShaderImageInt64Atomics,
+        ));
+    }
+    Ok(())
 }
 
 /// The set-1 heap features a function's heap classes need besides the module's own (the layout's
@@ -1042,7 +1075,9 @@ fn ulong_format(
 /// storage-atomic feature (a texel buffer's storage-texel-buffer-atomic one). The slot's choice,
 /// when there is one, must be that format; without one, Metal's rule gives it (the consumer's view
 /// of an `R32` texture, and the `R32` neutral of an unbound storage slot of that numeric type, have
-/// it). A `ulong` texture's atomics are refused before (`atomic::select`).
+/// it). A `ulong` texture's atomics take the `R64ui` views of its `RG32Uint` texture
+/// ([`whole_words`]), as every other access of the slot then does; a `ulong` texture buffer's take
+/// its memory, and its element, `Rg32ui` ([`ulong_format`]), answers the slot's queries alone.
 fn atomic_format(
     cx: &SelectCx<'_>,
     s: &SlotPlan,
@@ -1052,7 +1087,12 @@ fn atomic_format(
     let (format, vk_format) = match texel {
         TexelClass::Uint => (crate::spv::ImageFormat::R32ui, vk::Format::R32_UINT),
         TexelClass::Sint => (crate::spv::ImageFormat::R32i, vk::Format::R32_SINT),
-        TexelClass::Uint64 | TexelClass::Float => return Err(refuse()),
+        TexelClass::Uint64 if buffer => return ulong_format(cx, s),
+        TexelClass::Uint64 => {
+            whole_words(cx, false)?;
+            return Ok((crate::spv::ImageFormat::R64ui, StorageImageClass::Identity));
+        }
+        TexelClass::Float => return Err(refuse()),
     };
     if let Some(choice) = cx.inputs.storage_images.get(&s.slot) {
         if choice.vk_format != vk_format || choice.class != StorageImageClass::Identity {
@@ -1099,7 +1139,8 @@ pub fn max_levels(profile: &crate::device::DeviceProfile, dim: ImageDim) -> u32 
 /// texture's level count and its run's first element. A slot that holds its texture through a
 /// view of the texture's storage alias ([`aliased`]) has them whatever its levels: the run is the
 /// only place that view is. A texture atomic, which takes no level, points into the run's first
-/// element ([`super::emit::first_level`]).
+/// element ([`super::emit::first_level`]). So has a `ulong` slot an atomic updates, whose run is of
+/// the texture's 64-bit views (`PushField::TextureWordBase`), and its texture buffer has none.
 fn level_views(
     cx: &SelectCx<'_>,
     s: &SlotPlan,
@@ -1107,7 +1148,12 @@ fn level_views(
     push: &mut Vec<PushField>,
 ) -> Result<Option<u32>, Error> {
     let u = &s.uses;
-    let views = u.level_views || (aliased(cx.inputs, s) && shape.dim != ImageDim::Buffer);
+    let words = u.atomic && s.texel == Some(TexelClass::Uint64);
+    if words && shape.dim == ImageDim::Buffer {
+        push.push(PushField::TexelBufferMemory(s.slot));
+        return Ok(None);
+    }
+    let views = u.level_views || words || (aliased(cx.inputs, s) && shape.dim != ImageDim::Buffer);
     if u.levels || views {
         push.push(PushField::TextureLevels(s.slot));
     }
@@ -1123,7 +1169,10 @@ fn level_views(
             VkFeature::ShaderStorageImageArrayNonUniformIndexing,
         ));
     }
-    push.push(PushField::TextureLevelBase(s.slot));
+    push.push(match words {
+        true => PushField::TextureWordBase(s.slot),
+        false => PushField::TextureLevelBase(s.slot),
+    });
     Ok(Some(n))
 }
 
@@ -1476,9 +1525,11 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let mut array_uses: std::collections::BTreeMap<ImageHandleClass, Uses> = Default::default();
     // A padded plane's accesses, and a write of an alias's words, go through the unsigned class's
     // array too.
-    for (group, (class, _), _, _, (padded, aliased)) in &heap {
+    for (group, (class, _), atomic, _, (padded, aliased)) in &heap {
         if let Some(h) = cx.families.texture.heap.get(group) {
             let words = padded.iter().chain(aliased).map(|(c, _)| *c);
+            let whole = atomic.iter().filter(|(_, d)| d.whole_words());
+            let words = words.chain(whole.map(|(c, _)| *c));
             for class in std::iter::once(*class).chain(words) {
                 let u = array_uses.entry(array_of(class)).or_default();
                 u.read |= h.uses.read;
@@ -1513,7 +1564,8 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             h.aliased = aliased;
             h.levels = levels;
             h.volatile = in_volatile_array(class)
-                || (padded.iter().chain(&aliased)).any(|(c, _)| in_volatile_array(*c));
+                || (padded.iter().chain(&aliased).chain(&atomic))
+                    .any(|(c, _)| in_volatile_array(*c));
         }
     }
     for (index, d) in decls {
@@ -1638,7 +1690,8 @@ fn read_by_face(uses: Uses, decl: Option<&ImageDecl>) -> Option<crate::metal::sa
 /// atomic's `R32ui` / `R32i` ([`atomic_format`]) or of a `ulong` texture's `Rg32ui`
 /// ([`ulong_format`]), each the format Metal requires of the bound texture there, whose storage
 /// element is of that format. A `ulong` slot is an `RG32` unsigned image whose two words the
-/// shader joins and splits, so its class is the unsigned integer one of its shape. A texture
+/// shader joins and splits, so its class is the unsigned integer one of its shape; one a texture
+/// atomic updates is of its texture's `R64_UINT` views, a class of its own. A texture
 /// buffer's is a texel buffer's, uniform where the slot reads and storage where it writes, the
 /// element its resource ID holds in the texel-buffer arrays. A storage cube or cube array is
 /// declared as the 2D array of its faces (layer `6 · cube + face`), which is its storage element:
@@ -1685,6 +1738,7 @@ pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
         (true, crate::spv::ImageFormat::Rg32ui) => {
             StorageFormatClass::Format(vk::Format::R32G32_UINT)
         }
+        (true, crate::spv::ImageFormat::R64ui) => StorageFormatClass::Format(vk::Format::R64_UINT),
         (true, format) if run => {
             StorageFormatClass::Format(crate::metal::format::image_format_vk(format)?)
         }
@@ -1698,7 +1752,7 @@ pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
         arrayed: decl.arrayed,
         multisampled: decl.multisampled,
         sampled_type: match decl.texel {
-            TexelClass::Uint64 => SampledType::Uint,
+            TexelClass::Uint64 if !decl.whole_words() => SampledType::Uint,
             texel => texel.sampled_type(),
         },
         depth_compare: decl.depth,

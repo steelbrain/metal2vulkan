@@ -123,6 +123,15 @@ pub fn semantics(flags: MemFlags, order: MemoryOrder, model: BarrierModel) -> Se
     }
 }
 
+/// The memory a barrier of flags `flags` orders in `plan`: texture memory is device memory too where
+/// the function reaches a texture's texels as the memory they are (`texture::memory_words`).
+fn texel_memory(plan: &Plan, flags: MemFlags) -> MemFlags {
+    MemFlags {
+        device: flags.device || (flags.texture && crate::lower::texture::memory_words::held(plan)),
+        ..flags
+    }
+}
+
 /// An `OpControlBarrier`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Barrier {
@@ -536,7 +545,7 @@ pub fn emit(
     let model = memory_model(cx.plan);
     match s {
         BarrierStrategy::Barrier(b) => {
-            let sem = semantics(b.flags, b.order, model);
+            let sem = semantics(texel_memory(cx.plan, b.flags), b.order, model);
             let scope = simdgroup_scope(cx.plan, b.scope);
             let memory = simdgroup_scope(cx.plan, b.memory);
             fb.control_barrier(scope, memory, sem)?;
@@ -547,7 +556,7 @@ pub fn emit(
         }
         BarrierStrategy::Fence(f) => {
             let scope = simdgroup_scope(cx.plan, f.scope);
-            let sem = semantics(f.flags, f.order, model);
+            let sem = semantics(texel_memory(cx.plan, f.flags), f.order, model);
             fb.memory_barrier(scope, sem)?;
             if f.total {
                 add_to_fence_word(cx, fb, sem)?;

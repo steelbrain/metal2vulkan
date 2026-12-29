@@ -22,8 +22,7 @@ fn held(requirement: ToolingRequirement) -> Option<Held> {
         return None;
     }
     Some(match requirement {
-        R::UlongTextureAtomic
-        | R::SeparateDepthStencil
+        R::SeparateDepthStencil
         | R::KernelImageblock
         | R::FragmentImageblock
         | R::KernelAccelerationStructure => Held::Asked,
@@ -146,10 +145,6 @@ mod asked {
     pub(super) fn refused(requirement: ToolingRequirement, device: &Device) -> Result<(), String> {
         use ToolingRequirement as R;
         let (answered, words) = match requirement {
-            R::UlongTextureAtomic => (
-                compute(device, "engine/unk_ulong_atomics.ll", "unk_ulong_atomics"),
-                "ImageAtomics",
-            ),
             R::KernelImageblock => (
                 compute(
                     device,

@@ -550,6 +550,13 @@ pub enum PushField {
     /// where `l < n`. A texture of one level pushes its resource ID's index, whose storage element
     /// is that level, and nil pushes 0.
     TextureLevelBase(SlotRef),
+    /// Under the identity domains, the first element (`u32`) of the run of set 1's storage-image
+    /// array that holds the levels of the texture bound to a slot whose texels are `ulong` and which
+    /// a texture atomic updates, each its own single-level storage view of `R64_UINT`, in order from
+    /// the texture's first level: every access of the slot's texels is made there, at level `l` as
+    /// at the run of [`PushField::TextureLevelBase`], in whose place the slot has this field. Nil
+    /// pushes 0.
+    TextureWordBase(SlotRef),
     /// The instance count (`u32`) of the instance acceleration structure bound at the buffer slot,
     /// 0 where none is bound (`RuntimeFact::AccelerationStructureInstanceCount`).
     InstanceCount(SlotRef),
@@ -664,6 +671,19 @@ pub enum PushField {
     /// in set 1's storage array, or 0. Pushed to a function that reads or writes a storage texture
     /// through a handle at a level other than the constant 0, and to no other.
     HandleLevels,
+    /// The device address (`u64`, a multiple of 4) of the textures' table of 64-bit views: 65,536
+    /// `u32`s, entry `i` the [`HandleLevels`](crate::metal::resource_word::HandleLevels) of the
+    /// texture whose resource ID holds index `i` over the run of set 1's storage array that holds a
+    /// single-level storage view of `R64_UINT` of each of its levels, its first one too
+    /// ([`PushField::TextureWordBase`]), or 0 for a texture without one. Pushed to a function that
+    /// updates a `ulong` texel by a texture atomic through a handle, and to no other.
+    HandleWords,
+    /// Under the identity domains, the memory of the texture buffer bound to a slot whose texels are
+    /// `ulong` and which a texture atomic updates (`uvec4`): the device address of its first texel, a
+    /// multiple of 8, low word first, then its width in texels and a word nothing reads; zeros for
+    /// nil. Every access of the slot's texels is made in that memory, texel `i` the 8 bytes at
+    /// `8 * i`, and none at or past the width.
+    TexelBufferMemory(SlotRef),
     /// The size of the first level of the texture bound to the slot (`u32`): its width in bits
     /// 0-15 and its height in bits 16-31, 0 where the slot's resource ID is nil. A view's is its own
     /// first level's, a cube's a face's, a 1D texture's height 1. Sixteen bits hold any width or

@@ -83,7 +83,7 @@ use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::constexpr_notes;
 use crate::state_ids::{self, PipelineStateId, PipelineStateIdRefused, StateId};
-use crate::texture::TextureObject;
+use crate::texture::{LevelViews, TextureObject};
 use crate::times::host_time;
 use crate::unordered::Early;
 use ash::vk;
@@ -406,6 +406,8 @@ impl IdLayout {
                 | FieldValue::TextureLevels(slot)
                 | FieldValue::TextureSize(slot)
                 | FieldValue::TextureLevelBase(slot)
+                | FieldValue::TextureWordBase(slot)
+                | FieldValue::TexelBufferMemory(slot)
                 | FieldValue::TextureRows(slot) => (slot, Self::NOWHERE),
                 FieldValue::SamplerId(slot) => {
                     if let Some(held) = Self::slot_mut(&mut layout.samplers, table, slot) {
@@ -532,22 +534,28 @@ pub(crate) struct Addresses {
     pub(crate) zero: bool,
     /// A field is [`FieldValue::IndirectRange`].
     pub(crate) whole: bool,
-    /// A field is [`FieldValue::TexelSwizzles`].
-    pub(crate) texels: bool,
-    /// A field is [`FieldValue::HandleLevels`].
-    pub(crate) levels: bool,
+    /// The device's tables whose addresses are among the fields, a bit each (`IndexTable::bit`):
+    /// those a draw makes first. `levels` says of the same fields which runs it names in them.
+    pub(crate) tables: u8,
+    /// A field is [`FieldValue::HandleLevels`], and one is [`FieldValue::HandleWords`]: a bit each,
+    /// [`LevelViews`]'s.
+    pub(crate) levels: u8,
 }
 
 impl Addresses {
     pub(crate) fn of(fields: &[(DrawPlace, usize, FieldValue)]) -> Addresses {
-        let mut of = Addresses::default();
+        let tables = crate::pipeline::tables_of(fields.iter().map(|&(_, _, value)| value));
+        let mut of = Addresses {
+            tables,
+            ..Addresses::default()
+        };
         for &(_, table, value) in fields {
             match value {
                 FieldValue::BufferAddress { slot, mask } => of.slots.push((table, slot, mask)),
                 FieldValue::ZeroAddress => of.zero = true,
                 FieldValue::IndirectRange => of.whole = true,
-                FieldValue::TexelSwizzles => of.texels = true,
-                FieldValue::HandleLevels => of.levels = true,
+                FieldValue::HandleLevels => of.levels |= 1 << LevelViews::Own as u8,
+                FieldValue::HandleWords => of.levels |= 1 << LevelViews::Words as u8,
                 _ => {}
             }
         }
@@ -623,11 +631,12 @@ pub(crate) struct Draws {
     /// and whose texture a draw's checks refuse where the filter's treatment of its format is not
     /// established (`Gap::BicubicTexels`). Empty for every other content.
     pub(crate) bicubic: Vec<(usize, u32)>,
-    /// Each texture slot a function writes or reads at a level other than the constant 0, with its
-    /// function: the slots whose `PushField::TextureLevelBase` a draw writes, the first element
-    /// of the bound texture's run of level elements, which a draw's checks hold first. Empty for
-    /// every other content.
-    pub(crate) levels: Vec<(usize, u32)>,
+    /// Each texture slot a function writes or reads at a level other than the constant 0, or updates
+    /// `ulong` texels of, with its function: the slots whose `PushField::TextureLevelBase` or
+    /// `PushField::TextureWordBase` a draw writes, the first element of the bound texture's run of
+    /// level elements of those views, which a draw's checks hold first. Empty for every other
+    /// content.
+    pub(crate) levels: Vec<(usize, u32, LevelViews)>,
     /// Each fixed-function vertex binding: its binding, the vertex buffer index it reads, and its
     /// stride.
     pub(crate) bindings: Vec<DrawBinding>,
@@ -2515,7 +2524,12 @@ fn draws(
                 let of = table(stage)?;
                 match value {
                     FieldValue::BicubicTexels(slot) => bicubic.push((of, slot)),
-                    FieldValue::TextureLevelBase(slot) => levels.push((of, slot)),
+                    FieldValue::TextureLevelBase(slot) => {
+                        levels.push((of, slot, LevelViews::Own));
+                    }
+                    FieldValue::TextureWordBase(slot) => {
+                        levels.push((of, slot, LevelViews::Words));
+                    }
                     _ => {}
                 }
                 fields.push((offset, of, value));
@@ -2576,6 +2590,7 @@ fn draws(
                     FieldValue::TexelSwizzles
                 }
                 PushField::HandleLevels => FieldValue::HandleLevels,
+                PushField::HandleWords => FieldValue::HandleWords,
                 PushField::TessellationFactorAddress => FieldValue::TessellationFactors,
                 PushField::TessellationFactorInstanceStride => FieldValue::TessellationFactorStride,
                 PushField::TessellationFactorScale => {
@@ -2706,6 +2721,10 @@ fn draws(
     fetched.dedup();
     planes_fetched.sort_unstable();
     planes_fetched.dedup();
+    for (table, slot, asked) in &mut usages {
+        let of = (fields.iter()).filter(|(_, of, _)| *of == *table);
+        *asked |= crate::pipeline::updates(of.map(|&(_, _, value)| value), *slot);
+    }
     let read = |&(table, slot, access): &(usize, u32, Access)| {
         let asked = (usages.iter()).find(|&&(of, at, _)| (of, at) == (table, slot));
         access == Access::Read
@@ -2719,7 +2738,9 @@ fn draws(
     let pushes_levels = (fields.iter()).any(|&(_, _, value)| {
         matches!(
             value,
-            FieldValue::TextureLevels(_) | FieldValue::TextureLevelBase(_)
+            FieldValue::TextureLevels(_)
+                | FieldValue::TextureLevelBase(_)
+                | FieldValue::TextureWordBase(_)
         )
     });
     let addresses = Addresses::of(&fields);

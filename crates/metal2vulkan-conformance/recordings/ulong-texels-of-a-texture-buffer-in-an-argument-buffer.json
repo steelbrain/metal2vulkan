@@ -1,0 +1,182 @@
+{
+  "format": 1,
+  "case": "ulong-texels-of-a-texture-buffer-in-an-argument-buffer",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/word_texels.ll",
+      "entry": "wt_held_line",
+      "source_sha256": "e85379bf53a3840cd4ccb4af45016cc3e2df6c15425ce7182cfd595ef045b508"
+    },
+    {
+      "fixture": "forms/word_texels.air.ll",
+      "entry": "wt_held_line",
+      "source_sha256": "3591578e26449b16d3d243b67d159d0536f2df0a13df64b62c17964151eef617"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texture-buffer/0:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a06f129fc52abf6085679d7cd71dc41ec7580c7f5f73efef6d02dde22bb00994"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture-buffer/1:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ce6b4a1783e2587aa8e094aa03e662950350fd9cdfd292ac09ab17472fb1da5f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3e7077fd2f66d689e0cee6a7cf5b37bf2dca7c979af356d0a31cbc5c85605c7d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:forms/word_texels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e85379bf53a3840cd4ccb4af45016cc3e2df6c15425ce7182cfd595ef045b508"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/word_texels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3591578e26449b16d3d243b67d159d0536f2df0a13df64b62c17964151eef617"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture-buffer/3:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae909ef0a9164036bce4ff92de6288fcf0bd1e53a5eb949df7abf50d9f073d49"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture-buffer/4:compute-pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e671724c60b2ef609a86399d45b6c058a587559aaf99ce32ece65fbb28c786e5"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "texture-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "OAAAAHIAAAA5AAAAdAAAADoAAAB2AAAAOwAAAHgAAAA8AAAAegAAAD0AAAB8AAAAPgAAAH4AAAA/AAAAgAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

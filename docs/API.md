@@ -429,7 +429,11 @@ the runtime's, the command line's, the compile worker's and every validation too
   [RESOURCE-ID.md](RESOURCE-ID.md)) and its argument buffers' textures so (the same by the last level
   and the run in the texture's entry of the table at `PushField::HandleLevels`, which the consumer
   writes before it launches the function (`resource_word::HandleLevels`: the last level from bit
-  `LAST_SHIFT`), but level 0, which is the element at the handle's index), reads, writes and updates atomically its texture buffers, slots and
+  `LAST_SHIFT`), but level 0, which is the element at the handle's index), updates `ulong` texels
+  by `atomic_min` and `atomic_max` (each level a 64-bit view of the texture's: a slot's from element
+  `PushField::TextureWordBase` of the same array on, a handle's by its entry of the table at
+  `PushField::HandleWords`; a texture buffer's at a slot are the memory
+  `PushField::TexelBufferMemory` names), reads, writes and updates atomically its texture buffers, slots and
   argument buffers' members alike (a uniform texel buffer where it reads one, a storage texel
   buffer where it writes one, the element of set 1's texel-buffer array at its ID's index; where
   the ID's word names a format the profile holds as words for the usage its bit 11 tells,
@@ -1990,8 +1994,9 @@ reads resident, as Metal's does over a texture that is not sparse on the M3 Max 
 4.1's `sparse_read(sampler, coord)`, resident on the M3 Max inside the texture and outside it),
 and no texture the runtime makes is sparse, `Depth32Float` texels are the device's depth image's (a value it clamps or a
 denormal it flushes is the device's, `PrecisionNote::DepthDenormals`), a `ulong` texture is an
-`RG32` unsigned image whose two words the function joins and splits (its atomics are refused,
-`ImageAtomics`), and `half` and sRGB reads give Metal's values or record their bound (an sRGB texel
+`RG32` unsigned image whose two words the function joins and splits, but in a function that updates
+its texels by `atomic_min` or `atomic_max`, which reaches them through `R64_UINT` views
+(`shaderImageInt64Atomics`, else `ImageAtomics`, naming it), and `half` and sRGB reads give Metal's values or record their bound (an sRGB texel
 is the device's own decode wherever the device samples its format, `srgb-texel-decode`). A read's,
 sample's or gather's `{T, i8}` result (the texel and its residency word) may pass through phis,
 selects, freezes and member insertions and extractions, Apple's GL code generator's swizzled read

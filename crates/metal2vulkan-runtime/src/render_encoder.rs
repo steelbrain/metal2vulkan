@@ -93,7 +93,7 @@ use crate::fence::Fence;
 use crate::floor::DriverBug;
 use crate::function_table::VisibleFunctionTable;
 use crate::hazard::Access;
-use crate::index_tables::{address, IndexTable};
+use crate::index_tables::{self, IndexTables};
 use crate::indirect::{
     direct_record, of_strips, CommandDraw, Counted, Execution, IndirectCommandBuffer, PartCounts,
     DIRECT_RECORD, UNCHECKED_BOUNDS,
@@ -122,7 +122,7 @@ use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
 use crate::tables::{Bound, Tables};
 use crate::texture::{
-    live_padded_plane, ResolveCopy, TexelBytes, Texture, TextureInner, TextureObject,
+    live_padded_plane, LevelViews, ResolveCopy, TexelBytes, Texture, TextureInner, TextureObject,
 };
 use crate::unordered::{Early, Unordered};
 use crate::visibility::Results;
@@ -398,8 +398,7 @@ struct Facts {
     /// The nil buffer's address where a buffer argument the draw reaches is bound to nothing
     /// (`Ring::nil`), else 0, the zero range's where the draw checks a load (`Ring::zero`), else
     /// 0, the whole execution range's where the vertex function reads an execution range
-    /// (`Ring::whole`), else 0, and the texture buffers' swizzle table's and the textures' level
-    /// table's where the draw looks one up (`crate::index_tables`), else 0 each.
+    /// (`Ring::whole`), else 0.
     nil: Owns,
     /// The number (`Building::number`) of the last command whose heap placements, of what the
     /// encoder binds and declares, were looked at (`crate::alias`), where none of them asks more of
@@ -604,19 +603,21 @@ fn check_textures(
         return Err(gap.refused(None));
     }
     // The run of level elements of each texture a function writes or reads at a level other
-    // than the constant 0, which its push names.
-    for &(table, slot) in &draws.levels {
+    // than the constant 0, or updates `ulong` texels of, which its push names.
+    for &(table, slot, views) in &draws.levels {
         if let Some(texture) = tables[table].texture(slot) {
-            texture.hold_levels()?;
+            texture.hold_levels(views, slot)?;
         }
     }
     // And those of each texture a function may reach through a handle at such a level where a choice
     // takes a slot's beside an argument buffer's; the declared ones' are named already
     // (`RenderCommandEncoder::find_facts`).
-    if draws.addresses.levels {
-        for &(table, slot, _) in &draws.textures {
-            if let Some(texture) = tables[table].texture(slot) {
-                texture.name_levels()?;
+    if draws.addresses.levels != 0 {
+        for views in LevelViews::of(draws.addresses.levels) {
+            for &(table, slot, _) in &draws.textures {
+                if let Some(texture) = tables[table].texture(slot) {
+                    texture.name_levels(views)?;
+                }
             }
         }
     }
@@ -3828,7 +3829,7 @@ impl RenderCommandEncoder {
             (&mut push, &mut blocks),
             (
                 &self.tables,
-                self.facts.nil,
+                (self.facts.nil, &self.core.arrays.tables),
                 [factors, patches, control_points],
             ),
             [
@@ -6043,7 +6044,7 @@ impl RenderCommandEncoder {
         // draw looks at the other declared reads itself.
         let names = || {
             (self.pipeline.as_ref())
-                .is_some_and(|state| state.inner.compiled.draws.addresses.levels)
+                .is_some_and(|state| state.inner.compiled.draws.addresses.levels != 0)
                 && matches!(resource, Resource::Texture(texture) if texture.stores_levels())
         };
         if added.changed && (access.writes() || added.managed || names()) {
@@ -7717,8 +7718,10 @@ impl RenderCommandEncoder {
         }
         // The run of level elements of each texture declared, which a function may reach through a
         // handle at a level other than the constant 0.
-        if draws.addresses.levels {
-            self.declared.all.name_levels()?;
+        if draws.addresses.levels != 0 {
+            for views in LevelViews::of(draws.addresses.levels) {
+                self.declared.all.name_levels(views)?;
+            }
         }
         if let Some(building) = self.building.as_deref_mut() {
             building.last_draw.vertex = None;
@@ -7841,7 +7844,7 @@ impl RenderCommandEncoder {
         // is in memory from here (`crate::constants`). The slots an
         // execution's commands bind themselves are neither read nor checked for it, and the
         // next draw checks them.
-        let (mut nil, mut zero, mut whole, mut texels, mut levels) = (0, 0, 0, 0, 0);
+        let (mut nil, mut zero, mut whole) = (0, 0, 0);
         let addresses = &draws.addresses;
         for &(table, slot, mask) in &addresses.slots {
             match self.tables[table].buffers.get(slot as usize) {
@@ -7858,16 +7861,14 @@ impl RenderCommandEncoder {
         if addresses.whole {
             whole = self.core.ring.whole(&self.core)?;
         }
-        if addresses.texels {
-            texels = address(&self.core, IndexTable::TexelSwizzles)?;
-        }
-        if addresses.levels {
-            levels = address(&self.core, IndexTable::HandleLevels)?;
+        // The device's tables the functions look up are made from here, as the push names them.
+        if addresses.tables != 0 {
+            index_tables::hold(&self.core, addresses.tables)?;
         }
         for (_, constants) in &draws.constant_data {
             constants.hold(&self.core)?;
         }
-        self.facts.nil = (nil, zero, whole, [texels, levels]);
+        self.facts.nil = (nil, zero, whole);
         Ok(())
     }
 
@@ -7913,7 +7914,7 @@ impl RenderCommandEncoder {
             (&mut self.push, &mut self.blocks),
             (
                 &self.tables,
-                self.facts.nil,
+                (self.facts.nil, &self.core.arrays.tables),
                 [factors, patches, control_points],
             ),
             [
@@ -11921,10 +11922,9 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 }
 
 /// The addresses of the runtime's own memory a draw's parameters hold, each 0 where they hold none:
-/// the nil buffer's (`Ring::nil`), the zero range's (`Ring::zero`), the whole
-/// execution range's (`Ring::whole`), and the texture buffers' swizzle table's and the textures'
-/// level table's (`crate::index_tables`).
-type Owns = (u64, u64, u64, [u64; 2]);
+/// the nil buffer's (`Ring::nil`), the zero range's (`Ring::zero`) and the whole
+/// execution range's (`Ring::whole`).
+type Owns = (u64, u64, u64);
 
 /// What sends a slot's texture to another element than its own ([`fill_push`]).
 struct Elsewhere<'a> {
@@ -11941,27 +11941,25 @@ struct Elsewhere<'a> {
 /// Fills `push`, the push bytes of a draw of `state`, and `blocks`, each function's parameter block
 /// where its fields spill (`Draws::blocks`; their addresses the caller writes once they are in the
 /// ring), from the `tables`, a buffer argument bound to nothing taking `nil`, the nil buffer's
-/// address, and bounds of 0 and 0, a checked load's zero range at `zero`, the texture buffers'
-/// swizzle table at `texels` and the textures' level table at `levels`: a texture whose image the
-/// pass `moved` to the feedback layout, or an earlier pass left there (`loops`), reads through its
-/// second element in that layout, one of an
-/// image moved to the general layout through its element there, and one in `shadow_slots`, which
-/// reads a shadow, through its second element, the shadow's; a colour
-/// attachment of `pass` the fragment function reads is read through its texture's second element; a
-/// slot or colour of `in_place` reads its colour's input attachment, or a colour its tile image,
-/// its word's bit 31 set; the sample positions are the pass's; the alpha test's code and the
-/// encoder's viewport count are the encoder's; a patch draw's addresses are those of its
-/// tessellation factors, its patch indices and its control-point indices, `[factors, patches,
-/// control_points]`, each 0 where it has none, and its factors' instance stride and scale the
-/// encoder's, with its count of control points a patch.
+/// address, and bounds of 0 and 0, a checked load's zero range at `zero`, the device's tables as
+/// `named`: a texture whose image the pass `moved` to the feedback layout, or an earlier pass left
+/// there (`loops`), reads through its second element in that layout, one of an image moved to the
+/// general layout through its element there, and one in `shadow_slots`, which reads a shadow,
+/// through its second element, the shadow's; a colour attachment of `pass` the fragment function
+/// reads is read through its texture's second element; a slot or colour of `in_place` reads its
+/// colour's input attachment, or a colour its tile image, its word's bit 31 set; the sample
+/// positions are the pass's; the alpha test's code and the encoder's viewport count are the
+/// encoder's; a patch draw's addresses are those of its tessellation factors, its patch indices and
+/// its control-point indices, `[factors, patches, control_points]`, each 0 where it has none, and
+/// its factors' instance stride and scale the encoder's, with its count of control points a patch.
 ///
 /// Out of line: a draw whose push bytes are held never calls it, and pays nothing for it.
 #[inline(never)]
 fn fill_push(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
-    (tables, (nil, zero, whole, [texels, levels]), [factors, patches, control_points]): (
+    (tables, ((nil, zero, whole), named), [factors, patches, control_points]): (
         &[Tables; TABLES],
-        Owns,
+        (Owns, &IndexTables),
         [u64; 3],
     ),
     [alpha_test, viewports, stride, scale, points]: [u32; 5],
@@ -11994,11 +11992,14 @@ fn fill_push(
                 bytes[at..at + 8].copy_from_slice(&tables.bounds(slot));
             }
             FieldValue::ZeroAddress => bytes[at..at + 8].copy_from_slice(&zero.to_le_bytes()),
-            FieldValue::TexelSwizzles => {
-                bytes[at..at + 8].copy_from_slice(&texels.to_le_bytes());
-            }
-            FieldValue::HandleLevels => {
-                bytes[at..at + 8].copy_from_slice(&levels.to_le_bytes());
+            // What few functions read.
+            FieldValue::TexelSwizzles
+            | FieldValue::HandleLevels
+            | FieldValue::HandleWords
+            | FieldValue::TextureLevelBase(_)
+            | FieldValue::TextureWordBase(_)
+            | FieldValue::TexelBufferMemory(_) => {
+                tables.write_seldom(named, value, &mut bytes[at..]);
             }
             FieldValue::ConstantData => {
                 let data = (draws.constant_data.iter()).find(|&&(of, _)| of == table);
@@ -12056,10 +12057,6 @@ fn fill_push(
             FieldValue::TextureSize(slot) => {
                 let size = tables.texture_size(slot);
                 bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
-            }
-            FieldValue::TextureLevelBase(slot) => {
-                let first = tables.level_base(slot);
-                bytes[at..at + 4].copy_from_slice(&first.to_le_bytes());
             }
             FieldValue::ConstexprSampler(place) => {
                 let index = ids.get(place).copied().unwrap_or(0);

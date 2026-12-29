@@ -105,7 +105,11 @@ mod on_device {
                 &mut full,
                 &mut [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
             ),
-            (&encoder.tables, encoder.facts.nil, [0; 3]),
+            (
+                &encoder.tables,
+                (encoder.facts.nil, &encoder.core.arrays.tables),
+                [0; 3],
+            ),
             [
                 encoder.alpha_test,
                 encoder.viewports.len() as u32,

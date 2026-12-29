@@ -19,7 +19,7 @@ feature	ThreadgroupMemorySize	case simd-groups-beside-threadgroup-memory-of-two-
 feature	ZeroedThreadgroupMemory	host	The runtime's floor requires `shaderZeroInitializeWorkgroupMemory`
 feature	CoherentMemory	host	The runtime's floor requires `vulkanMemoryModel` and `vulkanMemoryModelDeviceScope`
 feature	Int64Atomics	lacks edge-functions-wide-atomics
-feature	ImageAtomics	case program-unk-ulong-atomics
+feature	ImageAtomics	case ulong-texels-of-a-texture-buffer-in-an-argument-buffer
 feature	DescriptorCount	host	The floor's limits hold set 1, set 0 holds a kernel's buffers only where its limits do, and every test device holds the second planes' set
 feature	Float64Arithmetic	none	Metal's language has no `double`
 feature	Format	case argb8-targets-destination-alpha

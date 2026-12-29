@@ -80,7 +80,11 @@ has nothing pushed for it: it reads entry `i`, the ID's index, of a table of 65,
 address the consumer pushes (`PushField::HandleLevels`), a `metal::resource_word::HandleLevels`: the
 run's first element in bits 0-23 and the last level in bits 24-31, or 0, one level. It takes level
 0 from element `i`, as its accesses at the constant level 0 and its atomics do, so that one
-descriptor holds each texel, and each later level from the run.
+descriptor holds each texel, and each later level from the run. A function that updates a `ulong`
+texel by a texture atomic takes every level from a run of `R64_UINT` views of the texture's levels
+instead, in the same elements: at a slot from element `PushField::TextureWordBase` on, and through an
+ID from the run its entry names in a second table of the same form (`PushField::HandleWords`), where
+0 is a texture without such views, which its reads and writes then reach at element `i`.
 No ID reaches a level element. Element `i` of each image array is the
 texture whose ID holds index `i`, and element `i` of each texel-buffer array the texture buffer
 whose ID holds it (a read texture buffer is a uniform texel buffer, a written one a storage texel
@@ -95,7 +99,8 @@ compares with `NEVER`) in each sampler array, as Vulkan has no null sampler, and
 nobody owns, nil, freed or stale, reads as nil and cannot reach a destroyed view or sampler. Each
 texture class a shader declares (its shape, numeric type and depth
 comparison, sampled, or storage without a format, or storage of `R32Uint` or `R32Sint` for a
-texture atomic or of `RG32Uint` for a `ulong` texture's reads and writes; a texture buffer's of
+texture atomic, of `R64_UINT` for one of a `ulong` texture, or of `RG32Uint` for a `ulong` texture's
+reads and writes; a texture buffer's of
 the same, a texel buffer) is a variable of its descriptor type's binding.
 
 A shader takes a texture slot's ID from the slot's push field (`PushField::SlotGuestBase`), and an

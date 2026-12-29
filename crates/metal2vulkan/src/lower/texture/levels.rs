@@ -33,8 +33,44 @@ pub(super) fn element(
     element: SValue,
     level: SValue,
 ) -> BResult<(SValue, SValue)> {
+    let (first, last) = entry(cx, fb, PushField::HandleLevels, element)?;
+    let within = fb.binary(BinOp::ULessThanEqual, level, last)?;
+    let level = fb.glsl(GlslOp::UMin, &[level, last])?;
+    let zero = fb.u32_value(0)?;
+    let own = fb.binary(BinOp::IEqual, level, zero)?;
+    let at = fb.binary(BinOp::IAdd, first, level)?;
+    Ok((fb.select(own, element, at)?, within))
+}
+
+/// The element of set 1's storage array that holds the 64-bit view of level `level` (`None`: 0) of
+/// the `ulong` texture at index `element` (`PushField::HandleWords`), and whether the texture has
+/// the level: past its last one the element is the last one's. A texture made for no atomic, which
+/// has no such view, answers element 0, the null descriptor.
+pub(super) fn words_element(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    element: SValue,
+    level: Option<SValue>,
+) -> BResult<(SValue, Option<SValue>)> {
+    let (first, last) = entry(cx, fb, PushField::HandleWords, element)?;
+    let Some(level) = level else {
+        return Ok((first, None));
+    };
+    let within = fb.binary(BinOp::ULessThanEqual, level, last)?;
+    let level = fb.glsl(GlslOp::UMin, &[level, last])?;
+    Ok((fb.binary(BinOp::IAdd, first, level)?, Some(within)))
+}
+
+/// The entry of the texture at index `element` in the table whose address `table` pushes, a
+/// [`HandleLevels`]: the first element of its run, and its last level.
+fn entry(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    table: PushField,
+    element: SValue,
+) -> BResult<(SValue, SValue)> {
     let (u32_, u64_) = (fb.uint_ty(32)?, fb.uint_ty(64)?);
-    let table = cx.push_field(fb, PushField::HandleLevels)?;
+    let table = cx.push_field(fb, table)?;
     let index = fb.convert(ConvOp::UConvert, element, u64_)?;
     let four = fb.u64_value(4)?;
     let at = fb.binary(BinOp::IMul, index, four)?;
@@ -49,10 +85,5 @@ pub(super) fn element(
     let first = fb.binary(BinOp::BitwiseAnd, entry, mask)?;
     let shift = fb.u32_value(HandleLevels::LAST_SHIFT)?;
     let last = fb.binary(BinOp::ShiftRightLogical, entry, shift)?;
-    let within = fb.binary(BinOp::ULessThanEqual, level, last)?;
-    let level = fb.glsl(GlslOp::UMin, &[level, last])?;
-    let zero = fb.u32_value(0)?;
-    let own = fb.binary(BinOp::IEqual, level, zero)?;
-    let at = fb.binary(BinOp::IAdd, first, level)?;
-    Ok((fb.select(own, element, at)?, within))
+    Ok((first, last))
 }

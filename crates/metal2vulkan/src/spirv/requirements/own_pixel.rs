@@ -198,7 +198,9 @@ pub fn own_pixel_textures(
     let mut out: BTreeSet<u32> = (placed.iter())
         .filter_map(|f| match (f.field, f.loc) {
             (PushField::SlotGuestBase(slot), PushLoc::ArgumentTable { .. })
-            | (PushField::TextureLevelBase(slot), _) => texture_index(slot),
+            | (PushField::TextureLevelBase(slot) | PushField::TextureWordBase(slot), _) => {
+                texture_index(slot)
+            }
             _ => None,
         })
         .filter(|slot| slots.contains(slot))

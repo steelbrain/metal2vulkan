@@ -151,6 +151,7 @@ fn derive_fields(desc: &DeviceDescription) -> ProfileFields {
         storage_buffer_16bit: has(VkFeature::StorageBuffer16BitAccess),
         buffer_int64_atomics: has(VkFeature::ShaderBufferInt64Atomics),
         shared_int64_atomics: has(VkFeature::ShaderSharedInt64Atomics),
+        image_int64_atomics: has(VkFeature::ShaderImageInt64Atomics),
         vertex_stores_and_atomics: has(VkFeature::VertexPipelineStoresAndAtomics),
         fragment_stores_and_atomics: has(VkFeature::FragmentStoresAndAtomics),
     };
