@@ -1,7 +1,7 @@
-//! The two-plane formats whose passes and kernel writes are not built: the 4:2:2 ones and the
-//! 10-bit 4:4:4 one that Metal reads converted (`YCBCR8_422_2P`, `YCBCR10_422_2P`,
-//! `YCBCR10_444_2P`) and their `_sRGB` twins, over buffers laid out as their surfaces, under a
-//! device cfg on every device of the cfg's kind:
+//! The two-plane formats whose kernel writes are not built, and but for the 4:4:4 ones their
+//! passes: the 4:2:2 ones and the 10-bit 4:4:4 one that Metal reads converted (`YCBCR8_422_2P`,
+//! `YCBCR10_422_2P`, `YCBCR10_444_2P`) and their `_sRGB` twins, over buffers laid out as their
+//! surfaces, under a device cfg on every device of the cfg's kind:
 //!
 //! - a kernel's read of every texel, its nearest sample at the texel's centre and its gather at
 //!   the corner of four texels are Metal's texels exactly, of an even and an odd size, under each
@@ -10,7 +10,8 @@
 //! - a twin's texels are those of the 4:2:0 twin of its depth over the same luma codes and a
 //!   chroma plane of one pair throughout, which no subsampling tells apart;
 //! - a kernel's write at a slot is refused by name and changes no byte;
-//! - a texture of an odd size is made for rendering, and a pass into any is refused by name.
+//! - a 4:2:2 texture of an odd size is made for rendering, and a pass into any is refused by name
+//!   (a pass into the 4:4:4 ones is `tests::ycbcr_converted`'s).
 //!
 //! Metal's texel is `bind::ycbcr_convert`'s in `metal2vulkan`, measured over these formats' own
 //! surfaces.
@@ -377,10 +378,10 @@ mod on_device {
         });
     }
 
-    /// Each is made for rendering, an odd size included, as Metal makes a converted 4:2:0 one, and
-    /// a pass into it is refused by name at its start.
+    /// Each 4:2:2 one is made for rendering, an odd size included, as Metal makes a converted 4:2:0
+    /// one, and a pass into it is refused by name at its start.
     #[test]
-    fn every_device_refuses_a_pass_into_the_planes_of_each_subsampling() {
+    fn every_device_refuses_a_pass_into_the_planes_of_a_422_texture() {
         let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt709);
         each_device(|name, _, device| {
             if !holds(name, &device) {
@@ -389,7 +390,12 @@ mod on_device {
             let _textures =
                 (device.grant_indices(IndexClass::Texture, 1, 1)).expect("a texture's index");
             let queue = device.new_command_queue(1).expect("a queue");
-            for pf in FORMATS.into_iter().flat_map(|[base, twin, _]| [base, twin]) {
+            for pf in [
+                PixelFormat::YCBCR84222P,
+                PixelFormat::YCBCR84222PSRGB,
+                PixelFormat::YCBCR104222P,
+                PixelFormat::YCBCR104222PSRGB,
+            ] {
                 let bytes = surface(pf, |x, y, c| chroma(pf, x, y, c));
                 let buffer = buffer_of(name, &device, MemoryClass::Shared, &bytes);
                 for size in [[8, 4], [7, 5], [7, 4], [8, 5]] {

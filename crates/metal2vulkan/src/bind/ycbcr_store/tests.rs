@@ -1,8 +1,12 @@
 //! Metal's store rule against the codes Metal stored (an Apple M3 Max under macOS 27.0.1: the
-//! conformance family `ycbcr-converted-targets`).
+//! conformance family `ycbcr-converted-targets`; an Apple M4 and that M3 Max: probes of our own of
+//! passes over surfaces the family does not hold).
 
 use super::{encoded_rows, encoded_step, mean_bits, store_rows, StoreRow};
 use crate::bind::ycbcr_convert::{srgb_knots, YCbCrMatrix, YCbCrRange};
+use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
+use crate::metal::format::ycbcr_format;
+use crate::metal::PixelFormat;
 
 /// The sum of `row` over steps `n`, before its rounding term.
 fn sum(row: &StoreRow, n: [i64; 3]) -> i64 {
@@ -277,6 +281,204 @@ fn the_rule_stores_the_codes_metal_stored() {
                 .collect(),
         };
         assert_eq!(pairs, chroma, "{what}: chroma");
+    }
+}
+
+/// Our probe's generator, which made each of its cases' values.
+struct Gen(u64);
+
+impl Gen {
+    fn next(&mut self) -> u64 {
+        self.0 = (self.0)
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        self.0 >> 33
+    }
+
+    /// `2^-n` times a random `k + 1/2` below `count`, or `(k + 1/2) / 1023` where `n` is `None`,
+    /// some ulps to either side.
+    fn beside_a_tie(&mut self, ulps: i32, count: u64, n: Option<i32>) -> f32 {
+        let k = (self.next() % count) as f32 + 0.5;
+        let tie = n.map_or(k / 1023.0, |n| k / 2f32.powi(n));
+        f32::from_bits(tie.to_bits().wrapping_add_signed(ulps))
+    }
+}
+
+/// `v` as the `half` nearest to it, ties to even.
+fn nearest_half(v: f32) -> f32 {
+    f16_bits_to_f32(f32_to_f16_bits(v))
+}
+
+/// `v` as the `half` nearest to it toward zero.
+fn half_toward_zero(v: f32) -> f32 {
+    let bits = f32_to_f16_bits(v);
+    match f16_bits_to_f32(bits) {
+        h if h.abs() > v.abs() => f16_bits_to_f32(bits - 1),
+        h => h,
+    }
+}
+
+/// What a probe's passes wrote.
+#[derive(Clone, Copy, Debug)]
+enum Written {
+    /// A draw of random `float`s in `[-0.25, 1.25]`, most beside the ties of four grids, each a
+    /// tile's `half` as `half` takes it.
+    Floats { half: fn(f32) -> f32 },
+    /// The same draw's values as `half`s, nearest to even, which a fragment function returned.
+    Halves,
+    /// Gray `i / 16384` of texel `i`, a `float`, toward zero.
+    Gray,
+    /// 64 clears, each to one random colour, its `half`s nearest to even.
+    Clears,
+}
+
+/// One case of our probe of passes into two-plane textures (an Apple M4 under macOS 27.0.1): the
+/// surface's name, the texture's format, the surface's range and matrix, the texture's
+/// width and height, the bytes the generator filled first, its seed, what was written, and the
+/// FNV-1a digest of the codes Metal stored, as little-endian 16-bit words: each pass's luma codes
+/// by row, then its pairs by row.
+type Case = (
+    &'static str,
+    PixelFormat,
+    (YCbCrRange, YCbCrMatrix),
+    [usize; 2],
+    usize,
+    u64,
+    Written,
+    u32,
+);
+
+/// The probe's draws and clears over 4:4:4 and 4:2:0 surfaces: a 10-bit format's tile takes a
+/// `float` a fragment function returns to its `half` toward zero, an 8-bit one's to the nearest,
+/// and a clear's colour goes to the nearest at both.
+#[rustfmt::skip]
+const TEN_CASES: [Case; 9] = {
+    use PixelFormat::{
+        YCBCR104202P as TEN_420, YCBCR104442P as TEN_444, YCBCR84442P as EIGHT_444,
+    };
+    use YCbCrMatrix::{Bt601 as B601, Bt709 as B709};
+    use YCbCrRange::{Full as F, Video as V};
+    const DOWN: Written = Written::Floats { half: half_toward_zero };
+    const NEAR: Written = Written::Floats { half: nearest_half };
+    let (large, small) = ([128, 128], [16, 8]);
+    [
+        ("x444", TEN_444, (V, B601), large, 98304, 9409, DOWN, 0x936a_163e),
+        ("xf44", TEN_444, (F, B709), large, 98304, 9417, DOWN, 0xb234_96ee),
+        ("x444", TEN_444, (V, B601), large, 98304, 9402, Written::Gray, 0xbb89_8db5),
+        ("x444", TEN_444, (V, B601), large, 98304, 9412, Written::Halves, 0x2e0f_dcc1),
+        ("xf44", TEN_444, (F, B709), small, 1024, 9433, Written::Clears, 0x466b_1cc5),
+        ("x420", TEN_420, (V, B601), large, 49152, 9421, DOWN, 0x97e7_9cdd),
+        ("xf20", TEN_420, (F, B709), large, 49152, 9424, DOWN, 0x4163_03cc),
+        ("x420", TEN_420, (V, B601), small, 768, 9434, Written::Clears, 0x4452_7945),
+        ("444v", EIGHT_444, (V, B601), large, 49152, 9431, NEAR, 0xee71_6133),
+    ]
+};
+
+/// Each pass's texels of a case, as the tile holds them, by row.
+fn passes(seed: u64, filled: usize, texels: usize, written: Written) -> Vec<Vec<[f32; 3]>> {
+    let mut g = Gen(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    for _ in 0..filled {
+        g.next();
+    }
+    let half = match written {
+        Written::Floats { half } => half,
+        Written::Gray => half_toward_zero,
+        Written::Halves | Written::Clears => nearest_half,
+    };
+    let mut drawn = || {
+        let s = (g.next() % 7) as i32 - 3;
+        half(match (written, g.next()) {
+            (Written::Clears, kind) => match kind % 4 {
+                0 => g.beside_a_tie(s, 2048, Some(11)),
+                1 => g.beside_a_tie(s, 4096, Some(12)),
+                2 => g.beside_a_tie(s, 1023, None),
+                _ => (g.next() % (1 << 24)) as f32 / (1 << 24) as f32,
+            },
+            (_, kind) => match kind % 8 {
+                0 => g.beside_a_tie(s, 1024, Some(11)),
+                1 => g.beside_a_tie(s, 2048, Some(11)),
+                2 => g.beside_a_tie(s, 4096, Some(12)),
+                3 => g.beside_a_tie(s, 8192, Some(13)),
+                4 => g.beside_a_tie(s, 1023, None),
+                5 => f16_bits_to_f32((g.next() % 0x3c01) as u16),
+                6 => (g.next() % (1 << 24)) as f32 / (1 << 24) as f32,
+                _ => (g.next() % 6145) as f32 / 4096.0 - 0.25,
+            },
+        })
+    };
+    match written {
+        Written::Gray => vec![(0..texels).map(|i| [half(i as f32 / 16384.0); 3]).collect()],
+        Written::Clears => (0..64)
+            .map(|_| vec![std::array::from_fn(|_| drawn()); texels])
+            .collect(),
+        _ => vec![(0..texels)
+            .map(|_| std::array::from_fn(|_| drawn()))
+            .collect()],
+    }
+}
+
+/// The rule stores the codes Metal stored of every texel of our probe's draws and clears: the
+/// digest of each case's codes is that of Metal's planes.
+#[test]
+fn the_rule_stores_every_code_of_our_probes_passes() {
+    for (name, pf, (range, matrix), [w, h], filled, seed, written, metal) in TEN_CASES {
+        let format = ycbcr_format(pf).expect("a two-plane format");
+        let (bits, halved) = (format.bits, format.subsampling.halved());
+        let rows = store_rows(range, matrix, bits);
+        let mut codes: Vec<i64> = Vec::new();
+        for texels in passes(seed, filled, w * h, written) {
+            let steps: Vec<[i64; 3]> = (texels.iter())
+                .map(|t| {
+                    t.map(|c| (f64::from(c.clamp(0.0, 1.0)) * 2048.0).round_ties_even() as i64)
+                })
+                .collect();
+            codes.extend(steps.iter().map(|&n| code(&rows[0], bits, n)));
+            match halved {
+                [false, _] => codes.extend(
+                    (steps.iter()).flat_map(|&n| [1, 2].map(|row| code(&rows[row], bits, n))),
+                ),
+                [true, _] => codes.extend((0..w * h / 4).flat_map(|pair| {
+                    let at = 2 * (pair / (w / 2)) * w + 2 * (pair % (w / 2));
+                    let group = [0, 1, w, w + 1].map(|k| steps[at + k]);
+                    [1, 2].map(|row| mean(&rows[row], bits, &group))
+                })),
+            }
+        }
+        let digest = (codes.iter())
+            .flat_map(|&c| (c as u16).to_le_bytes())
+            .fold(2_166_136_261u32, |h, byte| {
+                (h ^ u32::from(byte)).wrapping_mul(16_777_619)
+            });
+        assert_eq!(
+            digest, metal,
+            "{name} {range:?} {matrix:?}, seed {seed}, {written:?}"
+        );
+    }
+}
+
+/// `YCBCR10_444_2P_sRGB` stores by the encoded 10-bit rows the codes a pass on Metal stored of
+/// each of eight colours it cleared an `x444` surface without a matrix to (an Apple M3 Max under
+/// macOS 27.0.1).
+#[test]
+fn the_rule_stores_the_eight_colours_metal_cleared_a_ten_bit_twin_to() {
+    let k = srgb_knots();
+    let rows = encoded_rows(YCbCrRange::Video, YCbCrMatrix::Bt601, 10);
+    for (colour, metal) in [
+        ([0.0, 0.0, 0.0], [64, 512, 512]),
+        ([1.0, 1.0, 1.0], [940, 512, 512]),
+        ([0.5, 0.5, 0.5], [708, 512, 512]),
+        ([1.0, 0.0, 0.0], [326, 361, 960]),
+        ([0.0, 1.0, 0.0], [578, 215, 137]),
+        ([0.0, 0.0, 1.0], [164, 960, 439]),
+        ([0.2, 0.6, 0.9], [697, 630, 360]),
+        ([0.9, 0.3, 0.1], [649, 351, 695]),
+    ] {
+        let steps = colour.map(|c: f32| {
+            let linear = (f64::from(nearest_half(c)) * 8192.0).round_ties_even();
+            i64::from(encoded_step(&k, linear as i32))
+        });
+        let got = [0, 1, 2].map(|row| code(&rows[row], 10, steps));
+        assert_eq!(got, metal, "{colour:?}");
     }
 }
 

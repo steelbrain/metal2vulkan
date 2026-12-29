@@ -1,25 +1,27 @@
 //! Render passes into textures of the converted two-plane YCbCr formats held as their planes
-//! (`Buffer::new_ycbcr_texture`), `YCBCR8_420_2P`, `YCBCR8_444_2P` and `YCBCR10_420_2P`, under a
-//! device cfg, on every device of the cfg's kind: each pass's planes against Metal's store of the
-//! pass's image of floats, worked here in integers ([`Rule`]).
+//! (`Buffer::new_ycbcr_texture`), `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` and
+//! `YCBCR10_444_2P`, under a device cfg, on every device of the cfg's kind: each pass's planes
+//! against Metal's store of the pass's image of floats, worked here in integers ([`Rule`]).
 //!
 //! **Metal's store** (an Apple M3 Max, macOS 27.0.1: the conformance family
-//! `ycbcr-converted-targets`, every byte of its cases). Each channel of a texel's `half` is
-//! clamped to `[0, 1]`, a NaN 0, and taken to the step `n = RoundEven(2048 h)`, 0 to 2048. A code
-//! of `b` bits is `clamp((off << s) + N_r n_r + N_g n_g + N_b n_b + (1 << (s - 1)) >> s, 0,
-//! 2^b - 1)` with its row's shift, offset and weights; a 10-bit code is the high bits of its
+//! `ycbcr-converted-targets`, every byte of its cases; of `YCBCR10_444_2P` an Apple M4, macOS
+//! 27.0.1, whose codes the translator's `bind::ycbcr_store` tests hold). Each channel of a texel's
+//! `half` is clamped to `[0, 1]`, a NaN 0, and taken to the step `n = RoundEven(2048 h)`, 0 to
+//! 2048. A code of `b` bits is `clamp((off << s) + N_r n_r + N_g n_g + N_b n_b + (1 << (s - 1)) >>
+//! s, 0, 2^b - 1)` with its row's shift, offset and weights; a 10-bit code is the high bits of its
 //! word, the low six 0. A 4:2:0 chroma code is the mean of its 2 x 2 group's: each texel's sum
 //! less the rounding term, shifted right by `s - f` (`f` 6 at 8 bits, 4 at 10), the four added,
 //! `(t + 2^(f + 1)) >> (f + 2)`, clamped. A 4:4:4 chroma code is its texel's own.
 //!
 //! The tests:
 //!
-//! - Each of the 18 pairs of a format and a conversion (two ranges, three matrices) takes a 128 x
+//! - Each of the 24 pairs of a format and a conversion (two ranges, three matrices) takes a 128 x
 //!   128 pass cleared, then drawn whole from [`values`] through `rt6_fill_rgba32float`. Its planes
 //!   hold [`Rule`]'s codes of its image of floats, read back by a blit. The values reach every
 //!   8-bit code in each channel of `YCBCR8_444_2P` over `444f` under BT.601, and every 10-bit
-//!   word in each channel of `YCBCR10_420_2P` over `xf20` under BT.601, so the planes of those two
-//!   pairs hold every code and every word a store writes, each through the device's conversion
+//!   word in each channel of `YCBCR10_420_2P` over `xf20` and of `YCBCR10_444_2P` over `xf44`
+//!   under BT.601, so the planes of those three pairs hold every code and every word a store
+//!   writes, each through the device's conversion
 //!   of its value into the plane's unsigned normalized texel.
 //! - A loaded pass stores the box its draws' scissors cover, one box grown at each draw, cut to
 //!   the render area; a 4:2:0 chroma plane its 2 x 2 groups the box touches, the box rounded out
@@ -69,11 +71,12 @@ pub(crate) mod on_device {
 
     /// The textures' width and height.
     const SIDE: u32 = 128;
-    /// Each plane's rows' pitch, and the chroma plane's offset.
+    /// The luma plane's rows' pitch, and the chroma plane's offset. A chroma plane's rows lie as
+    /// far apart, a 10-bit 4:4:4 one's, longer, twice that ([`Rule::chroma_pitch`]).
     const PITCH: u64 = 256;
     const CHROMA: u64 = PITCH * SIDE as u64;
     /// The surface's bytes.
-    const LEN: u64 = CHROMA + PITCH * SIDE as u64;
+    const LEN: u64 = CHROMA + 2 * PITCH * SIDE as u64;
 
     /// The format features a converted target's plane, made for shader reads and writes, uses
     /// (the module docs): its copies, its sampling and linear filter, and its store's write
@@ -87,11 +90,12 @@ pub(crate) mod on_device {
             | vk::FormatFeatureFlags2::STORAGE_WRITE_WITHOUT_FORMAT.as_raw(),
     );
 
-    /// The three formats.
-    const FORMATS: [PixelFormat; 3] = [
+    /// The four formats.
+    const FORMATS: [PixelFormat; 4] = [
         PixelFormat::YCBCR84202P,
         PixelFormat::YCBCR84442P,
         PixelFormat::YCBCR104202P,
+        PixelFormat::YCBCR104442P,
     ];
 
     /// The six conversions.
@@ -128,7 +132,7 @@ pub(crate) mod on_device {
         /// video luma and chroma rows four times the 8-bit ones.
         fn of(pf: PixelFormat, (range, matrix): (YCbCrRange, YCbCrMatrix)) -> Rule {
             let bits = match pf {
-                PixelFormat::YCBCR104202P => 10,
+                PixelFormat::YCBCR104202P | PixelFormat::YCBCR104442P => 10,
                 _ => 8,
             };
             let up = 1i64 << (bits - 8);
@@ -174,8 +178,21 @@ pub(crate) mod on_device {
             Rule {
                 rows: [y, c(0), c(1)],
                 bits,
-                halved: pf != PixelFormat::YCBCR84442P,
+                halved: !matches!(pf, PixelFormat::YCBCR84442P | PixelFormat::YCBCR104442P),
             }
+        }
+
+        /// The bytes between rows of the chroma plane.
+        fn chroma_pitch(&self) -> u64 {
+            match self.bits > 8 && !self.halved {
+                true => 2 * PITCH,
+                false => PITCH,
+            }
+        }
+
+        /// Each plane's first byte and the bytes between its rows, luma then chroma.
+        fn layout(&self) -> [(u64, u64); 2] {
+            [(0, PITCH), (CHROMA, self.chroma_pitch())]
         }
 
         /// The largest code.
@@ -291,7 +308,7 @@ pub(crate) mod on_device {
             chroma: (0..down)
                 .flat_map(|y| (0..across).map(move |x| at(x, y)))
                 .map(|(x, y)| {
-                    let pair = CHROMA + y * PITCH + 2 * x * size;
+                    let pair = CHROMA + y * rule.chroma_pitch() + 2 * x * size;
                     [unit(pair), unit(pair + size)]
                 })
                 .collect(),
@@ -478,7 +495,7 @@ pub(crate) mod on_device {
     ) -> Texture {
         let mut d = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
         d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
-        let planes = [(0, PITCH), (CHROMA, PITCH)];
+        let planes = Rule::of(pf, conversion).layout();
         (surface.new_ycbcr_texture(&d, Some(at), planes, conversion))
             .unwrap_or_else(|error| panic!("{name}: the texture: {error}"))
     }
@@ -547,8 +564,8 @@ pub(crate) mod on_device {
     }
 
     /// Each converted format under each conversion, cleared and drawn whole, stores into its
-    /// planes [`Rule`]'s codes of its image of floats; the planes of `444f` and `xf20` under
-    /// BT.601 hold every 8-bit code and every 10-bit word in each channel (the module docs).
+    /// planes [`Rule`]'s codes of its image of floats; the planes of `444f`, `xf20` and `xf44`
+    /// under BT.601 hold every 8-bit code and every 10-bit word in each channel (the module docs).
     #[test]
     fn every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes() {
         let values = values();
@@ -808,6 +825,10 @@ pub(crate) mod on_device {
                 PixelFormat::YCBCR84442P,
                 (YCbCrRange::Full, YCbCrMatrix::Bt709),
             ),
+            (
+                PixelFormat::YCBCR104442P,
+                (YCbCrRange::Full, YCbCrMatrix::Bt601),
+            ),
         ];
         each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
@@ -815,7 +836,7 @@ pub(crate) mod on_device {
                 return;
             }
             let first = IndexClass::Texture.range().start;
-            let _grant = (device.grant_indices(IndexClass::Texture, first, 3))
+            let _grant = (device.grant_indices(IndexClass::Texture, first, cases.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
             let mut buffers = Buffers::sized(&device, 2 * 16 * u64::from(SIDE * SIDE));
@@ -865,7 +886,7 @@ pub(crate) mod on_device {
                             false => SIDE as usize,
                         };
                         if !rule.halved || y < SIDE as usize / 2 {
-                            let chroma = CHROMA as usize + row;
+                            let chroma = CHROMA as usize + y * rule.chroma_pitch() as usize;
                             kept[chroma..chroma + 2 * pairs * size].fill(0);
                         }
                     }
@@ -1000,7 +1021,7 @@ pub(crate) mod on_device {
                 let surface = surface(name, &device, &vec![0x5A; LEN as usize]);
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
                 d.usage = TextureUsage::UNKNOWN;
-                let layout = [(0, PITCH), (CHROMA, PITCH)];
+                let layout = Rule::of(pf, conversion).layout();
                 let texture = (surface.new_ycbcr_texture(&d, Some(at), layout, conversion))
                     .unwrap_or_else(|error| panic!("{name}: {pf:?}: the texture: {error}"));
                 let chroma = (texture.object().plane_texture()).expect("a chroma plane");

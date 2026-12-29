@@ -38,8 +38,8 @@ use crate::spirv::ir::{
 };
 
 /// The layout of a converted two-plane YCbCr format whose passes the runtime stores as Metal
-/// stores them (`bind::ycbcr_store`): `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` or the
-/// `_sRGB` twin of one.
+/// stores them (`bind::ycbcr_store`): `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+/// `YCBCR10_444_2P` or the `_sRGB` twin of one.
 /// No Metal counterpart: the format's own facts ([`ycbcr_format`]).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -51,12 +51,17 @@ pub enum ConvertedLayout {
     /// `YCBCR10_420_2P`: 10-bit codes in the high bits of 16-bit words, a chroma pair for each
     /// 2 x 2 texels.
     Ycbcr10420,
+    /// `YCBCR10_444_2P`: 10-bit codes as [`Ycbcr10420`](Self::Ycbcr10420)'s, a chroma pair for
+    /// each texel.
+    Ycbcr10444,
     /// `YCBCR8_420_2P_sRGB`: [`Ycbcr8420`](Self::Ycbcr8420)'s planes, the colours encoded.
     Ycbcr8420Srgb,
     /// `YCBCR8_444_2P_sRGB`: [`Ycbcr8444`](Self::Ycbcr8444)'s planes, the colours encoded.
     Ycbcr8444Srgb,
     /// `YCBCR10_420_2P_sRGB`: [`Ycbcr10420`](Self::Ycbcr10420)'s planes, the colours encoded.
     Ycbcr10420Srgb,
+    /// `YCBCR10_444_2P_sRGB`: [`Ycbcr10444`](Self::Ycbcr10444)'s planes, the colours encoded.
+    Ycbcr10444Srgb,
 }
 
 impl ConvertedLayout {
@@ -73,9 +78,11 @@ impl ConvertedLayout {
             (8, ChromaSubsampling::Chroma420, false) => Some(ConvertedLayout::Ycbcr8420),
             (8, ChromaSubsampling::Chroma444, false) => Some(ConvertedLayout::Ycbcr8444),
             (10, ChromaSubsampling::Chroma420, false) => Some(ConvertedLayout::Ycbcr10420),
+            (10, ChromaSubsampling::Chroma444, false) => Some(ConvertedLayout::Ycbcr10444),
             (8, ChromaSubsampling::Chroma420, true) => Some(ConvertedLayout::Ycbcr8420Srgb),
             (8, ChromaSubsampling::Chroma444, true) => Some(ConvertedLayout::Ycbcr8444Srgb),
             (10, ChromaSubsampling::Chroma420, true) => Some(ConvertedLayout::Ycbcr10420Srgb),
+            (10, ChromaSubsampling::Chroma444, true) => Some(ConvertedLayout::Ycbcr10444Srgb),
             _ => None,
         }
     }
@@ -83,7 +90,10 @@ impl ConvertedLayout {
     /// The bits of each code: 8 or 10.
     pub fn bits(self) -> u32 {
         match self {
-            ConvertedLayout::Ycbcr10420 | ConvertedLayout::Ycbcr10420Srgb => 10,
+            ConvertedLayout::Ycbcr10420
+            | ConvertedLayout::Ycbcr10444
+            | ConvertedLayout::Ycbcr10420Srgb
+            | ConvertedLayout::Ycbcr10444Srgb => 10,
             ConvertedLayout::Ycbcr8420
             | ConvertedLayout::Ycbcr8444
             | ConvertedLayout::Ycbcr8420Srgb
@@ -114,6 +124,7 @@ impl ConvertedLayout {
             ConvertedLayout::Ycbcr8420Srgb
                 | ConvertedLayout::Ycbcr8444Srgb
                 | ConvertedLayout::Ycbcr10420Srgb
+                | ConvertedLayout::Ycbcr10444Srgb
         )
     }
 
@@ -121,7 +132,10 @@ impl ConvertedLayout {
     pub fn halved(self) -> bool {
         !matches!(
             self,
-            ConvertedLayout::Ycbcr8444 | ConvertedLayout::Ycbcr8444Srgb
+            ConvertedLayout::Ycbcr8444
+                | ConvertedLayout::Ycbcr10444
+                | ConvertedLayout::Ycbcr8444Srgb
+                | ConvertedLayout::Ycbcr10444Srgb
         )
     }
 }
@@ -692,9 +706,9 @@ mod tests {
     use crate::metal::PixelFormat;
     use crate::pipeline::{own_kernel, OwnKernel};
 
-    /// The three layouts and their `_sRGB` twins', and the formats that have none.
+    /// The four layouts and their `_sRGB` twins', and the formats that have none.
     #[test]
-    fn the_converted_layouts_are_the_three_formats_and_their_twins() {
+    fn the_converted_layouts_are_the_four_formats_and_their_twins() {
         let layouts = [
             (
                 PixelFormat::YCBCR84202P,
@@ -715,6 +729,12 @@ mod tests {
                 true,
             ),
             (
+                PixelFormat::YCBCR104442P,
+                ConvertedLayout::Ycbcr10444,
+                10,
+                false,
+            ),
+            (
                 PixelFormat::YCBCR84202PSRGB,
                 ConvertedLayout::Ycbcr8420Srgb,
                 8,
@@ -732,20 +752,27 @@ mod tests {
                 10,
                 true,
             ),
+            (
+                PixelFormat::YCBCR104442PSRGB,
+                ConvertedLayout::Ycbcr10444Srgb,
+                10,
+                false,
+            ),
         ];
         for (k, (pf, layout, bits, halved)) in layouts.into_iter().enumerate() {
             assert_eq!(ConvertedLayout::of(pf), Some(layout), "{pf:?}");
             assert_eq!((layout.bits(), layout.halved()), (bits, halved), "{pf:?}");
-            assert_eq!(layout.encoded(), k >= 3, "{pf:?}");
+            assert_eq!(layout.encoded(), k >= 4, "{pf:?}");
             assert_eq!(ycbcr_format(pf), Some(layout.format()), "{pf:?}");
         }
         for pf in [
             PixelFormat::RGB84202P,
             PixelFormat::YCBCR84222P,
-            PixelFormat::YCBCR104442P,
+            PixelFormat::YCBCR104222P,
             PixelFormat::YCBCR104202PPACKED,
+            PixelFormat::YCBCR104442PPACKED,
             PixelFormat::YCBCR84222PSRGB,
-            PixelFormat::YCBCR104442PSRGB,
+            PixelFormat::YCBCR104222PSRGB,
             PixelFormat::RGBA8Unorm,
         ] {
             assert_eq!(ConvertedLayout::of(pf), None, "{pf:?}");
@@ -864,9 +891,11 @@ mod tests {
             ConvertedLayout::Ycbcr8420,
             ConvertedLayout::Ycbcr8444,
             ConvertedLayout::Ycbcr10420,
+            ConvertedLayout::Ycbcr10444,
             ConvertedLayout::Ycbcr8420Srgb,
             ConvertedLayout::Ycbcr8444Srgb,
             ConvertedLayout::Ycbcr10420Srgb,
+            ConvertedLayout::Ycbcr10444Srgb,
         ];
         for layout in layouts {
             for range in [YCbCrRange::Video, YCbCrRange::Full] {

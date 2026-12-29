@@ -27,14 +27,18 @@
 //! A sweep of every step of each channel alone and of gray, the special values a store clamps and
 //! random colours, and a case of colours chosen where any other table that fits the sweeps stores
 //! another code (`-pin`), each over every range and matrix, leave this rule alone of those the
-//! cases were fitted to. Of a loaded pass, Metal stores only the 32 x 32 tiles a draw touches,
-//! each texel as its read, then this store, gives it; a loaded pass with no draw keeps its planes
-//! (`ycbcr-converted-targets-420v-601-load`).
+//! cases were fitted to. `YCBCR10_444_2P` stores by the 10-bit rows, a pair a texel: every code of
+//! draws and clears over `x444` and `xf44` under BT.601 and BT.709 (an Apple M4 under macOS 27.0.1,
+//! a probe of our own: `tests::TEN_CASES`). Of a loaded pass, Metal stores only the 32 x 32 tiles a
+//! draw touches, each texel as its read, then this store, gives it; a loaded pass with no draw
+//! keeps its planes (`ycbcr-converted-targets-420v-601-load`).
 
 //!
 //! **The `_sRGB` twins** (the cases `ycbcr-converted-targets-*-srgb*`: every code of both planes of
-//! the sweep over `444v` under BT.601, `420f` under BT.709 and `x420` under BT.601). A pass into
-//! `YCBCR8_420_2P_sRGB`, `YCBCR8_444_2P_sRGB` or `YCBCR10_420_2P_sRGB` stores the codes of its
+//! the sweep over `444v` under BT.601, `420f` under BT.709 and `x420` under BT.601; of
+//! `YCBCR10_444_2P_sRGB` eight colours a pass cleared an `x444` surface to under BT.601, an Apple
+//! M3 Max, macOS 27.0.1, no sweep, load or blend). A pass into `YCBCR8_420_2P_sRGB`,
+//! `YCBCR8_444_2P_sRGB`, `YCBCR10_420_2P_sRGB` or `YCBCR10_444_2P_sRGB` stores the codes of its
 //! colours through the sRGB curve, by the same rows on steps of `1 / 8192` ([`encoded_rows`]):
 //!
 //! - **Linear step**: `x = RoundEven(8192 h)` of the clamped `half`, an integer from `1 / 8` up.

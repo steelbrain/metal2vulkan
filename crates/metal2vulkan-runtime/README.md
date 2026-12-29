@@ -5179,11 +5179,10 @@ same colour with the larger mantissas.
   smaller than its luma plane, and no recording tells whether it does so for each axis. Clamp to
   edge and the two border modes are not in question. The conformance cases of the 4:2:2 formats past
   the edge are to be recorded.
-- A render pass into a `YCBCR8_422_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` texture, or one of an
-  `_sRGB` twin of these, is refused at its start (`YCbCrPlanesGap::RenderTarget`), its store not
-  built. A texture of these formats is made of every usage and every size, a 4:2:2 one of an odd
-  width or height for rendering among them, as Metal makes a converted 4:2:0 one; its answer for
-  these is not recorded.
+- A render pass into a `YCBCR8_422_2P` or `YCBCR10_422_2P` texture, or one of an `_sRGB` twin of
+  these, is refused at its start (`YCbCrPlanesGap::RenderTarget`), its store not built. A texture of
+  these formats is made of every usage and every size, one of an odd width or height for rendering
+  among them, as Metal makes a converted 4:2:0 one; its answer for these is not recorded.
 - A texture of `RGB8_422_2P`, `RGB10_422_2P` or `RGB10_444_2P`, whose texels are their codes, and of
   a packed two-plane format (`_PACKED`) is refused at its making (`Gap::TextureFormat`), as is one
   of a two-plane format read through another curve (`_PQ`, `_HLG`, `_XR`).
@@ -5235,12 +5234,12 @@ same colour with the larger mantissas.
   over render targets that follows a draw of the pass (`Gap::Draw` of `AttachmentRead`,
   `StoredPlane`). A pass into the texture is refused once a texture made later took its index
   (`YCbCrPlanesGap::Displaced`).
-- A texture of `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` held as its planes, of
-  render-target usage or Metal's unknown usage, renders through an image of floats as a two-plane
-  RGB texture does (above), its planes made for shader read and write, never as attachments. A
-  pass that loads it draws each texel's colour into the image as a read of the texture gives it:
-  the planes' codes converted by the texture's range and matrix to a step of 1/2048, which a
-  `half` holds exactly, a 4:2:0 texel's chroma by the 9, 3, 3 and 1 filter
+- A texture of `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` or `YCBCR10_444_2P` held as its
+  planes, of render-target usage or Metal's unknown usage, renders through an image of floats as a
+  two-plane RGB texture does (above), its planes made for shader read and write, never as
+  attachments. A pass that loads it draws each texel's colour into the image as a read of the
+  texture gives it: the planes' codes converted by the texture's range and matrix to a step of
+  1/2048, which a `half` holds exactly, a 4:2:0 texel's chroma by the 9, 3, 3 and 1 filter
   (`Metrics::ycbcr_load_draws`). A pass that stores it, by an action other than `DontCare`, and
   begins its rendering ends with one dispatch of the runtime's store kernel
   (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes through
@@ -5258,10 +5257,14 @@ same colour with the larger mantissas.
   surfaces under BT.601, BT.709 and BT.2020: every step of each channel alone and of gray, the
   values a store clamps, random colours, and colours chosen where another table that fits the
   sweeps stores another code; an Apple M3 Max, macOS 27.0.1), stores every code Metal stored
-  there; the device test `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
+  there. Of `YCBCR10_444_2P` it stores every code of our probe's draws and clears over `x444` under
+  BT.601 and `xf44` under BT.709 (an Apple M4, macOS 27.0.1: random colours, most beside a tie, and
+  a gray ramp; the translator's test `the_rule_stores_every_code_of_our_probes_passes`); its loads
+  and blends are the other formats', not recorded of it. The device test
+  `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
   checks the codes each device it runs on stores against it, under each range and matrix, its full-range BT.601
-  planes holding every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of `YCBCR10_420_2P` in
-  each channel. A pass whose load action is not
+  planes holding every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of `YCBCR10_420_2P` and
+  `YCBCR10_444_2P` in each channel. A pass whose load action is not
   `Load` stores the store's reach, the pass's area rounded up to 32 pixels a side and clipped to
   the texture's size, as the two-plane RGB formats' does. A pass that loads stores the box its
   draws' scissors cover, clipped to its area, a 4:2:0 chroma plane over that box rounded out to
@@ -5290,12 +5293,13 @@ same colour with the larger mantissas.
   `nvidia-pascal-linux`) are unaudited, as their records hold the storage image in each plane
   format's linear tiling but no `VkFormatProperties3`, which carries the reads and writes without a
   format.
-- A texture of `YCBCR8_420_2P_sRGB`, `YCBCR8_444_2P_sRGB` or `YCBCR10_420_2P_sRGB` over a surface's
-  two planes is held and read as its base format's is (above), by functions lowered for one
-  (`LoweringInputs::two_plane_srgb`), so that no other function's module carries the curve: each
-  texel's converted steps go through the sRGB curve as Metal reads them, exactly, at a read, a
-  nearest sample and a gather, and a linear sample mixes four of those texels by the coordinate's
-  fractions in the shader's arithmetic (`PrecisionNote::PlaneSampleConversion`). It renders as its
+- A texture of `YCBCR8_420_2P_sRGB`, `YCBCR8_444_2P_sRGB`, `YCBCR10_420_2P_sRGB` or
+  `YCBCR10_444_2P_sRGB` over a surface's two planes is held and read as its base format's is
+  (above), by functions lowered for one (`LoweringInputs::two_plane_srgb`), so that no other
+  function's module carries the curve: each texel's converted steps go through the sRGB curve as
+  Metal reads them, exactly, at a read, a nearest sample and a gather, and a linear sample mixes
+  four of those texels by the coordinate's fractions in the shader's arithmetic
+  (`PrecisionNote::PlaneSampleConversion`). It renders as its
   base format does, its image of floats holding linear `half`s: a pass that loads it takes each
   texel's codes through the inverse sRGB curve as a read of the format on Metal does, to the nearest
   `half`, a tie up, a blend is the device's of the linear `half`s, and the store takes each
@@ -5303,7 +5307,10 @@ same colour with the larger mantissas.
   the one Metal's read decodes by, 512 straight segments; it gives every code Metal stored in the
   conformance cases `ycbcr-converted-targets-*-srgb*` but the blended ones (an Apple M3 Max, macOS
   27.0.1: every step of each channel alone and of gray over `444v`, `420f` and `x420` surfaces,
-  every `half` below 1/8, loads, a clear).
+  every `half` below 1/8, loads, a clear). Of `YCBCR10_444_2P_sRGB` Metal's codes are known for
+  eight colours alone, cleared by a pass and written by a kernel over an `x444` surface under BT.601
+  (the same Mac), and the pass's eight are the rule's; a sweep, a load and a blend of it are not
+  measured.
 - A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of
@@ -12741,7 +12748,8 @@ pass's end that orders what the pass rendered before the pass's own copies, draw
 after its rendering (a resolve image's copy into its bytes, a stand-in's copy into its plane, the
 store of an `RGB8_444_2P` or `RGB8_420_2P` attachment into its planes, the latter's two
 renderings, luma then chroma, both after it, and the store kernel's dispatch of a `YCBCR8_420_2P`,
-`YCBCR8_444_2P` or `YCBCR10_420_2P` attachment into its planes), and the barrier after each of a pass's own renderings into such an
+`YCBCR8_444_2P`, `YCBCR10_420_2P` or `YCBCR10_444_2P` attachment into its planes), and the barrier
+after each of a pass's own renderings into such an
 attachment's image of floats before its rendering (a `Load`'s draw, and a stored `Clear`'s clear of
 the band past the pass's smaller attachment).
 

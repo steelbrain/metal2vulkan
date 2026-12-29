@@ -10781,6 +10781,8 @@ variant	metal2vulkan::pipeline::ColorForm::Word	Word(metal::format::WordAttachme
 variant	metal2vulkan::pipeline::ColorForm::XChannel	XChannel
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr10420	Ycbcr10420
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr10420Srgb	Ycbcr10420Srgb
+variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr10444	Ycbcr10444
+variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr10444Srgb	Ycbcr10444Srgb
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8420	Ycbcr8420
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8420Srgb	Ycbcr8420Srgb
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8444	Ycbcr8444

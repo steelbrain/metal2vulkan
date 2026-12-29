@@ -511,8 +511,8 @@ impl RenderPassDescriptor {
     /// Metal rounds to nearest (`metal::format::ycbcr_renders`), 0.5, its one tie, to 128; an
     /// `RGB8_420_2P` chroma code the store's draw works out as Metal does, from the codes of its
     /// 2 x 2 group's clamped channels, their sum rounded half up. Also where it is a converted
-    /// texture (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`) and its store action is not
-    /// `DontCare`: the store's kernel works Metal's codes in integers
+    /// texture (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_444_2P`) and its store
+    /// action is not `DontCare`: the store's kernel works Metal's codes in integers
     /// (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`) and writes each to its plane's normalized
     /// storage view as the `float` of the code over `2^8 - 1` (a 10-bit code's word over
     /// `2^16 - 1`), which the device rounds to the plane's code, either code nearest the value
