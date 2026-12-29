@@ -318,6 +318,7 @@ pub mod place_actions;
 pub mod plane_textures;
 pub mod primitive_places;
 pub mod primitive_type_crossings;
+pub mod primitives_by_lot;
 pub mod private_render_state;
 pub mod program_probes;
 pub mod program_scope_answers;
@@ -995,6 +996,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(encoders_by_lot::all()),
         copies_by_lot::all(),
         views_by_lot::all(),
+        boxed(primitives_by_lot::all()),
         boxed(passes_by_lot::all()),
         boxed(viewport_ends::all()),
         boxed(left_out_samples::all()),
