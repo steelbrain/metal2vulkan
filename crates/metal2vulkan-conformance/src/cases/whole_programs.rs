@@ -18,11 +18,14 @@
 //! - `volatile-memory`: volatile structures, lists, pointers and bytes.
 //! - `pointers-of-any-memory`: generic pointers chosen, listed, walked and handed to methods.
 //! - `the-compiler-s-own-integers`: counts, turns, overflows and choices under the compiler's names.
+//! - `a-kernel-beside-one-of-128-bits`: a library in which another kernel counts the zeros of 128 bits,
+//!   of which Metal makes no pipeline.
 //! - `structures-by-value`: lists, matrices, pointers and 40 numbers that functions take and hand back.
 //! - `memory-every-thread-sees`: coherent device memory, read by one thread as another wrote it.
 //!
 //! Each program runs twice: as Metal's compiler optimized it, and as it did not; those of coherent
-//! memory once, as Metal's compiler makes no pipeline of them without optimization.
+//! memory once, as Metal's compiler makes no pipeline of them without optimization, and the kernel
+//! beside one of 128 bits once.
 //!
 //! # Why this family is safe
 //!
@@ -37,7 +40,7 @@ use crate::transcript::Element::U32;
 const THREADS: u32 = 32;
 
 /// Every case of the family.
-pub fn all() -> [ShaderPrograms; 12] {
+pub fn all() -> [ShaderPrograms; 13] {
     let case = |name, rows| ShaderPrograms {
         name,
         rows,
@@ -197,6 +200,9 @@ pub fn all() -> [ShaderPrograms; 12] {
                     &["ci_lanes"],
                 ],
             )
+        }),
+        case("a-kernel-beside-one-of-128-bits", || {
+            each(["shader_programs/beside_wide_counts"], &[&["bw_words"]])
         }),
         case("structures-by-value", || {
             each(

@@ -525,7 +525,8 @@ fn a_number_that_ends_inside_a_word_keeps_its_sign() {
 }
 
 /// An operation of a wide integer that no word form is written for refuses the kernel that reaches
-/// it, and no other kernel of its library.
+/// it, and no other kernel of its library; so does a count of leading zeros, which the compiler
+/// gives a range of the integer's own width.
 #[test]
 fn an_operation_without_words_refuses_its_kernel_alone() {
     let mut by = ov("v", &[1, 2, 3, 4]);
@@ -534,16 +535,28 @@ fn an_operation_without_words_refuses_its_kernel_alone() {
     let mut moved = ov("v", &[1, 2, 3, 4]);
     moved += "  %w = bitcast <4 x i32> %v to i128\n  %x = lshr i128 %w, 64\n  \
               %r = trunc i128 %x to i32\n";
-    let ks = [k("by_another", by, 0), k("moved", moved, 3)];
-    let bitcode = llvm_assemble_text(&module(&ks));
+    let mut counted = ov("v", &[1, 2, 3, 4]);
+    counted += "  %w = bitcast <4 x i32> %v to i128\n  \
+                 %x = call i128 @llvm.ctlz.i128(i128 %w, i1 true), !range !90\n  \
+                 %r = trunc i128 %x to i32\n";
+    let ks = [
+        k("by_another", by, 0),
+        k("counted", counted, 0),
+        k("moved", moved, 3),
+    ];
+    let text = module(&ks) + "declare i128 @llvm.ctlz.i128(i128, i1)\n!90 = !{i128 0, i128 129}\n";
+    let bitcode = llvm_assemble_text(&text);
     let p = profile(PROFILES[0]).expect("profile");
-    let Err(Error::Unsupported(u)) = compile(&bitcode, "by_another", &p) else {
-        panic!("a shift of a wide integer by another");
-    };
-    assert_eq!(u.feature, Feature::Type { code: 7 });
-    assert!(u
-        .location
-        .is_some_and(|at| at.to_string().contains("by_another")));
+    for refused in ["by_another", "counted"] {
+        let u = match compile(&bitcode, refused, &p) {
+            Err(Error::Unsupported(u)) => u,
+            other => panic!("{refused}: {:?}", other.map(|_| ())),
+        };
+        assert_eq!(u.feature, Feature::Type { code: 7 });
+        assert!(u
+            .location
+            .is_some_and(|at| at.to_string().contains(refused)));
+    }
     assert_eq!(interpret(&bitcode, "moved", &p), 3);
 }
 

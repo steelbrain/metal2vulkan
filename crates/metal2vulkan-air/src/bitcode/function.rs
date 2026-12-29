@@ -492,6 +492,11 @@ impl FnDecoder {
                                 _ => return Err(s.malformed(AB, code)),
                             }
                         } else if Some(kind) == kinds.range {
+                            // Advice, whose bounds the IR keeps in 64 bits: none of a wider integer.
+                            let ty = self.insts.get(idx).map(|i| cx.types.scalar(i.ty));
+                            if ty.is_some_and(|t| matches!(cx.types.get(t), Some(Type::Wide(_)))) {
+                                continue;
+                            }
                             let range = self
                                 .range(cx, node, m)?
                                 .ok_or_else(|| s.err(BitcodeError::BadMetadata))?;
