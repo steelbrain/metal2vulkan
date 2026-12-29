@@ -74,7 +74,8 @@
 //! the highest one a submission was given is no progress: it is a lost device ([`judge`]), and
 //! what it would complete ends with the loss. A round that reads the counter judges what it read.
 //! One that finds a single value in flight makes no call but the wait: it reads the counter only
-//! where a command buffer the wait reported complete lacks the timestamps its work writes.
+//! where a command buffer the wait reported complete lacks the timestamps its work writes. What a
+//! wait of the thread that leads was answered is no progress until the round behind it takes it so.
 
 use crate::capture::CopyIn;
 use crate::command::{
@@ -253,6 +254,10 @@ struct DoneState {
     /// ([`Done::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     waits_for: u64,
+    /// For the device tests: the calls the rounds made to ask the driver what the GPU reached
+    /// ([`Done::asks`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    asks: u64,
 }
 
 /// A command buffer scheduled whose status and scheduled handlers the submit thread hands to the
@@ -493,6 +498,8 @@ impl Done {
                 loss: None,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 waits_for: 0,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                asks: 0,
             }),
             changed: Condvar::new(),
             asked: Condvar::new(),
@@ -713,6 +720,13 @@ impl Done {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn inside_one(&self) -> bool {
         self.lead.load(Ordering::SeqCst) & 1 == 1
+    }
+
+    /// For the device tests: how many calls the rounds so far made to ask the driver what the GPU
+    /// reached: counter reads, and waits with a timeout of 0.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn asks(&self) -> u64 {
+        self.lock().asks
     }
 
     /// For the device tests: the progress value the completion thread waits on the GPU for, where
@@ -955,32 +969,45 @@ impl Done {
     /// for work a fault cut off (the runtime's README, Known gaps). At a loss the driver may still
     /// run what it was given, so the caller gives nothing back by this wait's end; [`Done::wait`]
     /// is for one that does, on any thread but the submit thread, whose end it waits for. `each`
-    /// runs every [`LOSS_POLL`] of the wait, with no lock held. Err: the failed call's result.
+    /// runs every [`LOSS_POLL`] of the wait, with no lock held.
+    ///
+    /// Ok says whether the driver answered the value reached; false where the loss ended the wait.
+    /// It confirms nothing: a lost device's driver may answer so for work that never ran (the module
+    /// doc), and what takes the answer for progress judges the counter first ([`due`]). Err: the
+    /// failed call's result.
     pub(crate) fn wait_or_loss(
         &self,
         core: &Core,
         value: u64,
         mut each: impl FnMut(),
-    ) -> Result<(), vk::Result> {
+    ) -> Result<bool, vk::Result> {
         let semaphores = [self.progress];
         let values = [value];
         let wait = vk::SemaphoreWaitInfo::default()
             .semaphores(&semaphores)
             .values(&values);
         loop {
+            // For the device tests: a lost device's answer (`Stands::lost_answers`), which a wait
+            // under way takes at its next poll.
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            if core.stands.lost_answers.load(Ordering::SeqCst) {
+                return Ok(true);
+            }
             // SAFETY: the progress semaphore is the device's, live while the core is.
             match unsafe { (core.device).wait_semaphores(&wait, LOSS_POLL.as_nanos() as u64) } {
                 Err(vk::Result::TIMEOUT) if !self.lock().lost => each(),
-                Err(vk::Result::TIMEOUT) => return Ok(()),
-                result => return result,
+                Err(vk::Result::TIMEOUT) => return Ok(false),
+                Ok(()) => return Ok(true),
+                Err(result) => return Err(result),
             }
         }
     }
 
     /// The completion thread's wait on the GPU ([`wait_or_loss`](Self::wait_or_loss)). Each
     /// [`LOSS_ASK`] of it in which nothing completed, the device is asked by a submission, whose
-    /// refusal loses it. Err: the failed call's result, which loses the device.
-    fn wait_gpu(&self, core: &Core, value: u64) -> Result<(), vk::Result> {
+    /// refusal loses it. Ok: whether the driver answered `value` reached. Err: the failed call's
+    /// result, which loses the device.
+    fn wait_gpu(&self, core: &Core, value: u64) -> Result<bool, vk::Result> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         core.counters.gpu_wait(1);
         let (mut since, mut seen) = (Instant::now(), self.completed());
@@ -2006,9 +2033,17 @@ enum Left {
 /// of it, false once another thread leads.
 fn lead(core: &Arc<Core>) -> bool {
     let done = &core.done;
+    // Whether the next round asks what the GPU reached, with the value this thread's wait on it
+    // was just answered for: a round behind a wait does, and, with no value, one behind a round that
+    // did not. Any other leaves that to the wait this thread goes into where nothing is due, which
+    // ends at once where the GPU reached its value already.
+    let mut asks = None;
     let (watched, fired) = loop {
-        let (mut state, left) = match round(core, true) {
-            Turn::Did => continue,
+        let (mut state, left) = match round(core, true, asks) {
+            Turn::Did => {
+                asks = asks.is_none().then_some(0);
+                continue;
+            }
             Turn::Led => return false,
             Turn::Idle(state, left) => (state, left),
         };
@@ -2030,6 +2065,7 @@ fn lead(core: &Arc<Core>) -> bool {
             state.waiting = Waiting::Host;
             state = (done.changed.wait(state)).unwrap_or_else(PoisonError::into_inner);
             state.waiting = Waiting::Not;
+            asks = None;
             continue;
         };
         let value = front.max(state.behind.unwrap_or(0));
@@ -2043,6 +2079,7 @@ fn lead(core: &Arc<Core>) -> bool {
         // (`LossTiming::call_nanos`), a read at the loss alone giving its end.
         let began = times::host_time();
         let result = done.wait_gpu(core, value);
+        asks = Some(if result == Ok(true) { value } else { 0 });
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         core.counters.event_read(crate::counters::event_step::WAKE);
         let mut state = done.lock();
@@ -2092,7 +2129,7 @@ fn stand_by(core: &Arc<Core>) -> bool {
             // One round whatever the thread that leads does by now: it may be in the driver's report
             // of a loss. More only while it waits on the GPU or is inside a handler, as it reads
             // every change itself else.
-            while matches!(round(core, false), Turn::Did) && done.away() {}
+            while matches!(round(core, false, Some(0)), Turn::Did) && done.away() {}
             state = done.lock();
             standing(done.standing.load(Ordering::SeqCst) + 1);
             continue;
@@ -2156,15 +2193,15 @@ fn stand_by(core: &Arc<Core>) -> bool {
 
 /// A round: takes what the submit thread told, what the GPU completed and what a loss ends, and the
 /// listeners due ([`due`]), then does each in turn, the program's code with no lock held. `leads`
-/// says whether this thread leads.
-fn round(core: &Arc<Core>, mut leads: bool) -> Turn<'_> {
+/// says whether this thread leads, and `asks` whether the round asks what the GPU reached ([`due`]).
+fn round(core: &Arc<Core>, mut leads: bool, asks: Option<u64>) -> Turn<'_> {
     let done = &core.done;
     let led = leads;
     let mut rounds = lock(&done.rounds);
     // Something is due already where the thread that took it has not come to it: it is inside a
     // handler, or it reads from the driver.
     if rounds.done() {
-        rounds = match due(core, rounds, leads) {
+        rounds = match due(core, rounds, leads, asks) {
             Ok(rounds) => rounds,
             Err((state, left)) => return Turn::Idle(state, left),
         };
@@ -2240,11 +2277,14 @@ fn round(core: &Arc<Core>, mut leads: bool) -> Turn<'_> {
 /// ends, and the listeners due. Ok where there was any of that, or an event it is done with, as more
 /// may have come since, with the rounds, which it let go while it read from the driver
 /// ([`Rounds::reading`]); else the state it read, still locked, and what is left all the same.
-/// `leads` says whether this thread leads.
+/// `leads` says whether this thread leads. Unless it `asks`, what the GPU completed is not looked
+/// for; `asks` holds the value the driver just answered this thread's own wait for, 0 with none,
+/// which spares the round a wait for it and is confirmed here alone.
 fn due<'a>(
     core: &'a Arc<Core>,
     mut rounds: MutexGuard<'a, Rounds>,
     leads: bool,
+    asks: Option<u64>,
 ) -> Result<MutexGuard<'a, Rounds>, (MutexGuard<'a, DoneState>, Left)> {
     let done = &core.done;
     let mut state = done.lock();
@@ -2302,31 +2342,53 @@ fn due<'a>(
             drop(retire.splice(..0, state.flight.drain(..idle).map(Retiree::lost)));
         }
     } else {
-        if let (Some(front), Some(back)) = (state.flight.front(), state.flight.back()) {
+        let flight = state.flight.front().zip(state.flight.back());
+        if let Some(((front, back), woke)) = flight.zip(asks) {
             // A retirement tells the guest its command buffer completed and lets it read
             // what the GPU wrote, which Vulkan orders after the signal only through a host
             // wait on it ("signal operations happening before host operations that wait on
             // them"); the counter read states no such order. So nothing retires until a wait
-            // on its value, with a timeout of 0, says it is reached. With one value pending,
-            // that wait is the one call; with more, the counter read finds the highest value
-            // reached and the wait confirms it. A value above every submission's is a lost
-            // device's (`Done::read`): with an event watched, whose value has no timestamps to
-            // tell work that never ran, the counter is read whatever is in flight.
+            // on its value says it is reached: the one this thread woke from, or one with a
+            // timeout of 0. With one value pending, that wait is the one call; with more, the
+            // counter read finds the highest value reached and, where no wait saw it yet, one
+            // confirms it. A value above every submission's is a lost device's (`Done::read`):
+            // with an event watched, whose value has no timestamps to tell work that never ran,
+            // the counter is read whatever is in flight, and what the wait answered is confirmed
+            // only behind it, as an event takes what is confirmed for its value at a loss
+            // (`EventInner::lose`).
             let (front, back) = (front.value, back.value);
-            let seen = match front == back && state.watched.is_empty() {
-                true => reached_by_wait(core, front).map(|by| match by {
+            let one = front == back && state.watched.is_empty();
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            let asked = Cell::new(u64::from(!one));
+            let by_wait = |value| {
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                asked.set(asked.get() + 1);
+                reached_by_wait(core, value)
+            };
+            let seen = match one {
+                true if woke.max(done.confirmed()) >= front => Ok((done.confirm(front), None)),
+                true => by_wait(front).map(|by| match by {
                     true => (done.confirm(front), None),
                     false => (0, None),
                 }),
-                false => done.read(core).and_then(|read| match read >= front {
-                    true => reached_by_wait(core, read).map(|by| match by {
-                        true => (done.confirm(read), None),
-                        // Behind its counter: what an earlier wait confirmed stands.
-                        false => (done.confirmed(), Some(read)),
-                    }),
-                    false => Ok((read, None)),
+                false => done.read(core).and_then(|read| {
+                    // A live device's counter is never below what it answered a wait for before.
+                    let confirmed = done.confirm(if woke <= read { woke } else { 0 });
+                    match read >= front {
+                        _ if confirmed >= read.max(front) => Ok((confirmed, None)),
+                        true => by_wait(read).map(|by| match by {
+                            true => (done.confirm(read), None),
+                            // Behind its counter: what an earlier wait confirmed stands.
+                            false => (done.confirmed(), Some(read)),
+                        }),
+                        false => Ok((read, None)),
+                    }
                 }),
             };
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            {
+                state.asks += asked.get();
+            }
             match seen {
                 Ok((reached, behind)) => {
                     // The GPU may have completed a submission the submit thread has not yet

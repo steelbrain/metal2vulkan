@@ -5098,7 +5098,9 @@ fn submit(
                 // the retry, which answers for it. Not `Done::wait`, whose end at such a loss waits
                 // for this thread's own.
                 let before = from.checked_sub(1).map_or(earlier, |at| submits[at].0);
-                complete::wait_through(core, || core.done.wait_or_loss(core, before, || {}));
+                complete::wait_through(core, || {
+                    core.done.wait_or_loss(core, before, || {}).map(drop)
+                });
                 // A loss another thread learned of ends the wait too, and there is no retry: nothing
                 // more is submitted, and the completion side may hold the queue in its idle wait.
                 let known = core.work.lock().loss();

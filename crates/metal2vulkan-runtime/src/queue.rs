@@ -63,9 +63,11 @@ const RECORDS_KEPT: usize = 64;
 struct Live {
     count: u32,
     records: Vec<Emptied>,
-    /// For the device tests: the threads waiting for a place.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    /// The threads waiting for a place ([`QueueInner::room`]).
     waiting: u32,
+    /// For the device tests: the wakes of those threads.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    wakes: u32,
 }
 
 /// A retired command buffer's record, emptied ([`Gpu`]).
@@ -92,8 +94,9 @@ impl Device {
                 live: Mutex::new(Live {
                     count: 0,
                     records: Vec::new(),
-                    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                     waiting: 0,
+                    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                    wakes: 0,
                 }),
                 room: Condvar::new(),
                 last_end: AtomicU64::new(0),
@@ -171,19 +174,13 @@ impl CommandQueue {
                 live = lock(&self.inner.live);
                 continue;
             }
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            {
-                live.waiting += 1;
-            }
+            live.waiting += 1;
             live = self
                 .inner
                 .room
                 .wait(live)
                 .unwrap_or_else(PoisonError::into_inner);
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            {
-                live.waiting -= 1;
-            }
+            live.waiting -= 1;
         }
         live.count += 1;
         let record = (live.records.pop()).map_or_else(Box::default, |record| record.0);
@@ -231,6 +228,13 @@ impl CommandQueue {
     pub(crate) fn live_for_test(&self) -> (u32, usize) {
         let live = lock(&self.inner.live);
         (live.count, live.records.len())
+    }
+
+    /// For the device tests: how many command buffers that retired woke a thread waiting for a
+    /// place.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn wakes_for_test(&self) -> u32 {
+        lock(&self.inner.live).wakes
     }
 
     /// For the device tests: the threads waiting in [`command_buffer`](Self::command_buffer) for a
@@ -329,8 +333,16 @@ impl QueueInner {
             }
             false => Some(record),
         };
+        // Counted under the lock they sleep on, so one that found no place is seen here.
+        let waits = live.waiting > 0;
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            live.wakes += u32::from(waits);
+        }
         drop(live);
-        self.room.notify_one();
+        if waits {
+            self.room.notify_one();
+        }
         drop(spare);
     }
 }

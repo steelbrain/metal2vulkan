@@ -145,6 +145,211 @@ fn the_completion_thread_sleeps_on_one_semaphore() {
     });
 }
 
+/// The wait on the GPU the completion thread woke from says what that reached: work that completes
+/// one submission at a time retires with no further call, with a signal of an event one counter
+/// read, which tells a lost device's answer, and submissions in flight together take at most a
+/// counter read and a wait more for each time it woke.
+#[test]
+fn a_completion_asks_the_driver_once() {
+    const ONES: u64 = 50;
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let work = queue(&device);
+        let event = shared_event(&device);
+        let filled = |signals: Option<u64>| {
+            let command_buffer = work.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &target, 1);
+            if let Some(value) = signals {
+                (command_buffer.encode_signal_event(event.as_event(), value)).expect("a signal");
+            }
+            command_buffer
+        };
+        let counted = || {
+            let wakes = device.counters().event_reads().wakes;
+            (device.core().done.asks(), wakes)
+        };
+        let run = |command_buffer: &CommandBuffer| {
+            submitted(name, &device, command_buffer);
+            finished(name, command_buffer);
+        };
+        run(&filled(None));
+        let (asked, woke) = counted();
+        (0..ONES).for_each(|_| run(&filled(None)));
+        let (asks, wakes) = counted();
+        let (asks, wakes) = (asks - asked, wakes - woke);
+        println!("{name}: {ONES} one at a time: {asks} calls beside {wakes} waits");
+        assert_eq!(asks, 0, "{name}: one at a time");
+        let (asked, woke) = counted();
+        (1..=ONES).for_each(|value| run(&filled(Some(value))));
+        let (asks, wakes) = counted();
+        let (asks, wakes) = (asks - asked, wakes - woke);
+        println!("{name}: {ONES} signals one at a time: {asks} calls beside {wakes} waits");
+        assert!(asks <= wakes, "{name}: {asks} calls for {wakes} waits");
+        for signals in [false, true] {
+            let (asked, woke) = counted();
+            for round in 0..ONES {
+                let busy = Busy::new(&device);
+                let held = [1, 2].map(|at| filled(signals.then_some(ONES + 2 * round + at)));
+                held.iter().for_each(|held| submitted(name, &device, held));
+                busy.open();
+                held.iter().for_each(|held| finished(name, held));
+            }
+            let (asks, wakes) = counted();
+            let (asks, wakes) = (asks - asked, wakes - woke);
+            println!(
+                "{name}: {ONES} pairs in flight, signals {signals}: {asks} calls beside {wakes} waits"
+            );
+            assert!(asks <= 2 * wakes, "{name}: {asks} calls for {wakes} waits");
+        }
+        drop((work, event, target, arena, device));
+    });
+}
+
+/// A command buffer that retires with no thread waiting for a place in its queue, and a signal seen
+/// complete, submitted or set by the host with no host wait asleep, wake nothing; a wait for either
+/// is woken.
+#[test]
+fn a_completion_wakes_no_thread_where_none_waits() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let work = device.new_command_queue(1).expect("a queue");
+        let event = shared_event(&device);
+        let inner = Arc::clone(event.as_event().inner());
+        let signals = |value| {
+            let command_buffer = work.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &target, 1);
+            (command_buffer.encode_signal_event(event.as_event(), value)).expect("a signal");
+            command_buffer
+        };
+        for value in 1..=20 {
+            let command_buffer = signals(2 * value);
+            submitted(name, &device, &command_buffer);
+            finished(name, &command_buffer);
+            within(name, || event.signaled_value() == 2 * value);
+            event.set_signaled_value(2 * value + 1);
+        }
+        let woken = (work.wakes_for_test(), inner.wakes_for_test());
+        println!("{name}: 20 that retire, 40 values: {woken:?} wakes with nobody waiting");
+        assert_eq!(woken, (0, 0), "{name}: wakes with nobody waiting");
+        std::thread::scope(|threads| {
+            let waited = threads.spawn(|| event.wait_until_signaled_value(100, PATIENCE));
+            within(name, || inner.waits_for_test() == 1);
+            event.set_signaled_value(100);
+            let reached = waited.join().expect("no panic").expect("a wait");
+            assert!(reached, "{name}: the event's value");
+            let busy = Busy::new(&device);
+            let held = signals(200);
+            submitted(name, &device, &held);
+            let placed = threads.spawn(|| work.command_buffer().map(drop));
+            within(name, || work.waiting_for_test() == 1);
+            busy.open();
+            (placed.join().expect("no panic")).expect("a place");
+            finished(name, &held);
+        });
+        assert!(
+            work.wakes_for_test() == 1 && inner.wakes_for_test() >= 1,
+            "{name}: woken"
+        );
+        drop((inner, work, event, target, arena, device));
+    });
+}
+
+/// A thread that begins to wait as what it waits for comes is woken, or finds it: over many turns, a
+/// place in a queue given back, and an event's value the host sets, at every moment of the other
+/// thread's way to sleep. A wake that looked for waiters before the change, or a waiter counted after
+/// its look, sleeps past one of them for good.
+#[test]
+fn a_wait_that_begins_as_its_wake_comes_ends() {
+    const TURNS: u64 = 20_000;
+    each_device(|name, _, device| {
+        let work = device.new_command_queue(1).expect("a queue");
+        let event = shared_event(&device);
+        let (go, begins) = mpsc::channel::<u64>();
+        let (ended, ends) = mpsc::channel();
+        std::thread::scope(|threads| {
+            let (work, event) = (&work, &event);
+            threads.spawn(move || {
+                for turn in begins {
+                    let placed = work.command_buffer().expect("a command buffer");
+                    let reached = event
+                        .wait_until_signaled_value(turn, PATIENCE)
+                        .expect("a wait");
+                    if ended.send((placed, reached)).is_err() {
+                        return;
+                    }
+                }
+            });
+            let mut held = Some(work.command_buffer().expect("a command buffer"));
+            for turn in 1..=TURNS {
+                go.send(turn).expect("the other thread");
+                (0..turn % 512).for_each(|_| std::hint::spin_loop());
+                drop(held.take());
+                (0..turn % 509).for_each(|_| std::hint::spin_loop());
+                event.set_signaled_value(turn);
+                let Ok((placed, reached)) = ends.recv_timeout(2 * PATIENCE) else {
+                    // Which wakes whoever waits for a place.
+                    device.quiesce(PATIENCE);
+                    panic!("{name}: turn {turn}: no place");
+                };
+                assert!(reached, "{name}: turn {turn}: the event's value");
+                held = Some(placed);
+            }
+            drop((held, go));
+        });
+        drop((work, event, device));
+    });
+}
+
+/// A loss ends the waits it leaves nothing to meet: a host wait for a value no signal gives, while a
+/// signal of its event is pending, and a wait for the place of a queue the lost work holds.
+#[test]
+fn a_loss_ends_the_waits_asleep() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let work = device.new_command_queue(1).expect("a queue");
+        let event = shared_event(&device);
+        let busy = Busy::new(&device);
+        let held = work.command_buffer().expect("a command buffer");
+        fill(&held, &target, 1);
+        (held.encode_signal_event(event.as_event(), 1)).expect("a signal");
+        submitted(name, &device, &held);
+        let (ends, ended) = mpsc::channel();
+        let (waited, says) = (event.clone(), ends.clone());
+        let waits = std::thread::spawn(move || {
+            let reached = waited.wait_until_signaled_value(2, PATIENCE);
+            let _ = says.send(("a value", reached.is_ok_and(|reached| !reached)));
+        });
+        let queue = work.clone();
+        let places = std::thread::spawn(move || {
+            drop(queue.command_buffer());
+            let _ = ends.send(("a place", true));
+        });
+        let inner = event.as_event().inner();
+        within(name, || {
+            inner.waits_for_test() == 1 && work.waiting_for_test() == 1
+        });
+        device.report_loss(crate::DeviceLoss {
+            call: "vkQueuePresentKHR",
+            result: ash::vk::Result::ERROR_DEVICE_LOST,
+            fault: None,
+        });
+        busy.open();
+        for _ in 0..2 {
+            // Well before the value's own time limit.
+            let (what, right) = (ended.recv_timeout(PATIENCE / 2))
+                .unwrap_or_else(|_| panic!("{name}: a wait goes on past the loss"));
+            assert!(right, "{name}: the wait for {what}");
+        }
+        waits.join().expect("no panic");
+        places.join().expect("no panic");
+        finished(name, &held);
+        drop((held, busy, work, event, target, arena, device));
+    });
+}
+
 /// With a fill in flight behind the gate, what only the host makes due waits for nothing of the
 /// GPU's: a listener posted at a value the host already set, one whose value the host then sets,
 /// and a command buffer with nothing for the GPU on an idle queue each run on a standby while

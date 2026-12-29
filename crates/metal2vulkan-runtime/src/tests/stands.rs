@@ -56,7 +56,8 @@ pub(crate) struct Stands {
     /// `VK_ERROR_DEVICE_LOST`, in place of the driver's call.
     pub(crate) lose_asks: AtomicBool,
     /// Every timeline semaphore answers as a lost device's driver may, while the device runs: a
-    /// wait of timeout 0 succeeds, and the counter reads 2^64-1. On a CPU device the timestamps of
+    /// wait of timeout 0 succeeds, one the completion thread is in does at its next poll, and the
+    /// counter reads 2^64-1. On a CPU device the timestamps of
     /// work not yet run read as not available too, as a GPU's do unaided.
     pub(crate) lost_answers: AtomicBool,
     /// What the reads of the timestamps of the command buffers in flight at a loss

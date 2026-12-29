@@ -37,22 +37,40 @@ mod on_device {
     use std::sync::Arc;
     use std::time::Duration;
 
+    /// What has a round ask what the GPU reached.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum By {
+        /// A listener a host value reaches, while the completion thread waits on the GPU.
+        Listener,
+        /// The completion thread's wait on the GPU alone, which the driver answers with success.
+        Wait,
+    }
+
+    /// Whether the command buffers signal a shared event, which has a listener for the first of
+    /// their values or none.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Signals {
+        None,
+        Heard,
+        Unheard,
+    }
+
     /// `count` command buffers, each a submission of its own held behind a gate, each signalling
-    /// a shared event where `signals`; then the semaphores answer as a lost device's, and a
-    /// listener a host value reaches asks for a round, while the completion thread waits on the
-    /// GPU. The device is lost, and with the
-    /// gate still shut no command buffer completed and the event has none of their values. Past
-    /// the gate each ends `DeviceLost` in flight, and a host wait for their progress answers the
-    /// loss.
-    fn ends_lost(count: u32, signals: bool) {
+    /// a shared event as `signals` says; then the semaphores answer as a lost device's, and `by` has
+    /// a round ask. The device is lost, and with the gate still shut no command buffer completed,
+    /// the event has none of their values and its listener has heard none. Past the gate each ends
+    /// `DeviceLost` in flight, and a host wait for their progress answers the loss.
+    fn ends_lost(count: u32, signals: Signals, by: By) {
         each_device(|name, _, device| {
             let core = device.core();
             let mut arena = Arena::new(&device);
             let (event, waker) = (shared_event(&device), shared_event(&device));
             let heard = Arc::new(AtomicU64::new(0));
             let hears = Arc::clone(&heard);
-            (event.notify_listener(1, move |value| hears.store(value, SeqCst)))
-                .expect("a listener");
+            if signals != Signals::Unheard {
+                (event.notify_listener(1, move |value| hears.store(value, SeqCst)))
+                    .expect("a listener");
+            }
             waker.notify_listener(1, |_| ()).expect("a listener");
             let busy = Busy::new(&device);
             let held: Vec<_> = (1..=count)
@@ -60,7 +78,7 @@ mod on_device {
                     let queue = device.new_command_queue(1).expect("a queue");
                     let command_buffer = queue.command_buffer().expect("a command buffer");
                     fill(&command_buffer, &arena.buffer(), at);
-                    if signals {
+                    if signals != Signals::None {
                         (command_buffer.encode_signal_event(event.as_event(), u64::from(at)))
                             .expect("a signal");
                     }
@@ -73,8 +91,14 @@ mod on_device {
                 .collect();
             let progress = core.work.progress();
 
+            // In its wait already, so the stand-in's answer is that wait's.
+            within("the completion thread's wait", || {
+                core.done.gpu_wait().is_some()
+            });
             core.stands.lost_answers.store(true, SeqCst);
-            waker.set_signaled_value(1);
+            if by == By::Listener {
+                waker.set_signaled_value(1);
+            }
             let completed = || {
                 (held.iter())
                     .filter(|held| held.status() == CommandBufferStatus::Completed)
@@ -124,7 +148,7 @@ mod on_device {
                 core.done.wait(core, progress).is_err(),
                 "{name}: a host wait for the progress a lost device's semaphore reads as reached"
             );
-            println!("lost progress: {name}: {count} in flight ended DeviceLost");
+            println!("lost progress: {name}: {count} in flight ended DeviceLost, met by {by:?}");
             drop((held, event, waker, busy, arena));
         });
     }
@@ -133,19 +157,51 @@ mod on_device {
     /// buffer's missing timestamps have the counter read.
     #[test]
     fn a_command_buffer_a_lost_device_reports_complete_ends_lost() {
-        ends_lost(1, false);
+        ends_lost(1, Signals::None, By::Listener);
     }
 
     /// One that signals an event too, whose count is the lost device's as well.
     #[test]
     fn an_event_s_signal_a_lost_device_reports_reached_is_not() {
-        ends_lost(1, true);
+        ends_lost(1, Signals::Heard, By::Listener);
     }
 
     /// Two progress values in flight: the round reads the counter first.
     #[test]
     fn command_buffers_a_lost_device_reports_complete_end_lost() {
-        ends_lost(2, false);
+        ends_lost(2, Signals::None, By::Listener);
+    }
+
+    /// The driver answers the completion thread's own wait with success and nothing else asks for
+    /// a round, one value in flight: the wait's answer alone is no completion.
+    #[test]
+    fn a_value_a_lost_device_answers_the_wait_for_is_not_reached() {
+        ends_lost(1, Signals::None, By::Wait);
+    }
+
+    /// The same with a signal of an event: its value is not raised, and its listener does not hear.
+    #[test]
+    fn an_event_s_signal_a_lost_device_answers_the_wait_for_is_not() {
+        ends_lost(1, Signals::Heard, By::Wait);
+    }
+
+    /// The same with an event nobody listens to: the completion side follows each event with a
+    /// signal submitted, heard or not, so the round reads the counter for it too.
+    #[test]
+    fn a_signal_nobody_hears_a_lost_device_answers_the_wait_for_is_not() {
+        ends_lost(1, Signals::Unheard, By::Wait);
+    }
+
+    /// The same with two values in flight, the wait for the first.
+    #[test]
+    fn two_values_a_lost_device_answers_the_wait_for_are_not_reached() {
+        ends_lost(2, Signals::None, By::Wait);
+    }
+
+    /// The same with two, each a signal of the event.
+    #[test]
+    fn two_signals_a_lost_device_answers_the_wait_for_are_not() {
+        ends_lost(2, Signals::Heard, By::Wait);
     }
 
     /// A shared event's value a GPU signal raised, which the host has read before the completion

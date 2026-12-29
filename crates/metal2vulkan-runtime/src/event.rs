@@ -63,8 +63,8 @@ pub(crate) type Listener = Box<dyn FnOnce(u64) + Send>;
 pub(crate) struct EventInner {
     core: Arc<Core>,
     pub(crate) state: Mutex<EventState>,
-    /// Signalled whenever the value the host sees rises, at a loss, and as a signal a host wait may
-    /// need is given to a submission.
+    /// Signalled as the host raises the value, as a signal a host wait may need is given to a
+    /// submission, and at a loss.
     changed: Condvar,
     /// The highest value the GPU's signals raised before which the Shared memory command buffers
     /// in flight may write was settled for the host (`crate::coherence`); 0, and never read, where
@@ -92,6 +92,9 @@ pub(crate) struct EventState {
     listeners: Vec<(u64, Listener)>,
     /// The host waits asleep on [`EventInner::changed`].
     waiting: u32,
+    /// For the device tests: the wakes of those waits.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    wakes: u64,
     /// The device was lost while signals were pending: they never come.
     lost: bool,
 }
@@ -127,6 +130,8 @@ impl Device {
                     watched: false,
                     listeners: Vec::new(),
                     waiting: 0,
+                    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                    wakes: 0,
                     lost: false,
                 }),
                 changed: Condvar::new(),
@@ -233,7 +238,7 @@ impl Event {
                 return;
             }
             state.floor = value;
-            inner.changed.notify_all();
+            inner.wake(&mut state);
             state.listeners.iter().any(|(at, _)| *at <= value)
         };
         let core = &inner.core;
@@ -395,9 +400,31 @@ impl EventInner {
     pub(crate) fn submitted_at(&self, value: u64) {
         let mut state = lock(&self.state);
         state.submitted_at(value);
+        self.wake(&mut state);
+    }
+
+    /// Wakes the host waits, under the event's lock `state`, which each took as it went to sleep:
+    /// no call where none sleeps.
+    fn wake(&self, state: &mut EventState) {
         if state.waiting > 0 {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            {
+                state.wakes += 1;
+            }
             self.changed.notify_all();
         }
+    }
+
+    /// For the device tests: how many times it woke the host waits.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn wakes_for_test(&self) -> u64 {
+        lock(&self.state).wakes
+    }
+
+    /// For the device tests: the host waits asleep on it.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn waits_for_test(&self) -> u32 {
+        lock(&self.state).waiting
     }
 
     /// Whether the event is `core`'s.
@@ -470,14 +497,13 @@ impl EventInner {
     }
 
     /// In a round of the completion side, which a host wait told the submissions up to `progress`
-    /// completed: the signals they carry are seen, and the event's value is the last one's. Wakes
-    /// the host waits it meets, and takes out the listeners the event's value now reaches, each
-    /// with the value it asked for. Returns whether signals are still pending.
+    /// completed: the signals they carry are seen, and the event's value is the last one's. Takes
+    /// out the listeners the event's value now reaches, each with the value it asked for. A host
+    /// wait it meets is not asleep here: it waits on the driver since the signal was given to its
+    /// submission ([`submitted_at`](Self::submitted_at)). Returns whether signals are still pending.
     pub(crate) fn observe(&self, progress: u64, fire: &mut Vec<(Listener, u64)>) -> bool {
         let mut state = lock(&self.state);
-        if state.see(progress) {
-            self.changed.notify_all();
-        }
+        state.see(progress);
         state.take_reached(fire);
         if state.pending.is_empty() {
             state.watched = false;
@@ -495,7 +521,7 @@ impl EventInner {
         state.lost = true;
         state.pending.clear();
         state.watched = false;
-        self.changed.notify_all();
+        self.wake(&mut state);
     }
 }
 
@@ -521,14 +547,12 @@ impl EventState {
     }
 
     /// The submissions up to `progress` completed: the pending signals they carry are seen, and the
-    /// event's value is the last one's. Whether there was one.
-    fn see(&mut self, progress: u64) -> bool {
+    /// event's value is the last one's.
+    fn see(&mut self, progress: u64) {
         let seen = (self.pending).partition_point(|&(at, _)| at <= progress);
-        let last = self.pending.drain(..seen).next_back();
-        if let Some((_, value)) = last {
+        if let Some((_, value)) = self.pending.drain(..seen).next_back() {
             self.observed = value;
         }
-        last.is_some()
     }
 
     /// Takes out the listeners the event's value reaches, each with the value it asked for.
