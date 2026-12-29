@@ -705,6 +705,18 @@ impl<'a> RtSide<'a> {
         let _ = asked;
     }
 
+    /// `encodes`, with none of its work cut where a test has the case's cut (`crate::cut_work`).
+    fn kept_whole<T>(&mut self, encodes: impl FnOnce(&mut Self) -> T) -> T {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let cuts = self.cuts.take();
+        let encoded = encodes(self);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            self.cuts = cuts;
+        }
+        encoded
+    }
+
     /// How many command buffers the case's work was cut into so far, but for those it commits itself.
     fn pieces_so_far(&self) -> usize {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

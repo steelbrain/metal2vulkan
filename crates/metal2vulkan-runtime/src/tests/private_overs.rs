@@ -14,6 +14,8 @@
 //! an earlier event (the making, a fill) owed: a new texture and one whose buffer was filled, each
 //! cleared by one command buffer and read by three more, are copied back once and never in. A zero
 //! fill asked for after the clear's commit and before the clear goes still owes the copy.
+//! A read enqueued ahead of a command buffer that was committed before the fill settles it: the
+//! reads after copy nothing.
 //!
 //! The Shared rules stay where the runtime cannot see every write: a texture over a Shared buffer
 //! is copied in by every command buffer that reads it, and a texture over a Private buffer is too
@@ -350,6 +352,81 @@ pub(crate) mod on_device {
                 "private overs: {name}: copies of a read after a clear and a zero fill: {zeroed:?}"
             );
             assert_eq!(zeroed, [1], "{name}: after a clear and a zero fill");
+        });
+    }
+
+    /// Two command buffers enqueued one behind the other, the later place committed first. A zero
+    /// fill asked for between the two commits goes ahead of the one in the first place, whose read
+    /// of the texture copies it in and settles what the fill owed, though the command buffer that
+    /// goes last in their submission was committed before the fill.
+    #[test]
+    fn a_read_enqueued_first_and_committed_last_settles_what_a_zero_fill_before_it_owed() {
+        each_device(|name, _, device| {
+            let pitch = pitch(&device);
+            let block = (device.take_block(MemoryClass::Private, LEN))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = (device.new_buffer(block.id, 0, LEN, Some(0)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let texture = over(name, &buffer, first, pitch);
+            let (seen, aside) = (out(name, &device), out(name, &device));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let at = At {
+                device: &device,
+                queue: &queue,
+                out: &seen,
+            };
+            at.fill(name, &buffer, 0x5a);
+            let filled = at.reads(name, &texture, 2, &[0x5a; TEXELS]);
+            assert_eq!(filled, [1, 0], "{name}: a fill, two reads");
+
+            let blit = |command_buffer: &crate::CommandBuffer,
+                        encode: &dyn Fn(&mut crate::BlitCommandEncoder)| {
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                encode(&mut encoder);
+                encoder.end_encoding();
+            };
+            let before = copies(&device);
+            let made = || {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                command_buffer.enqueue().expect("an enqueue");
+                command_buffer
+            };
+            let (ahead, behind) = (made(), made());
+            blit(&behind, &|encoder| {
+                (encoder.fill_buffer(&aside, 0..aside.length(), 1))
+                    .unwrap_or_else(|error| panic!("{name}: the fill aside: {error}"));
+            });
+            behind.commit().expect("a commit");
+            (device.zero_block_range(block.id, 0, LEN))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            blit(&ahead, &|encoder| {
+                let place = TexturePlace::default();
+                let size = [WIDTH, HEIGHT, 1];
+                (encoder.copy_from_texture_to_buffer(&texture, place, size, &seen, LAYOUT))
+                    .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
+            });
+            ahead.commit().expect("a commit");
+            for command_buffer in [&ahead, &behind] {
+                finished(name, command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}: the two");
+            }
+            let between = copies(&device) - before;
+            let contents = seen.contents().expect("Shared");
+            // SAFETY: both command buffers have completed; nothing else reaches the bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), TEXELS) };
+            assert!(
+                bytes.iter().all(|&byte| byte == 0),
+                "{name}: the zeros of before its commit: {:x?}",
+                &bytes[..8]
+            );
+            let after = at.reads(name, &texture, 2, &[0; TEXELS]);
+            println!(
+                "private overs: {name}: copies in of a read ahead of one committed before a zero \
+                 fill: {between}, of two reads after it: {after:?}"
+            );
+            assert_eq!((between, after), (1, vec![0; 2]), "{name}: copied in once");
         });
     }
 

@@ -3363,6 +3363,10 @@ pub enum CommitsAt {
     /// Each as soon as it is encoded, so that the next is encoded, and what the host writes for it
     /// written, while the ones before may run.
     AsEncoded,
+    /// All take their places first, by `enqueue` in their order; then the last is encoded and
+    /// committed, and so each up to the first, which runs first: what the host writes among the work
+    /// of one is written behind the commits of those that run after it, which wait for its own.
+    FromTheLast,
 }
 
 /// A command whose encoder waits for a fence, updates it, or both ([`RenderWork::Fenced`]).

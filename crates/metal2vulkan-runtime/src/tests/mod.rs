@@ -96,6 +96,8 @@ mod early_stages;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod encoded_ahead;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod enqueued_orders;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod event_values;
 mod execution_width;
 mod export;

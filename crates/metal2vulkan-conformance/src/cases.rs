@@ -148,6 +148,7 @@ pub mod empty_command_buffers;
 pub mod encoded_command_forms;
 pub mod encoder_defaults;
 pub mod encoders_by_lot;
+pub mod enqueued_orders;
 pub mod etc_textures;
 pub mod event_orders;
 pub mod extended_range_blends;
@@ -990,6 +991,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(depth_layers::all()),
         boxed([depth_level_writes::DepthLevelWrites]),
         boxed(buffer_texture_turns::all()),
+        boxed(enqueued_orders::all()),
         boxed(large_overs::all()),
         boxed(asked_more::all()),
         boxed(one_pass_limits::all()),

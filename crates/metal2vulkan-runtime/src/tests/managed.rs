@@ -104,6 +104,14 @@ fn a_copy_in_goes_ahead_of_the_first_command_buffer_committed_at_or_after_its_ca
     );
     assert_eq!(taker(&[6, 8]), Some(0), "a later one, its capturer held");
 
+    // One enqueued first and committed after the one that goes last, and after the capture.
+    assert_eq!(
+        taker(&[7, 3]),
+        Some(0),
+        "the last one older than the capture"
+    );
+    assert_eq!(taker(&[4, 9, 3]), Some(1), "between two older ones");
+
     let mut captured = Captured::default();
     captured.push(5, 1, false, "five");
     captured.push(9, 1, false, "nine");

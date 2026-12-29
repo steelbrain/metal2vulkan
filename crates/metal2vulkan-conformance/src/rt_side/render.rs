@@ -640,6 +640,7 @@ impl RtSide<'_> {
     ) -> Answer<Vec<PassOutcome>> {
         let event = self.on.device.new_shared_event().map_err(of_rt)?;
         let mut made = Vec::new();
+        let mut enqueued = Vec::new();
         for Queued { other, work } in queued {
             if *other {
                 self.other_queue()?;
@@ -651,6 +652,11 @@ impl RtSide<'_> {
             let queue = queue?;
             let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
             self.pieces_wait(match commits {
+                CommitsAt::FromTheLast => {
+                    command_buffer.enqueue().map_err(of_rt)?;
+                    enqueued.push((queue, command_buffer, work));
+                    continue;
+                }
                 CommitsAt::AsEncoded => written_behind(work),
                 CommitsAt::AfterTheLast => {
                     (queued.iter()).any(|queued| queued.work.iter().any(written_by_the_host))
@@ -671,6 +677,18 @@ impl RtSide<'_> {
             for (command_buffer, _) in &made {
                 command_buffer.commit().map_err(of_rt)?;
             }
+        }
+        for (queue, mut command_buffer, work) in enqueued.into_iter().rev() {
+            // Whole: a piece's place would lie behind every one enqueued already.
+            let refused = self.kept_whole(|side| {
+                side.encode_work(&queue, &mut command_buffer, work, Some(&event))
+            });
+            command_buffer.commit().map_err(of_rt)?;
+            let encoded = Encoded {
+                refused,
+                ahead: Vec::new(),
+            };
+            made.insert(0, (command_buffer, encoded));
         }
         Ok((made.into_iter())
             .map(|(command_buffer, encoded)| ended(&command_buffer, encoded))

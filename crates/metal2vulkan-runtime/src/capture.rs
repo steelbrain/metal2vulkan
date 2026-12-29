@@ -465,7 +465,9 @@ impl<C> Captured<C> {
     ) -> Vec<(usize, C)> {
         let (mut taken, mut left, mut at) = (Vec::new(), most, 0);
         while let Some(waiting) = self.0.get(at) {
-            if leads.last().is_none_or(|&last| last < waiting.number) {
+            // Of the highest number, not of the last: those enqueued may be committed in another
+            // order than they go in.
+            if leads.iter().all(|&lead| lead < waiting.number) {
                 break;
             }
             let lead =
@@ -483,9 +485,9 @@ impl<C> Captured<C> {
         taken
     }
 
-    /// Those that the command buffer numbered `lead` takes where it leads in a group whose last
-    /// command buffer to lead is numbered `after` (0 for none). A piece an earlier one of the
-    /// group takes may be among them.
+    /// Those that the command buffer numbered `lead` takes where it leads in a group whose command
+    /// buffers that lead before it are numbered `after` at most (0 for none). A piece an earlier one
+    /// of the group takes may be among them.
     fn of<'a>(
         &'a self,
         after: u64,
@@ -505,7 +507,7 @@ impl<C> Captured<C> {
     }
 
     /// The bytes of the copy-ins that the command buffer numbered `lead` takes where it leads in a
-    /// group whose last command buffer to lead is numbered `after` (0 for none).
+    /// group whose command buffers that lead before it are numbered `after` at most (0 for none).
     pub(crate) fn bytes(&self, after: u64, lead: u64, names: impl Fn(&C) -> bool) -> u64 {
         (self.of(after, lead, names))
             .map(|waiting| waiting.bytes)
@@ -523,9 +525,9 @@ impl<C> Captured<C> {
 
 impl Captured {
     /// Whether the command buffer numbered `number`, which `names` a buffer of a copy-in or not,
-    /// leading in a group whose last command buffer to lead is numbered `after` (0 for none),
-    /// takes a copy-in of a range of a Managed buffer that one of `wrote`, the textures the
-    /// group's command buffers wrote, lies over: it then leads its own group, so the write is
+    /// leading in a group whose command buffers that lead before it are numbered `after` at most (0
+    /// for none), takes a copy-in of a range of a Managed buffer that one of `wrote`, the textures
+    /// the group's command buffers wrote, lies over: it then leads its own group, so the write is
     /// submitted, and owes its copy back, before the copy-in goes ([`CopyIn::backs`]).
     pub(crate) fn names_written<'a>(
         &self,

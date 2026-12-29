@@ -2425,10 +2425,10 @@ side! { pub trait Side {
 
     fn render(&mut self, work: &[crate::render::RenderWork]) -> Answer<PassOutcome>;
 
-    /// A command buffer for each of `queued`, committed in their order when `commits` says and none
-    /// waited for before the last is committed, then all of them waited for. What orders two of them is their queue and the
-    /// one shared event of the call ([`crate::render::RenderWork::WaitForEvent`]). An answer for each,
-    /// in their order.
+    /// A command buffer for each of `queued`, committed when and in which order `commits` says and
+    /// none waited for before every one is committed, then all of them waited for. What orders two of
+    /// them is their queue and the one shared event of the call
+    /// ([`crate::render::RenderWork::WaitForEvent`]). An answer for each, in their order.
     fn render_on_queues(
         &mut self,
         queued: &[crate::render::Queued],

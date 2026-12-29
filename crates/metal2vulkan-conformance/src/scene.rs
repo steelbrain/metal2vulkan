@@ -938,10 +938,17 @@ impl Bench<'_> {
         self.queued(queued, CommitsAt::AsEncoded)
     }
 
+    /// [`Bench::render_on_queues`] with each command buffer's place taken first, in their order, and
+    /// their work encoded and committed from the last to the first ([`CommitsAt::FromTheLast`]).
+    pub fn render_from_the_last(&mut self, queued: &[Queued]) -> Result<(), Abort> {
+        self.queued(queued, CommitsAt::FromTheLast)
+    }
+
     fn queued(&mut self, queued: &[Queued], commits: CommitsAt) -> Result<(), Abort> {
         let mut words = match commits {
             CommitsAt::AfterTheLast => Vec::new(),
             CommitsAt::AsEncoded => b"committed-as-encoded".to_vec(),
+            CommitsAt::FromTheLast => b"committed-from-the-last".to_vec(),
         };
         for Queued { other, work } in queued {
             words.push(u8::from(*other));

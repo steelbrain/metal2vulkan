@@ -7245,6 +7245,7 @@ impl Side for MetalSide {
         let event = (self.device.newSharedEvent())
             .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
         let mut made = Vec::new();
+        let mut enqueued = Vec::new();
         for Queued { other, work } in queued {
             if *other {
                 self.other_queue()?;
@@ -7254,6 +7255,11 @@ impl Side for MetalSide {
                 self.other_queue()?;
             }
             let command_buffer = command_buffer?;
+            if commits == CommitsAt::FromTheLast {
+                command_buffer.enqueue();
+                enqueued.push((command_buffer, work));
+                continue;
+            }
             self.encode_work(&command_buffer, work, Some(&event))?;
             if commits == CommitsAt::AsEncoded {
                 command_buffer.commit();
@@ -7266,6 +7272,11 @@ impl Side for MetalSide {
             for (command_buffer, _) in &made {
                 command_buffer.commit();
             }
+        }
+        for (command_buffer, work) in enqueued.into_iter().rev() {
+            self.encode_work(&command_buffer, work, Some(&event))?;
+            command_buffer.commit();
+            made.insert(0, (command_buffer, work.len()));
         }
         Ok((made.into_iter())
             .map(|(command_buffer, pieces)| self.waited_out(command_buffer, vec![None; pieces]))

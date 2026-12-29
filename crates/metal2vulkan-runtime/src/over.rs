@@ -1222,8 +1222,8 @@ impl PrivateOvers {
         }
     }
 
-    /// Whether the submission whose last command buffer is numbered `through` copies `copy` in:
-    /// where an event owes it, settled where every such event runs ahead of that command buffer,
+    /// Whether the submission whose command buffers are numbered `through` at most copies `copy` in:
+    /// where an event owes it, settled where every such event runs ahead of the submission,
     /// and always once an unseen writer was placed over its bytes. A texture this does not keep
     /// takes its copy, as the Shared rules have it.
     pub(crate) fn takes(&mut self, copy: &OverCopy, through: u64) -> bool {

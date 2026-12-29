@@ -1597,7 +1597,7 @@ impl Work {
     /// Records into the upload of the next commit ([`WorkState::current`]) with `record`, which is
     /// given the device and the upload's command buffer, recording, under the work lock:
     /// commands that go ahead of every later commit, on every queue, in the first submission
-    /// whose command buffers' last was committed after the call. The upload keeps each of `held`
+    /// with a command buffer committed after the call. The upload keeps each of `held`
     /// until it retires, and `stage`, the staging of a copy [`stage`](Self::stage) gave, its span
     /// of a region until the submission completes. A texture of `held` not yet in its home
     /// layout is moved there first, in the upload that goes ahead of every command buffer
@@ -2666,7 +2666,7 @@ impl WorkState {
     /// The upload a call made now records into: the one of the next commit, numbered as that
     /// commit will be. Where the upload recording holds calls made before the last commit, the
     /// call ends its recording ([`sealed`](WorkState::sealed)): it goes in the first submission
-    /// whose command buffers' last was committed at or after its number, or in the next group
+    /// with a command buffer committed at or after its number, or in the next group
     /// behind the host's raise of an event's value ([`Work::host_raises`]), and the call begins the
     /// next. So what each upload holds follows the program's calls and commits alone, whenever
     /// the submit thread takes it. A commit only takes its number ([`seq`](Self::seq)).
@@ -2748,7 +2748,7 @@ impl WorkState {
     }
 
     /// Takes the uploads the submission of progress `value` carries, oldest first: each whose
-    /// calls came before the commit numbered `through`, the last of its command buffers' (0 for
+    /// calls came before the commit numbered `through`, the highest of its command buffers' (0 for
     /// none), or before the host raised an event's value, and those a flush sends
     /// ([`flush`](Self::flush)). Their spans of the staging regions
     /// are free once `value` completes. The moves to their home layouts of the textures they keep
@@ -3485,7 +3485,7 @@ impl WorkState {
         let retired = fifo.queue.retired();
         let leads = pending.next == 0;
         if let (true, Some(group)) = (leads, &fifo.group) {
-            let after = group.leads.last().copied().unwrap_or(0);
+            let after = group.through();
             if !group.takes(run, retired)
                 || (!group.wrote.is_empty()
                     && (self.changes.captured).names_written(
@@ -3691,9 +3691,9 @@ impl WorkState {
     }
 
     /// The FIFO at `index`'s group, given the next progress value and the uploads of the commits
-    /// up to its last command buffer's ([`take_uploads`](Self::take_uploads)): the submission it
-    /// makes, with the progress value its uploads signal ahead of the group where the host waits
-    /// for a flush of them ([`Work::flush`]).
+    /// up to the highest number of its command buffers' ([`take_uploads`](Self::take_uploads)): the
+    /// submission it makes, with the progress value its uploads signal ahead of the group where
+    /// the host waits for a flush of them ([`Work::flush`]).
     fn close(
         &mut self,
         index: usize,
@@ -3749,7 +3749,7 @@ impl WorkState {
         // Over a block no host write reaches, a texture takes its copy in only where an event
         // changed its bytes, and the batch's writes change those they meet
         // (`crate::over::PrivateOvers`).
-        let through = batch.leads.last().copied().unwrap_or(0);
+        let through = batch.through();
         let private = &mut self.private_overs;
         (batch.overs).retain(|copy| !copy.on_events || private.takes(copy, through));
         let first = batch.leads.first().copied().unwrap_or(0);
@@ -3938,6 +3938,13 @@ impl Batch {
     fn takes(&self, run: Option<u64>, retired: u64) -> bool {
         let unseen = if self.seen == retired { self.unseen } else { 0 };
         !self.pieces && self.count < GROUP && joins(self.run, unseen, run)
+    }
+
+    /// The commit number up to which what waits for a command buffer goes with it: the highest of
+    /// those that lead in it, 0 for none. The last of them may have a lower one: a queue runs its
+    /// command buffers in the order they were enqueued, and a program may commit them in another.
+    fn through(&self) -> u64 {
+        self.leads.iter().copied().max().unwrap_or(0)
     }
 
     /// The copies between Managed buffers' device copies and the textures over them that go ahead
@@ -4208,8 +4215,8 @@ fn copied(captured: &Captured, fifo: &Fifo, pending: &Pending) -> u64 {
     if captured.is_empty() {
         return 0;
     }
-    let after = (fifo.group.as_ref()).and_then(|group| group.leads.last().copied());
-    captured.bytes(after.unwrap_or(0), pending.seq, names(pending))
+    let after = fifo.group.as_ref().map_or(0, Batch::through);
+    captured.bytes(after, pending.seq, names(pending))
 }
 
 /// The expected GPU run of `pending`, at the head of `fifo`: its queue's
