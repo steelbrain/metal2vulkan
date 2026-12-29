@@ -25,6 +25,7 @@ use crate::hazard::{Access, Hazards, Marked};
 use crate::indirect::IndirectCommandBuffer;
 use crate::joined::{OpenPass, Uses};
 use crate::kept::{empty, ByKind, Handle, Lent, Uncounted, KEPT_BOUND};
+use crate::later::Later;
 use crate::loops::Loops;
 use crate::memory::{Block, BlockId};
 use crate::over::{self, Outside, Overs, Reached, Through};
@@ -790,6 +791,9 @@ pub(crate) struct Gpu {
     /// A command of it may write through something other than its bound slots
     /// ([`CommandBuffer::writes_unbound`]), so any Managed buffer's device copy (`crate::agreed`).
     pub(crate) writes_unbound: bool,
+    /// What its segments recorded behind its commit used (`crate::later`), each its own: they go
+    /// back with it.
+    pub(crate) parts: Vec<Gpu>,
 }
 
 /// What a retired command buffer gives back to its device once its handlers returned.
@@ -799,6 +803,7 @@ struct Used {
     queries: Queries,
     sets: crate::bound::Sets,
     input_sets: crate::bound::Sets,
+    parts: Vec<Used>,
 }
 
 impl Used {
@@ -810,6 +815,9 @@ impl Used {
         self.queries.give_back(core);
         self.sets.give_back(core, &core.buffer_sets);
         self.input_sets.give_back(core, &core.input_sets);
+        for part in self.parts {
+            part.give_back(core);
+        }
     }
 }
 
@@ -853,6 +861,8 @@ impl Gpu {
             unbound,
             late,
             writes_unbound,
+            // Taken as it retires, before this ([`retire`]).
+            parts: _,
         } = self;
         empty(segments, SEGMENTS_KEPT);
         empty(managed_imaged, KEPT_BOUND);
@@ -872,7 +882,30 @@ impl Gpu {
             queries: std::mem::take(queries),
             sets: std::mem::take(sets),
             input_sets: std::mem::take(input_sets),
+            parts: Vec::new(),
         }
+    }
+
+    /// What it and its [`parts`](Self::parts) reach of Shared memory.
+    pub(crate) fn reaches(&self) -> impl Iterator<Item = &Arc<Ranges>> {
+        std::iter::once(self)
+            .chain(&self.parts)
+            .filter_map(|gpu| gpu.coherence.as_ref()?.reach.as_ref())
+    }
+
+    /// Puts the segments of `part`, recorded behind the commit, in the place of segment `at`, left
+    /// for them (`crate::later`), and keeps the rest of it until this retires. With none, the segment
+    /// stays, empty.
+    pub(crate) fn fill_later(&mut self, at: usize, part: Option<Box<Gpu>>) {
+        self.segments[at].later = None;
+        let Some(mut part) = part else {
+            return;
+        };
+        self.segments.splice(at..=at, part.segments.drain(..));
+        self.managed_imaged.append(&mut part.managed_imaged);
+        self.invalid_resource |= part.invalid_resource;
+        self.writes_unbound |= part.writes_unbound;
+        self.parts.push(*part);
     }
 
     /// Nothing for the GPU: no segment holds commands, a wait or a signal. Such a command buffer
@@ -885,6 +918,7 @@ impl Gpu {
                 && segment.binary_waits.is_empty()
                 && segment.signals.is_empty()
                 && segment.binary.is_empty()
+                && segment.later.is_none()
         })
     }
 
@@ -976,6 +1010,8 @@ pub(crate) struct Segment {
     /// The calls recorded in it with their function's plain pipeline and its words twin: staged,
     /// each is left the one to run (`crate::either`).
     pub(crate) either: Vec<Either>,
+    /// Its commands are still to be recorded, once the submit thread reaches it (`crate::later`).
+    pub(crate) later: Option<Box<Later>>,
 }
 
 #[derive(Default)]
@@ -1180,13 +1216,57 @@ impl CommandBuffer {
         }
     }
 
+    /// One of the runtime's own, recorded into `gpu` (`QueueInner::aside`): no timestamps are
+    /// taken for it, nor is it counted as one without.
+    pub(crate) fn aside(queue: Arc<QueueInner>, device: Device, gpu: Box<Gpu>) -> CommandBuffer {
+        let made = CommandBuffer::new(queue, device, gpu, false);
+        if let Some(building) = &mut made.state().building {
+            building.started = true;
+        }
+        made
+    }
+
+    /// Ends the commands of one of the runtime's own ([`aside`](Self::aside)) and answers what they
+    /// hold, or `None` for none.
+    ///
+    /// Err: [`Error::Vulkan`] where they do not end.
+    pub(crate) fn finish_aside(self, core: &Core) -> Result<Option<Box<Gpu>>, Error> {
+        let taken = self.state().building.take();
+        let Some(mut building) = taken else {
+            return Ok(None);
+        };
+        building.reach();
+        let ended = building.finish();
+        if ended.is_err() || building.gpu.is_empty() {
+            // Its drop gives back what it took.
+            self.state().building = Some(building);
+            return ended.map(|()| None);
+        }
+        building.list_handed();
+        building.wrote_named();
+        core.counters.add(&mut building.tally);
+        core.submit_calls.committed(building.gpu.recorder.is_some());
+        let Building {
+            gpu,
+            depths_cleared,
+            ..
+        } = *building;
+        for texture in &depths_cleared {
+            TextureObject::object(texture).depth_cleared();
+        }
+        Ok(Some(gpu))
+    }
+
     fn state(&self) -> MutexGuard<'_, CbState> {
         lock(&self.inner.state)
     }
 
     /// Runs `f` on what is being recorded. Err: [`Refusal::Committed`];
     /// [`Refusal::EncoderOpen`].
-    fn building<R>(&self, f: impl FnOnce(&mut Building) -> Result<R, Error>) -> Result<R, Error> {
+    pub(crate) fn building<R>(
+        &self,
+        f: impl FnOnce(&mut Building) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         let mut state = self.state();
         f(state.open()?)
     }
@@ -1631,7 +1711,7 @@ impl CommandBuffer {
 
     /// Keeps `error`, which refused an execution of dispatches left (`crate::deferred`).
     pub(crate) fn refused_execution(&self, error: Error) {
-        lock(self.inner.refused_executions.get_or_init(Box::default)).push(error);
+        self.inner.refused_execution(error);
     }
 
     /// No Metal counterpart: why each execution of dispatches was refused that was recorded behind
@@ -1835,8 +1915,8 @@ impl CommandBuffer {
         state.status = CommandBufferStatus::Committed;
         // Where the Shared type is not host-coherent, what it may write is settled before the host
         // sees its progress (`crate::coherence`).
-        if let (Some(held), Some(coherence)) = (&pending.gpu.coherence, &core.coherence) {
-            if let Some(reach) = &held.reach {
+        if let Some(coherence) = &core.coherence {
+            for reach in pending.gpu.reaches() {
                 coherence.committed(reach, Arc::as_ptr(&self.inner) as usize);
             }
         }
@@ -2889,6 +2969,12 @@ impl Building {
         self.begins_segment();
         self.forget_bindings();
         ended
+    }
+
+    /// Leaves segment `at`, empty ([`leaves_segment`](Self::leaves_segment)), for what `later` records
+    /// once the submit thread reaches it (`crate::later`).
+    pub(crate) fn leave_later(&mut self, at: usize, later: Later) {
+        self.gpu.segments[at].later = Some(Box::new(later));
     }
 
     /// Leaves `execution` for the commit, in the order of the segments left.
@@ -5172,6 +5258,11 @@ impl Building {
 }
 
 impl CbInner {
+    /// Keeps `error`, which refused an execution recorded behind its call.
+    pub(crate) fn refused_execution(&self, error: Error) {
+        lock(self.refused_executions.get_or_init(Box::default)).push(error);
+    }
+
     /// Its tag ([`CommandBuffer::set_tag`]).
     pub(crate) fn tag(&self) -> u64 {
         self.tag.load(Relaxed)
@@ -5335,8 +5426,8 @@ pub(crate) fn retire(
     // completed: its status, a wait for it, its handlers (`crate::coherence`). Settled while it
     // still keeps every block they lie in; what it held of Shared memory goes here, so a `None`
     // is tested once.
-    if let Some(held) = &gpu.coherence {
-        if let (Some(reach), Some(coherence)) = (&held.reach, &core.coherence) {
+    if let Some(coherence) = &core.coherence {
+        for reach in gpu.reaches() {
             coherence.settle(core, coherence::Point::Retirement, &reach.written);
             coherence.retired(reach);
         }
@@ -5384,7 +5475,11 @@ pub(crate) fn retire(
         }
         stages
     };
-    let used = gpu.clear();
+    let mut used = gpu.clear();
+    for mut part in gpu.parts.drain(..) {
+        used.parts.push(part.clear());
+        inner.queue.release(Box::new(part));
+    }
     inner.queue.release(gpu);
     // Its stages from its scheduling on, by the times it already holds and the host time its
     // handlers begin (`Metrics::scheduled_to_gpu_start` and the two after it): the part of the

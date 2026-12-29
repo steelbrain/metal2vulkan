@@ -171,6 +171,8 @@ mod large_overs;
 mod last_used;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod late_ends;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod later;
 mod later_attachment_reads;
 mod later_cells;
 mod layer_reads;

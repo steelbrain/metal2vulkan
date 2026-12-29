@@ -94,6 +94,8 @@ pub struct Device {
 struct Shared {
     core: Arc<Core>,
     threads: Mutex<Threads>,
+    /// The runtime's own ([`Device::aside`]), whose end is not the device's.
+    aside: bool,
 }
 
 /// The runtime's threads, each until it is stopped.
@@ -1194,6 +1196,7 @@ impl Device {
             shared: Arc::new(Shared {
                 core,
                 threads: Mutex::new(Threads::default()),
+                aside: false,
             }),
         };
         device.shared.core.counters.rise(Gauge::HandlesOut);
@@ -1877,6 +1880,19 @@ impl Device {
     /// The core, for the objects made from the device.
     pub(crate) fn core(&self) -> &Arc<Core> {
         &self.shared.core
+    }
+
+    /// A handle of the runtime's own, which keeps the core and not the device: for a recording that
+    /// outlives its command buffer's commit (`crate::later`), as the program's last handle ends the
+    /// device while one is still to be made.
+    pub(crate) fn aside(core: &Arc<Core>) -> Device {
+        Device {
+            shared: Arc::new(Shared {
+                core: Arc::clone(core),
+                threads: Mutex::default(),
+                aside: true,
+            }),
+        }
     }
 
     /// Gives up this handle where it is not the last, which ends nothing; the last comes back,
@@ -2841,6 +2857,9 @@ pub struct RawDevice<'a> {
 
 impl Drop for Shared {
     fn drop(&mut self) {
+        if self.aside {
+            return;
+        }
         // The last handle is gone, and the teardown starts.
         self.core.counters.fall(Gauge::HandlesOut);
         let threads = self.take_threads();

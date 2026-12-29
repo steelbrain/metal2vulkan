@@ -55,7 +55,7 @@ pub(crate) struct Deferred {
 
 /// Where an execution that is refused is counted, by what refused it; `None` for an error that is no
 /// refusal of what the program encoded, which the same execution may not meet again.
-fn refusal(error: &Error) -> Option<Metric> {
+pub(crate) fn refusal(error: &Error) -> Option<Metric> {
     match error {
         Error::Refused(_) => Some(Metric::IndirectRefusedExecutions),
         Error::Unsupported(_)

@@ -302,6 +302,18 @@ impl QueueInner {
         self.room.notify_all();
     }
 
+    /// A command buffer the program never sees, for what the runtime records of one of the queue's
+    /// behind its commit (`crate::later`), with no timestamps of its own. It takes a place of the
+    /// queue's without waiting for one, and gives it back as any does.
+    pub(crate) fn aside(self: &Arc<Self>, core: &Arc<Core>) -> CommandBuffer {
+        let mut live = lock(&self.live);
+        live.count += 1;
+        let record = (live.records.pop()).map_or_else(Box::default, |record| record.0);
+        drop(live);
+        self.counters.rise(Gauge::CommandBuffers);
+        CommandBuffer::aside(Arc::clone(self), Device::aside(core), record)
+    }
+
     /// A command buffer of the queue retired, or was dropped uncommitted: its place goes back,
     /// and `record`, emptied, for the next command buffer made, or is freed, outside the lock, where
     /// the queue keeps [`RECORDS_KEPT`] already. Its gauge falls first, so a command

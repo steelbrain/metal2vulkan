@@ -19,6 +19,11 @@
 //! queue has room for it ([`Awaits::Room`]): a signal staged is one its waiters take as submitted.
 //! One that waits on a semaphore leads a new group, the one held going first.
 //!
+//! A command buffer with commands the CPU can name only once the GPU has run those before them
+//! (`crate::later`) is held at their segment as at an event's wait, until its own part before it,
+//! which ends its group, is seen complete ([`Awaits::Part`]). The thread then records them, with the
+//! work lock let go.
+//!
 //! A group is one submission with one signal of the progress semaphore, or, past [`GROUP_RUN`] as
 //! it goes, member by member one a member; its queue counts it one submission in flight. Uploads
 //! the host waits for that go with a group ([`Work::flush`]) end a batch of their own ahead of the
@@ -69,6 +74,7 @@ use crate::fault::{self, LossMetBy, Timed};
 use crate::fill;
 use crate::floor::DriverBug;
 use crate::handed::{self, Hand, Handed, Owed};
+use crate::later;
 use crate::memory::{Block, BlockId, Due, Loose, Pass, Wake, QUIET_NANOS};
 use crate::over::{self, Leans, PrivateOvers, Sides};
 use crate::queue::QueueInner;
@@ -1265,6 +1271,8 @@ enum Step {
     Staged,
     /// The group of the FIFO at this index goes now.
     Goes(usize),
+    /// The next segment of the FIFO's head at this index is to be recorded now (`crate::later`).
+    Records(usize),
 }
 
 impl Work {
@@ -2944,7 +2952,7 @@ impl WorkState {
         for index in 0..self.fifos.len() {
             let wait = match self.awaits(&self.fifos[index]) {
                 Awaits::Event(wait) => wait,
-                Awaits::Commit | Awaits::Room | Awaits::Nothing => continue,
+                Awaits::Commit | Awaits::Part(_) | Awaits::Room | Awaits::Nothing => continue,
             };
             let fifo = &mut self.fifos[index];
             let at = fifo.head().map(|head| (head.seq, head.next));
@@ -3008,7 +3016,7 @@ impl WorkState {
         let mut best: Option<(usize, bool, u64)> = None;
         for (index, fifo) in self.fifos.iter().enumerate() {
             let (entry, waits) = match self.awaits(fifo) {
-                Awaits::Commit | Awaits::Event(_) => continue,
+                Awaits::Commit | Awaits::Event(_) | Awaits::Part(_) => continue,
                 Awaits::Nothing => (fifo.entries.front(), false),
                 Awaits::Room => (
                     fifo.entries.iter().find(|entry| entry.held().is_none()),
@@ -3053,6 +3061,9 @@ impl WorkState {
         if pending.error.is_some() {
             return Awaits::Nothing;
         }
+        if let Some(value) = fifo.part().or_else(|| self.part_updates(pending)) {
+            return Awaits::Part(value);
+        }
         let segments = &pending.gpu.segments;
         if let Some(wait) = unmet(&segments[pending.next]) {
             return Awaits::Event(wait);
@@ -3079,6 +3090,33 @@ impl WorkState {
         }
     }
 
+    /// The progress value of the part that a command buffer waits for ([`Fifo::part`]) which was
+    /// committed before `waiter` and updates a fence `waiter` waits on: Metal, which holds none for its
+    /// own part, has the update submitted.
+    fn part_updates(&self, waiter: &Pending) -> Option<u64> {
+        if !waiter.gpu.fences.waits() {
+            return None;
+        }
+        self.fifos.iter().find_map(|fifo| {
+            fifo.head()
+                .filter(|head| {
+                    head.seq < waiter.seq && head.gpu.fences.updates_for(&waiter.gpu.fences)
+                })
+                .and_then(|_| fifo.part())
+        })
+    }
+
+    /// The head of the FIFO at `index`, where it is committed.
+    fn head_mut(&mut self, index: usize) -> Option<&mut (Arc<CbInner>, Pending)> {
+        let head = self.fifos.get_mut(index)?.entries.front_mut()?;
+        head.committed.as_mut()
+    }
+
+    /// Whether a queue's head waits for its own part before it ([`Awaits::Part`]).
+    fn holds_part(&self) -> bool {
+        self.fifos.iter().any(|fifo| fifo.part().is_some())
+    }
+
     /// The place to which a host wait to come sends what `fifo` holds for room, its group or, with
     /// none, its head: that of a fence's waiter or [`ROOM_LIMIT`] alone where that takes a piece of
     /// a capture cut ([`Batch::by_room`]).
@@ -3095,18 +3133,22 @@ impl WorkState {
     fn may_go_for_room(&self, fifo: &Fifo) -> bool {
         fifo.group.is_some()
             || match self.awaits(fifo) {
-                Awaits::Commit | Awaits::Event(_) => false,
+                Awaits::Commit | Awaits::Event(_) | Awaits::Part(_) => false,
                 Awaits::Room | Awaits::Nothing => true,
             }
     }
 
     /// The completion that wakes the submit thread, as a pass ends ([`Work::completed`]): what a
     /// queue holds goes once its first submission in flight completes, so completions short of that
-    /// one, as a group's members before its last, wake nothing. `u64::MAX` where none holds any.
+    /// one, as a group's members before its last, wake nothing. A head that waits for its own part
+    /// goes once that completes. `u64::MAX` where none holds any.
     fn wakes_at(&self) -> u64 {
         (self.fifos.iter())
-            .filter(|fifo| self.may_go_for_room(fifo))
-            .map(|fifo| (fifo.in_flight.front()).map_or(0, |&(value, _)| value))
+            .filter_map(|fifo| match self.awaits(fifo) {
+                Awaits::Part(value) => Some(value),
+                _ => (self.may_go_for_room(fifo))
+                    .then(|| (fifo.in_flight.front()).map_or(0, |&(value, _)| value)),
+            })
             .min()
             .unwrap_or(u64::MAX)
     }
@@ -3249,6 +3291,9 @@ impl WorkState {
             }
             return Step::Staged;
         }
+        if head.gpu.segments[head.next].later.is_some() {
+            return Step::Records(index);
+        }
         // A command buffer that waits on a fence goes after each command buffer of another queue
         // held in a group or for room that updates it, which Metal would have submitted at its
         // commit (`crate::fence`): that queue goes through to it first, as a host wait for it
@@ -3353,10 +3398,7 @@ impl WorkState {
             group.unseen += 1;
         }
         group.leans.join(&segment.overs);
-        if let Some(coherence::Recorded {
-            reach: Some(reach), ..
-        }) = pending.gpu.coherence.as_deref()
-        {
+        for reach in pending.gpu.reaches() {
             let flushes = group.flushes.get_or_insert_with(Box::default);
             if !(flushes.reached.iter()).any(|held| Arc::ptr_eq(held, reach)) {
                 flushes.reached.push(Arc::clone(reach));
@@ -3468,11 +3510,11 @@ impl WorkState {
         let signals = !(staged.counted.is_empty() && staged.signals.is_empty());
         group.segments.push(staged);
         pending.next += 1;
-        if pending.next < pending.gpu.segments.len() {
-            return if signals {
-                Step::Goes(index)
-            } else {
-                Step::Staged
+        if let Some(next) = pending.gpu.segments.get(pending.next) {
+            // What waits for this part to complete has it go.
+            return match signals || waits_part(next) {
+                true => Step::Goes(index),
+                false => Step::Staged,
             };
         }
         let Some(Entry {
@@ -3869,6 +3911,14 @@ impl Fifo {
         self.head().filter(|head| head.next > 0)
     }
 
+    /// The progress value of its head's own part that the head's next segment waits for, where that
+    /// part is not seen complete ([`Later::waits`](crate::later::Later::waits)).
+    fn part(&self) -> Option<u64> {
+        let head = self.begun().filter(|head| head.error.is_none())?;
+        let runs = (self.in_flight.front()).is_some_and(|&(value, _)| value <= head.value);
+        (runs && waits_part(&head.gpu.segments[head.next])).then_some(head.value)
+    }
+
     /// Whether it holds a group that goes now: at teardown (`stop`), where a host wait is to come
     /// for one of its command buffers or one behind it, or with room ([`room`]). A round of the
     /// completion thread sends none: it holds what it saw complete when it began, so held work
@@ -3979,6 +4029,10 @@ enum Awaits {
     /// The event of this wait of its next segment, the first not met: a host value
     /// ([`Work::poke`]) or a signal staged in a pass meets it.
     Event(usize),
+    /// The submission of its own part before its next segment, or of that of a command buffer that
+    /// updates a fence it waits on, to be seen complete, at this progress value (`crate::later`): the
+    /// completion wakes the thread ([`WorkState::wakes_at`]).
+    Part(u64),
     /// Room ([`room`]), no segment of it staged: a completion leaves it ([`WorkState::wakes_at`]),
     /// or the queue goes through to it (a host wait, a fence's waiter, [`ROOM_LIMIT`]) or stops.
     Room,
@@ -3986,9 +4040,15 @@ enum Awaits {
     Nothing,
 }
 
-/// Whether every wait of `segment` is met by the host's value or by a submitted signal.
+/// Whether every wait of `segment` is met by the host's value or by a submitted signal, and by what
+/// its own command buffer holds.
 fn ready(segment: &Segment) -> bool {
-    unmet(segment).is_none()
+    unmet(segment).is_none() && !waits_part(segment)
+}
+
+/// Whether `segment` waits for its command buffer's part before it (`crate::later`).
+fn waits_part(segment: &Segment) -> bool {
+    segment.later.as_ref().is_some_and(|later| later.waits)
 }
 
 /// Whether `pending` takes no submission: nothing for the GPU, and no copy-in waits for it.
@@ -4165,7 +4225,8 @@ pub(crate) fn run(core: Arc<Core>) {
                 continue;
             }
         }
-        if stop && state.flush == 0 {
+        // What a part still running holds back is submitted once that completes, as what it runs is.
+        if stop && state.flush == 0 && !state.holds_part() {
             // The copy-ins not taken hold device copies, which hold the core.
             let captured = state.changes.clear();
             end_held(&core, state, |_| CommandBufferError::NotRun);
@@ -4215,6 +4276,30 @@ pub(crate) fn run(core: Arc<Core>) {
     }
 }
 
+/// Records the next segment of the head of the FIFO at `index` (`crate::later`), with the work lock let
+/// go: only this thread takes a committed command buffer out of a FIFO, or a FIFO out of the list.
+fn record_later<'a>(
+    core: &'a Core,
+    mut state: MutexGuard<'a, WorkState>,
+    index: usize,
+) -> MutexGuard<'a, WorkState> {
+    let left = state.head_mut(index).and_then(|(_, pending)| {
+        (pending.gpu.segments.get_mut(pending.next)).and_then(|segment| segment.later.take())
+    });
+    let Some(left) = left else {
+        return state;
+    };
+    let now = times::host_time();
+    drop(state);
+    let ran = left.run(core);
+    let mut state = core.work.lock();
+    state.busy = Some((now, By::Submission));
+    if let Some((cb, pending)) = state.head_mut(index) {
+        later::put(core, cb, pending, ran);
+    }
+    state
+}
+
 /// One pass of the submit thread: stages what is ready in commit order, submits each group that
 /// goes as it closes, then each group its queue no longer holds, then an upload to flush alone.
 fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<'a, WorkState> {
@@ -4257,6 +4342,10 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
             },
             Step::Staged => continue,
             Step::Goes(index) => index,
+            Step::Records(index) => {
+                state = record_later(core, state, index);
+                continue;
+            }
         };
         let index = match state.goes_before(index) {
             Some(before) => {
