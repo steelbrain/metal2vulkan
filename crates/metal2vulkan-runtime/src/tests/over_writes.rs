@@ -1,6 +1,6 @@
 //! What a kernel or a draw writes past its slots, into a texture over a buffer or into the buffer's
-//! own bytes, and what the next command of the command buffer reads of either, where the texture lies
-//! in an image of its own (`crate::over`).
+//! own bytes, and what the next command reads of either, in the same command buffer or in one behind
+//! it in the same submission, where the texture lies in an image of its own (`crate::over`).
 //!
 //! The declarations (`use_resource`) and the function say which of the two was written: a function
 //! that writes no texture past its slots left a texture it declares written as it was, and the image
@@ -8,7 +8,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::submit::UNSEEN_JOINS;
+    use crate::tests::command::on_device::{each_device_in_both_forms, finished, ran, BODY_RUN};
     use crate::tests::copy_over::on_device::{
         blit, copied_at, fill_with, image, over_at, own_pitch, pitch, plain, texels, DECLARED,
         HEIGHT, LEN, WIDTH,
@@ -75,6 +76,10 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         WordsOfBoth,
         /// A draw's of the first texel through a handle, the texture declared.
         Fragment,
+        /// A blit's fill of the first row's bytes.
+        Fill,
+        /// The host's, of the first row's bytes, named with `did_modify_range`.
+        Host,
     }
 
     impl Write {
@@ -84,11 +89,13 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 Write::Texels | Write::TexelsOfBoth | Write::TexelsOfBothTurned => (255, Some(255)),
                 Write::Words | Write::WordsOfBoth => (0, None),
                 Write::Fragment => (255, None),
+                Write::Fill => (0x22, None),
+                Write::Host => (0x33, None),
             }
         }
     }
 
-    /// What reads behind the writes, in the same command buffer.
+    /// What reads behind the writes.
     #[derive(Clone, Copy, Debug)]
     enum Read {
         /// A kernel, of the texture at a slot, and of a view of it.
@@ -111,14 +118,20 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         Barriers,
         /// An encoder each.
         Apart,
+        /// A command buffer each, the buffer's synchronize too, in one submission up to the four one
+        /// takes.
+        Behind,
     }
 
-    /// Every write of the list, and two in turn, each behind bytes the host wrote or a fill of the
-    /// command buffer, read by each reader in the same command buffer: the reader finds the last
-    /// write's red, and the buffer holds each write's bytes once the command buffer completes, its
-    /// bytes past the rows as they were. Over a Shared buffer, and over a Managed one where the
-    /// device keeps two copies of it; of rows no linear image takes, and as a render target too at
-    /// the device's own rows, which one lays in place and another in an image of its own.
+    /// Every write of the list, and two in turn, each behind bytes the host wrote or a fill, read by
+    /// each reader in the same command buffer or in one behind it, each write in one of its own and
+    /// all of them in one submission over a Managed buffer: the reader finds the last write's red, and the buffer holds
+    /// each write's bytes once the last command buffer completes, its bytes past the rows as they
+    /// were. Between command buffers a blit and the host write the buffer too. A kernel that declares
+    /// the buffer written beside the texture makes as many copies between the two as one that
+    /// declares the texture alone. Over a Shared buffer, and over a Managed one where the device
+    /// keeps two copies of it; of rows no linear image takes, and as a render target too at the
+    /// device's own rows, which one lays in place and another in an image of its own.
     #[test]
     fn every_device_reads_what_was_written_past_the_slots_last() {
         let library = |text: &str| Library::from_air(&llvm_assemble_text(text)).expect("a library");
@@ -136,7 +149,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         let mut drawn = RenderPipelineDescriptor::new(function(&examples, "colored_vertex"));
         drawn.fragment = Some(function(&fragment, "argument_write_fragment"));
         drawn.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(|name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let kernel = |library, entry| kernel_state(&device, library, entry);
             let (store, load) = (
@@ -150,7 +163,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             let by_slot = kernel(&slot, "slot_read");
             let drawn = draw::state(name, &device, &drawn);
             (device.grant_indices(IndexClass::Texture, 4096, 8)).expect("a grant");
-            let queue = device.new_command_queue(4).expect("a queue");
+            let queue = device.new_command_queue(8).expect("a queue");
             let mut wrong = Vec::new();
             for (managed, target) in [(false, false), (false, true), (true, false), (true, true)] {
                 if managed && device.core().unified_memory() {
@@ -238,7 +251,9 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         &[(m, both), (t, both)],
                         row,
                     ),
-                    Write::Fragment => unreachable!("a pass of its own"),
+                    Write::Fragment | Write::Fill | Write::Host => {
+                        unreachable!("no dispatch of an encoder")
+                    }
                 };
                 let reads = |encoder: &mut ComputeCommandEncoder, how| match how {
                     Read::Slot => dispatch(encoder, (&by_slot, None), Some(&texture), &[], one),
@@ -277,7 +292,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                     };
                     cb.compute_command_encoder(kind).expect("an encoder")
                 };
-                let lists: [&[Write]; 12] = [
+                let lists: [&[Write]; 18] = [
                     &[Write::Texels],
                     &[Write::TexelsOfBoth],
                     &[Write::TexelsOfBothTurned],
@@ -290,7 +305,15 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                     &[Write::Fragment],
                     &[Write::Words, Write::Fragment],
                     &[Write::Fragment, Write::Words],
+                    &[Write::TexelsOfBoth, Write::Fill],
+                    &[Write::Fill, Write::TexelsOfBoth],
+                    &[Write::Texels, Write::Fill],
+                    &[Write::TexelsOfBoth, Write::Host],
+                    &[Write::Host, Write::TexelsOfBoth],
+                    &[Write::Texels, Write::Host],
                 ];
+                // The copies between the texture and the buffer where the texture alone is declared.
+                let mut alone = Vec::new();
                 let readers = [
                     Read::Slot,
                     Read::View,
@@ -299,10 +322,20 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                     Read::Blit,
                 ];
                 for list in lists {
-                    let passes = list.contains(&Write::Fragment);
-                    let within = match passes {
-                        true => &[Within::Apart][..],
-                        false => &[Within::Serial, Within::Barriers, Within::Apart],
+                    let hosted = list.contains(&Write::Host);
+                    if hosted && !managed {
+                        continue;
+                    }
+                    let passes = list.contains(&Write::Fragment) || list.contains(&Write::Fill);
+                    let within = match (hosted, passes) {
+                        (true, _) => &[Within::Behind][..],
+                        (false, true) => &[Within::Apart, Within::Behind],
+                        (false, false) => &[
+                            Within::Serial,
+                            Within::Barriers,
+                            Within::Apart,
+                            Within::Behind,
+                        ],
                     };
                     for (&within, read, filled) in within
                         .iter()
@@ -313,28 +346,65 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         if managed {
                             ok(buffer.did_modify_range(0, LEN));
                         }
-                        let cb = queue.command_buffer().expect("a command buffer");
+                        let behind = within == Within::Behind;
+                        let made = || {
+                            let cb = queue.command_buffer().expect("a command buffer");
+                            cb.queue().set_run_for_test(BODY_RUN);
+                            cb
+                        };
+                        let (core, metrics) = (device.core(), || device.counters().metrics());
+                        let before = metrics();
+                        if behind {
+                            core.work.pause();
+                        }
+                        let mut cbs = vec![made()];
+                        // The command buffer that takes what follows: the next one, or the same.
+                        let next = |cbs: &mut Vec<CommandBuffer>| {
+                            if behind {
+                                cbs[cbs.len() - 1].commit().expect("a commit");
+                                cbs.push(made());
+                            }
+                        };
                         if filled {
-                            fill_with(&cb, &buffer, OLD);
+                            fill_with(&cbs[0], &buffer, OLD);
+                            next(&mut cbs);
                         }
                         let own = matches!(read, Read::Blit);
-                        if within == Within::Apart {
+                        if matches!(within, Within::Apart | Within::Behind) {
                             for &how in list {
-                                if how == Write::Fragment {
-                                    pass(&cb);
-                                    continue;
+                                let cb = &cbs[cbs.len() - 1];
+                                match how {
+                                    Write::Host => {
+                                        write(&buffer, &[0x33; WIDTH as usize * 4]);
+                                        ok(buffer.did_modify_range(0, u64::from(WIDTH) * 4));
+                                        continue;
+                                    }
+                                    Write::Fill => {
+                                        let mut encoder =
+                                            cb.blit_command_encoder().expect("an encoder");
+                                        ok(encoder.fill_buffer(
+                                            &buffer,
+                                            0..u64::from(WIDTH) * 4,
+                                            0x22,
+                                        ));
+                                        encoder.end_encoding();
+                                    }
+                                    Write::Fragment => pass(cb),
+                                    _ => {
+                                        let mut encoder = one_encoder(cb, within);
+                                        writes(&mut encoder, how);
+                                        encoder.end_encoding();
+                                    }
                                 }
-                                let mut encoder = one_encoder(&cb, within);
-                                writes(&mut encoder, how);
-                                encoder.end_encoding();
+                                next(&mut cbs);
                             }
                             if !own {
-                                let mut encoder = one_encoder(&cb, within);
+                                let mut encoder = one_encoder(&cbs[cbs.len() - 1], within);
                                 reads(&mut encoder, read);
                                 encoder.end_encoding();
                             }
                         } else {
-                            let mut encoder = one_encoder(&cb, within);
+                            let mut encoder = one_encoder(&cbs[0], within);
                             for &how in list {
                                 writes(&mut encoder, how);
                                 if within == Within::Barriers {
@@ -346,15 +416,57 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                             }
                             encoder.end_encoding();
                         }
+                        let cb = &cbs[cbs.len() - 1];
                         if own {
-                            blit(&cb, &texture, &scratch);
+                            blit(cb, &texture, &scratch);
                         }
+                        // The buffer's bytes are asked for behind the reader, whose command buffer
+                        // reaches the texture alone.
+                        next(&mut cbs);
+                        let cb = &cbs[cbs.len() - 1];
                         if managed {
                             let mut encoder = cb.blit_command_encoder().expect("an encoder");
                             ok(encoder.synchronize_resource(m));
                             encoder.end_encoding();
                         }
-                        ran(name, &cb);
+                        if behind {
+                            cb.commit().expect("a commit");
+                            core.work.resume();
+                            for cb in &cbs {
+                                finished(name, cb);
+                                assert_eq!(cb.error(), None, "{name}");
+                            }
+                        } else {
+                            ran(name, cb);
+                        }
+                        let after = metrics();
+                        let row = format!(
+                            "managed {managed}, target {target}, filled {filled}, {list:?} \
+                             {within:?} {read:?}"
+                        );
+                        let submissions = after.submissions - before.submissions;
+                        let least = cbs.len().div_ceil(UNSEEN_JOINS) as u64;
+                        if managed && !hosted && submissions != least {
+                            wrong.push(format!("{row}: {submissions} submissions"));
+                        }
+                        let copies = after.over_copies - before.over_copies;
+                        let key = (within, format!("{read:?}"), filled);
+                        match list {
+                            [Write::Texels] => {
+                                if behind {
+                                    println!("over writes: {name}: {row}: {copies} copies");
+                                }
+                                alone.push((key, copies));
+                            }
+                            [Write::TexelsOfBoth | Write::TexelsOfBothTurned] if managed => {
+                                let of = (alone.iter()).find(|(of, _)| *of == key);
+                                let of = of.expect("the first list's").1;
+                                if copies != of {
+                                    wrong.push(format!("{row}: {copies} copies for {of}"));
+                                }
+                            }
+                            _ => {}
+                        }
 
                         let (mut first, mut second) = (OLD, OLD);
                         for write in list {
@@ -374,9 +486,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         let held = [bytes[0], bytes[pitch], bytes[LEN as usize - 1]];
                         if (found, held) != (first, [first, second, OLD]) {
                             wrong.push(format!(
-                                "managed {managed}, target {target}, filled {filled}, {list:?} {within:?} {read:?}: \
-                                 read {found} for {first}, holds {held:?} for \
-                                 {:?}",
+                                "{row}: read {found} for {first}, holds {held:?} for {:?}",
                                 [first, second, OLD]
                             ));
                         }

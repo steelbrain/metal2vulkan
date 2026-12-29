@@ -23,6 +23,8 @@
 //!   command names the buffer under the texture, so nothing but the texture tells what was written.
 //! - `argument-buffers-that-write-a-texture-over-a-managed-buffer`: the same over a managed buffer,
 //!   which the writer declares written too, behind the texture.
+//! - `argument-buffers-that-write-over-a-managed-buffer-between-command-buffers`: the same with each
+//!   writer and each reader in a command buffer of its own, committed one right behind the other.
 //!
 //! A writer leaves a number in each of 65,536 words and texels, a reader counts those that hold it
 //! and those that hold the number of the writer before, and the two take three turns. So a reader
@@ -79,11 +81,16 @@ pub fn all() -> Vec<Scene> {
             over_a_buffer,
         ),
         Scene::new("argument-buffers-that-write-a-texture-over-a-buffer", |b| {
-            written_over_a_buffer(b, false)
+            written_over_a_buffer(b, false, false)
         }),
         Scene::new(
             "argument-buffers-that-write-a-texture-over-a-managed-buffer",
-            |b| written_over_a_buffer(b, true),
+            |b| written_over_a_buffer(b, true, false),
+        ),
+        Scene::new(
+            // Row: Argument buffers tier 2, from Apple6
+            "argument-buffers-that-write-over-a-managed-buffer-between-command-buffers",
+            |b| written_over_a_buffer(b, true, true),
         ),
         Scene::new("argument-buffers-in-turn-between-command-buffers", |b| {
             between(b, false, |b, turns| {
@@ -664,13 +671,17 @@ fn over_a_buffer(b: &mut Bench<'_>) {
 }
 
 /// The texture over a shared buffer that nothing declares, or over a `managed` one that a writer
-/// declares written behind the texture.
-fn written_over_a_buffer(b: &mut Bench<'_>, managed: bool) {
-    let orders = [
-        ("one-encoder", Some(Dispatching::Serial)),
-        ("behind-a-scope", Some(Dispatching::Concurrent)),
-        ("encoders", None),
-    ];
+/// declares written behind the texture. Where `apart`, each encoder is a command buffer of its own,
+/// in no other order.
+fn written_over_a_buffer(b: &mut Bench<'_>, managed: bool, apart: bool) {
+    let orders = match apart {
+        true => &[("command-buffers", None)][..],
+        false => &[
+            ("one-encoder", Some(Dispatching::Serial)),
+            ("behind-a-scope", Some(Dispatching::Concurrent)),
+            ("encoders", None),
+        ],
+    };
     let writers = [
         ("a-kernel", Writer::Kernel(Reach::Held)),
         ("a-fragment", Writer::Fragment),
@@ -682,7 +693,7 @@ fn written_over_a_buffer(b: &mut Bench<'_>, managed: bool) {
         ("a-blit", Reader::Blit),
     ];
     for (rows, row) in [("rows-in-turn", SIDE as usize), ("rows-apart", 320)] {
-        for (order, dispatching) in orders {
+        for &(order, dispatching) in orders {
             for (writer_name, writer) in writers {
                 for (reader_name, reader) in readers {
                     let kernels = match (writer, reader) {
@@ -726,7 +737,17 @@ fn written_over_a_buffer(b: &mut Bench<'_>, managed: bool) {
                                 }
                                 work.extend(counted);
                             }
-                            b.render(&work)?;
+                            match apart {
+                                true => {
+                                    let one = |work| Queued {
+                                        other: false,
+                                        work: vec![work],
+                                    };
+                                    let queued: Vec<Queued> = work.into_iter().map(one).collect();
+                                    b.render_on_queues(&queued)?;
+                                }
+                                false => b.render(&work)?,
+                            }
                             things.shows(b)
                         },
                     );

@@ -5194,8 +5194,12 @@ impl Building {
         let (id, over) = (texture.id(), buffer.id());
         self.managed_turn = self.managed_turn.wrapping_add(1);
         // Its image holds the newest texels, whatever a command wrote under them while it was a
-        // pass's attachment; every other texture over them lacks them.
+        // pass's attachment; every other texture over them lacks them. So does the command that
+        // writes both: the submission's later command buffers find them in the image, not in the
+        // bytes it wrote under them.
+        let mut under = false;
         for write in (self.device_writes.iter_mut()).filter(|write| write.buffer == over) {
+            under |= over::meets(write.range, copy.range);
             if !write.current.contains(&id) {
                 write.current.push(id);
             }
@@ -5204,6 +5208,13 @@ impl Building {
         segment.managed_current.retain(|kept| {
             kept.buffer != over || kept.texture == id || !over::meets(kept.range, copy.range)
         });
+        if under && !(segment.managed_current.iter()).any(|kept| kept.texture == id) {
+            segment.managed_current.push(over::Current {
+                texture: id,
+                buffer: over,
+                range: copy.range,
+            });
+        }
         let wrote = &mut segment.managed_wrote;
         match wrote.iter_mut().find(|(kept, _)| kept.id() == id) {
             Some((_, owes)) => *owes = true,
