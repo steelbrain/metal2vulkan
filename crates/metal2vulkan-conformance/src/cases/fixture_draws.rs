@@ -418,6 +418,8 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "drawn-zws-compositor",
             "stages-linked-by-lot",
             "stages-linked-by-lot-without-optimization",
+            "pixels-drawn-by-lot",
+            "pixels-drawn-by-lot-without-optimization",
         ],
     ),
 ];
