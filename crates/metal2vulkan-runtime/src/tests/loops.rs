@@ -4,11 +4,11 @@
 //! Each way a pass or another command can meet such an image is recorded here: a pass that reads it
 //! again, one that draws into it and reads none of it, one that clears it, one that samples it from
 //! a fragment or a vertex function, through a slot, an argument buffer or an execution, in its
-//! first draw or a later one; a dispatch, a copy, mipmaps, a resolve; another command buffer, an
-//! event. The device's own table of commands counts the moves to the layout and from it, and that
-//! none is left there at a command buffer's end; `Metrics::feedback_layouts_found` counts the moves
-//! not made. A device without the attachment feedback loop moves none, and there the values alone
-//! are held.
+//! first draw or a later one; a dispatch, a copy, mipmaps, a resolve; another command buffer, a cut
+//! of the pass, an event. The device's own table of commands counts the moves to the layout and
+//! from it, and that none is left there at a command buffer's end;
+//! `Metrics::feedback_layouts_found` counts the moves not made. A device without the attachment
+//! feedback loop moves none, and there the values alone are held.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -26,7 +26,7 @@ mod on_device {
     use crate::tests::passes_apart::on_device::{Kit, BLUE8, TRIANGLE};
     use crate::texture::TextureObject;
     use crate::{
-        ClearColor, CommandBuffer, DispatchType, Gauges, IndirectCommandType, LoadAction,
+        ClearColor, CommandBuffer, DispatchType, Gauges, IndirectCommandType, LoadAction, PassCut,
         RenderCommandEncoder, Resource, ResourceUsage, StorageMode, StoreAction, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
@@ -799,6 +799,43 @@ mod on_device {
                 done(name, cb.encode_wait_for_event(&event, 1));
                 spread(kit, cb, &x);
             });
+        });
+    }
+
+    /// A pass over an image the pass before it left there, cut before its first draw
+    /// (`RenderCommandEncoder::continue_in`): the image goes home with the command buffer, so the
+    /// second piece renders it as a pass that finds it at home, and its first read of what it drew
+    /// moves it there again, behind that draw.
+    #[test]
+    fn every_device_moves_an_image_there_again_behind_a_cut() {
+        each(|kit| {
+            let name = kit.name;
+            let looped = kit.device.core().capabilities.feedback_loop;
+            let interrupts = || kit.device.counters().metrics().rendering_interrupts;
+            for clears in [false, true] {
+                let x = kit.target(8);
+                let before = interrupts();
+                runs(kit, "behind a cut", [4, 0], &[(&x, GREEN8)], || {
+                    let [a, b] = [0; 2].map(|_: i32| kit.queue.command_buffer().expect("one"));
+                    spread(kit, &a, &x);
+                    let mut encoder = match clears {
+                        true => kit.open(&a, &x),
+                        false => loads(kit, &a, &x),
+                    };
+                    assert_eq!(done(name, encoder.continue_in(&b)), PassCut::Cut, "{name}");
+                    left(kit, &mut encoder, GREEN);
+                    kit.sample(&mut encoder, &x, 1);
+                    encoder.end_encoding();
+                    vec![a, b]
+                });
+                if looped {
+                    assert_eq!(
+                        interrupts() - before,
+                        1,
+                        "{name}: the read waits for the draw, the pass clearing: {clears}"
+                    );
+                }
+            }
         });
     }
 

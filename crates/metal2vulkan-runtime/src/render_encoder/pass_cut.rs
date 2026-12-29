@@ -263,6 +263,7 @@ impl RenderCommandEncoder {
         let building = super::recording(&mut self.building);
         declared.all.commands_again(building)?;
         self.declared = carried(declared, building);
+        self.declared.held = (self.pass.held()).any(|attachment| self.declared.reads(attachment));
         let mut bytes = false;
         for (table, held) in self.tables.iter_mut().zip(tables.iter()) {
             // SAFETY: the encoder of `building`'s command buffer holds the borrows.
@@ -311,7 +312,7 @@ impl RenderCommandEncoder {
 }
 
 /// The declarations `from` of an encoder of another command buffer, made again for one of
-/// `building`.
+/// `building`. Whether one covers an attachment out of its home layout is this one's to say.
 fn carried(from: &Declarations, building: &mut Building) -> Declarations {
     let mut each = Vec::with_capacity(from.all.each.len());
     for (id, access, texture, buffer, place) in &from.all.each {
@@ -334,6 +335,6 @@ fn carried(from: &Declarations, building: &mut Building) -> Declarations {
     Declarations {
         all: DeclaredResources::again(each, &from.all),
         heaps: from.heaps.clone(),
-        held: from.held,
+        held: false,
     }
 }

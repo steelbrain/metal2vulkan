@@ -991,9 +991,17 @@ impl Target {
     }
 
     /// The attachment of a pass that goes on ([`Pass::continued`]): the same level and layers,
-    /// loaded.
+    /// loaded. One an earlier pass of the command buffer before left in the feedback layout
+    /// (`crate::loops`) went home at its end, so this one renders it as a pass that finds it there.
     fn continued(&self, device: &Device) -> Target {
+        let layout = match self.layout {
+            vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT => {
+                rendered_in(self.attachment.home)
+            }
+            layout => layout,
+        };
         Target {
+            layout,
             texture: self.texture.held_with(device),
             attachment: self.attachment.clone(),
             load: vk::AttachmentLoadOp::LOAD,
@@ -1523,7 +1531,7 @@ impl Pass {
     /// (`RenderCommandEncoder::continue_in`): the same attachments, areas and resolves, every
     /// attachment loaded and none cleared, each held with `device`, of the command buffer it goes on
     /// in. The pass has no attachment rendered through another image (`YCbCrTarget`, [`StandIn`]),
-    /// and moved none to the feedback layout.
+    /// and moved none to the feedback layout itself.
     pub(crate) fn continued(&self, device: &Device) -> Pass {
         let colors: Vec<_> = (self.colors.iter())
             .map(|t| t.as_ref().map(|t| t.continued(device)))
