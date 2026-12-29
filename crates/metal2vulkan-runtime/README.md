@@ -3983,12 +3983,13 @@ same colour with the larger mantissas.
     buffer that is no surface, in which Metal lays both planes (`Gap::TextureOverBuffer`);
   - a blit between two two-plane YCbCr textures of a region that covers a part of a chroma pair's
     texels (`Gap::TextureBytes`).
-- A `memory_coherence_device` texture that a function declares `access::read` is a sampled image,
-  and SPIR-V has no word that makes another dispatch's write visible to a read of one. Where a
-  second dispatch writes a texel while the function runs, the function's read behind an acquire
-  fence may answer the texel it read before the fence. A Radeon 780M and an RX 550 (RADV, Mesa
-  26.3.2) answer so (`two-kernels-side-by-side`, `read-only-texels`), and Metal the texel written. A
-  texture declared `access::read_write` is a storage image and is read as Metal reads it.
+- A `memory_coherence_device` texture that a function declares `access::read` is a sampled image.
+  Its reads carry `NonPrivateTexel` and `VolatileTexel`, so by Vulkan's memory model a read behind
+  an acquire fence answers what a second dispatch wrote before its release. Mesa's SPIR-V front end
+  passes both operands over for a fetch, and RADV then makes one fetch of a function's two: a
+  Radeon 780M and an RX 550 (Mesa 26.3.2) answer behind the fence the texel read before it
+  (`two-kernels-side-by-side`, `read-only-texels`), and Metal the texel written. A texture declared
+  `access::read_write` is a storage image and is read as Metal reads it.
 - `generate_mipmaps` refuses an `RGB10A8_2P_XR10` texture (`Gap::MipmapFilter`). Metal takes the call
   (`texture-levels-of-two-planes`), but on an Apple M3 Max (macOS 27.0.1) a view of the second or
   third level of such a texture reads what no program wrote, even behind a clear of that level alone,

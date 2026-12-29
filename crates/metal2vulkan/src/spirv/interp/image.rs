@@ -239,15 +239,22 @@ pub(super) fn exec(
     inst: &Inst,
 ) -> IResult<Option<Option<Val>>> {
     Ok(Some(match inst {
-        Inst::ImageFetch { image, coord, ops }
+        Inst::ImageFetch {
+            image,
+            coord,
+            ops,
+            mem,
+        }
         | Inst::ImageRead {
-            image, coord, ops, ..
+            image,
+            coord,
+            ops,
+            mem,
         } => {
             let (k, img) = image_of(p, l, *image)?;
             // A volatile load: the image's `Volatile` decoration, or the read's `VolatileTexel`
             // (its Vulkan memory model form).
-            let volatile =
-                p.volatile(k) || matches!(inst, Inst::ImageRead { mem, .. } if mem.volatile());
+            let volatile = p.volatile(k) || mem.volatile();
             let mut c = l.get(p, *coord)?.comps()?;
             match (inst, ops.const_offset) {
                 (_, None) => {}

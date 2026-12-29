@@ -1646,6 +1646,68 @@ fn a_device_coherent_textures_texels_are_made_available_and_visible_at_device_sc
     );
 }
 
+/// A `memory_coherence_device` texture that a function declares `access::read` is a sampled image,
+/// for whose fetch SPIR-V has no `MakeTexelVisible`. Under the Vulkan model the fetch is
+/// `NonPrivateTexel`, so that an acquire fence orders it behind another invocation's write, and
+/// `VolatileTexel`; a texture of the default coherence is fetched with neither, as under `GLSL450`.
+#[test]
+fn a_device_coherent_texture_a_function_only_reads_is_fetched_where_it_stands() {
+    /// `NonPrivateTexel` and `VolatileTexel`.
+    const ORDERED: u32 = 0x400 | 0x800;
+    let write = "  call void @air.write_texture_2d.u.v4i32(ptr addrspace(1) %tex, <2 x i32> %gid, \
+                 <4 x i32> %w, i32 0, i32 3)\n";
+    let text = coherent_image_kernel("store i32 %e, ptr addrspace(1) %p, align 4");
+    assert!(text.contains(write));
+    let plain = text.replace(write, "").replace(
+        r#"!"air.read_write", !"air.arg_type_name", !"texture2d<uint, read_write>""#,
+        r#"!"air.read", !"air.arg_type_name", !"texture2d<uint, read>""#,
+    );
+    let coherent = plain.replace(
+        "@air.read_texture_2d.u.v4i32",
+        "@air.read_texture_2d.device_coherent.u.v4i32",
+    );
+    let (plain, coherent) = (assemble(&plain), assemble(&coherent));
+    let inputs = LowerInputs::new();
+    let mut forms = [0; 2];
+    for (stem, prof) in &coherence_profiles() {
+        let vulkan = vulkan_model(prof);
+        for (bc, held) in [(&plain, false), (&coherent, vulkan)] {
+            let compiled = compile_bitcode(
+                bc,
+                EntryRef::Name("coherent_image"),
+                &FunctionConstantValues::defaults(),
+                prof,
+                &inputs,
+                &mut meter(),
+                SPIRV_WORDS,
+            );
+            // Without the model a coherent access needs what decorates the kernel's buffer.
+            let Ok(a) = compiled else {
+                assert!(!vulkan && !prof.binds_kernel_buffers(), "{stem}");
+                continue;
+            };
+            let (_, words) =
+                link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+            let (mut fetches, mut at) = (Vec::new(), 5);
+            while let Some(&head) = words.get(at) {
+                let count = (head >> 16) as usize;
+                if head & 0xFFFF == crate::spv::Op::ImageFetch as u32 {
+                    fetches.push(words[at..at + count].get(5).copied().unwrap_or(0) & ORDERED);
+                }
+                at += count;
+            }
+            let expected = if held { ORDERED } else { 0 };
+            assert!(!fetches.is_empty(), "{stem}");
+            assert!(
+                fetches.iter().all(|mask| *mask == expected),
+                "{stem}: {fetches:x?}"
+            );
+            forms[usize::from(held)] += 1;
+        }
+    }
+    assert!(forms.iter().all(|&n| n > 0), "{forms:?}");
+}
+
 const SPINS: &str = r#"@flag = internal addrspace(3) global i32 undef, align 4
 
 define void @spins(ptr addrspace(1) %buf, i32 %t) {

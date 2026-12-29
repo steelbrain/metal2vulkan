@@ -325,7 +325,10 @@ pub(super) fn emit(
                         let mem = memory(cx, fb, read.coherent, false)?;
                         fb.read(img, index, &ImageOperands::default(), mem)?
                     }
-                    false => fb.fetch(img, index, &ImageOperands::default())?,
+                    false => {
+                        let mem = read.coherent.unwrap_or_default().fetched();
+                        fb.fetch_ordered(img, index, &ImageOperands::default(), mem)?
+                    }
                 };
                 let image = ImageRef::Slot(r.slot);
                 let oob = out_of_bounds_texel(cx, fb, &decl, &image, true, None)?;
