@@ -2073,9 +2073,12 @@ pub enum Gap {
     /// variant, and is not refused there. Not read without a format: the
     /// storage element's format lacks `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, which
     /// a device without `shaderStorageImageReadWithoutFormat` answers per format (`BGRA8Unorm`,
-    /// `BGR10A2Unorm` and `RG11B10Float` among others on ANV before Gfx12.5): such a read is
-    /// outside Vulkan's valid usage (`VUID-vkCmdDispatch-OpTypeImage-07028`), and those formats
-    /// are outside Metal's read-write tiers, whose reads Metal's documentation defines. A texture
+    /// `BGR10A2Unorm` and `RG11B10Float` among others on ANV before Gfx12.5), and the state has no
+    /// variant that declares a format there: its function is one the consumer compiled, SPIR-V
+    /// names no format for the texture's and it has no storage alias (`B5G6R5Unorm`), or it is a
+    /// view of an image that does not list the alias. Such a read is outside Vulkan's valid usage
+    /// (`VUID-vkCmdDispatch-OpTypeImage-07028`), and those formats are outside Metal's read-write
+    /// tiers, whose reads Metal's documentation defines. A texture
     /// buffer has a storage element wherever shaders write it, and its answers are its format's
     /// buffer features, of which Vulkan requires neither bit, whatever the device's features and
     /// the format: not written without a format where they lack
@@ -3201,7 +3204,7 @@ pub enum StorageElementCase {
     WriteWithoutFormat,
     /// A texture whose storage element's format lacks
     /// `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, which a function reads as storage
-    /// without a format (`access::read_write`).
+    /// (`access::read_write`) with no variant that declares a format there.
     ReadWithoutFormat,
     /// A texture written through a view of its format's storage alias, by a function that converts
     /// no write through a resource ID: one the consumer compiled. Or a padded 10-bit plane

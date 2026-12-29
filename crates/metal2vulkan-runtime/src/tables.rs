@@ -386,9 +386,10 @@ impl Tables {
     }
 
     /// The first of the level elements of the texture at slot `slot`, 0 where nothing is bound: a
-    /// texture of several levels holds its run, which the draw's or dispatch's checks took.
-    pub(crate) fn level_base(&self, slot: u32) -> u32 {
-        self.texture(slot).map_or(0, |t| t.level_base())
+    /// texture of several levels holds its run, which the draw's or dispatch's checks took. `read`
+    /// where the function reads the slot as storage.
+    pub(crate) fn level_base(&self, slot: u32, read: bool) -> u32 {
+        self.texture(slot).map_or(0, |t| t.level_base(read))
     }
 
     /// The first element of the run of 64-bit views of the texture at `slot`
@@ -404,12 +405,18 @@ impl Tables {
     }
 
     /// Writes `value` at the start of `bytes`, where it is one of those that few functions read: the
-    /// address of a table of the device (`named`), a texture's run of level elements, or a texture
-    /// buffer's memory.
+    /// address of a table of the device (`named`), a texture's run of level elements (`read` says
+    /// whether the function reads a slot as storage), or a texture buffer's memory.
     ///
     /// Out of line: a launch that pushes none of them pays nothing for them.
     #[inline(never)]
-    pub(crate) fn write_seldom(&self, named: &IndexTables, value: FieldValue, bytes: &mut [u8]) {
+    pub(crate) fn write_seldom(
+        &self,
+        named: &IndexTables,
+        value: FieldValue,
+        read: impl Fn(u32) -> bool,
+        bytes: &mut [u8],
+    ) {
         let table = |which| {
             let at = named.at(which);
             [at as u32, (at >> 32) as u32, 0, 0]
@@ -418,7 +425,7 @@ impl Tables {
             FieldValue::TexelSwizzles => (table(IndexTable::TexelSwizzles), 2),
             FieldValue::HandleLevels => (table(IndexTable::HandleLevels), 2),
             FieldValue::HandleWords => (table(IndexTable::HandleWords), 2),
-            FieldValue::TextureLevelBase(slot) => ([self.level_base(slot), 0, 0, 0], 1),
+            FieldValue::TextureLevelBase(slot) => ([self.level_base(slot, read(slot)), 0, 0, 0], 1),
             FieldValue::TextureWordBase(slot) => ([self.word_base(slot), 0, 0, 0], 1),
             FieldValue::TexelBufferMemory(slot) => (self.texel_memory(slot), 4),
             _ => {

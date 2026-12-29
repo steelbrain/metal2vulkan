@@ -267,6 +267,10 @@ pub(crate) struct TextureInner {
     /// into both ([`planes_alias`]): a function writes it only through a slot of a variant that
     /// declares the alias there ([`TextureObject::alias`]).
     alias: Option<StorageAlias>,
+    /// How a function reads it as storage, where its own views' format is not read so without a
+    /// format ([`Plan`]'s `read_form`): at a slot of a variant that declares the form there
+    /// ([`TextureObject::read_form`]).
+    read_form: Option<StorageAlias>,
     /// The usage its views take where their format is not the image's, or the image is extended
     /// for its views' storage ([`Plan`]'s `extended`) (`VkImageViewUsageCreateInfo`): the image's
     /// that the format's features hold. `None` where its views take the image's.
@@ -323,6 +327,9 @@ pub(crate) struct TextureInner {
     /// view of each of its levels, once a dispatch or a draw bound it to a slot whose `ulong`
     /// texels a texture atomic updates, or may reach it through a handle there; given back with it.
     words: Made<LevelRun>,
+    /// Its run of the views its `read_form` names, of another format than its own, once a
+    /// dispatch or a draw bound it to a slot read as storage, and given back with it.
+    read_levels: Made<LevelRun>,
     /// Whether its index's element of set 2 is its second plane, a texture of a format Metal holds
     /// in two planes, which only the functions the runtime lowers for it read
     /// ([`TextureObject::two_plane`], [`Gauge::TwoPlaneTextures`]).
@@ -2853,7 +2860,9 @@ impl Drop for TextureInner {
             core.pool.release(core, Free::Fetched(element, view));
         }
         // Its run's elements go null before its views go.
-        let levels = (self.levels.take().into_iter()).chain(self.words.take());
+        let levels = (self.levels.take().into_iter())
+            .chain(self.read_levels.take())
+            .chain(self.words.take());
         // A converted texture's store run likewise, whose elements hold its planes' own storage
         // views: those go with the images, the chroma plane's, which the planes keep, after them.
         let store = (self.planes.as_mut()).and_then(|planes| planes.store_run.take());
@@ -3739,6 +3748,7 @@ impl Device {
             format: plan.format,
             storage_reads: plan.storage_reads,
             alias: plan.alias,
+            read_form: plan.read_form,
             views_usage: None,
             attachment_word: None,
             unit: plan.unit,
@@ -3757,6 +3767,7 @@ impl Device {
             shadow: None,
             levels: Made::default(),
             words: Made::default(),
+            read_levels: Made::default(),
             two_plane: false,
             clear_converted,
             plain: false,
@@ -4359,6 +4370,7 @@ impl Device {
             format: plan.format,
             storage_reads: plan.storage_reads,
             alias,
+            read_form: plan.read_form,
             views_usage,
             attachment_word: plan.attachment_word,
             unit: plan.unit,
@@ -4377,6 +4389,7 @@ impl Device {
             shadow,
             levels: Made::default(),
             words: Made::default(),
+            read_levels: Made::default(),
             two_plane,
             clear_converted,
             plain: false,
@@ -4523,6 +4536,12 @@ pub(crate) struct Plan {
     /// views of the alias are the run of level elements a slot's variant reads
     /// ([`TextureObject::hold_levels`]).
     alias: Option<StorageAlias>,
+    /// How a function reads as storage a texture made for shader reads and writes that has a
+    /// storage view of its own, whose format the device does not read without a format
+    /// ([`read_form`]): its own view under a declaration of its format, or a view of its format's
+    /// storage alias, which the image lists. Its writes at any other slot, and its bytes, are what
+    /// they are without it.
+    read_form: Option<StorageAlias>,
     /// Whether a storage view of the plan's format reads without a format: the format's
     /// `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the format query a translator's
     /// storage read by the formats' own bits takes, which a device without
@@ -4776,6 +4795,7 @@ impl Plan {
             sampled: None,
             storage: false,
             alias: None,
+            read_form: None,
             attachment_reads: false,
             resolves: false,
             linear_resolves: false,
@@ -4845,6 +4865,7 @@ impl Plan {
             read: self.read,
             storage: false,
             alias: None,
+            read_form: None,
             storage_reads: false,
             home: match (looped, self.read, inputs) {
                 (true, _, _) => vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT,
@@ -6465,6 +6486,18 @@ fn listed(
             view_formats.push(alias.format);
         }
     }
+    // One read as storage through a view of another format lists that (`Plan::read_form`).
+    plan.read_form = (written && usage.contains(TextureUsage::SHADER_READ) && plan.storage)
+        .then(|| read_form(profile, pf, &plan))
+        .flatten();
+    if let Some(form) = plan.read_form.filter(|form| form.format != plan.format) {
+        if view_formats.is_empty() {
+            view_formats.push(plan.format);
+        }
+        if !view_formats.contains(&form.format) {
+            view_formats.push(form.format);
+        }
+    }
     plan.view_formats = view_formats;
     plan.extended = extend && written && !plan.storage && (stored || alias.is_some());
     if plan.extended {
@@ -6677,6 +6710,28 @@ fn planes_alias(
     let format = formats::direct_format(luma)?.into();
     Some(StorageAlias {
         format,
+        form: AliasForm::Choice(choice),
+    })
+}
+
+/// How a slot reads as storage a texture of `pf` that `plan` stores through a view of its own
+/// format, where the device does not read that format without one (`Plan`'s `storage_reads`): the
+/// format's storage choice for a slot that reads and writes it
+/// (`metal::format::storage_image_choice`), which declares a format: its own (`RG11B10Float`,
+/// `RGB10A2Unorm`), or that of its storage alias where no SPIR-V image format names its own
+/// (`BGRA8Unorm`, `BGR10A2Unorm`). `None` for one read without a format, and for one with no such
+/// choice (`B5G6R5Unorm`).
+fn read_form(
+    profile: &metal2vulkan::device::DeviceProfile,
+    pf: PixelFormat,
+    plan: &Plan,
+) -> Option<StorageAlias> {
+    if plan.storage_reads || plan.emulation != FormatEmulation::Direct {
+        return None;
+    }
+    let choice = formats::storage_image_choice(pf, profile).ok()?;
+    (choice.vk_format != metal2vulkan::vk::Format::UNDEFINED).then(|| StorageAlias {
+        format: choice.vk_format.into(),
         form: AliasForm::Choice(choice),
     })
 }
@@ -6914,6 +6969,7 @@ fn form(
         read,
         storage,
         alias: None,
+        read_form: None,
         storage_reads,
         home,
         extended: false,
@@ -9609,19 +9665,22 @@ impl TextureInner {
     }
 
     /// A single-level storage view of each of its `levels` levels, counted from its first, of its
-    /// storage element's type, format and layers ([`storage_view_type`]): the views made for its
-    /// run of level elements ([`TextureObject::hold_levels`]), or of its 64-bit format for the run
-    /// of those (`of`).
+    /// storage element's type, format and layers ([`storage_view_type`]), or, where `form` is
+    /// given, of its alias's: the views made for its run of level elements
+    /// ([`TextureObject::hold_levels`]), or of its 64-bit format for the run of those (`of`).
     ///
     /// Err: [`Error::Vulkan`] where a view cannot be made; what was made is destroyed.
-    fn level_views(&self, of: LevelViews, levels: Range<u32>) -> Result<Vec<vk::ImageView>, Error> {
+    fn level_views(
+        &self,
+        (of, form): (LevelViews, Option<StorageAlias>),
+        levels: Range<u32>,
+    ) -> Result<Vec<vk::ImageView>, Error> {
         let shape = shape(&self.descriptor)?;
         let view_type = storage_view_type(shape.view_type);
         let [level, layer] = self.base();
         let image = self.imaged().image;
         let storage = vk::ImageUsageFlags::STORAGE;
-        // A texture written through its storage alias has level views of the alias alone.
-        let (format, usage) = match (of, self.alias) {
+        let (format, usage) = match (of, form) {
             (LevelViews::Words, _) => (WORD_TEXELS, Some(storage)),
             (LevelViews::Own, Some(alias)) => (alias.format, Some(storage)),
             (LevelViews::Own, None) => {
@@ -10558,6 +10617,16 @@ impl Texture {
             && !image.surface();
         // Whether this view needs the parent image extended for storage in its own format.
         let extended = plan.storage && (image.storage.is_none() || root.alias.is_some());
+        // How a function reads the view as storage, where its own format is not read so without a
+        // format (`Plan`'s `read_form`).
+        let read = usage.contains(TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE);
+        let read_form = (read && plan.storage)
+            .then(|| read_form(inner.core.translator.profile(), d.pixel_format, &plan))
+            .flatten()
+            .filter(|form| {
+                let format = form.format;
+                format == image.format || image.view_formats.contains(&format)
+            });
         // A view whose own format the device does not store is written through a view of its
         // format's storage alias, where the image is of the alias's format or lists it and takes
         // the storage usage (`Plan`'s `alias`).
@@ -10709,6 +10778,7 @@ impl Texture {
                 format: plan.format,
                 storage_reads: plan.storage_reads,
                 alias,
+                read_form,
                 views_usage,
                 attachment_word,
                 unit: plan.unit,
@@ -10742,6 +10812,7 @@ impl Texture {
                 shadow,
                 levels: Made::default(),
                 words: Made::default(),
+                read_levels: Made::default(),
                 two_plane,
                 clear_converted,
                 plain: false,
@@ -10849,6 +10920,7 @@ impl Texture {
             storage_reads: inner.storage_reads,
             // A function's write of a 4:4:4 one stores into the same planes, by the view's format.
             alias: inner.alias.and_then(|alias| alias.of_planes(pixel_format)),
+            read_form: None,
             views_usage: inner.views_usage,
             attachment_word: None,
             unit: inner.unit,
@@ -10867,6 +10939,7 @@ impl Texture {
             shadow: None,
             levels: Made::default(),
             words: Made::default(),
+            read_levels: Made::default(),
             two_plane,
             clear_converted: inner.clear_converted,
             plain: false,
@@ -13116,6 +13189,19 @@ pub(crate) trait TextureObject {
         self.object().alias
     }
 
+    /// How a function's `read_write` read, and its writes there, reach it at a slot, where its own
+    /// storage views are not read without a format ([`Plan`]'s `read_form`): a variant declares
+    /// the slot by this form's format and, where that is not its own, reads the form's views from
+    /// the run of level elements the slot's push names.
+    fn read_form(&self) -> Option<StorageAlias> {
+        self.object().read_form
+    }
+
+    /// Its `read_form` where that is a view of another format than its own.
+    fn read_alias(&self) -> Option<StorageAlias> {
+        (self.read_form()).filter(|form| form.format != self.object().format)
+    }
+
     /// The raw-code conversion of an integer-backed photo plane. A precompiled function
     /// cannot select this variant.
     fn sampled_codes(&self) -> Option<AliasForm> {
@@ -13366,11 +13452,13 @@ pub(crate) trait TextureObject {
     /// (`PushField::TextureLevelBase`): its run of level elements where it holds one
     /// ([`hold_levels`](Self::hold_levels)), else its own index, whose storage element is its one
     /// level, and 0, nil's, where shaders reach it at no index. A dispatch or a draw that pushes
-    /// it held the texture's run first.
-    fn level_base(&self) -> u32 {
+    /// it held the texture's run first. Of a slot read as storage (`read`), the run of its
+    /// `read_form`'s views where those are of another format.
+    fn level_base(&self, read: bool) -> u32 {
         let inner = self.object();
         let run = match inner.stored_plane() {
             Some(_) => (inner.root().planes.as_ref()).and_then(|planes| planes.store_run.get()),
+            None if read && self.read_alias().is_some() => inner.read_levels.get(),
             None => inner.levels.get(),
         };
         match run {
@@ -13410,9 +13498,11 @@ pub(crate) trait TextureObject {
     /// thread of the threadgroup wrote it through another, whatever barrier of the threadgroup
     /// stands between (the README's Known gaps of textures). Made at the first dispatch or draw
     /// that binds it to a slot written or read at a level other than the constant 0, or through its
-    /// alias, and given back as it goes; a later bind makes nothing. For `views` of 64 bits, the run
-    /// that holds those ([`word_run`](Self::word_run)), which texture slot `slot` asks of the texture
-    /// it holds. A 4:4:4 texture held as its planes has one level, and its run is its planes'
+    /// alias, and given back as it goes; a later bind makes nothing. Of a slot read as storage
+    /// (`read`), the run of its `read_form`'s views where those are of another format, whatever its
+    /// count of levels. For `views` of 64 bits, the run that holds those
+    /// ([`word_run`](Self::word_run)), which texture slot `slot` asks of the texture it holds. A 4:4:4
+    /// texture held as its planes has one level, and its run is its planes'
     /// ([`TextureInner::planes_run`]).
     ///
     /// Err: [`Gap::StorageElement`] of `StorageElementCase::WholeWords` where it has no such views,
@@ -13420,9 +13510,9 @@ pub(crate) trait TextureObject {
     /// [`Limit::LevelElements`] where no free run holds its levels, or it has 16, as many as
     /// the longest run, whose last element stays null (`crate::arrays::STORAGE_NULL`);
     /// [`Error::Vulkan`] where a view cannot be made.
-    fn hold_levels(&self, views: LevelViews, slot: u32) -> Result<(), Error> {
+    fn hold_levels(&self, views: LevelViews, read: bool, slot: u32) -> Result<(), Error> {
         match views {
-            LevelViews::Own => self.level_run().map(drop),
+            LevelViews::Own => self.level_run(self.read_alias().filter(|_| read)).map(drop),
             LevelViews::Words => {
                 let gap = StorageGap {
                     pixel_format: self.object().descriptor.pixel_format,
@@ -13451,7 +13541,7 @@ pub(crate) trait TextureObject {
         if inner.stored_plane().is_some() {
             return Ok(false);
         }
-        let Some(run) = self.level_run()? else {
+        let Some(run) = self.level_run(None)? else {
             return Ok(false);
         };
         run.stored.ensure(|| {
@@ -13490,7 +13580,7 @@ pub(crate) trait TextureObject {
     fn name_levels(&self, views: LevelViews) -> Result<(), Error> {
         let run = match views {
             LevelViews::Own if !self.stores_levels() => None,
-            LevelViews::Own => self.level_run()?,
+            LevelViews::Own => self.level_run(None)?,
             LevelViews::Words => self.word_run(None)?,
         };
         let inner = self.object();
@@ -13543,7 +13633,7 @@ pub(crate) trait TextureObject {
         }
         let run = inner.words.ensure(|| {
             let levels = inner.descriptor.mipmap_level_count;
-            let views = inner.level_views(LevelViews::Words, 0..levels)?;
+            let views = inner.level_views((LevelViews::Words, None), 0..levels)?;
             self.place_run(levels, None, views)
         });
         run.map(Some)
@@ -13588,28 +13678,31 @@ pub(crate) trait TextureObject {
         }
     }
 
-    /// Its run of level elements ([`hold_levels`](Self::hold_levels)), `None` where it takes none.
+    /// Its run of level elements ([`hold_levels`](Self::hold_levels)), or that of the views of
+    /// `read`, its `read_alias`, `None` where it takes none.
     ///
     /// Err: as [`hold_levels`](Self::hold_levels).
-    fn level_run(&self) -> Result<Option<&LevelRun>, Error> {
+    fn level_run(&self, read: Option<StorageAlias>) -> Result<Option<&LevelRun>, Error> {
         let inner = self.object();
         let levels = inner.descriptor.mipmap_level_count;
-        let aliased = inner.alias.is_some();
-        if (levels < 2 && !aliased) || inner.index.is_none() {
+        let form = read.or(inner.alias);
+        if (levels < 2 && form.is_none()) || inner.index.is_none() {
             return Ok(None);
         }
         if inner.stored_plane().is_some() {
             return inner.planes_run().map(Some);
         }
-        let run = inner.levels.ensure(|| {
-            let own = inner.storage_view();
+        let held = match read {
+            Some(_) => &inner.read_levels,
+            None => &inner.levels,
+        };
+        let run = held.ensure(|| {
+            let own = inner.storage_view().filter(|_| read.is_none());
             // A texture with a storage alias has a view of its own only where the alias's format is
             // its own (`Plan::padded_storage`), so a run holds views of one format.
-            debug_assert!(
-                own.is_none() || (inner.alias).is_none_or(|alias| alias.format == inner.format)
-            );
-            let views = match own.is_some() || aliased {
-                true => inner.level_views(LevelViews::Own, own.map_or(0, |_| 1)..levels)?,
+            debug_assert!(own.is_none() || form.is_none_or(|form| form.format == inner.format));
+            let views = match own.is_some() || form.is_some() {
+                true => inner.level_views((LevelViews::Own, form), own.map_or(0, |_| 1)..levels)?,
                 false => Vec::new(),
             };
             self.place_run(levels, own, views)
@@ -15141,6 +15234,7 @@ impl Device {
             format: form.format,
             storage_reads: form.reads,
             alias: None,
+            read_form: None,
             views_usage: None,
             attachment_word: None,
             unit: Some(CopyUnit {
@@ -15168,6 +15262,7 @@ impl Device {
             shadow: None,
             levels: Made::default(),
             words: Made::default(),
+            read_levels: Made::default(),
             two_plane: false,
             clear_converted,
             plain: false,
@@ -15375,7 +15470,11 @@ impl Device {
             return Err(Error::Refused(Refusal::TextureIndex { index }));
         }
         // The plane's image is made by the surface's rule ([`Device::plane_plan`]).
-        let plan = plan.unextended();
+        let mut plan = plan.unextended();
+        plan.read_form = plan.read_form.filter(|form| {
+            [plan.format, made.format].contains(&form.format)
+                || made.view_formats.contains(&form.format)
+        });
         let missing = plan.linear_usage() & !made.usage;
         if !missing.is_empty() {
             return Err(Error::Unsupported(Gap::SurfaceUsage {
@@ -15493,6 +15592,7 @@ impl Device {
             format: plan.format,
             storage_reads: plan.storage_reads,
             alias: plan.alias,
+            read_form: plan.read_form,
             views_usage,
             attachment_word: None,
             unit: plan.unit,
@@ -15511,6 +15611,7 @@ impl Device {
             shadow,
             levels: Made::default(),
             words: Made::default(),
+            read_levels: Made::default(),
             two_plane: false,
             clear_converted,
             plain: false,

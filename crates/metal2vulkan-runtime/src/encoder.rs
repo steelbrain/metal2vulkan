@@ -1925,8 +1925,10 @@ impl ComputeCommandEncoder {
             // What the kernel's content depends on in the textures bound, in one walk:
             // - the texture slots the kernel writes, or reads as storage, that are bound to a
             //   texture written through its storage alias, which its variant declares as the alias
-            //   and converts at, or that it reads as storage where the texture is swizzled, whose
-            //   swizzle its variant applies; with the first's gap, where the state has no variant;
+            //   and converts at, or that it reads as storage where the device reads the texture's
+            //   format under a declaration of a format alone, which its variant makes, or where the
+            //   texture is swizzled, whose swizzle its variant applies; with the first's gap, where
+            //   the state has no variant;
             let mut aliases = Vec::new();
             let mut first = None;
             // - the texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
@@ -1955,7 +1957,7 @@ impl ComputeCommandEncoder {
                     check_read_planes(slot, texture)?;
                 }
                 if access != Access::Read || read {
-                    let alias = texture.alias();
+                    let alias = (texture.alias()).or(texture.read_form().filter(|_| read));
                     let form = SlotForm {
                         slot,
                         alias: alias.map(|alias| alias.form),
@@ -1969,7 +1971,7 @@ impl ComputeCommandEncoder {
                     }
                     if alias.is_some() {
                         first = first.or_else(|| {
-                            (texture.storage_gap(true, false)).map(|gap| gap.refused(Some(slot)))
+                            (texture.storage_gap(true, read)).map(|gap| gap.refused(Some(slot)))
                         });
                     } else {
                         // Its format's own answers, for the writes and reads declared without a
@@ -2117,13 +2119,14 @@ impl ComputeCommandEncoder {
                 match field.value {
                     FieldValue::TextureLevelBase(slot) => {
                         if let Some(texture) = table.texture(slot) {
-                            texture.hold_levels(LevelViews::Own, slot)?;
+                            let read = interface.storage_reads.contains(&slot);
+                            texture.hold_levels(LevelViews::Own, read, slot)?;
                         }
                         levels = true;
                     }
                     FieldValue::TextureWordBase(slot) => {
                         if let Some(texture) = table.texture(slot) {
-                            texture.hold_levels(LevelViews::Words, slot)?;
+                            texture.hold_levels(LevelViews::Words, false, slot)?;
                         }
                         levels = true;
                     }
@@ -3580,7 +3583,8 @@ impl Parameters {
                 | FieldValue::TextureLevelBase(_)
                 | FieldValue::TextureWordBase(_)
                 | FieldValue::TexelBufferMemory(_) => {
-                    table.write_seldom(named, field.value, &mut bytes[at..]);
+                    let read = |slot| interface.storage_reads.contains(&slot);
+                    table.write_seldom(named, field.value, read, &mut bytes[at..]);
                 }
                 FieldValue::TextureId(slot) => {
                     let id = match table.texture(slot) {

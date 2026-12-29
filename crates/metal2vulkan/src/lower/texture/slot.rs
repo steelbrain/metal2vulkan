@@ -1708,8 +1708,10 @@ fn read_by_face(uses: Uses, decl: Option<&ImageDecl>) -> Option<crate::metal::sa
 /// cube array, read by face or not, is its cube view's ([`samples_cube_element`]). `None` for a
 /// declaration the identity arrays hold no element of yet: a sampled cube viewed as an array (a
 /// cube whose faces an emulated filter fetches), a texture buffer's parts, or a storage image of
-/// an extended-range or RGBX form, another format or a conversion that does not read its run of
-/// level elements. A storage slot that holds its texture through a view of the texture's storage
+/// an extended-range or RGBX form or a conversion that does not read its run of level elements. A
+/// storage slot that declares its texture's own format, as one read on a device that reads the
+/// format under no other declaration does, is of that format's class, at the element its resource
+/// ID holds. A storage slot that holds its texture through a view of the texture's storage
 /// alias ([`aliased`]) always reads that run, whose elements hold views of the alias's format: its
 /// class is the array's of the alias's format, declared or without one.
 pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
@@ -1747,10 +1749,9 @@ pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
             StorageFormatClass::Format(vk::Format::R32G32_UINT)
         }
         (true, crate::spv::ImageFormat::R64ui) => StorageFormatClass::Format(vk::Format::R64_UINT),
-        (true, format) if run => {
+        (true, format) => {
             StorageFormatClass::Format(crate::metal::format::image_format_vk(format)?)
         }
-        (true, _) => return None,
     };
     if !plain {
         return None;

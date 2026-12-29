@@ -4665,15 +4665,21 @@ same colour with the larger mantissas.
   `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, which a device without
   `shaderStorageImageReadWithoutFormat` answers per format: on ANV before Gfx12.5, `BGRA8Unorm`,
   `BGR10A2Unorm` and `RG11B10Float` among others) is written as any other. A draw or dispatch
-  whose function reads it at a slot through its storage image (`access::read_write`) is
-  `Gap::StorageElement`. Such a format is outside Metal's read-write tiers, whose reads Metal's
-  documentation defines. Metal on Apple silicon runs such a texture all the same: a `BGRA8Unorm`
-  texture read and written through `access::read_write` reads and stores each texel right, with
-  Metal's API validation and shader validation silent, though its read-write tiers do not list the
-  format. A read of one through an argument buffer or a resource ID is not refused,
-  as no declaration tells it from a sample: it reads the texture's storage element without a
-  format, outside Vulkan's valid usage (`VUID-vkCmdDispatch-OpTypeImage-07028`), and Vulkan does
-  not define what that read returns.
+  whose function reads it at a slot through its storage image (`access::read_write`) runs a
+  variant of its state's content, made and kept as a storage alias's, that declares the slot's
+  image with a format, as Vulkan then asks of a read: the texture's own (`Rg11b10f`, `Rgb10A2`),
+  or, where SPIR-V names none for it, its storage alias's (`R8G8B8A8_UNORM` for `BGRA8Unorm`,
+  `A2B10G10R10_UNORM_PACK32` for `BGR10A2Unorm`), red and blue exchanged. A texture made for
+  shader reads and writes lists that alias among its view formats, and holds a run of level
+  elements for the alias's views from the first such dispatch or draw, whatever its count of
+  levels. The read stays `Gap::StorageElement` for a function the consumer compiled, which has no
+  variant, for a format with no such declaration (`B5G6R5Unorm`), and for a view whose alias the
+  image under it does not list. These formats are outside Metal's read-write tiers, whose reads
+  Metal's documentation defines; Metal on Apple silicon runs such a texture all the same, and the
+  conformance case `read-write-tier-round-trip-float` holds its answers. A read of one through an
+  argument buffer or a resource ID is not refused, as no declaration tells it from a sample: it
+  reads the texture's storage element without a format, outside Vulkan's valid usage
+  (`VUID-vkCmdDispatch-OpTypeImage-07028`), and Vulkan does not define what that read returns.
 - Intel's Windows driver 101.2145 on the UHD Graphics 630 lists
   `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` for `B8G8R8A8_UNORM` while its
   `shaderStorageImageReadWithoutFormat` is false, so a `BGRA8Unorm` texture's storage element is

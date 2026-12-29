@@ -718,6 +718,7 @@ impl Plan {
             read: false,
             storage: false,
             alias: None,
+            read_form: None,
             storage_reads: false,
             home: vk::ImageLayout::GENERAL,
             extended: viewed,

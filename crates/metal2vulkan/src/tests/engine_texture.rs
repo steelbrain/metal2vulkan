@@ -18,7 +18,7 @@ use super::engine_word_phases::identity_profiles;
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::error::{Cause, Error, Feature, IdentityCause, LowerFamily, RuntimeInput, Unsupported};
+use crate::error::{Error, Feature, LowerFamily, RuntimeInput, Unsupported};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::lower::select::LowerInputs;
 use crate::metal::format::storage_image_choice;
@@ -91,8 +91,8 @@ const OP_IMAGE_WRITE: u16 = crate::spv::Op::ImageWrite as u16;
 
 /// Without a choice, a profile that writes storage images without a format (every committed one)
 /// declares the write-only storage image `Unknown`, and any other needs the slot's format. With
-/// the consumer's rgba8 choice, a formatless choice compiles, and a declared format is refused: the
-/// identity arrays hold formatless storage images only.
+/// the consumer's rgba8 choice, a formatless choice compiles, and so does a declared format, which
+/// the slot's interface states.
 #[test]
 fn storage_format_follows_the_choice_and_the_profile() {
     let bc = engine_fixture("storage_texture_write");
@@ -123,13 +123,10 @@ fn storage_format_follows_the_choice_and_the_profile() {
         let r = with_inputs(&bc, "storage_texture_write", &p, &inputs);
         if declares {
             declared += 1;
-            match r {
-                Err(Error::Unsupported(u)) => assert_eq!(
-                    u.cause,
-                    Some(Cause::Identity(IdentityCause::TextureState)),
-                    "{what}: {u}"
-                ),
-                other => panic!("{what}: {:?}", other.map(|_| ())),
+            let a = ok(r, &p, &what);
+            match a.interface.slots.get(&slot) {
+                Some(SlotInterface::Texture(t)) => assert!(t.declared_format, "{what}"),
+                other => panic!("{what}: slot 0 interface {other:?}"),
             }
             continue;
         }

@@ -4418,15 +4418,13 @@ fn a_seq_cst_fence_adds_to_the_device_s_fence_word_under_the_identity_domains() 
 /// - bgra8 where it is not storage-capable, whose choice swizzles red and blue through an rgba8
 ///   view (`StorageImageClass::SwizzleBgra`): the slot reads the run of level elements its
 ///   `PushField::TextureLevelBase` names (`lower::texture::slot::aliased`), whose views are the
-///   alias's, and the module validates.
-///
-/// Any other is refused naming the slot's form ("texture argument ... beyond its resource ID"):
-/// rgba8 where the device reads storage images of it only through its format, whose choice
-/// declares that format at the resource ID's element, which the identity arrays hold no element
-/// of. The runtime gives no such choice: no input names a format it stores, and the slot stays
-/// the write the floor's `shaderStorageImageWriteWithoutFormat` takes.
+///   alias's, and the module validates;
+/// - rgba8 where the device reads storage images of it only under its format, whose choice declares
+///   that format at the resource ID's element: the slot's interface states the declaration
+///   (`TextureSlot::declared_format`), it reads no run, and the module validates.
 #[test]
-fn a_storage_choice_reads_its_alias_from_the_run_and_a_declared_own_format_is_refused() {
+fn a_storage_choice_reads_its_alias_from_the_run_and_declares_its_own_format_at_its_element() {
+    use crate::pipeline::interface::SlotInterface;
     use crate::pipeline::StorageImageClass;
     let bc = engine_fixture("storage_texture_write");
     let (mut compiled, mut swizzled, mut declared) = (0, 0, 0);
@@ -4457,23 +4455,13 @@ fn a_storage_choice_reads_its_alias_from_the_run_and_a_declared_own_format_is_re
                     assert!(run, "{stem} {format:?}: the run");
                     swizzled += 1;
                 }
-                (false, StorageImageClass::Identity, Err(Error::Unsupported(u))) => {
-                    assert_eq!(
-                        (u.feature, u.needs),
-                        (Feature::IdentityDomains, Needs::NotImplemented),
-                        "{stem} {format:?}"
-                    );
-                    assert_eq!(
-                        u.cause,
-                        Some(Cause::Identity(IdentityCause::TextureState)),
-                        "{stem} {format:?}"
-                    );
-                    let symbol = u.symbol.map(|f| f.to_string()).unwrap_or_default();
-                    assert!(
-                        symbol.starts_with("texture argument")
-                            && symbol.contains("beyond its resource ID"),
-                        "{stem} {format:?}: {symbol}"
-                    );
+                (false, StorageImageClass::Identity, Ok(a)) => {
+                    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem} {format:?}: {e}"));
+                    let run = (a.interface.push.fields.iter())
+                        .any(|f| matches!(f.field, PushField::TextureLevelBase(_)));
+                    let states = (a.interface.slots.values())
+                        .any(|slot| matches!(slot, SlotInterface::Texture(t) if t.declared_format));
+                    assert_eq!((run, states), (false, true), "{stem} {format:?}");
                     declared += 1;
                 }
                 (_, class, other) => {

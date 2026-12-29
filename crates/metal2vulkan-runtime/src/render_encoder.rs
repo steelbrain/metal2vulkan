@@ -610,7 +610,8 @@ fn check_textures(
     // than the constant 0, or updates `ulong` texels of, which its push names.
     for &(table, slot, views) in &draws.levels {
         if let Some(texture) = tables[table].texture(slot) {
-            texture.hold_levels(views, slot)?;
+            let read = draws.storage_reads.contains(&(table, slot));
+            texture.hold_levels(views, read, slot)?;
         }
     }
     // And those of each texture a function may reach through a handle at such a level where a choice
@@ -799,7 +800,8 @@ fn update_offset(bound: &mut u64, offset: u64, dirty: &mut u32, slot: usize) {
 }
 
 /// The slots of `draws` whose textures of `tables` a draw may have to ask more of than their IDs
-/// ([`Tables::odd`]), one that it reads as storage through a swizzle among them.
+/// ([`Tables::odd`]), one that it reads as storage through a swizzle or under a declared format
+/// among them.
 fn odd_slots<'a>(
     draws: &'a Draws,
     tables: &'a [Tables; TABLES],
@@ -810,7 +812,8 @@ fn odd_slots<'a>(
     (slots.iter().copied()).filter(move |&(table, slot, _)| {
         tables[table].is_odd(slot)
             || reads.contains(&(table, slot))
-                && (tables[table].texture(slot)).is_some_and(|t| t.storage_swizzle().is_some())
+                && (tables[table].texture(slot))
+                    .is_some_and(|t| t.storage_swizzle().is_some() || t.read_form().is_some())
     })
 }
 
@@ -3134,7 +3137,9 @@ impl RenderCommandEncoder {
             if stored {
                 let form = SlotForm {
                     slot,
-                    alias: texture.alias().map(|alias| alias.form),
+                    alias: (texture.alias())
+                        .or(texture.read_form().filter(|_| read))
+                        .map(|alias| alias.form),
                     swizzle: texture.storage_swizzle().filter(|_| read),
                 };
                 let any = form.alias.is_some() || form.swizzle.is_some();
@@ -12017,7 +12022,8 @@ fn fill_push(
             | FieldValue::TextureLevelBase(_)
             | FieldValue::TextureWordBase(_)
             | FieldValue::TexelBufferMemory(_) => {
-                tables.write_seldom(named, value, &mut bytes[at..]);
+                let read = |slot| draws.storage_reads.contains(&(table, slot));
+                tables.write_seldom(named, value, read, &mut bytes[at..]);
             }
             FieldValue::ConstantData => {
                 let data = (draws.constant_data.iter()).find(|&&(of, _)| of == table);

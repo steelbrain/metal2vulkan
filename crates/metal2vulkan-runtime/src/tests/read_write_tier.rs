@@ -14,23 +14,26 @@
 //! many formats took each.
 //!
 //! Beyond the tier, formats Metal does not promise a read of: each float format below of
-//! shader-read and shader-write usage, bound to the float kernel, dispatches where the texture
-//! has a storage element its device reads without a format (its view's format's
-//! `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the device's own answer) or is written
-//! through its storage alias (whose variant declares the slot as the alias, so the read takes no
-//! read without a format: `BGRA8Unorm` and `BGR10A2Unorm` where the device does not store them),
-//! and is `Gap::StorageElement` at the dispatch everywhere else: such a read is outside Vulkan's
-//! valid usage (`VUID-vkCmdDispatch-OpTypeImage-07028`).
+//! shader-read and shader-write usage, of two levels, bound to the float kernel, dispatches
+//! wherever the texture has a storage element or a storage alias, and is `Gap::StorageElement` at
+//! the dispatch elsewhere. A device that reads a format through no declaration without one (it
+//! lacks `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, as ANV before Gfx12.5 does for
+//! four of them; each device stands in for one once more) runs a content whose slot declares the
+//! format, or that of a view of another (`Plan`'s `read_form`): it reads the same values and stores
+//! the same bytes as the declaration without a format.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::command::on_device::{each_device, each_device_with, ran, Arena};
     use crate::tests::draw::on_device::{put, texels_of};
+    use crate::tests::storage_alias::on_device::unread;
+    use crate::tests::texture_buffers::on_device::described;
     use crate::texture::TextureObject;
     use crate::{
-        ComputePipelineDescriptor, ComputePipelineState, DispatchType, Error, FunctionDescriptor,
-        Gap, IndexClass, Library, NumberedSampler, PixelFormat, ReadWriteTextureTier, StageSource,
-        StorageElementCase, TextureBacking, TextureDescriptor, TextureType, TextureUsage,
+        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
+        FunctionDescriptor, Gap, IndexClass, Library, NumberedSampler, PixelFormat,
+        ReadWriteTextureTier, StageSource, StorageElementCase, TextureBacking, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use metal2vulkan::vk;
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -387,71 +390,98 @@ declare void @air.write_texture_2d.s.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
         PixelFormat::RG32Float,
     ];
 
-    #[test]
-    fn every_device_refuses_a_storage_read_its_device_cannot_make_without_a_format() {
+    /// What the float kernel reads of a texture of `format` beyond the tier, whose first level
+    /// holds bytes of every value, and the bytes it leaves there; `None` where the device makes no
+    /// such texture or stores none.
+    fn beyond(name: &str, device: &Device, format: PixelFormat) -> Option<(Vec<u32>, Vec<u8>)> {
         let library = library();
+        let function = library.function("rw_tier_f").expect("the kernel");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        let state = (device
+            .new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()])))
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let queue = device.new_command_queue(1).expect("a queue");
+        let mut arena = Arena::new(device);
+        let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+        d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+        d.mipmap_level_count = 2;
+        let texture = match device.new_texture(&d, Some(1)) {
+            Ok(texture) => texture,
+            // A format the device holds no texture of is another gap's.
+            Err(Error::Unsupported(Gap::TextureFormat { .. })) => return None,
+            Err(error) => panic!("{name}: {format:?}: {error}"),
+        };
+        let texel = metal2vulkan::metal::format::direct_format(format)
+            .and_then(|format| format.block())
+            .expect("a colour format")
+            .size as usize;
+        let len = texel * (SIDE * SIDE) as usize;
+        // Bytes below 0x30, so that no float channel holds an infinity or a NaN.
+        let bytes: Vec<u8> = (0..len).map(|at| (at * 37 % 0x30) as u8).collect();
+        put(&texture, 0, 0, &bytes);
+        let out = arena.buffer();
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder =
+            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        encoder
+            .set_compute_pipeline_state(&state)
+            .expect("the state");
+        encoder.set_texture(Some(&texture), 0).expect("the texture");
+        encoder.set_buffer(Some(&out), 0, 0).expect("out");
+        let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [SIDE, SIDE, 1]);
+        encoder.end_encoding();
+        ran(&format!("{name}: {format:?}"), &command_buffer);
+        match (
+            texture.unstored().filter(|_| texture.alias().is_none()),
+            dispatched,
+        ) {
+            (None, Ok(())) => {}
+            (
+                Some(_),
+                Err(Error::Unsupported(Gap::StorageElement {
+                    slot: Some(0),
+                    pixel_format,
+                    case: StorageElementCase::Absent,
+                    backing: TextureBacking::Texture,
+                })),
+            ) if pixel_format == format => return None,
+            (unstored, other) => panic!("{name}: {format:?}, {unstored:?}: {other:?}"),
+        }
+        let contents = out.contents().expect("a Shared buffer");
+        // SAFETY: the dispatch that wrote the buffer's 256 bytes completed, and its writes reach
+        // the host.
+        let words = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 64) };
+        let how = match texture.read_form() {
+            Some(form) if form.format == texture.format() => "its format declared",
+            Some(_) => "through a view of another format",
+            None => "no format declared, or its storage alias",
+        };
+        println!("read_write_beyond: {name}: {format:?}: {how}");
+        Some((words.to_vec(), texels_of(&texture, 0, 0, len)))
+    }
+
+    #[test]
+    fn every_device_reads_as_storage_what_its_device_reads_under_a_format_alone() {
+        let mut own = std::collections::BTreeMap::new();
         each_device(|name, _, device| {
-            let function = library.function("rw_tier_f").expect("the kernel");
-            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
-                FunctionDescriptor::new(function),
-            ));
-            let state = (device
-                .new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()])))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let _grant = (device.grant_indices(IndexClass::Texture, 1, BEYOND.len() as u32))
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let queue = device.new_command_queue(1).expect("a queue");
-            let mut arena = Arena::new(&device);
-            let (mut read, mut refused) = (Vec::new(), Vec::new());
-            for (at, &format) in BEYOND.iter().enumerate() {
-                let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
-                d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
-                let texture = match device.new_texture(&d, Some(1 + at as u32)) {
-                    Ok(texture) => texture,
-                    // A format the device holds no texture of is another gap's.
-                    Err(Error::Unsupported(Gap::TextureFormat { .. })) => continue,
-                    Err(error) => panic!("{name}: {format:?}: {error}"),
-                };
-                let (_, optimal) = device.core().format_features(texture.format());
-                let reads = texture.alias().is_some()
-                    || (texture.unstored().is_none()
-                        && optimal
-                            .contains(ash::vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT));
-                // The case its refusal names: no storage element, or one not read without a format.
-                let unread = match texture.unstored() {
-                    Some(_) => StorageElementCase::Absent,
-                    None => StorageElementCase::ReadWithoutFormat,
-                };
-                let out = arena.buffer();
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
-                    .expect("an encoder");
-                encoder
-                    .set_compute_pipeline_state(&state)
-                    .expect("the state");
-                encoder.set_texture(Some(&texture), 0).expect("the texture");
-                encoder.set_buffer(Some(&out), 0, 0).expect("out");
-                let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [SIDE, SIDE, 1]);
-                encoder.end_encoding();
-                ran(&format!("{name}: {format:?}"), &command_buffer);
-                match (reads, dispatched) {
-                    (true, Ok(())) => read.push(format),
-                    (
-                        false,
-                        Err(Error::Unsupported(Gap::StorageElement {
-                            slot: Some(0),
-                            pixel_format,
-                            case,
-                            backing: TextureBacking::Texture,
-                        })),
-                    ) if pixel_format == format && case == unread => refused.push(format),
-                    (reads, other) => panic!(
-                        "{name}: {format:?}, its storage read without a format {reads}: {other:?}"
-                    ),
-                }
-                drop((texture, command_buffer));
+            let answers = BEYOND.map(|format| beyond(name, &device, format));
+            own.insert(name.to_owned(), answers);
+        });
+        each_device_with(described(unread), |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            for (format, own) in BEYOND.into_iter().zip(&own[name]) {
+                let declared = beyond(name, &device, format);
+                assert!(
+                    declared == *own,
+                    "{name}: {format:?}: under a declared format {declared:x?}, the device's own \
+                     {own:x?}"
+                );
             }
-            println!("read_write_beyond: {name}: read {read:?}; refused {refused:?}");
         });
     }
 }

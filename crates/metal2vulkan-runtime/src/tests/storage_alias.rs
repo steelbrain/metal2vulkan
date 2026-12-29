@@ -19,21 +19,16 @@
 //!   the format's texel read decodes the bytes ([`read`]), within `2^-20` or one `1/8192` table
 //!   step for signed sRGB. Metal defines
 //!   `read_write` reads for its read-write tier formats alone, and none of these is one, so the
-//!   reference is the format's `access::read`. Where the runtime's own query of the texture at
-//!   that slot rules the read out ([`slot_gap`], `TextureObject::storage_gap` as the compute
-//!   encoder asks it: a storage element read without a format, of a format whose optimal tiling
-//!   lacks `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, as `BGRA8Unorm`'s does on ANV
-//!   before Gfx12.5), the dispatch is that `Gap::StorageElement` at slot 0 instead
-//!   (`StorageElementCase::ReadWithoutFormat`), the runtime README's known gap of textures; and
-//!   only for a texture the device stores in its own format of [`CASES`] whose optimal tiling,
-//!   as the device itself answers, lacks the bit: never for one held through another format (its
-//!   storage alias, which the dispatch's variant declares the slot as, or the RGBA or red view of
-//!   a read-write tier format, whose reads the floor holds, `tests::read_write_tier`);
+//!   reference is the format's `access::read`. Where the device does not read the texture's own
+//!   format without one, as ANV before Gfx12.5 reads no `BGRA8Unorm`, the dispatch's variant
+//!   declares the slot's format or that of a view the image lists (`Plan`'s `read_form`);
 //! - the texture's image lists its alias for views ([`CASES`]) exactly where the texture is made
 //!   for shader writes and the device does not store its own format, and lists nothing more than
 //!   a texture of the same format made for shader reads alone does otherwise: a `BGRA8Unorm`
 //!   texture of a device that stores `B8G8R8A8_UNORM` keeps its image, and no texture that shaders
 //!   do not write is made mutable for an alias, but one held as its word lists the word's format.
+//!   One made for shader reads and writes lists one format more where the device does not read its
+//!   own without a format: that of the texture's own `read_form` ([`images`]).
 //!
 //! Where the device's own image format query does not make the image with
 //! `VK_IMAGE_CREATE_EXTENDED_USAGE_BIT` and the storage usage for its alias's view ([`extends`]),
@@ -51,8 +46,7 @@
 //! `fpv_srgb_write`'s slot runs, or is refused where it has none.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
-    use crate::hazard::Access;
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with, ran};
     use crate::tests::draw::on_device::{fixture, put, stage, texels_of, Buffers};
     use crate::tests::indirect::on_device::commands;
@@ -61,12 +55,12 @@ mod on_device {
     };
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_KERNELS};
     use crate::tests::texture_buffers::on_device::described;
-    use crate::texture::{StorageGap, TextureObject};
+    use crate::texture::TextureObject;
     use crate::{
-        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error, Gap,
-        IndexClass, IndirectCommandBufferDescriptor, IndirectCommandType, Library, Metrics,
-        PixelFormat, Resource, ResourceUsage, StorageElementCase, StorageMode, Texture,
-        TextureBacking, TextureDescriptor, TextureType, TextureUsage,
+        ComputePipelineDescriptor, Device, DispatchType, Error, Gap, IndexClass,
+        IndirectCommandBufferDescriptor, IndirectCommandType, Library, Metrics, PixelFormat,
+        Resource, ResourceUsage, StorageElementCase, StorageMode, Texture, TextureBacking,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::{DeviceDescription, FormatUsage, VkFeature};
     use metal2vulkan::metal::format::ExtendedRange;
@@ -229,20 +223,23 @@ mod on_device {
         });
     }
 
-    /// What the compute encoder's dispatch of `state` answers for `texture` at texture slot 0,
-    /// asked as the encoder asks it of a slot the kernel writes or reads as storage: nothing where
-    /// the texture is written through its storage alias, which the state's variant declares the
-    /// slot as; else [`TextureObject::storage_gap`] of a write and a read without a format where
-    /// the state's interface declares the slot without one.
-    fn slot_gap(state: &ComputePipelineState, texture: &Texture) -> Option<StorageGap> {
-        let interface = &state.inner.compiled.whole.interface;
-        let &(_, access) = interface.textures.iter().find(|&&(slot, _)| slot == 0)?;
-        let read = interface.storage_reads.contains(&0);
-        let formatless = interface.formatless.contains(&0);
-        if (access == Access::Read && !read) || texture.alias().is_some() {
-            return None;
+    /// As a device that reads no 32-bit colour format of [`CASES`] through a storage image declared
+    /// without a format answers, as ANV before Gfx12.5 does.
+    pub(crate) fn unread(mut d: DeviceDescription) -> DeviceDescription {
+        use vk::FormatFeatureFlags2 as F;
+        (d.features).remove(&VkFeature::ShaderStorageImageReadWithoutFormat);
+        for format in [
+            vk::Format::B8G8R8A8_UNORM,
+            vk::Format::A2R10G10B10_UNORM_PACK32,
+            vk::Format::A2B10G10R10_UNORM_PACK32,
+            vk::Format::B10G11R11_UFLOAT_PACK32,
+        ] {
+            if let Some(properties) = d.formats.formats.get_mut(&format) {
+                properties.optimal_tiling =
+                    (properties.optimal_tiling).difference(F::STORAGE_READ_WITHOUT_FORMAT);
+            }
         }
-        texture.storage_gap(formatless && access.writes(), formatless && read)
+        d
     }
 
     /// The 8-bit code Metal stores for `v`.
@@ -492,7 +489,7 @@ mod on_device {
 
     /// Each case written at a kernel's write slot, a fragment function's and a kernel's
     /// `read_write` slot, its bytes compared with Metal's, then read back through the
-    /// `read_write` slot, or that read refused where [`slot_gap`] rules it out.
+    /// `read_write` slot.
     fn writes(
         name: &str,
         device: &Device,
@@ -513,7 +510,7 @@ mod on_device {
             draws,
             ("fpv_srgb_cover", Some("fpv_srgb_fragment_write")),
         );
-        let (mut through, mut refused, mut absent) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut through, mut declared, mut absent) = (Vec::new(), Vec::new(), Vec::new());
         for (format, len, own, alias) in cases {
             let direct = !through_alias(device, own);
             let texels = values(format);
@@ -586,42 +583,9 @@ mod on_device {
             });
             check("written through a read_write slot", &updated);
             let out = buffers.of(device, &vec![0; WIDTH as usize * 16]);
-            let gap = slot_gap(&read_back, &updated);
-            match (gap, dispatch(device, &read_back, &updated, &out, &width)) {
-                (None, Ok(())) => {}
-                (
-                    Some(gap),
-                    Err(Error::Unsupported(Gap::StorageElement {
-                        slot: Some(0),
-                        pixel_format,
-                        case,
-                        backing,
-                    })),
-                ) if (pixel_format, case, backing) == (gap.pixel_format, gap.case, gap.backing) => {
-                    // Only a texture held in its own format, never through another, and only
-                    // where the device's own answer for that format lacks the read.
-                    let held = vk::Format::from_raw(updated.format().as_raw());
-                    let (_, optimal) = device.core().format_features(updated.format());
-                    let bit = ash::vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT;
-                    let reads = optimal.contains(bit);
-                    assert!(
-                        case == StorageElementCase::ReadWithoutFormat
-                            && direct
-                            && own == Some(held)
-                            && !reads,
-                        "{name}: {format:?}: the read_write slot's read refused ({case:?}) for a \
-                         texture held in {held:?}, the device storing its own format {direct}, \
-                         its optimal tiling reading it without a format {reads}"
-                    );
-                    refused.push(format);
-                    continue;
-                }
-                (gap, other) => panic!(
-                    "{name}: {format:?}: the read_write slot's read, which the runtime's query \
-                     refuses as {:?}: {other:?}",
-                    gap.map(|gap| gap.case)
-                ),
-            }
+            dispatch(device, &read_back, &updated, &out, &width).unwrap_or_else(|error| {
+                panic!("{name}: {format:?}: the read_write slot's read: {error}")
+            });
             let contents = out.contents().expect("a Shared buffer");
             let mut reads = vec![0u8; WIDTH as usize * 16];
             // SAFETY: the range lies in the buffer, which is alive, and its dispatch finished.
@@ -629,13 +593,17 @@ mod on_device {
                 std::ptr::copy_nonoverlapping(contents.as_ptr(), reads.as_mut_ptr(), reads.len())
             };
             let stored = bytes_of(&updated, len);
+            if updated.read_form().is_some() {
+                declared.push(format);
+            }
             // Without `shaderStorageImageReadWithoutFormat` the device answers the read per
-            // format, and Intel's Windows driver for the UHD Graphics 630 answers it for
+            // format where the slot declares none, and Intel's Windows driver for the UHD Graphics 630 answers it for
             // `BGRA8Unorm`, whose reads give zero (the runtime README's known gap): no case is of
             // a format in Metal's read-write tiers, so documented Metal defines no value there.
             let enabled = &device.translator().profile().enabled().features;
-            let asserted =
-                !direct || enabled.contains(&VkFeature::ShaderStorageImageReadWithoutFormat);
+            let asserted = !direct
+                || updated.read_form().is_some()
+                || enabled.contains(&VkFeature::ShaderStorageImageReadWithoutFormat);
             for (i, (texel, bytes)) in reads.chunks(16).zip(stored.chunks(len)).enumerate() {
                 let got: Vec<f32> = (texel.chunks(4))
                     .map(|b| f32::from_le_bytes(b.try_into().expect("4 bytes")))
@@ -665,9 +633,9 @@ mod on_device {
         }
         println!(
             "{name}: each tested format written at a kernel's, a fragment function's and a read_write \
-             slot as Metal stores it and read back but where the read is refused; through its \
-             storage alias: {through:?}; read refused (Gap::StorageElement, ReadWithoutFormat): \
-             {refused:?}; no storage element, each write refused (Absent): {absent:?}"
+             slot as Metal stores it and read back; through its storage alias: {through:?}; read \
+             under a declared format: {declared:?}; no storage element, each write refused \
+             (Absent): {absent:?}"
         );
     }
 
@@ -719,6 +687,14 @@ mod on_device {
     }
 
     #[test]
+    fn every_device_reads_each_format_its_storage_reads_ask_a_format_of() {
+        let (kernels, draws) = libraries();
+        each_device_with(described(unread), |name, _, device| {
+            writes(name, &device, &kernels, &draws, CASES)
+        });
+    }
+
+    #[test]
     fn every_device_refuses_a_slots_write_where_no_image_takes_the_alias() {
         let (kernels, draws) = libraries();
         each_device_unextended(|name, device| writes(name, device, &kernels, &draws, CASES));
@@ -726,12 +702,13 @@ mod on_device {
 
     /// Each case's texture made for shader writes and one made for shader reads alone: the image
     /// of the first lists its alias where the device holds it through its alias and makes the
-    /// image for it ([`extends`]), and nothing the
-    /// second's does not but that alias.
-    fn images(name: &str, device: &Device) {
+    /// image for it ([`extends`]), and the format of the first's own read form (`Plan`'s
+    /// `read_form`, by which a `read_write` slot reads it) where that is not the texture's, and
+    /// nothing else the second's does not. Answers the formats listed for a read form.
+    fn images(name: &str, device: &Device) -> Vec<PixelFormat> {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let mut mutable = Vec::new();
+        let (mut mutable, mut declared) = (Vec::new(), Vec::new());
         for (format, _, own, alias) in CASES {
             let make = |index, usage| {
                 (device.new_texture(&descriptor(format, usage), Some(index)))
@@ -755,6 +732,17 @@ mod on_device {
                 );
                 mutable.push(format);
             }
+            let form = (written.read_form().map(|form| form.format))
+                .filter(|&form| form != written.format())
+                .map(|form| vk::Format::from_raw(form.as_raw()));
+            if let Some(form) = form {
+                assert!(
+                    written_list.contains(&form),
+                    "{name}: {format:?}: the written texture's image lists {written_list:?}, \
+                     not its read form's {form:?}"
+                );
+                declared.push(format);
+            }
             // A texture a pass renders through its word lists the word's format, which may be the
             // alias's (`RGB9E5Float`'s `R32_UINT`).
             let worded = |alias| {
@@ -768,28 +756,53 @@ mod on_device {
                 );
             }
             let more: Vec<_> = (written_list.iter())
-                .filter(|&&f| !read_list.contains(&f) && Some(f) != listed)
+                .filter(|&&f| !read_list.contains(&f) && Some(f) != listed && Some(f) != form)
                 // A mutable image lists its own format first.
                 .filter(|&&f| !(read_list.is_empty() && Some(&f) == written_list.first()))
                 .collect();
             assert!(
                 more.is_empty(),
                 "{name}: {format:?}: the written texture's image lists {more:?} beyond the read \
-                 one's {read_list:?} and its alias {listed:?}"
+                 one's {read_list:?}, its alias {listed:?} and its read form's {form:?}"
             );
         }
-        println!("{name}: images made mutable for their storage alias: {mutable:?}");
+        println!(
+            "{name}: images made mutable for their storage alias: {mutable:?}, for their read \
+             form: {declared:?}"
+        );
+        declared
     }
 
     #[test]
     fn every_device_lists_a_storage_alias_only_for_a_texture_shaders_write() {
-        each_device(|name, _, device| images(name, &device));
+        each_device(|name, _, device| {
+            images(name, &device);
+        });
+    }
+
+    /// As a device that reads no `B8G8R8A8_UNORM` storage image without a format answers
+    /// ([`unread`]), as ANV before Gfx12.5 does: a `BGRA8Unorm` texture the device stores itself
+    /// lists its read form's format when made for both, and no other format more.
+    #[test]
+    fn every_device_lists_a_read_forms_format_only_for_a_texture_shaders_read_and_write() {
+        each_device_with(described(unread), |name, _, device| {
+            let declared = images(name, &device);
+            assert!(
+                declared.contains(&PixelFormat::BGRA8Unorm)
+                    || !stores(&device, vk::Format::B8G8R8A8_UNORM),
+                "{name}: {declared:?}"
+            );
+        });
     }
 
     #[test]
     fn every_device_lists_a_storage_alias_where_it_holds_the_format_through_one() {
-        each_device_with(described(aliased), |name, _, device| images(name, &device));
-        each_device_unextended(images);
+        each_device_with(described(aliased), |name, _, device| {
+            images(name, &device);
+        });
+        each_device_unextended(|name, device| {
+            images(name, device);
+        });
     }
 
     /// The bytes level `level` of a texture of `format` holds, `len` a texel, where `kernels`'
