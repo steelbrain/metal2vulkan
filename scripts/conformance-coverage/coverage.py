@@ -1246,6 +1246,14 @@ def write_library(w, library) -> None:
     w(f"| of those, run by a case that Metal ran | {len(held)} |")
     w(f"| of those, held by no case: each has its word, below | {len(words)} |")
     w("")
+    fences = [n for n in held if n.startswith(("air.atomic.fence", "air.fence_texture"))]
+    w(
+        f"{len(fences)} of those run are the fences, `air.atomic.fence` and `air.fence_texture_*`: a "
+        "case that runs one shows that it translates and runs, and no more. A fence only orders what "
+        "threads see of each other's memory, and the cases' answers on llvmpipe are the same with "
+        "each fence left out."
+    )
+    w("")
     if words:
         w(
             "Each of these has a row in `scripts/conformance-coverage/words.tsv`: one of the five "

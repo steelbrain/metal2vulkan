@@ -1,0 +1,2283 @@
+{
+  "format": 1,
+  "case": "fixture-forms-weak-exchanges",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "line_int_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "line_int_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "line_int_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "line_int_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "line_uint_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "line_uint_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "line_uint_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "line_uint_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "lines_int_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "lines_int_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "lines_int_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "lines_int_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "lines_uint_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "lines_uint_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "lines_uint_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "lines_uint_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "row_int_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "row_int_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "row_int_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "row_int_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "row_uint_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "row_uint_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "row_uint_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "row_uint_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "plane_int_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "plane_int_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "plane_int_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "plane_int_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "plane_uint_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "plane_uint_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "plane_uint_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "plane_uint_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "planes_int_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "planes_int_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "planes_int_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "planes_int_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "planes_uint_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "planes_uint_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "planes_uint_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "planes_uint_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "block_int_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "block_int_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "block_int_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "block_int_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "block_uint_at_32_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "block_uint_at_32_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    },
+    {
+      "fixture": "forms/weak_exchanges.ll",
+      "entry": "block_uint_at_16_bits",
+      "source_sha256": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+    },
+    {
+      "fixture": "forms/weak_exchanges.air.ll",
+      "entry": "block_uint_at_16_bits",
+      "source_sha256": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd29f1ef6f488ddf295e241f69ff50a9699f193d998dbc7eeabfe817beae6ff0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4372eae439ea8eaa03b41c1ef727a04c44d8304bcf17e9845a7ca96553fec414"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a 1D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "400f6bb57fbbd1c3ce41cc8c03a289e9be25a031ca60ceaa88ce4c8956df9962"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a 1D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9e9b12427ad3e7697fb3ed2456fcaaef8c80dc552814684b424d7b3aeb7611a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a 1D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8448f71f9aa28d8b9a7d39c78bcb511b3ef42d4df156994d9b245d68e249c18e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a 1D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5feaae7a8c6f45aef0f003ef1c8dff3d03ab68993432e71aa7adf9937beca08c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a 1D array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a396a6c4051d95d41287781f76c96d7d2be3c8b14c3b5c257262a04a0cbe488d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a 1D array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9cafb5545ab963877947f2f2587269a4640ddc3b6fb87ffcfacc2963975a0753"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a 1D array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8701bc9b7809dbc1e2f5c34ad1dcbaa22152a704b5bfa8936fc7950baaea8425"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a 1D array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "35d7a0f32a0543d7aed4a3a7083de0dac2afa023f78c4c1008e5610a2ae0b891"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a texture buffer, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab9280d501d4684ceeccf7d364009787f938a30ae83e018784ab85cfb1cbe5af"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a texture buffer, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9002dcb475c9c343c9c932699ea856a5b29bb9ba94449a3b1b4abb45b431450d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a texture buffer, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "06ceaa2c826b6bad1b7960641fb51c415f5af7acda8cddbde46f0a328e3cc1c6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a texture buffer, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eac19ca9c0ae722bce726d3f7a34369039c0e61443e509898c4d04ed78cba16c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a 2D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cde613923392d23777f95af7f87a747e5e9656c7d88fa31f8cb6767d10b2ace7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a 2D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7dd17bb04ef28c7e2a979544107d0cb71276b2febe1dfa36ec43367aa5dd862a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a 2D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "540636bcaa87efbdc850319c560f9c1fbe907b69a7a497b5ba9fb8c817e41090"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a 2D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "987c7e9570bf6bea8564a5ada86b9c5b159b92e2e19f91ad377e9802f5265edd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a 2D array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "76bce95dce7b4472f0c25a263ef6cbb33ca15d7dba9d697f7ecbaf5bbe9c565c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a 2D array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bacb27f83d7ee2e6d0799828d5f45a8d5256352d595e0bc2b8de1a2e35e5e840"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a 2D array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "25303a6a4afd15c181be42c47db3cf6c0d9579f145908028cb12ba0960cb97c1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a 2D array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01924187a2ac87c3664d5d5859616b351d7fbb44c8b3a5e41e1caec5331743c6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a 3D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "13777cb9fe341a43e9bfba09ffcb2523e35f7ee798f572a1e6ea6f94c208d01e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of int in a 3D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "56cb460bcdf7ec560f8b6533b0c83d4fe19a9945feb79a1496030e00bdee117d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a 3D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e5b02f2ef56b4338ebbfefd0224e0b5e7c3f7a6fce03c53609d1ee7f0dd2e9ae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weak exchanges of uint in a 3D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5508658c01ed773bc751b9e162cdbaacb369ee7aa8a7246cce184a08b3cfa18f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "weak exchanges of int in a 1D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a 1D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a 1D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a 1D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a 1D array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 2,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a 1D array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 2,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a 1D array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 2,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a 1D array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 2,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a texture buffer, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a texture buffer, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a texture buffer, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a texture buffer, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a 2D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a 2D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a 2D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a 2D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a 2D array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a 2D array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a 2D array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a 2D array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a 3D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of int in a 3D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a 3D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weak exchanges of uint in a 3D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMgAAAABAAAAyAAAAFgbAAAAAAAAkAEAAAEAAACQAQAAWRsAAAAAAABYAgAAAQAAAFgCAABaGwAAAAAAACADAAABAAAAIAMAAFsbAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAFgbAAAsAQAAWRsAAPQBAABaGwAAvAIAAFsbAACEAwAA6AMAAEwEAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
