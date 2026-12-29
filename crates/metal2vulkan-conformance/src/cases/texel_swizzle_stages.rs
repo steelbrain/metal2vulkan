@@ -58,6 +58,14 @@ const FIXTURE: &str = "texel_swizzle_stages";
 const TEXELS: u32 = 4;
 const READS: u32 = 6;
 
+/// The swizzle of a texture buffer an argument buffer holds.
+const HELD: TextureSwizzleChannels = TextureSwizzleChannels {
+    red: TextureSwizzle::Blue,
+    green: TextureSwizzle::Green,
+    blue: TextureSwizzle::Red,
+    alpha: TextureSwizzle::One,
+};
+
 /// A texture buffer of [`TEXELS`] texels, texel `i` holding `(first + i, 10 + i, 20 + i, 30 + i)`,
 /// read through `swizzle`.
 fn texels(b: &mut Bench<'_>, first: f32, swizzle: TextureSwizzleChannels) -> Result<Handle, Abort> {
@@ -73,9 +81,8 @@ fn texels(b: &mut Bench<'_>, first: f32, swizzle: TextureSwizzleChannels) -> Res
 /// Puts each row's texture buffers, the one at the slot and the one in the argument buffer, to
 /// `read`.
 fn rows(b: &mut Bench<'_>, read: impl Fn(&mut Bench<'_>, Handle, Handle) -> Result<(), Abort>) {
-    use TextureSwizzle::{Alpha, Blue, Green, One, Red, Zero};
-    let plain = TextureSwizzleChannels::DEFAULT;
-    let held = TextureSwizzleChannels::new(Blue, Green, Red, One);
+    use TextureSwizzle::{Alpha, One, Red, Zero};
+    let (plain, held) = (TextureSwizzleChannels::DEFAULT, HELD);
     let bound = TextureSwizzleChannels::new(Zero, One, Alpha, Red);
     for (row, at_the_slot, in_the_arguments, beside) in [
         ("alone", plain, plain, None),
@@ -146,40 +153,51 @@ fn handles(b: &mut Bench<'_>) {
 }
 
 fn mesh(b: &mut Bench<'_>) {
-    rows(b, |b, bound, held| {
-        let args = b.arguments(&[ArgumentSlot::Texture(held)])?;
-        let colors = [ColorState::new(PixelFormat::RGBA32Float)];
-        let functions = ["tss_mesh", "tss_mesh_fragment", "tss_object"].map(StageFunction::named);
-        let [mesh, fragment, object] = functions;
-        let spec = MeshPipelineSpec::new(mesh, fragment, &colors).launched_by(object);
-        let pipeline = b.mesh_pipeline_of(FIXTURE, &spec)?;
-        let steps = vec![
-            RenderStep::ObjectBuffer {
-                buffer: args,
-                offset: 0,
-                index: 0,
-            },
-            RenderStep::MeshBuffer {
-                buffer: args,
-                offset: 0,
-                index: 0,
-            },
-            RenderStep::ObjectTexture {
-                texture: bound,
-                index: 0,
-            },
-            RenderStep::MeshTexture {
-                texture: bound,
-                index: 0,
-            },
-            RenderStep::DrawObjectThreadgroups {
-                groups: [1; 3],
-                object: [1; 3],
-                mesh: [1; 3],
-            },
-        ];
-        drawn(b, (pipeline, args), (bound, held), 6, steps)
-    });
+    rows(b, mesh_draw);
+}
+
+/// The draw of [`MESH`]'s row `held`, for a case that asks it beside what else lives.
+pub(super) fn swizzled_mesh_draw(b: &mut Bench<'_>) -> Result<(), Abort> {
+    let bound = texels(b, 1.0, TextureSwizzleChannels::DEFAULT)?;
+    let held = texels(b, 5.0, HELD)?;
+    mesh_draw(b, bound, held)
+}
+
+/// The draw of an object, a mesh and a fragment function, each of which reads `bound` at a slot and
+/// `held` through an argument buffer.
+fn mesh_draw(b: &mut Bench<'_>, bound: Handle, held: Handle) -> Result<(), Abort> {
+    let args = b.arguments(&[ArgumentSlot::Texture(held)])?;
+    let colors = [ColorState::new(PixelFormat::RGBA32Float)];
+    let functions = ["tss_mesh", "tss_mesh_fragment", "tss_object"].map(StageFunction::named);
+    let [mesh, fragment, object] = functions;
+    let spec = MeshPipelineSpec::new(mesh, fragment, &colors).launched_by(object);
+    let pipeline = b.mesh_pipeline_of(FIXTURE, &spec)?;
+    let steps = vec![
+        RenderStep::ObjectBuffer {
+            buffer: args,
+            offset: 0,
+            index: 0,
+        },
+        RenderStep::MeshBuffer {
+            buffer: args,
+            offset: 0,
+            index: 0,
+        },
+        RenderStep::ObjectTexture {
+            texture: bound,
+            index: 0,
+        },
+        RenderStep::MeshTexture {
+            texture: bound,
+            index: 0,
+        },
+        RenderStep::DrawObjectThreadgroups {
+            groups: [1; 3],
+            object: [1; 3],
+            mesh: [1; 3],
+        },
+    ];
+    drawn(b, (pipeline, args), (bound, held), 6, steps)
 }
 
 /// Emit the texels of one draw of `pipeline`, `width` columns of [`READS`] rows, whose steps past the

@@ -261,6 +261,7 @@ pub mod mesh_clip_distances;
 pub mod mesh_commands;
 pub mod mesh_depth_bias;
 pub mod mesh_draws;
+pub mod mesh_draws_beside_a_plane;
 pub mod mesh_frames;
 pub mod mesh_ids_and_indices;
 pub mod mesh_lines;
@@ -930,6 +931,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         one_level_filters::all(),
         slot_argument_samplers::all(),
         padded_plane_handles::all(),
+        mesh_draws_beside_a_plane::all(),
         render_chains::boxed(),
         compute_render_chains::boxed(),
         draw_state_changes::boxed(),
