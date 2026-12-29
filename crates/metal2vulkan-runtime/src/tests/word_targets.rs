@@ -27,7 +27,9 @@
 //!   of the format is `Gap::TextureFormat`.
 //!
 //! `generate_mipmaps` of one draws each level below its first from the one above, every field's code
-//! within one of the mean's.
+//! within one of the mean's. So it does of a texture of such a format that shaders read and no pass
+//! renders, whose image is one of the word's format where it has more than one level and the device's
+//! blits do not filter its own.
 //!
 //! In a heap of a Private block, a word target in a heap range exactly its heap answer
 //! (`Device::heap_texture_size_and_align`, of the image plan the texture is made by, its create
@@ -113,9 +115,9 @@ mod on_device {
     use crate::tests::skips::skipped;
     use crate::texture::{linear_losses, TextureObject};
     use crate::{
-        BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue,
+        AttachmentUsageCause, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue,
         ComputePipelineDescriptor, Device, DispatchType, Error, FunctionDescriptor, Gap, HeapRange,
-        IndexClass, Library, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
+        IndexClass, Library, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Refusal,
         RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode, Texture,
         TextureDescriptor, TextureFormatCause, TexturePlace, TextureType, TextureUsage,
     };
@@ -558,104 +560,267 @@ mod on_device {
         served("word targets");
     }
 
-    /// Each level below the first of a word target of two dimensions, of a cube and of three, drawn
-    /// from the one above it: the word of each mean of the texels it halves, each field's code within
-    /// one of the mean's.
+    /// The levels of the textures whose levels are drawn.
+    const LEVELS: u32 = 4;
+
+    /// The types of texture that have levels, each at a size of [`LEVELS`] of them, with its slices.
+    const SHAPES: [(TextureType, [u32; 3], u32); 5] = [
+        (TextureType::Type2D, [2 * SIDE, SIDE, 1], 1),
+        (TextureType::Type2DArray, [2 * SIDE, SIDE, 1], 3),
+        (TextureType::Cube, [SIDE, SIDE, 1], 6),
+        (TextureType::CubeArray, [SIDE, SIDE, 1], 12),
+        (TextureType::Type3D, [2 * SIDE, SIDE, SIDE / 2], 1),
+    ];
+
+    /// A texture of `pf` of `usage` and a shape of [`SHAPES`].
+    fn levelled(
+        pf: PixelFormat,
+        usage: TextureUsage,
+        (kind, large, slices): (TextureType, [u32; 3], u32),
+    ) -> TextureDescriptor {
+        let mut d = TextureDescriptor::new(kind, pf, large[0], large[1]);
+        d.depth = large[2];
+        d.array_length = match kind {
+            TextureType::Type2DArray => slices,
+            TextureType::CubeArray => slices / 6,
+            _ => 1,
+        };
+        d.mipmap_level_count = LEVELS;
+        d.usage = usage;
+        d.storage_mode = StorageMode::Shared;
+        d
+    }
+
+    /// Each level below the first of a word target of each type that has levels, drawn from the one
+    /// above it ([`draws_levels`]).
     #[test]
     fn every_device_draws_the_levels_of_a_word_target() {
-        const LEVELS: u32 = 4;
-        let shapes = [
-            (TextureType::Type2D, [2 * SIDE, SIDE, 1], 1),
-            (TextureType::Cube, [SIDE, SIDE, 1], 6),
-            (TextureType::Type3D, [2 * SIDE, SIDE, SIDE / 2], 1),
-        ];
         each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1)).expect("a grant");
-            let held = held_as_words(name, &device);
-            for (&(pf, unit, word), (kind, large, slices)) in
-                (held.iter()).flat_map(|held| shapes.map(|shape| (held, shape)))
-            {
-                let name = &format!("{name}: {pf:?}, {kind:?}");
-                let mut d = TextureDescriptor::new(kind, pf, large[0], large[1]);
-                d.depth = large[2];
-                d.mipmap_level_count = LEVELS;
-                d.usage = TARGET;
-                d.storage_mode = StorageMode::Shared;
-                let texture =
-                    (device.new_texture(&d, Some(1))).unwrap_or_else(|e| panic!("{name}: {e}"));
-                let size = |level: u32| large.map(|side| (side >> level).max(1));
-                let texels = |level: u32| size(level).iter().product::<u32>();
-                // Codes from across each field; an `RGB9E5Float`'s exponents lie side by side.
-                let first = |slice: u32| -> Vec<u8> {
-                    (0..texels(0))
-                        .flat_map(|at| {
-                            let codes = [37, 59, 83, 29].map(|by| (at + slice) * by + by);
-                            let exponent = match word {
-                                WordAttachment::Rgb9e5 => (14 + (at + slice) % 3) << 27,
-                                _ => 0,
-                            };
-                            (word.pack(codes) | exponent).to_le_bytes()[..unit].to_vec()
-                        })
-                        .collect()
-                };
-                for slice in 0..slices {
-                    put(&texture, 0, slice, &first(slice));
+            for held in held_as_words(name, &device) {
+                for shape in SHAPES {
+                    let name = &format!("{name}: {:?}, {:?}", held.0, shape.0);
+                    let texture = (device.new_texture(&levelled(held.0, TARGET, shape), Some(1)))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                    draws_levels(name, &device, held, shape, [&texture; 2]);
                 }
-                let queue = device.new_command_queue(1).expect("a queue");
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-                (encoder.generate_mipmaps(&texture)).unwrap_or_else(|e| panic!("{name}: {e}"));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
-                for slice in 0..slices {
-                    let read = |level: u32| {
-                        let bytes = texels(level) as usize * unit;
-                        words(&texels_of(&texture, level, slice, bytes), unit)
-                    };
-                    assert!(
-                        read(0) == words(&first(slice), unit),
-                        "{name}: level 0 of slice {slice} kept"
-                    );
-                    for level in 1..LEVELS {
-                        let (above, got) = (read(level - 1), read(level));
-                        let (from, [width, height, _]) = (size(level - 1), size(level));
-                        for (at, &texel) in (0u32..).zip(&got) {
-                            let place = [at % width, at / width % height, at / width / height];
-                            let halved: [_; 8] = std::array::from_fn(|corner| {
-                                let [x, y, z]: [u32; 3] = std::array::from_fn(|axis| {
-                                    let beside = corner as u32 >> axis & 1;
-                                    (2 * place[axis] + beside).min(from[axis] - 1)
-                                });
-                                let at = (z * from[1] + y) * from[0] + x;
-                                decoded(word, above[at as usize])
-                            });
-                            for (c, field) in word.fields().into_iter().enumerate() {
-                                let Some(field) = field else { continue };
-                                let mean =
-                                    halved.iter().map(|t| f64::from(t[c])).sum::<f64>() / 8.0;
-                                // The values of the codes beside the one stored, which hold the mean.
-                                let (code, most) = (code(texel, field), (1u32 << field.bits) - 1);
-                                let value = |code: u32| match word {
-                                    WordAttachment::Rgb9e5 => {
-                                        f64::from(code) * 2f64.powi((texel >> 27) as i32 - 24)
-                                    }
-                                    WordAttachment::Srgb8 { .. } => srgb_value(code),
-                                    _ => f64::from(code) / f64::from(most),
-                                };
-                                let near = value(code.saturating_sub(1))..=value(code + 1);
-                                assert!(
-                                    near.contains(&mean),
-                                    "{name}: slice {slice}, level {level}, texel {place:?}, channel \
-                                     {c}: {} against the mean {mean}",
-                                    value(code)
-                                );
-                            }
+            }
+        });
+    }
+
+    /// A texture shaders read and no pass renders, of a format the device renders through its word:
+    /// where it has more than one level and the device's blits do not filter its format, its image is
+    /// one of the word's format, and its levels are drawn as a word target's ([`draws_levels`]),
+    /// through the texture itself, through a view of it, and through a view in the format of a
+    /// texture of another; else its image is of its own format. A pass renders into the one image as
+    /// into a target's, and not into the other. A heap's answer for the texture is the one it is
+    /// placed by.
+    #[test]
+    fn every_device_draws_the_levels_of_a_word_texture_no_pass_renders() {
+        use ash::vk::FormatFeatureFlags2 as F;
+        const READ: TextureUsage = TextureUsage::SHADER_READ;
+        each_device(|name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 3)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            for held in held_as_words(name, &device) {
+                let (pf, _, word) = held;
+                let word_format: ash::vk::Format = word.word_format().into();
+                let own: ash::vk::Format = direct_format(pf).expect("its own format").into();
+                let filters = F::BLIT_SRC | F::BLIT_DST | F::SAMPLED_IMAGE_FILTER_LINEAR;
+                let drawn = !(device.core().format_features(own).1).contains(filters);
+                for usage in [READ, READ | TextureUsage::SHADER_WRITE] {
+                    for shape in SHAPES {
+                        let name = &format!("{name}: {pf:?}, {:?}, {usage:?}", shape.0);
+                        let d = levelled(pf, usage, shape);
+                        let texture = (device.new_texture(&d, Some(1)))
+                            .unwrap_or_else(|e| panic!("{name}: {e}"));
+                        let image = if drawn { word_format } else { own };
+                        assert!(
+                            texture.image_format() == image,
+                            "{name}: the image's format"
+                        );
+                        draws_levels(name, &device, held, shape, [&texture; 2]);
+                        let view =
+                            (texture.new_texture_view(pf, shape.0, 0..LEVELS, 0..shape.2, Some(2)))
+                                .unwrap_or_else(|e| panic!("{name}: a view: {e}"));
+                        draws_levels(name, &device, held, shape, [&texture, &view]);
+                        let mut one = d;
+                        one.mipmap_level_count = 1;
+                        let one = (device.new_texture(&one, Some(3)))
+                            .unwrap_or_else(|e| panic!("{name}: of one level: {e}"));
+                        assert!(one.image_format() == own, "{name}: of one level");
+                        // A pass renders into the one through its word, as plain Metal renders into
+                        // a texture of any usage, and into none whose image takes no attachment.
+                        if drawn && shape.0 == TextureType::Type2D {
+                            clears_as_a_target(name, &queue, &texture, (2 * SIDE * SIDE, held));
+                        }
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        if shape.0 == TextureType::Type2D {
+                            let passed =
+                                command_buffer.render_command_encoder(&pass(&one, Some([1.0; 4])));
+                            assert!(
+                                matches!(
+                                    passed,
+                                    Err(Error::Refused(Refusal::AttachmentUsage {
+                                        cause: AttachmentUsageCause::Image,
+                                        ..
+                                    }))
+                                ),
+                                "{name}: a pass over one level: {:?}",
+                                passed.err()
+                            );
                         }
                     }
                 }
-                println!("word targets: {name}: {} levels drawn", LEVELS - 1);
+                // Of a format of the same bits that the device renders, viewed as this one.
+                let other = match word {
+                    WordAttachment::Rgb9e5 => PixelFormat::R32Uint,
+                    WordAttachment::Srgb8 { fields } if fields[1].is_none() => PixelFormat::R8Uint,
+                    _ => PixelFormat::R16Uint,
+                };
+                let shape = SHAPES[0];
+                let name = &format!("{name}: {pf:?} over {other:?}");
+                let d = levelled(other, READ | TextureUsage::PIXEL_FORMAT_VIEW, shape);
+                let texture =
+                    (device.new_texture(&d, Some(1))).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let view = texture.new_texture_view(pf, shape.0, 0..LEVELS, 0..1, Some(2));
+                match view {
+                    Ok(view) => draws_levels(name, &device, held, shape, [&texture, &view]),
+                    Err(Error::Refused(why)) => println!("word textures: {name}: {why:?}"),
+                    Err(e) => panic!("{name}: {e}"),
+                }
+                if drawn {
+                    let mut d = levelled(pf, READ, SHAPES[1]);
+                    d.storage_mode = StorageMode::Private;
+                    let fit = (device.heap_texture_size_and_align(&d))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                    let len = MemoryClass::Private.block_len();
+                    let block = (device.take_block(MemoryClass::Private, len)).expect("a block");
+                    let mut range = HeapRange {
+                        block: block.id,
+                        offset: 0,
+                        len: fit.size - 1,
+                    };
+                    // The answer is what the image takes: a byte less holds it no more.
+                    let short = device.new_heap_texture_for_views(&d, range, 0);
+                    assert!(
+                        matches!(short, Err(Error::Refused(Refusal::HeapTexturePlace { .. }))),
+                        "{name}: placed a byte short: {:?}",
+                        short.err()
+                    );
+                    range.len = fit.size;
+                    let placed = (device.new_heap_texture_for_views(&d, range, 0))
+                        .unwrap_or_else(|e| panic!("{name}: placed by its answer: {e}"));
+                    assert!(placed.image_format() == word_format, "{name}: in a heap");
+                    drop(placed);
+                    (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
+                }
             }
         });
+    }
+
+    /// A pass that clears level 0 of `target`, of so many texels, leaves the word of Metal's clear in
+    /// each.
+    fn clears_as_a_target(
+        name: &str,
+        queue: &CommandQueue,
+        target: &Texture,
+        (texels, (_, unit, word)): (u32, (PixelFormat, usize, WordAttachment)),
+    ) {
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let encoder = (command_buffer.render_command_encoder(&pass(target, Some(CLEARS[0]))))
+            .unwrap_or_else(|e| panic!("{name}: a pass: {e}"));
+        encoder.end_encoding();
+        ran(name, &command_buffer);
+        let color = CLEARS[0].map(|c| c as f32);
+        let want = (word.output_word(color)).unwrap_or_else(|| word.pack(color.map(srgb_code)));
+        let got = words(&texels_of(target, 0, 0, texels as usize * unit), unit);
+        assert!(
+            got.iter().all(|&w| w == want),
+            "{name}: a pass's clear: {got:x?}, Metal's {want:#x}"
+        );
+    }
+
+    /// `generate_mipmaps` of `through`, `texture` or a view of it as `pf`, whose level 0 holds words
+    /// of the runtime's own: each level below it the word of each mean of the texels it halves, each
+    /// field's code within one of the mean's.
+    fn draws_levels(
+        name: &str,
+        device: &Device,
+        (_, unit, word): (PixelFormat, usize, WordAttachment),
+        (_, large, slices): (TextureType, [u32; 3], u32),
+        [texture, through]: [&Texture; 2],
+    ) {
+        let size = |level: u32| large.map(|side| (side >> level).max(1));
+        let texels = |level: u32| size(level).iter().product::<u32>();
+        // Codes from across each field; an `RGB9E5Float`'s exponents lie side by side.
+        let first = |slice: u32| -> Vec<u8> {
+            (0..texels(0))
+                .flat_map(|at| {
+                    let codes = [37, 59, 83, 29].map(|by| (at + slice) * by + by);
+                    let exponent = match word {
+                        WordAttachment::Rgb9e5 => (14 + (at + slice) % 3) << 27,
+                        _ => 0,
+                    };
+                    (word.pack(codes) | exponent).to_le_bytes()[..unit].to_vec()
+                })
+                .collect()
+        };
+        for slice in 0..slices {
+            put(texture, 0, slice, &first(slice));
+        }
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        (encoder.generate_mipmaps(through)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        encoder.end_encoding();
+        ran(name, &command_buffer);
+        for slice in 0..slices {
+            let read = |level: u32| {
+                let bytes = texels(level) as usize * unit;
+                words(&texels_of(texture, level, slice, bytes), unit)
+            };
+            assert!(
+                read(0) == words(&first(slice), unit),
+                "{name}: level 0 of slice {slice} kept"
+            );
+            for level in 1..LEVELS {
+                let (above, got) = (read(level - 1), read(level));
+                let (from, [width, height, _]) = (size(level - 1), size(level));
+                for (at, &texel) in (0u32..).zip(&got) {
+                    let place = [at % width, at / width % height, at / width / height];
+                    let halved: [_; 8] = std::array::from_fn(|corner| {
+                        let [x, y, z]: [u32; 3] = std::array::from_fn(|axis| {
+                            let beside = corner as u32 >> axis & 1;
+                            (2 * place[axis] + beside).min(from[axis] - 1)
+                        });
+                        let at = (z * from[1] + y) * from[0] + x;
+                        decoded(word, above[at as usize])
+                    });
+                    for (c, field) in word.fields().into_iter().enumerate() {
+                        let Some(field) = field else { continue };
+                        let mean = halved.iter().map(|t| f64::from(t[c])).sum::<f64>() / 8.0;
+                        // The values of the codes beside the one stored, which hold the mean.
+                        let (code, most) = (code(texel, field), (1u32 << field.bits) - 1);
+                        let value = |code: u32| match word {
+                            WordAttachment::Rgb9e5 => {
+                                f64::from(code) * 2f64.powi((texel >> 27) as i32 - 24)
+                            }
+                            WordAttachment::Srgb8 { .. } => srgb_value(code),
+                            _ => f64::from(code) / f64::from(most),
+                        };
+                        let near = value(code.saturating_sub(1))..=value(code + 1);
+                        assert!(
+                            near.contains(&mean),
+                            "{name}: slice {slice}, level {level}, texel {place:?}, channel \
+                             {c}: {} against the mean {mean}",
+                            value(code)
+                        );
+                    }
+                }
+            }
+        }
+        println!("word targets: {name}: {} levels drawn", LEVELS - 1);
     }
 
     /// A draw reads its word target at its own pixel through the attachment feedback loop, or

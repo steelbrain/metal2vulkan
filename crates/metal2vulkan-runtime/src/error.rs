@@ -1512,7 +1512,8 @@ pub enum Refusal {
     /// image can be rendered into as it is: a colour texture of one sample, 2D, a 2D array, a cube
     /// or a cube array, whose format the device renders and its image holds as itself, which has
     /// the attachment usage for the passes that resolve into it
-    /// ([`RenderPassKind::ResolveUsage`]). Another would need more memory on some devices, and is
+    /// ([`RenderPassKind::ResolveUsage`]), or one whose image holds its word for its levels
+    /// ([`Gap::MipmapFilter`]). Another would need more memory on some devices, and is
     /// refused with the first cause that holds.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: plain Metal clears, loads, draws into
@@ -1916,12 +1917,13 @@ pub enum Gap {
     /// texture whose image the device's blits do not filter, and whose levels the runtime's own
     /// draw does not make: the format query lacks blits from or to the image's format, or its
     /// linear filtering, or the texture is a view in another format than its image's, whose blit
-    /// would filter the image's, or a render target's that renders through its word
-    /// (`metal::format::WordAttachment`), and its image takes no colour attachment (a 3D texture's
-    /// made without `PixelFormatView` or `RenderTarget` usage) or no read, or it is a cube,
-    /// swizzled or a target made without `ShaderRead` on a device whose set 1 has no fetch tail,
-    /// or a full one; or the image holds the pixel format through a conversion (an extended-range
-    /// format but the `_sRGB` ones of one plane, or a YCbCr format) or beside a second plane. Also
+    /// would filter the image's, or renders through its word (`metal::format::WordAttachment`),
+    /// and its image takes no colour attachment (a 3D texture of a format the device renders, made
+    /// without `PixelFormatView` or `RenderTarget` usage; an `R8Unorm_sRGB` view whose word its
+    /// image does not list) or no read, or it is a cube, swizzled or a target made without
+    /// `ShaderRead` on a device whose set 1 has no fetch tail, or a full one; or the image holds
+    /// the pixel format through a conversion (an extended-range format but the `_sRGB` ones of one
+    /// plane, or a YCbCr format) or beside a second plane. Also
     /// [`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture) of more than one level,
     /// whose levels past the first are made by the same blits, of such an image or of a format
     /// other than an integer one and `RGB9E5Float` that `generate_mipmaps` refuses
@@ -1934,6 +1936,14 @@ pub enum Gap {
     MipmapFilter {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
+        /// Its usage, as its descriptor gives it.
+        usage: TextureUsage,
+        /// Its type.
+        texture_type: TextureType,
+        /// The width, height and depth of its first level, in texels.
+        size: [u32; 3],
+        /// Its levels.
+        levels: u32,
     },
     /// [`Texture::replace_region`](crate::Texture::replace_region),
     /// [`Texture::get_bytes`](crate::Texture::get_bytes) or a blit copy between a buffer and a
@@ -4752,9 +4762,17 @@ impl fmt::Display for Gap {
                 f,
                 "a {pixel_format:?} texture held as its planes: its {cause:?} is not built"
             ),
-            Gap::MipmapFilter { pixel_format } => write!(
+            Gap::MipmapFilter {
+                pixel_format,
+                usage,
+                texture_type,
+                size: [width, height, depth],
+                levels,
+            } => write!(
                 f,
-                "mipmaps of a {pixel_format:?} texture, whose image this device's blits do not filter"
+                "mipmaps of a {pixel_format:?} texture, whose image this device's blits do not \
+                 filter ({texture_type:?}, {width}x{height}x{depth}, {levels} levels, usage {:#x})",
+                usage.as_raw()
             ),
             Gap::TextureBytes {
                 pixel_format,

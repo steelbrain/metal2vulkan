@@ -5,9 +5,10 @@
 //! set 1's sampled-image array, at home, the level written through an attachment view of the
 //! view's format: one rendering a slice, a barrier between two levels, as the blit chain has.
 //!
-//! A render target the device renders through its word (`metal::format::WordAttachment`) is read as
-//! its own format and written as the words of the means, its image's own format, an unsigned integer
-//! one, being none a blit filters.
+//! A texture the device renders through its word (`metal::format::WordAttachment`) is read as its
+//! own format and written as the words of the means, its image's own format, an unsigned integer
+//! one, being none a blit filters: a render target, and one of more than one level that shaders
+//! read, whose image is one of the word's format for its levels alone (`Plan`'s `levels_word`).
 //!
 //! The levels of a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture, whose image holds sRGB codes no
 //! Vulkan format decodes, are drawn too: the draw decodes and encodes them itself.
@@ -17,15 +18,16 @@
 //! a time.
 //!
 //! It takes a texture of a format held as it is or of those two, whatever swizzle a shader reads it
-//! through, whose image takes the sampled usage and the colour attachment usage: every render target's does, and every other's whose
-//! format the device renders at its size, of a 3D texture where it may be viewed in another format
-//! (`Plan`'s `resolves`). Any other is [`Gap::MipmapFilter`], and so is one whose own view does not
+//! through, whose image takes the sampled usage and the colour attachment usage: every render
+//! target's does, and every other's whose format the device renders at its size, of a 3D texture
+//! where it may be viewed in another format (`Plan`'s `resolves`), or renders through its word
+//! alone. Any other is [`Gap::MipmapFilter`](crate::Gap::MipmapFilter), and so is one whose own view does not
 //! read it, a cube's, a swizzled one or a target shaders do not read, on a device with no fetch
 //! tail, or a full one.
 
 use super::{level_size, slices, BlitCommandEncoder, Touched};
 use crate::counters::{home_moves, Metric};
-use crate::error::{Error, Gap};
+use crate::error::Error;
 use crate::hazard::Access;
 use crate::over::Reached;
 use crate::render_encoder::record_ycbcr_rendering;
@@ -72,13 +74,13 @@ impl BlitCommandEncoder {
     /// [`generate_mipmaps`](Self::generate_mipmaps) of a texture of more than one level that the
     /// device's blits do not make: the module docs.
     ///
-    /// Err: [`Gap::MipmapFilter`] for one no draw makes either; [`Error::Translation`] or
+    /// Err: [`Gap::MipmapFilter`](crate::Gap::MipmapFilter) for one no draw makes either; [`Error::Translation`] or
     /// [`Error::Vulkan`] where the draw's pipeline or a view cannot be made; [`Error::Vulkan`]
     /// where the command buffer cannot record.
     pub(super) fn draw_levels(&mut self, texture: &Texture) -> Result<(), Error> {
         let d = *texture.descriptor();
         let pixel_format = d.pixel_format;
-        let refused = Error::Unsupported(Gap::MipmapFilter { pixel_format });
+        let refused = crate::blit::unfiltered(&d);
         let source = match d.texture_type {
             TextureType::Type2D => LevelSource::Plane,
             TextureType::Type2DArray | TextureType::Cube | TextureType::CubeArray => {

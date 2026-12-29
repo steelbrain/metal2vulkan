@@ -3754,6 +3754,18 @@ pub(crate) fn filtered(pf: PixelFormat, emulation: FormatEmulation) -> bool {
     averaged(pf, emulation) && formats::second_plane(pf).is_none()
 }
 
+/// The refusal of the levels of a texture of `d`, which neither the device's blits nor the
+/// runtime's draws make.
+pub(crate) fn unfiltered(d: &TextureDescriptor) -> Error {
+    Error::Unsupported(Gap::MipmapFilter {
+        pixel_format: d.pixel_format,
+        usage: d.usage,
+        texture_type: d.texture_type,
+        size: [d.width, d.height, d.depth],
+        levels: d.mipmap_level_count,
+    })
+}
+
 /// Whether the device's blits of the features `blits` make the levels of an image of `image` that
 /// holds `pf`, in `format`, as `emulation`: they move the image's own format, so it is the one
 /// held, whose texels average as the pixel format's do ([`filtered`]), and the device takes the

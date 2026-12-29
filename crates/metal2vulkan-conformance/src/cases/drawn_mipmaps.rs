@@ -13,12 +13,15 @@
 //!   drawn by a pass of its own.
 //! - `mipmaps-of-drawn-word-slices`: the same of `RGB9E5Float`, whose texels few devices render but as
 //!   words, at values it holds whole on each level.
+//! - `mipmaps-of-read-words`: the levels of textures of all those formats that no pass draws and the
+//!   host writes, in each texture type, and through a view of one slice.
 //!
 //! In the formats' case every mean of four texels is a code of its format, or the linear mean of an
 //! sRGB format lies clear of half-way between two; in the slices' case a half holds it. In the
 //! sizes' case the linear filter's place between texels is a third, a quarter or another part of
 //! one, which a device rounds as it does a sampler's: every exact answer is a code, and no such
-//! rounding moves it by half of one.
+//! rounding moves it by half of one. In the case of the words that are read, every level's mean of
+//! four texels, or of eight, is a code of the format, or lies clear of half-way as above.
 //!
 //! # Why this family is safe
 //!
@@ -33,6 +36,8 @@ use crate::render::{
     RenderStep, RenderWork, TargetShape, TargetSpec,
 };
 use crate::scene::{Bench, Scene};
+use crate::texture::{TextureRequest, Upload};
+use crate::texture_views::{ParentShape, ViewCall, ViewRequest};
 use crate::transcript::Element;
 use metal2vulkan::metal::{PixelFormat, SamplerMipFilter, TextureType};
 
@@ -54,6 +59,11 @@ pub fn all() -> Vec<Scene> {
             slices(b, PixelFormat::RGB9E5Float, (Element::U32, 1));
         })
         .announcing(&[Degradation::SharedExponentKept]),
+        // Row: none, core Metal
+        Scene::new("mipmaps-of-read-words", read_words).announcing(&[
+            Degradation::PixelSamplerScaling,
+            Degradation::SharedExponentKept,
+        ]),
     ]
 }
 
@@ -193,13 +203,7 @@ fn chain(
             b.target(&TargetSpec::read(format, shown))?,
         ];
         let draws = drawing(b, format)?;
-        let colors = [Some(ColorState::new(format))];
-        let spec = RenderPipelineSpec::new("pc_boxes", "pc_levels", &colors);
-        let reads = b.pipeline(FIXTURE, &spec)?;
-        let mut sampler = SamplerSpec::new();
-        sampler.mip_filter = SamplerMipFilter::Nearest;
-        let sampler = b.sampler(&sampler)?;
-        let whole = boxes(b, shown, &[Drawn::whole(shown, 0)])?;
+        let reads = Reads::new(b, format, shown)?;
         let mut work = Vec::new();
         for (turn, show) in (0u32..).zip(shows) {
             let made = |x: u32, y: u32| {
@@ -228,15 +232,7 @@ fn chain(
                 made,
             )?);
             work.push(RenderWork::GenerateMipmaps(texture));
-            let mut steps = vec![
-                RenderStep::Pipeline(reads),
-                RenderStep::FragmentTexture { texture, index: 0 },
-                RenderStep::FragmentSampler { sampler, index: 0 },
-            ];
-            steps.extend(at_once(whole, 1));
-            let pass =
-                RenderPass::clearing(vec![PassColor::cleared(show, [0.0; 4])]).drawing(steps);
-            work.push(RenderWork::Pass(pass));
+            work.push(reads.pass(texture, show));
         }
         b.render(&work)?;
         for (name, show) in ["read-first", "read-again"].into_iter().zip(shows) {
@@ -254,6 +250,42 @@ fn chain(
         }
         Ok(())
     });
+}
+
+/// The draw that samples a middle row of each level of a texture into a row of a target.
+struct Reads {
+    pipeline: Handle,
+    sampler: Handle,
+    boxes: Handle,
+}
+
+impl Reads {
+    /// Into targets of `format` and `shown` texels.
+    fn new(b: &mut Bench<'_>, format: PixelFormat, shown: [u32; 2]) -> Result<Self, Abort> {
+        let colors = [Some(ColorState::new(format))];
+        let spec = RenderPipelineSpec::new("pc_boxes", "pc_levels", &colors);
+        let pipeline = b.pipeline(FIXTURE, &spec)?;
+        let mut sampler = SamplerSpec::new();
+        sampler.mip_filter = SamplerMipFilter::Nearest;
+        Ok(Self {
+            pipeline,
+            sampler: b.sampler(&sampler)?,
+            boxes: boxes(b, shown, &[Drawn::whole(shown, 0)])?,
+        })
+    }
+
+    /// The pass that reads `texture` into `show`.
+    fn pass(&self, texture: Handle, show: Handle) -> RenderWork {
+        let sampler = self.sampler;
+        let mut steps = vec![
+            RenderStep::Pipeline(self.pipeline),
+            RenderStep::FragmentTexture { texture, index: 0 },
+            RenderStep::FragmentSampler { sampler, index: 0 },
+        ];
+        steps.extend(at_once(self.boxes, 1));
+        let colors = vec![PassColor::cleared(show, [0.0; 4])];
+        RenderWork::Pass(RenderPass::clearing(colors).drawing(steps))
+    }
 }
 
 /// Emit the level, slice or plane `at` of `texture`, whose level 0 is of `size`.
@@ -370,4 +402,211 @@ fn slices(b: &mut Bench<'_>, format: PixelFormat, texels: (Element, u32)) {
             Ok(())
         });
     }
+}
+
+/// How the host packs a texel of a format of [`read_words`] from a code of 1 to 14 a channel.
+#[derive(Clone, Copy)]
+enum Packs {
+    /// 16 a code, as an `RGB9E5Float` of the exponent Metal stores: the whole mantissa of the
+    /// greatest channel.
+    Shared,
+    /// Each channel's first bit in a 16-bit texel. The bits named are ones: an alpha of one bit.
+    Fields([Option<u32>; 4], u16),
+    /// Bytes of an sRGB format, each 0 or 255 ([`dots`]) and not of the codes.
+    Encoded(u32),
+}
+
+impl Packs {
+    /// The bytes of a texel at `x` and `y` of slice or plane `at`.
+    fn texel(self, [x, y, at]: [u32; 3], planes: u32) -> Vec<u8> {
+        let code = |channel: u32| read_code([x, y, at], planes, channel);
+        match self {
+            Self::Shared => {
+                let values = [0, 1, 2].map(|channel| 16 * code(channel));
+                let greatest = values.into_iter().max().unwrap_or(0);
+                // The nine bits of a mantissa hold a value from 128 to 255 with one bit of fraction.
+                let fraction = greatest.leading_zeros() - 23;
+                let word = (0..)
+                    .zip(values)
+                    .fold((24 - fraction) << 27, |word, (at, value)| {
+                        word | (value << fraction) << (9 * at)
+                    });
+                word.to_le_bytes().to_vec()
+            }
+            Self::Fields(firsts, ones) => (0..)
+                .zip(firsts)
+                .filter_map(|(channel, first)| Some((code(channel) as u16) << first?))
+                .fold(ones, |word, field| word | field)
+                .to_le_bytes()
+                .to_vec(),
+            Self::Encoded(channels) => (0..channels)
+                .map(|channel| 255 * dots(x, y, at + channel) as u8)
+                .collect(),
+        }
+    }
+
+    /// The levels of a texture of `planes`: a second mean of eight sRGB texels may lie near
+    /// half-way between two codes.
+    fn levels(self, planes: u32) -> u32 {
+        match self {
+            Self::Encoded(_) if planes > 1 => 2,
+            _ => 3,
+        }
+    }
+}
+
+/// A channel's code at a texel of slice or plane `at`: a code of the four by four texels it lies in,
+/// and one more or less by its place in them, in its two by two and, of a volume, in the planes. Each
+/// of those adds up to nothing over the texels a mean takes, so every level's mean is a code.
+fn read_code([x, y, at]: [u32; 3], planes: u32, channel: u32) -> u32 {
+    let slice = if planes > 1 { 0 } else { at };
+    let base = 5 + ((x / 4) * 2 + (y / 4) * 3 + slice + channel) % 6;
+    let odd = |bits: u32| if bits % 2 == 0 { 1 } else { -1i32 };
+    let mut code = base as i32 + odd(x + y) + odd(x / 2 + y / 2 + channel);
+    if planes > 1 {
+        code += odd(at) + odd(at / 2);
+    }
+    code as u32
+}
+
+fn read_words(b: &mut Bench<'_>) {
+    use {Element as E, PixelFormat as P};
+    let fields = |firsts: [u32; 3], ones| {
+        let [r, g, b] = firsts.map(Some);
+        Packs::Fields([r, g, b, None], ones)
+    };
+    for (name, format, packs, texels) in [
+        ("rgb9e5float", P::RGB9E5Float, Packs::Shared, (E::U32, 1)),
+        (
+            "b5g6r5unorm",
+            P::B5G6R5Unorm,
+            fields([11, 5, 0], 0),
+            (E::U16, 1),
+        ),
+        (
+            "a1bgr5unorm",
+            P::A1BGR5Unorm,
+            fields([11, 6, 1], 1),
+            (E::U16, 1),
+        ),
+        (
+            "bgr5a1unorm",
+            P::BGR5A1Unorm,
+            fields([10, 5, 0], 1 << 15),
+            (E::U16, 1),
+        ),
+        (
+            "abgr4unorm",
+            P::ABGR4Unorm,
+            Packs::Fields([12, 8, 4, 0].map(Some), 0),
+            (E::U16, 1),
+        ),
+        (
+            "r8unorm-srgb",
+            P::R8UnormSRGB,
+            Packs::Encoded(1),
+            (E::U8, 1),
+        ),
+        (
+            "rg8unorm-srgb",
+            P::RG8UnormSRGB,
+            Packs::Encoded(2),
+            (E::U8, 2),
+        ),
+    ] {
+        b.row(name, |b| {
+            for (of, texture_type, slices, planes) in [
+                ("2d", TextureType::Type2D, 1, 1),
+                ("array", TextureType::Type2DArray, 2, 1),
+                ("cube", TextureType::Cube, 6, 1),
+                ("volume", TextureType::Type3D, 1, 4),
+            ] {
+                let shape = (texture_type, slices, planes);
+                read_word(b, of, (format, packs), texels, shape, false)?;
+            }
+            let shape = (TextureType::Type2DArray, 2, 1);
+            read_word(b, "view", (format, packs), texels, shape, true)
+        });
+    }
+}
+
+/// A texture of `format` that shaders read and no pass draws, of 8 by 8 texels the host writes, its
+/// levels made, or where it is `viewed` those of its second slice through a view of that slice alone,
+/// and read by copies and, of one slice, by a draw: shown at names that start with `of`.
+fn read_word(
+    b: &mut Bench<'_>,
+    of: &str,
+    (format, packs): (PixelFormat, Packs),
+    (element, lanes): (Element, u32),
+    (texture_type, slices, planes): (TextureType, u32, u32),
+    viewed: bool,
+) -> Result<(), Abort> {
+    const SIZE: [u32; 2] = [8, 8];
+    let levels = packs.levels(planes);
+    let bytes = |slice: u32| -> Vec<u8> {
+        (0..planes * SIZE[0] * SIZE[1])
+            .flat_map(|at| {
+                let plane = at / (SIZE[0] * SIZE[1]);
+                packs.texel(
+                    [at % SIZE[0], at / SIZE[0] % SIZE[1], slice + plane],
+                    planes,
+                )
+            })
+            .collect()
+    };
+    let texels: Vec<Vec<u8>> = (0..slices).map(bytes).collect();
+    let row_pitch = SIZE[0] * lanes * element.size();
+    let uploads: Vec<Upload<'_>> = (0..)
+        .zip(&texels)
+        .map(|(slice, bytes)| Upload {
+            slice,
+            size: [SIZE[0], SIZE[1], planes],
+            image_pitch: if planes > 1 { row_pitch * SIZE[1] } else { 0 },
+            ..Upload::level_0(SIZE, row_pitch, planes * SIZE[1], bytes)
+        })
+        .collect();
+    let texture = b.texture(&TextureRequest {
+        texture_type,
+        size: [SIZE[0], SIZE[1], planes],
+        levels,
+        slices: if texture_type == TextureType::Type2DArray {
+            slices
+        } else {
+            1
+        },
+        uploads: &uploads,
+        ..TextureRequest::read_2d(format.as_raw(), SIZE[0], SIZE[1])
+    })?;
+    let through = match viewed {
+        false => texture,
+        true => {
+            let parent = ParentShape::texture_2d(format, levels.into()).array(slices.into());
+            let request = ViewRequest::whole(ViewCall::LevelsSlices, &parent, format);
+            b.view(texture, &request.slices(TextureType::Type2D, 1, 1))?
+        }
+    };
+    let mut work = vec![RenderWork::GenerateMipmaps(through)];
+    let mut show = None;
+    if viewed || texture_type == TextureType::Type2D {
+        let shown = [16, levels];
+        let into = b.target(&TargetSpec::read(format, shown))?;
+        work.push(Reads::new(b, format, shown)?.pass(through, into));
+        show = Some((into, shown));
+    }
+    b.render(&work)?;
+    if let Some((show, shown)) = show {
+        b.shows_texels(&format!("{of}-read"), show, shown, element, lanes)?;
+    }
+    for level in 0..levels {
+        for at in u32::from(viewed)..slices * (planes >> level).max(1) {
+            let place = ReadAt {
+                level,
+                slice: if planes == 1 { at } else { 0 },
+                depth_plane: if planes == 1 { 0 } else { at },
+            };
+            let of = format!("{of}-place-{at}-");
+            shows_level(b, texture, SIZE, place, (element, lanes), &of)?;
+        }
+    }
+    Ok(())
 }

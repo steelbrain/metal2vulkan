@@ -2301,9 +2301,10 @@ category, and says what makes an operation carry the note and what may differ. E
   `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` on every device: each level is the device's linear
   filter of the one above at the scaled texel centres, its blit chain (`vkCmdBlitImage` with
   `VK_FILTER_LINEAR`), or, of a view in another format than its image's or a format the device
-  renders but its blits do not filter, or of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, a draw that weighs
-  the same four texels in the fragment stage; one neither makes is `Gap::MipmapFilter`. The device's filter is not Apple's datapath,
-  whose answers also differ between Apple's GPUs (an M3 Max's and an M4's by up to a unit in the
+  renders, as itself or through its word, but its blits do not filter, or of `BGR10_XR_sRGB` or
+  `BGRA10_XR_sRGB`, a draw that weighs the same four texels in the fragment stage; one neither makes
+  is `Gap::MipmapFilter`, which names the texture's usage, type, size and levels. The device's
+  filter is not Apple's datapath, whose answers also differ between Apple's GPUs (an M3 Max's and an M4's by up to a unit in the
   last place). Against the M3 Max, 2 bytes of the four levels of an 8x8 `RGBA8Unorm` differ, each by
   1, on every device compared (the conformance case `blit-generated-mipmaps`: the Radeon 780M, the
   RX 7900 XTX, the RX 550, the Iris Xe and llvmpipe). The levels of a 64x64 `BGR10_XR` and of a

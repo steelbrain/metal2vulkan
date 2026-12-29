@@ -3886,7 +3886,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   declares a read of such a target until the target goes (`Gauges::two_plane_textures` counts one
   held in two planes from there). So too a pass renders into a colour
   texture made without `RenderTarget` usage whose image has the attachment usage, which it takes for
-  the passes that resolve into it (Metal's validation stops both; `Refusal::AttachmentUsage` names
+  the passes that resolve into it, or for its levels (Known gaps of textures) (Metal's validation stops both; `Refusal::AttachmentUsage` names
   why another is refused).
 
 ### A texture's contents, saved and restored
@@ -4407,7 +4407,12 @@ same colour with the larger mantissas.
   into which the translator's pipeline writes Metal's word and a `Clear` writes the word of
   Metal's clear. Copies move its bytes, the two formats' texels being the same size. On such a
   device every single-sample texture of the format whose usage has `RenderTarget` (Metal's
-  unknown usage among them) is made so, sampled or not. The mutable flag's cost on its sampled
+  unknown usage among them) is made so, sampled or not, and so is one without it that shaders read,
+  of more than one level, where the device's blits do not filter the format: `generate_mipmaps`
+  draws its levels (the conformance case `mipmaps-of-read-words`), and a pass renders into it as
+  into a target, as plain Metal does. A texture of one level keeps its own format, and a pass over
+  it stays refused (`Refusal::AttachmentUsage` of `AttachmentUsageCause::Image`), where plain Metal
+  renders into it. The mutable flag's cost on a target's sampled
   reads, against an image of its own format without the flag: on an RTX 3090, 4096x4096 RG16Unorm,
   200 runs, one sequential pass: +0.05% at the median, inside the runs' spread; not measured on
   other cards. An
@@ -4419,13 +4424,17 @@ same colour with the larger mantissas.
   - a multisampled texture of such a format, a view as one, and so its resolve:
     `Gap::TextureFormat` (the device's image of a format without the colour attachment feature
     takes one sample alone);
-  - `BlitCommandEncoder::generate_mipmaps` of such a target read through a swizzle, or of a cube
-    where set 1 has no fetch tail, or a full one: `Gap::MipmapFilter` (another's levels are drawn,
-    as its passes are);
+  - `BlitCommandEncoder::generate_mipmaps` of such a texture read through a swizzle, or of a cube
+    where set 1 has no fetch tail, or a full one, and of the `R8Unorm_sRGB` view of an `R8Unorm`
+    texture made without `PixelFormatView` usage, whose image lists no word: `Gap::MipmapFilter`
+    (another's levels are drawn, as a target's passes are);
   - an 8-bit sRGB texture on a device that does not sample its own Vulkan format, which holds it
     in no other format (`R8G8_SRGB` on every NVIDIA venue and on the Iris Xe under ANV; `R8_SRGB`
     and `R8G8_SRGB` on lavapipe and on the UHD 630 under Intel's Windows driver):
-    `Gap::TextureFormat` of `TextureFormatCause::FormatQuery`, and as `WordAttachment::of` then
+    `Gap::TextureFormat` of `TextureFormatCause::FormatQuery` (its UNORM twin with a decode in the
+    shader is right for reads, gathers and nearest samples alone: a linear filter would average the
+    encoded codes, and no texture's making says which sampler will read it), and as
+    `WordAttachment::of` then
     serves it with no word, a render pipeline into it is the translator's refusal of the device's
     lack of the format;
   - a render pipeline that blends into a word attachment, but with factors one and zero, added,
@@ -6879,7 +6888,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - `generate_mipmaps` draws a level (above) of a texture that shaders read (`ShaderRead`, or a render
   target, which this runtime samples) and whose image is a colour attachment: a render target's, or
   one of a format the device renders, a 3D texture's of more than one level where it was made with
-  `PixelFormatView` usage. Any other is `Gap::MipmapFilter`, where Metal makes the levels; and so, on
+  `PixelFormatView` usage, or one the device renders through its word (`WordAttachment::of`), of
+  every type. Any other is `Gap::MipmapFilter`, where Metal makes the levels; and so, on
   a device whose set 1 has no fetch tail, or a full one, is one its own view does not read so: a
   cube, a swizzled texture, and a target made without `ShaderRead`.
 - `generate_mipmaps` of a `BGRA10_XR` texture averages the codes of alpha, where Metal clamps each
