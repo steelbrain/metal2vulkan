@@ -65,6 +65,10 @@ const MESA_BOUNDS_26_2: std::ops::Range<u32> =
 /// Mesa 26.3.0, the one release of its branch with the fault of the integer bounds row.
 const MESA_26_3_0: u32 = vk::make_api_version(0, 26, 3, 0);
 
+/// Mesa 19.1.0, the first release whose Intel compiler holds the `not` path of the loop bools row, by
+/// its source.
+const MESA_19_1: u32 = vk::make_api_version(0, 19, 1, 0);
+
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch and words beside texels rows on RADV and the
 /// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
@@ -78,7 +82,8 @@ const MESA_26_3_0: u32 = vk::make_api_version(0, 26, 3, 0);
 /// drawless resolve row from [`QUALCOMM_512_842_3`]; the layered input reads row on lavapipe at
 /// every version; the shader tile-image colour read row on ARM's proprietary driver at every
 /// version; the integer bounds row on ANV and RADV in [`MESA_BOUNDS_26_2`] and at
-/// [`MESA_26_3_0`]; and the word atomic levels row on ANV at every version.
+/// [`MESA_26_3_0`]; the word atomic levels row on ANV at every version; and the loop bools row on
+/// ANV from [`MESA_19_1`] on.
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     let bounds = MESA_BOUNDS_26_2.contains(&version) || version == MESA_26_3_0;
     match driver {
@@ -142,8 +147,13 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
             DriverBug::WordsBesideTexels,
         ],
         vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch, DriverBug::WordsBesideTexels],
-        vk::DriverId::INTEL_OPEN_SOURCE_MESA if bounds => {
-            &[DriverBug::IntegerBounds, DriverBug::WordAtomicLevels]
+        vk::DriverId::INTEL_OPEN_SOURCE_MESA if bounds => &[
+            DriverBug::IntegerBounds,
+            DriverBug::WordAtomicLevels,
+            DriverBug::LoopBools,
+        ],
+        vk::DriverId::INTEL_OPEN_SOURCE_MESA if version >= MESA_19_1 => {
+            &[DriverBug::WordAtomicLevels, DriverBug::LoopBools]
         }
         vk::DriverId::INTEL_OPEN_SOURCE_MESA => &[DriverBug::WordAtomicLevels],
         vk::DriverId::QUALCOMM_PROPRIETARY if version >= QUALCOMM_512_842_3 => &[
@@ -210,6 +220,9 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// The word atomic levels row applies to ANV at 26.2.6, where an update of level 1 reached level 0 on
 /// an Iris Xe, and at every version below and past it, and not to Intel's driver for Windows, which
 /// drives the same GPUs, nor to another driver of Mesa's.
+/// The loop bools row applies to ANV at Mesa 26.2.6, where its repro read wrong, and at every version
+/// from 19.1.0 on, not at one before, and to no other driver ID: not Intel's driver for Windows,
+/// which drives the same GPUs, and not RADV or lavapipe, which share Mesa's version.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -219,6 +232,8 @@ fn each_row_applies_to_its_own_driver_alone() {
         AMDVLK_2025_Q2_1 + 1,
         (2 << 22) | 400,
         (3 << 22) | 1,
+        MESA_19_1 - 1,
+        MESA_19_1,
         vk::make_api_version(0, 26, 1, 8),
         MESA_BOUNDS_26_2.start - 1,
         MESA_BOUNDS_26_2.start,
@@ -365,8 +380,8 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// patch instances row where it names KosmicKrisp, the layered input reads row where it names
 /// lavapipe, the shader tile-image colour read row and no tile-image colour reads where it names
 /// ARM's proprietary driver, the integer bounds row on ANV and RADV from Mesa 26.2.0 to 26.2.6 and at
-/// 26.3.0, the word atomic levels row on ANV, and no row elsewhere. Its capabilities line is printed, for the leg's
-/// log.
+/// 26.3.0, the word atomic levels row and the loop bools row where it names ANV, and no row
+/// elsewhere. Its capabilities line is printed, for the leg's log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {

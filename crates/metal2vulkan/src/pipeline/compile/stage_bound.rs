@@ -300,6 +300,10 @@ fn weighed_module(
     if p.integer_bounds_misread() {
         crate::spirv::bounds::hide_misread(&mut emitted.module, m)?;
     }
+    // A `bool` a loop carries is a number where the driver's compiler reads the `bool` wrong.
+    if p.loop_bools_misread() {
+        crate::spirv::carried_bools::keep_as_numbers(&mut emitted.module, m)?;
+    }
     let weight = crate::spirv::roll::bound_weight(&emitted.module, m)?;
     Ok((emitted, weight))
 }

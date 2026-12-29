@@ -1754,6 +1754,12 @@ pub enum DriverBug {
     /// updates its `ulong` texels by a texture atomic
     /// ([`StorageElementCase::LowerLevelWords`](crate::StorageElementCase::LowerLevelWords)).
     WordAtomicLevels,
+    /// Mesa's Intel driver (`VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA`), from 19.1: the compiler reads a
+    /// `bool` that a loop carries wrong in some shaders, its old value where the loop has set a new one
+    /// or the new one where the old is meant. The range is read in the driver's source; measured on
+    /// an Iris Xe at 26.2.6. The translator's modules keep each `bool` that a loop carries as a
+    /// 32-bit number there.
+    LoopBools,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.

@@ -54,6 +54,8 @@ pub(crate) struct Faults {
     counter_sums: bool,
     /// [`DeviceDescription::integer_bounds_misread`](crate::device::DeviceDescription::integer_bounds_misread).
     integer_bounds: bool,
+    /// [`DeviceDescription::loop_bools_misread`](crate::device::DeviceDescription::loop_bools_misread).
+    loop_bools: bool,
 }
 
 impl Faults {
@@ -63,6 +65,7 @@ impl Faults {
             quantize_to_f16: description.quantize_to_f16_unusable,
             counter_sums: description.counter_sums_unusable,
             integer_bounds: description.integer_bounds_misread,
+            loop_bools: description.loop_bools_misread,
         }
     }
 }
@@ -137,6 +140,14 @@ impl DeviceProfile {
     /// a module compiled for the profile computes such products in another form.
     pub(crate) fn integer_bounds_misread(&self) -> bool {
         self.faults.integer_bounds
+    }
+
+    /// Whether the device's compiler reads a `bool` that a loop carries wrong, as its description
+    /// says
+    /// ([`DeviceDescription::loop_bools_misread`](crate::device::DeviceDescription::loop_bools_misread)):
+    /// a module keeps each such `bool` as a number (`spirv::carried_bools`).
+    pub(crate) fn loop_bools_misread(&self) -> bool {
+        self.faults.loop_bools
     }
 
     /// What the consumer enabled on the device, as the capability vocabulary
@@ -522,6 +533,9 @@ fn fingerprint_of(fields: &ProfileFields, faults: Faults) -> Hash256 {
     }
     if faults.integer_bounds {
         h.0.update(b"\0integer-bounds-misread");
+    }
+    if faults.loop_bools {
+        h.0.update(b"\0loop-bools-misread");
     }
     h.0.finalize().into()
 }

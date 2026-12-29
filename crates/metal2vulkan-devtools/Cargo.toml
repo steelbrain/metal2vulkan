@@ -33,7 +33,8 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 # `examples/multisample_format_copy_repro.rs`, `examples/plane_resolve_repro.rs`,
 # `examples/alias_compression_repro.rs`,
 # `examples/counter_sum_repro.rs`, `examples/words_beside_texels_repro/`,
-# `examples/word_atomic_level_repro.rs`, `examples/wrong_pages_repro/`,
+# `examples/word_atomic_level_repro.rs`, `examples/loop_bools_repro/`,
+# `examples/wrong_pages_repro/`,
 # `examples/input_attachment_layer_repro.rs`, `examples/raster_order_repro.rs`, on Android too, `examples/indirect_patch_instances_repro.rs`,
 # on macOS too, and `examples/drawless_resolve_repro.rs` on all four platforms) use Vulkan's types
 # and the loader loaded through ash.

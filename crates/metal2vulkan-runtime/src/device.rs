@@ -2242,11 +2242,12 @@ fn join(core: &Arc<Core>, threads: Threads) {
 }
 
 /// The description of `raw` the translator is made of, with what device creation enables of
-/// `capabilities`: its Vulkan queries, and of the driver-bug rows the three the translator works
+/// `capabilities`: its Vulkan queries, and of the driver-bug rows the four the translator works
 /// around ([`DriverBug::QuantizeToF16`], [`DriverBug::CounterSums`],
-/// [`DriverBug::IntegerBounds`]); no other driver or GPU identity, and no fact measured on one,
-/// applies. `Device::from_queries` makes the translator of it: a buffer argument is the guest's
-/// address of the buffer, a push field, and a texture or a sampler its resource ID.
+/// [`DriverBug::IntegerBounds`], [`DriverBug::LoopBools`]); no other driver or GPU identity, and no
+/// fact measured on one, applies. `Device::from_queries` makes the translator of it: a buffer
+/// argument is the guest's address of the buffer, a push field, and a texture or a sampler its
+/// resource ID.
 ///
 /// # Safety
 ///
@@ -2268,6 +2269,8 @@ unsafe fn description(
                 (capabilities.driver_bugs).contains(&DriverBug::CounterSums);
             description.integer_bounds_misread =
                 (capabilities.driver_bugs).contains(&DriverBug::IntegerBounds);
+            description.loop_bools_misread =
+                (capabilities.driver_bugs).contains(&DriverBug::LoopBools);
             description
         })
         .map_err(Error::translation)

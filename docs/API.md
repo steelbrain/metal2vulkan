@@ -84,7 +84,10 @@ then added apart, to the same number. `integer_bounds_misread`, false unless set
 driver's compiler takes the largest number a product by a constant can be too low and drops a mask or a
 comparison by it (Mesa's Intel and Radeon drivers from 26.2.0 to 26.2.6 and at 26.3.0). A module then
 computes such a product, where the low bound decides something wrongly, in a form without one, to the
-same bits. The runtime sets the three by its driver-bug table.
+same bits. `loop_bools_misread`, false unless set, says that the driver's compiler reads a `bool` that a
+loop carries wrong in some shaders (Mesa's Intel driver, measured at 26.2.6 on an Iris Xe). A module
+then keeps each `bool` that a loop carries as a 32-bit number. The runtime sets the four by its
+driver-bug table.
 
 ```rust
 let description = DeviceDescription::from_khronos_json(&json, None)?;
@@ -651,8 +654,8 @@ println!("  Metal properties: {:?}", device.metal_properties());
   threadgroup limits, argument-buffer and read-write texture tiers, ...).
 - `profile().fingerprint()`: a hash of every profile field. Every cache key
   includes it, so an artifact never serves another device; `quantize_to_f16_unusable`,
-  `counter_sums_unusable` and `integer_bounds_misread` each move it where they are true. Facts that
-  follow the machine's memory
+  `counter_sums_unusable`, `integer_bounds_misread` and `loop_bools_misread` each move it where they are
+  true. Facts that follow the machine's memory
   (`DeviceDescription::allocation`: `maxMemoryAllocationSize`, `maxBufferSize`) are not profile
   fields, so two machines that differ only there share artifacts.
 - `profile().spirv_validation()`: the `spirv-val` environments and relaxations every module for

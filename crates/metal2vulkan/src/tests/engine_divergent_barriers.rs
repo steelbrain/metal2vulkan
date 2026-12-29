@@ -21,14 +21,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use metal2vulkan_devtools::loop_kernels;
 
+use crate::budget::{Budget, Meter};
 use crate::device::subgroup::Tier;
+use crate::device::{Device, DeviceProfile};
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, compile_with, engine_dir, le_bytes, le_words, link_and_validate, llvm_assemble,
-    profile, typed_module, typed_module_with, Scratch,
+    compile, compile_with, description, engine_dir, le_bytes, le_words, link_and_validate,
+    llvm_assemble, profile, typed_module, typed_module_with, Scratch,
 };
+use crate::spirv::carried_bools::keep_as_numbers;
 use crate::spirv::interp::{run, BarrierRule, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::barriers::workgroup_barriers;
@@ -501,11 +504,29 @@ fn check(stem: &str, bc: &[u8], kernel: &str, predicated: bool) {
 
 /// [`check`] under lowering inputs `inputs`.
 fn check_with(stem: &str, bc: &[u8], kernel: &str, predicated: bool, inputs: &LowerInputs) {
-    let p = profile(stem).expect("profile");
-    let a = compile_with(bc, kernel, &p, inputs).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
-    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
-    let (plan, m) = typed_module_with(bc, kernel, &p, inputs)
-        .unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
+    check_on(
+        stem,
+        &profile(stem).expect("profile"),
+        bc,
+        kernel,
+        predicated,
+        inputs,
+    );
+}
+
+/// [`check_with`] on the profile `p`, which a failure names `stem`.
+fn check_on(
+    stem: &str,
+    p: &DeviceProfile,
+    bc: &[u8],
+    kernel: &str,
+    predicated: bool,
+    inputs: &LowerInputs,
+) {
+    let a = compile_with(bc, kernel, p, inputs).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
+    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
+    let (plan, m) =
+        typed_module_with(bc, kernel, p, inputs).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
     assert_eq!(
         plan.families.simd.predication.is_some(),
         predicated,
@@ -629,6 +650,59 @@ fn a_thread_that_is_not_live_compares_no_condition() {
             assert_eq!(masked, 0, "{stem} {name}\n{text}");
         }
     }
+}
+
+/// Where the description says that the driver's compiler reads a `bool` a loop carries wrong, a walk
+/// with a loop keeps the flags that its loop carries as numbers, and the kernel gives the predicated
+/// reading. Where the description says nothing, and in a walk without a loop, the module is word for
+/// word as it was. The profile has a fingerprint of its own, so no artifact of the other form is
+/// taken for it.
+#[test]
+fn a_walk_with_a_loop_keeps_its_flags_as_numbers_where_loop_bools_are_misread() {
+    for (name, body, walked) in [
+        ("if_barrier_k", IF_BARRIER, false),
+        ("switch_barrier_k", SWITCH_BARRIER, false),
+        ("loop_barrier_k", LOOP_BARRIER, true),
+        ("blocks_between_k", BLOCKS_BETWEEN, true),
+        ("continue_barrier_k", CONTINUE_BARRIER, true),
+    ] {
+        let bc = kernel(name, body);
+        for stem in PROFILES {
+            let what = format!("{stem} {name}");
+            let [plain, faulty] = both_ways(stem);
+            let [words, numbers] = [&plain, &faulty].map(|p| {
+                let a = compile(&bc, name, p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, p)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"))
+                    .1
+            });
+            assert_eq!(words == numbers, !walked, "{what}");
+            let [carried, left] = [&plain, &faulty].map(|p| carried_bools(&bc, name, p));
+            assert_eq!((carried > 0, left), (walked, 0), "{what}");
+            check_on(stem, &faulty, &bc, name, true, &LowerInputs::new());
+        }
+    }
+}
+
+/// The profile `stem`, and the same of a driver whose compiler reads the `bool`s a loop carries
+/// wrong. They differ in their fingerprints alone.
+pub(super) fn both_ways(stem: &str) -> [DeviceProfile; 2] {
+    let stated = description(stem).expect("description");
+    assert!(!stated.loop_bools_misread, "{stem}");
+    let mut misread = stated.clone();
+    misread.loop_bools_misread = true;
+    let [plain, faulty] =
+        [stated, misread].map(|d| Device::from_queries(d).expect("a device").profile().clone());
+    assert_eq!(plain.fields(), faulty.fields(), "{stem}");
+    assert_ne!(plain.fingerprint(), faulty.fingerprint(), "{stem}");
+    [plain, faulty]
+}
+
+/// How many variables hold a `bool` that a loop carries in `kernel`'s module under `p`.
+pub(super) fn carried_bools(bc: &[u8], kernel: &str, p: &DeviceProfile) -> u32 {
+    let (_, mut m) = typed_module(bc, kernel, p).unwrap_or_else(|e| panic!("{kernel}: {e}"));
+    let mut meter = Meter::new(&Budget::default());
+    keep_as_numbers(&mut m, &mut meter).expect("pass")
 }
 
 /// A thread that leaves a predicated loop before the others reads the value of its own last trip

@@ -40,6 +40,7 @@ mod engine_bits_routines;
 mod engine_bound_buffers;
 mod engine_bound_or_argument;
 mod engine_buffer_table;
+mod engine_carried_bools;
 mod engine_center_flat_varying;
 mod engine_chosen_pointers;
 mod engine_chroma_pairs;

@@ -26,23 +26,28 @@ use crate::spirv::ids::{BlockId, Value, VarId};
 use crate::spirv::ir::{Constant, Function, Inst, TypedModule};
 
 /// No variable the pass reads: the sentinel of [`Own`].
-const NONE: u32 = u32::MAX;
+pub(super) const NONE: u32 = u32::MAX;
 
 /// How many words of a row one work unit reads.
-const ROW: usize = 16;
+pub(super) const ROW: usize = 16;
 
 /// The place of each variable of a function among those the pass reads, by the variable's value. One
 /// table serves a module's functions in turn: every operand of every instruction is looked up.
-struct Own(Vec<u32>);
+pub(super) struct Own(Vec<u32>);
 
 impl Own {
-    fn get(&self, v: Value) -> Option<usize> {
+    /// No variable, for a module of `values` values.
+    pub(super) fn new(values: usize) -> Own {
+        Own(vec![NONE; values])
+    }
+
+    pub(super) fn get(&self, v: Value) -> Option<usize> {
         (self.0.get(v.index()).copied())
             .filter(|&k| k != NONE)
             .and_then(|k| usize::try_from(k).ok())
     }
 
-    fn set(&mut self, v: Value, k: u32) {
+    pub(super) fn set(&mut self, v: Value, k: u32) {
         if let Some(held) = self.0.get_mut(v.index()) {
             *held = k;
         }
@@ -54,7 +59,7 @@ pub fn start_at_zero(m: &mut TypedModule, meter: &mut Meter) -> Result<u32, Erro
     let mut given = 0u32;
     let mut table = 0usize;
     meter.hold::<u32>(&mut table, m.values.len())?;
-    let mut own = Own(vec![NONE; m.values.len()]);
+    let mut own = Own::new(m.values.len());
     for f in 0..m.functions.len() {
         let mut held = 0usize;
         let func = (m.functions.get(f)).ok_or_else(|| invariant("function"))?;
@@ -80,24 +85,24 @@ pub fn start_at_zero(m: &mut TypedModule, meter: &mut Meter) -> Result<u32, Erro
 }
 
 /// The rows of a table of bits, one row a block and one bit a variable.
-struct Rows {
+pub(super) struct Rows {
     bits: Vec<u64>,
     width: usize,
 }
 
 impl Rows {
-    fn new(rows: usize, width: usize, bits: u64) -> Rows {
+    pub(super) fn new(rows: usize, width: usize, bits: u64) -> Rows {
         Rows {
             bits: vec![bits; rows.saturating_mul(width)],
             width,
         }
     }
 
-    fn row(&self, at: usize) -> &[u64] {
+    pub(super) fn row(&self, at: usize) -> &[u64] {
         (self.bits.get(at * self.width..(at + 1) * self.width)).unwrap_or_default()
     }
 
-    fn row_mut(&mut self, at: usize) -> &mut [u64] {
+    pub(super) fn row_mut(&mut self, at: usize) -> &mut [u64] {
         let row = at * self.width..(at + 1) * self.width;
         self.bits.get_mut(row).unwrap_or_default()
     }
@@ -249,13 +254,13 @@ fn unset(
 }
 
 /// Set bit `k` of `row`.
-fn set(row: &mut [u64], k: usize) {
+pub(super) fn set(row: &mut [u64], k: usize) {
     if let Some(bits) = row.get_mut(k / 64) {
         *bits |= 1 << (k % 64);
     }
 }
 
-fn tick(meter: &mut Meter, units: usize) -> Result<(), Error> {
+pub(super) fn tick(meter: &mut Meter, units: usize) -> Result<(), Error> {
     meter.tick(u32::try_from(units).unwrap_or(u32::MAX))?;
     Ok(())
 }

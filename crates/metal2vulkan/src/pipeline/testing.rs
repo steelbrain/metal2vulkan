@@ -642,6 +642,9 @@ fn typed_module_of(
     if p.integer_bounds_misread() {
         crate::spirv::bounds::hide_misread(&mut module, m)?;
     }
+    if p.loop_bools_misread() {
+        crate::spirv::carried_bools::keep_as_numbers(&mut module, m)?;
+    }
     module.rederive()?;
     crate::spirv::verify::verify(&module, p, m)?;
     Ok((plan, module))

@@ -7933,6 +7933,15 @@ cache is answered compile-required on both.
   for all its looks. By their source, from 19.3.0 on and still in 26.3.3, their compiler takes every
   buffer of such a shader for one nobody writes, whatever its decorations say. Metal shows the later
   word. A function that writes any buffer is not met by it, nor are `coherent(device)` loads.
+- Mesa's Intel driver (ANV), from Mesa 19.1 on, reads a `bool` that a loop carries wrong in some
+  shaders (an Iris Xe of RPL-P, Mesa 26.2.6; the range by reading the driver's source). It takes the
+  old value of a flag that is a condition, is worked out anew and is a condition again with no other
+  comparison between (from 24.2), and the new value of `b` where `c = !a && b; b = a && b; a = !c`
+  means the old. Such an answer is wrong on every run. The driver-bug row `floor::DriverBug::LoopBools`
+  (`src/driver_bugs.rs`) keeps every `bool` that a loop carries, the shader's own and the flags the
+  translator adds, as a 32-bit number there, which meets neither. What stays: from 24.2 a number of the
+  shader's own that a loop carries, compared, changed and compared again with the same number, fares as
+  the first flag does. Whether a shader meets it shows in the driver's machine code alone.
 - A state of a kernel whose function was specialized with a required function constant left
   without a value is refused (`Error::Translation`) where the translator's reading of that
   constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose

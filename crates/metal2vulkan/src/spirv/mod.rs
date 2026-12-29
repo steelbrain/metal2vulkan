@@ -5,6 +5,7 @@
 
 pub mod bounds;
 pub mod builder;
+pub mod carried_bools;
 pub mod carry;
 pub mod dead;
 pub mod error;
