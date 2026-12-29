@@ -28,9 +28,13 @@
 //! A sweep of every step of each channel alone and of gray, the special values a store clamps and
 //! random colours, and a case of colours chosen where any other table that fits the sweeps stores
 //! another code (`-pin`), each over every range and matrix, leave this rule alone of those the
-//! cases were fitted to. `YCBCR10_444_2P` stores by the 10-bit rows, a pair a texel: every code of
+//! cases were fitted to. A 4:2:2 chroma pair is its 2 x 1 texels' by the 4:2:0 rule for two:
+//! `clamp((t + 2^f) >> (f + 1), 0, 2^b - 1)` of the two sums' `t`: every code of a draw over `422v`
+//! and of draws over `x422` and `xf22` (an Apple M4 under macOS 27.0.1, probes of our own:
+//! `tests::CASES`; `YCBCR8_422_2P` on an Apple M3 Max the same). `YCBCR10_444_2P` stores by the
+//! 10-bit rows, a pair a texel: every code of
 //! draws and clears over `x444` and `xf44` under BT.601 and BT.709 (an Apple M4 under macOS 27.0.1,
-//! a probe of our own: `tests::TEN_CASES`). Of a loaded pass, Metal stores only the 32 x 32 tiles a
+//! a probe of our own: `tests::CASES`). Of a loaded pass, Metal stores only the 32 x 32 tiles a
 //! draw touches, each texel as its read, then this store, gives it; a loaded pass with no draw
 //! keeps its planes (`ycbcr-converted-targets-420v-601-load`).
 
@@ -170,7 +174,7 @@ pub(crate) fn encoded_step(k: &[i32; 513], x: i32) -> i32 {
     }
 }
 
-/// The bits a 4:2:0 chroma row's texel sums keep below the code's unit before their mean (the
+/// The bits a subsampled chroma row's texel sums keep below the code's unit before their mean (the
 /// module docs): 6 at 8 bits, 4 at 10.
 pub(crate) fn mean_bits(bits: u32) -> u32 {
     match bits {

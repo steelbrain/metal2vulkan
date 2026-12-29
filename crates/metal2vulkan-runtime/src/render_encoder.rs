@@ -11674,10 +11674,12 @@ fn store_converted(
     unsafe { reserved.write(0, &block) };
     // One invocation a chroma pair of the box, rounded out to whole groups where a pair is a
     // group's.
-    let pairs = |first: u32, end: u32| match planes.layout.halved() {
+    let pairs = |halved: bool, first: u32, end: u32| match halved {
         true => end.div_ceil(2) - first / 2,
         false => end - first,
     };
+    let [across, down] = planes.layout.halved();
+    let (across, down) = (pairs(across, x0, x1), pairs(down, y0, y1));
     let groups = |n: u32| n.div_ceil(YCbCrStoreBlock::WORKGROUP);
     let push = reserved.placed.address.to_le_bytes();
     let device = &core.device;
@@ -11691,7 +11693,7 @@ fn store_converted(
         if building.push_needed(&push) {
             device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
         }
-        device.cmd_dispatch(command, groups(pairs(x0, x1)), groups(pairs(y0, y1)), 1);
+        device.cmd_dispatch(command, groups(across), groups(down), 1);
     }
     building.count(Metric::YCbCrStoreDispatches);
     let whole = [x0, y0] == [0, 0] && [x1, y1] == y.planes[0].extent;

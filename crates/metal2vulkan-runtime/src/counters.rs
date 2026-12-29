@@ -2395,9 +2395,10 @@ counted! {
     /// ([`plane_copies_in`](Self::plane_copies_in)), the in-pass barriers of in-place reads and
     /// of reads through the feedback loop at the fragments' own pixels
     /// ([`in_pass_barriers`](Self::in_pass_barriers)), and a two-plane RGB or converted
-    /// attachment's (`RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_444_2P`,
-    /// `YCBCR10_420_2P` or `YCBCR10_444_2P` held as its planes): the one after its load's draw into
-    /// its image of floats ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of the
+    /// attachment's (`RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_422_2P`,
+    /// `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` held as its planes):
+    /// the one after its load's draw into its image of floats
+    /// ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of the
     /// band past a smaller attachment of the pass, each before the pass's rendering, the two that
     /// move a two-plane RGB attachment's planes to the attachment layout and back around its
     /// store's draws ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is
@@ -4012,7 +4013,8 @@ counted! {
     /// counterpart.
     copies_ahead: u64 = CopiesAhead,
     /// The runtime's draws that load an `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`,
-    /// `YCBCR8_444_2P`, `YCBCR10_420_2P` or `YCBCR10_444_2P` attachment's planes into its image of
+    /// `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P`
+    /// attachment's planes into its image of
     /// floats ([`Gauges::ycbcr_float_images`]), a converted one's converted as a read of it gives
     /// each texel, before its pass renders: one for
     /// each such attachment of a pass whose load action is `Load`, recorded as the pass begins.
@@ -4027,14 +4029,16 @@ counted! {
     /// planes as its pass ends.
     ycbcr_store_draws: u64 = YCbCrStoreDraws,
     /// The runtime's dispatches that store a converted attachment's image of floats into its
-    /// planes (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_444_2P`), each texel's
+    /// planes (`YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+    /// `YCBCR10_422_2P`, `YCBCR10_444_2P`), each texel's
     /// codes worked by Metal's rule and written as the device rounds each code's value to the
     /// plane's code (`PrecisionNote::DeviceColorConversion`): one a stored attachment of a pass
     /// that began its rendering, over its store's reach where its load action is not `Load`, and
     /// over the box its draws cover where it is, none where they cover nothing, recorded as the
     /// pass ends. Metal stores the texels into the planes as its pass ends.
     ycbcr_store_dispatches: u64 = YCbCrStoreDispatches,
-    /// Converted textures (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_444_2P`) of
+    /// Converted textures (`YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+    /// `YCBCR10_422_2P`, `YCBCR10_444_2P`) of
     /// unknown usage made on a device whose linear tiling of a plane's format lacks storage
     /// features that the store needs and its optimal tiling has. Both planes are made without
     /// storage. A pass into such a texture is refused
@@ -4530,8 +4534,8 @@ counted! {
     /// The bytes of the plane stand-ins' memory.
     plane_stand_in_bytes: u64 = PlaneStandInBytes,
     /// Images of floats: one `RGBA16Float` image, 8 bytes a texel, for each texture of
-    /// `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` or
-    /// `YCBCR10_444_2P` over a surface's two planes
+    /// `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`,
+    /// `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` over a surface's two planes
     /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) a
     /// pass rendered, made at the first such pass and freed with the texture: the pass renders it
     /// in the texture's place ([`Metrics::ycbcr_load_draws`], [`Metrics::ycbcr_store_draws`],

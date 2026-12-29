@@ -3123,9 +3123,9 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   device whose blending rounds its result into the `half` otherwise than to nearest even, whose
   conversion to the code is not to nearest, or that stores 127 at 0.5 (the RTX 3090, NVIDIA
   620.70.06), may store a code one apart from Metal's. Also a render pass's store of a
-  `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` or `YCBCR10_444_2P` attachment, or of an
-  `_sRGB` twin of one, by an action other than `DontCare` (the runtime's
-  `RenderPassDescriptor::precision_notes`): the store's kernel works each texel's
+  `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or
+  `YCBCR10_444_2P` attachment, or of an `_sRGB` twin of one, by an action other than `DontCare` (the
+  runtime's `RenderPassDescriptor::precision_notes`): the store's kernel works each texel's
   codes by Metal's rule in integers (`OwnKernel::YCbCrStore`) and writes each to its plane's
   normalized storage view as a `float`, an 8-bit code over 255 or a 10-bit code's 16-bit word over
   65535. The code the plane stores is the device's rounding of that value to the plane's code, which
@@ -4348,10 +4348,11 @@ named states the rule in full.
   of the pass writes with no barrier before a vertex function's read of it races that read, on
   Metal and in Vulkan alike, and neither defines what the read returns there.
 - **A loaded pass into a converted two-plane YCbCr texture stores the box its draws cover.** A
-  pass whose load action is `Load` into a texture of `YCBCR8_420_2P`, `YCBCR8_444_2P`,
-  `YCBCR10_420_2P`, `YCBCR10_444_2P` or an `_sRGB` twin of one held as its planes stores codes
-  inside the box its draws' scissors cover, clipped to its area, a 4:2:0 chroma plane over that box
-  rounded out to even, and keeps every other code (`metal2vulkan-runtime`'s README, its known gaps
+  pass whose load action is `Load` into a texture of `YCBCR8_420_2P`, `YCBCR8_422_2P`,
+  `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P`, `YCBCR10_444_2P` or an `_sRGB` twin of one
+  held as its planes stores codes inside the box its draws' scissors cover, clipped to its area, a
+  4:2:0 chroma plane over that box rounded out to even, and keeps every other code
+  (`metal2vulkan-runtime`'s README, its known gaps
   of two-plane textures). Measured on an Apple M3 Max (macOS 27.0.1), Metal stores every texel of
   each 32 x 32 tile the draws touch: a texel of such a tile outside the box holds there Metal's
   store of the colour its load read, which can differ from the code it held (an `x420` word's six

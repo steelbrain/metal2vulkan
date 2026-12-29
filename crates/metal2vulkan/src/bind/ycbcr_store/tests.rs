@@ -20,11 +20,13 @@ fn code(row: &StoreRow, bits: u32, n: [i64; 3]) -> i64 {
     ((sum(row, n) + (1 << (row.shift - 1))) >> row.shift).clamp(0, (1 << bits) - 1)
 }
 
-/// `row`'s 4:2:0 code of `bits` bits of a 2 x 2 group's steps.
-fn mean(row: &StoreRow, bits: u32, group: &[[i64; 3]; 4]) -> i64 {
+/// `row`'s code of `bits` bits of a group's steps, four texels of a 4:2:0 pair or two of a 4:2:2
+/// one.
+fn mean(row: &StoreRow, bits: u32, group: &[[i64; 3]]) -> i64 {
     let f = mean_bits(bits);
     let t: i64 = group.iter().map(|&n| sum(row, n) >> (row.shift - f)).sum();
-    ((t + (1 << (f + 1))) >> (f + 2)).clamp(0, (1 << bits) - 1)
+    let k = group.len().ilog2();
+    ((t + (1 << (f + k - 1))) >> (f + k)).clamp(0, (1 << bits) - 1)
 }
 
 /// A group of four texels of a sweep case, by row: its surface's range and matrix, its codes'
@@ -327,6 +329,8 @@ enum Written {
     Floats,
     /// The same draw's values as `half`s, nearest to even, which a fragment function returned.
     Halves,
+    /// A draw of `float`s in `[0, 1]`, most within three steps of a tie of the 1/2048 grid.
+    Ties,
     /// Gray `i / 16384` of texel `i`, a `float`.
     Gray,
     /// 64 clears, each to one random colour, its `half`s nearest to even.
@@ -349,17 +353,18 @@ type Case = (
     u32,
 );
 
-/// The probe's draws and clears over 4:4:4 and 4:2:0 surfaces: a pass's tile takes a `float` a
+/// The probes' draws and clears: a pass's tile takes a `float` a
 /// fragment function returns to a `half` by the format's rule ([`tile_half`]), and a clear's colour
 /// to the nearest.
 #[rustfmt::skip]
-const TEN_CASES: [Case; 9] = {
+const CASES: [Case; 12] = {
     use PixelFormat::{
-        YCBCR104202P as TEN_420, YCBCR104442P as TEN_444, YCBCR84442P as EIGHT_444,
+        YCBCR104202P as TEN_420, YCBCR104222P as TEN_422, YCBCR104442P as TEN_444,
+        YCBCR84222P as EIGHT_422, YCBCR84442P as EIGHT_444,
     };
     use YCbCrMatrix::{Bt601 as B601, Bt709 as B709};
     use YCbCrRange::{Full as F, Video as V};
-    use Written::{Clears, Floats, Gray, Halves};
+    use Written::{Clears, Floats, Gray, Halves, Ties};
     let (large, small) = ([128, 128], [16, 8]);
     [
         ("x444", TEN_444, (V, B601), large, 98304, 9409, Floats, 0x936a_163e),
@@ -370,6 +375,9 @@ const TEN_CASES: [Case; 9] = {
         ("x420", TEN_420, (V, B601), large, 49152, 9421, Floats, 0x97e7_9cdd),
         ("xf20", TEN_420, (F, B709), large, 49152, 9424, Floats, 0x4163_03cc),
         ("x420", TEN_420, (V, B601), small, 768, 9434, Clears, 0x4452_7945),
+        ("x422", TEN_422, (V, B601), large, 65536, 9427, Floats, 0x400c_8554),
+        ("xf22", TEN_422, (F, B709), large, 65536, 9428, Floats, 0x9a24_9e19),
+        ("422v", EIGHT_422, (V, B601), [64, 32], 4096, 9103, Ties, 0x0823_a3bf),
         ("444v", EIGHT_444, (V, B601), large, 49152, 9431, Floats, 0xee71_6133),
     ]
 };
@@ -397,9 +405,25 @@ fn passes(
         g.next();
     }
     let half = match written {
-        Written::Floats | Written::Gray => drawn_half,
+        Written::Floats | Written::Ties | Written::Gray => drawn_half,
         Written::Halves | Written::Clears => nearest_half,
     };
+    if let Written::Ties = written {
+        let mut channel = || match g.next() % 4 {
+            3 => (g.next() % (1 << 24)) as f32 / (1 << 24) as f32,
+            kind => {
+                let tie = (g.next() % if kind == 0 { 1024 } else { 2048 }) as f32 + 0.5;
+                let ulps = (g.next() % 7) as i32 - 3;
+                f32::from_bits((tie / 2048.0).to_bits().wrapping_add_signed(ulps))
+            }
+        };
+        // Each texel's alpha is drawn too, and stored nowhere.
+        let mut texel = || std::array::from_fn::<f32, 4, _>(|_| channel());
+        return vec![(0..texels)
+            .map(|_| texel())
+            .map(|[r, g, b, _]| [r, g, b].map(half))
+            .collect()];
+    }
     let mut drawn = || {
         let s = (g.next() % 7) as i32 - 3;
         half(match (written, g.next()) {
@@ -436,7 +460,7 @@ fn passes(
 /// digest of each case's codes is that of Metal's planes.
 #[test]
 fn the_rule_stores_every_code_of_our_probes_passes() {
-    for (name, pf, (range, matrix), [w, h], filled, seed, written, metal) in TEN_CASES {
+    for (name, pf, (range, matrix), [w, h], filled, seed, written, metal) in CASES {
         let format = ycbcr_format(pf).expect("a two-plane format");
         let (bits, halved) = (format.bits, format.subsampling.halved());
         let rows = store_rows(range, matrix, bits);
@@ -448,15 +472,15 @@ fn the_rule_stores_every_code_of_our_probes_passes() {
                 })
                 .collect();
             codes.extend(steps.iter().map(|&n| code(&rows[0], bits, n)));
-            match halved {
-                [false, _] => codes.extend(
-                    (steps.iter()).flat_map(|&n| [1, 2].map(|row| code(&rows[row], bits, n))),
-                ),
-                [true, _] => codes.extend((0..w * h / 4).flat_map(|pair| {
-                    let at = 2 * (pair / (w / 2)) * w + 2 * (pair % (w / 2));
-                    let group = [0, 1, w, w + 1].map(|k| steps[at + k]);
-                    [1, 2].map(|row| mean(&rows[row], bits, &group))
-                })),
+            // A pair's texels, from its first: its columns' and its rows'.
+            let [across, down] = halved.map(|halved| 1 + usize::from(halved));
+            for (y, x) in (0..h / down).flat_map(|y| (0..w / across).map(move |x| (y, x))) {
+                let texel = |k: usize| steps[(y * down + k / across) * w + x * across + k % across];
+                let group: Vec<_> = (0..across * down).map(texel).collect();
+                codes.extend([1, 2].map(|row| match group[..] {
+                    [n] => code(&rows[row], bits, n),
+                    _ => mean(&rows[row], bits, &group),
+                }));
             }
         }
         let digest = (codes.iter())

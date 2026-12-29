@@ -196,11 +196,12 @@ pub enum FormatEmulation {
     /// (`write_conversion`; of its `_sRGB` twins not measured). `metal2vulkan-runtime`
     /// renders a texture held as its planes through such an image of its own and stores it into
     /// the texture's two planes at the pass's end: an `RGB8_444_2P` or `RGB8_420_2P` texture by
-    /// its draws ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)), a `YCBCR8_420_2P`, `YCBCR8_444_2P`,
-    /// `YCBCR10_420_2P` or `YCBCR10_444_2P` texture, or one of an `_sRGB` twin of these, by its
+    /// its draws ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)), a `YCBCR8_420_2P`, `YCBCR8_422_2P`,
+    /// `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` texture, or one of
+    /// an `_sRGB` twin of a 4:2:0 or 4:4:4 one, by its
     /// store kernel ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore)). Of the
-    /// others it holds `RGB10_420_2P`, `YCBCR8_422_2P` and `YCBCR10_422_2P` and the `_sRGB` twins
-    /// of the last two as their planes ([`plane_formats`]), whose reads it builds
+    /// others it holds `RGB10_420_2P` and the `_sRGB` twins of the 4:2:2 ones as their planes
+    /// ([`plane_formats`]), whose reads it builds
     /// and whose pass it refuses at its start, and it makes no texture of the rest. Admitted for
     /// a color attachment and its blend, which Vulkan requires of the format on every device.
     YCbCrRendered,
@@ -2059,7 +2060,7 @@ pub fn second_plane_attachments(formats: &[Option<PixelFormat>]) -> Vec<(u32, u3
 /// runtime's load of the planes ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)) and a clear's colour
 /// ([`ycbcr_clear`]), each rounded before the device's conversion, which is then exact; but a
 /// blend's result, which the device's fixed-function blending rounds into the `half` by its own
-/// rounding. Its store into the planes is built for six formats and four twins. `RGB8_444_2P` and
+/// rounding. Its store into the planes is built for eight formats and four twins. `RGB8_444_2P` and
 /// `RGB8_420_2P`: each channel the device's conversion of its `half`, clamped to `[0, 1]`, to
 /// its code, and an `RGB8_420_2P` chroma code the mean of the codes of its 2 x 2 group's
 /// channels, each clamped first, their sum rounded half up, as Metal stores it (an Apple M3 Max

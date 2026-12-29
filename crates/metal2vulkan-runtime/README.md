@@ -5172,10 +5172,11 @@ same colour with the larger mantissas.
   makes neither and makes it for shader read alone (the conformance cases
   `ycbcr-plane-targets-odd-makes` and `ycbcr-plane-targets-odd-makes-codes10`, an Apple M3 Max,
   macOS 27.0.1).
-- A render pass into a `YCBCR8_422_2P` or `YCBCR10_422_2P` texture, or one of an `_sRGB` twin of
-  these, is refused at its start (`YCbCrPlanesGap::RenderTarget`), its store not built. A texture of
-  these formats is made of every usage and every size, one of an odd width or height for rendering
-  among them, as Metal makes a converted 4:2:0 one; its answer for these is not recorded.
+- A render pass into a `YCBCR8_422_2P_sRGB` or `YCBCR10_422_2P_sRGB` texture is refused at its start
+  (`YCbCrPlanesGap::RenderTarget`), its store not built: what Metal stores into one is not measured.
+  A texture of a 4:2:2 format is made of every usage and every size, one of an odd width or height
+  for rendering among them, as Metal makes a converted 4:2:0 one; its answer for these is not
+  recorded.
 - A texture of `RGB8_422_2P`, `RGB10_422_2P` or `RGB10_444_2P`, whose texels are their codes, and of
   a packed two-plane format (`_PACKED`) is refused at its making (`Gap::TextureFormat`), as is one
   of a two-plane format read through another curve (`_PQ`, `_HLG`, `_XR`).
@@ -5227,11 +5228,12 @@ same colour with the larger mantissas.
   over render targets that follows a draw of the pass (`Gap::Draw` of `AttachmentRead`,
   `StoredPlane`). A pass into the texture is refused once a texture made later took its index
   (`YCbCrPlanesGap::Displaced`).
-- A texture of `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` or `YCBCR10_444_2P` held as its
-  planes, of render-target usage or Metal's unknown usage, renders through an image of floats as a
+- A texture of `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+  `YCBCR10_422_2P` or `YCBCR10_444_2P` held as its planes, of render-target usage or Metal's unknown
+  usage, renders through an image of floats as a
   two-plane RGB texture does (above), but that a `float` a fragment function writes into one of the
-  two 10-bit formats goes to its `half` toward zero, as Metal's tile takes it (an Apple M4, macOS
-  27.0.1; into their `_sRGB` twins, not measured, to the nearest-even `half`), its planes made for
+  three 10-bit formats goes to its `half` toward zero, as Metal's tile takes it (an Apple M4, macOS
+  27.0.1; into the `_sRGB` twins, not measured, to the nearest-even `half`), its planes made for
   shader read and write, never as attachments. A pass that loads it draws each texel's colour into
   the image as a read of the texture gives it: the planes' codes converted by the texture's range
   and matrix to a step of 1/2048, which a `half` holds exactly, a 4:2:0 texel's chroma by the 9, 3,
@@ -5252,13 +5254,16 @@ same colour with the larger mantissas.
   surfaces under BT.601, BT.709 and BT.2020: every step of each channel alone and of gray, the
   values a store clamps, random colours, and colours chosen where another table that fits the
   sweeps stores another code; an Apple M3 Max, macOS 27.0.1), stores every code Metal stored
-  there. Of `YCBCR10_444_2P` it stores every code of our probe's draws and clears over `x444` under
-  BT.601 and `xf44` under BT.709 (an Apple M4, macOS 27.0.1: random colours, most beside a tie, and
-  a gray ramp; the translator's test `the_rule_stores_every_code_of_our_probes_passes`); its loads
-  and blends are the other formats', not recorded of it. The device test
+  there. Of `YCBCR8_422_2P` and `YCBCR10_422_2P` it stores every code of our probe's draws over
+  `422v`, `x422` and `xf22`, a pair the mean of its 2 x 1 texels' sums, and of `YCBCR10_444_2P` of
+  its draws and clears over `x444` under BT.601 and `xf44` under BT.709 (an Apple M4, macOS 27.0.1:
+  random colours, most beside a tie, and a gray ramp; the translator's test
+  `the_rule_stores_every_code_of_our_probes_passes`); the loads
+  and blends of the three are the other formats', not recorded of them. The device test
   `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
   checks the codes each device it runs on stores against it, under each range and matrix, its full-range BT.601
-  planes holding every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of `YCBCR10_420_2P` and
+  planes holding every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of `YCBCR10_420_2P`,
+  `YCBCR10_422_2P` and
   `YCBCR10_444_2P` in each channel. A pass whose load action is not
   `Load` stores the store's reach, the pass's area rounded up to 32 pixels a side and clipped to
   the texture's size, as the two-plane RGB formats' does. A pass that loads stores the box its
@@ -5270,11 +5275,11 @@ same colour with the larger mantissas.
   blend's result is the device's rounding into the `half`, which its pipeline notes
   (`PrecisionNote::DeviceColorConversion`). The image of floats, the load's draw and the store's
   dispatch are work Metal does not do. A pass into such a texture made for shader write alone, or
-  into a 4:2:0 one of an odd width or height, which is made, is `Gap::YCbCrPlanes` of
-  `RenderTarget` at the pass's start; Metal's answer to an odd 4:2:0 one is not recorded. On a
-  device whose linear tiling of a plane's format lacks what the store's storage view asks of it
-  that its optimal tiling has (the storage image, and its reads and writes without a format),
-  a texture made with explicit `RenderTarget` usage takes the counted copy for that plane
+  into a 4:2:0 one of an odd width or height or a 4:2:2 one of an odd width, which is made, is
+  `Gap::YCbCrPlanes` of `RenderTarget` at the pass's start; Metal's answer to an odd one is not
+  recorded. On a device whose linear tiling of a plane's format lacks what the store's storage view
+  asks of it that its optimal tiling has (the storage image, and its reads and writes without a
+  format), a texture made with explicit `RenderTarget` usage takes the counted copy for that plane
   (`Metrics::over_copies`). Its store writes the optimal image and the submission copies the
   result back to the buffer. A plane that can be written in place stays in place. That copy is
   a known gap: a store drawn into the plane's linear image as a colour attachment, as the
@@ -12743,8 +12748,8 @@ pass's end that orders what the pass rendered before the pass's own copies, draw
 after its rendering (a resolve image's copy into its bytes, a stand-in's copy into its plane, the
 store of an `RGB8_444_2P` or `RGB8_420_2P` attachment into its planes, the latter's two
 renderings, luma then chroma, both after it, and the store kernel's dispatch of a `YCBCR8_420_2P`,
-`YCBCR8_444_2P`, `YCBCR10_420_2P` or `YCBCR10_444_2P` attachment into its planes), and the barrier
-after each of a pass's own renderings into such an
+`YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` attachment
+into its planes), and the barrier after each of a pass's own renderings into such an
 attachment's image of floats before its rendering (a `Load`'s draw, and a stored `Clear`'s clear of
 the band past the pass's smaller attachment).
 

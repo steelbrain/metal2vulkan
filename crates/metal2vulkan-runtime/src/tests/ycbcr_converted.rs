@@ -1,34 +1,37 @@
 //! Render passes into textures of the converted two-plane YCbCr formats held as their planes
-//! (`Buffer::new_ycbcr_texture`), `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` and
-//! `YCBCR10_444_2P`, under a device cfg, on every device of the cfg's kind: each pass's planes
-//! against Metal's store of the pass's image of floats, worked here in integers ([`Rule`]).
+//! (`Buffer::new_ycbcr_texture`), `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`,
+//! `YCBCR10_420_2P`, `YCBCR10_422_2P` and `YCBCR10_444_2P`, under a device cfg, on every device of
+//! the cfg's kind: each pass's planes against Metal's store of the pass's image of floats, worked
+//! here in integers ([`Rule`]).
 //!
 //! **Metal's store** (an Apple M3 Max, macOS 27.0.1: the conformance family
-//! `ycbcr-converted-targets`, every byte of its cases; of `YCBCR10_444_2P` an Apple M4, macOS
-//! 27.0.1, whose codes the translator's `bind::ycbcr_store` tests hold). Each channel of a texel's
-//! `half` is clamped to `[0, 1]`, a NaN 0, and taken to the step `n = RoundEven(2048 h)`, 0 to
+//! `ycbcr-converted-targets`, every byte of its cases; of `YCBCR10_444_2P` and the 4:2:2 ones an
+//! Apple M4, macOS 27.0.1, whose codes the translator's `bind::ycbcr_store` tests hold). Each
+//! channel of a texel's `half` is clamped to `[0, 1]`, a NaN 0, and taken to the step `n =
+//! RoundEven(2048 h)`, 0 to
 //! 2048. A code of `b` bits is `clamp((off << s) + N_r n_r + N_g n_g + N_b n_b + (1 << (s - 1)) >>
 //! s, 0, 2^b - 1)` with its row's shift, offset and weights; a 10-bit code is the high bits of its
 //! word, the low six 0. A 4:2:0 chroma code is the mean of its 2 x 2 group's: each texel's sum
 //! less the rounding term, shifted right by `s - f` (`f` 6 at 8 bits, 4 at 10), the four added,
-//! `(t + 2^(f + 1)) >> (f + 2)`, clamped. A 4:4:4 chroma code is its texel's own.
+//! `(t + 2^(f + 1)) >> (f + 2)`, clamped. A 4:2:2 one is that of its 2 x 1 group's two,
+//! `(t + 2^f) >> (f + 1)`. A 4:4:4 chroma code is its texel's own.
 //!
 //! The tests:
 //!
-//! - Each of the 24 pairs of a format and a conversion (two ranges, three matrices) takes a 128 x
+//! - Each of the 36 pairs of a format and a conversion (two ranges, three matrices) takes a 128 x
 //!   128 pass cleared, then drawn whole from [`values`] through `rt6_fill_rgba32float`. Its planes
 //!   hold [`Rule`]'s codes of its image of floats, read back by a blit. The values reach every
 //!   8-bit code in each channel of `YCBCR8_444_2P` over `444f` under BT.601, and every 10-bit
-//!   word in each channel of `YCBCR10_420_2P` over `xf20` and of `YCBCR10_444_2P` over `xf44`
-//!   under BT.601, so the planes of those three pairs hold every code and every word a store
-//!   writes, each through the device's conversion
+//!   word in each channel of `YCBCR10_420_2P` over `xf20`, of `YCBCR10_422_2P` over `xf22` and of
+//!   `YCBCR10_444_2P` over `xf44` under BT.601, so the planes of those four pairs hold every code
+//!   and every word a store writes, each through the device's conversion
 //!   of its value into the plane's unsigned normalized texel.
 //! - A draw of the `float`s our probe drew on an Apple M4 (macOS 27.0.1), most beside a tie of the
 //!   `half`s or of the codes, stores the codes Metal stored, by their digest, over `x420`, `xf20`,
-//!   `x444`, `xf44` and `444v` ([`PROBED`]): a 10-bit format's `float` goes to its `half` toward
-//!   zero, an 8-bit one's to the nearest.
+//!   `x422`, `xf22`, `x444`, `xf44` and `444v` ([`PROBED`]): a 10-bit format's `float` goes to its
+//!   `half` toward zero, an 8-bit one's to the nearest.
 //! - A loaded pass stores the box its draws' scissors cover, one box grown at each draw, cut to
-//!   the render area; a 4:2:0 chroma plane its 2 x 2 groups the box touches, the box rounded out
+//!   the render area; a subsampled chroma plane its groups the box touches, the box rounded out
 //!   to even. Every byte of the surface past what the box stores keeps its value, a 10-bit word's
 //!   low bits among them. A draw through an empty scissor, or through one past the render area,
 //!   adds nothing, so a loaded pass of only such draws stores nothing, and a loaded pass with no
@@ -94,11 +97,13 @@ pub(crate) mod on_device {
             | vk::FormatFeatureFlags2::STORAGE_WRITE_WITHOUT_FORMAT.as_raw(),
     );
 
-    /// The four formats.
-    const FORMATS: [PixelFormat; 4] = [
+    /// The six formats.
+    const FORMATS: [PixelFormat; 6] = [
         PixelFormat::YCBCR84202P,
+        PixelFormat::YCBCR84222P,
         PixelFormat::YCBCR84442P,
         PixelFormat::YCBCR104202P,
+        PixelFormat::YCBCR104222P,
         PixelFormat::YCBCR104442P,
     ];
 
@@ -122,12 +127,12 @@ pub(crate) mod on_device {
     }
 
     /// Metal's store into the planes of a format and conversion (the module docs): its luma, Cb and
-    /// Cr rows, its codes' bits and whether its chroma is a 2 x 2 group's.
+    /// Cr rows, its codes' bits and whether its chroma is half as wide, and half as tall.
     #[derive(Clone, Copy, Debug)]
     struct Rule {
         rows: [Row; 3],
         bits: u32,
-        halved: bool,
+        halved: [bool; 2],
     }
 
     impl Rule {
@@ -136,7 +141,9 @@ pub(crate) mod on_device {
         /// video luma and chroma rows four times the 8-bit ones.
         fn of(pf: PixelFormat, (range, matrix): (YCbCrRange, YCbCrMatrix)) -> Rule {
             let bits = match pf {
-                PixelFormat::YCBCR104202P | PixelFormat::YCBCR104442P => 10,
+                PixelFormat::YCBCR104202P
+                | PixelFormat::YCBCR104222P
+                | PixelFormat::YCBCR104442P => 10,
                 _ => 8,
             };
             let up = 1i64 << (bits - 8);
@@ -182,13 +189,17 @@ pub(crate) mod on_device {
             Rule {
                 rows: [y, c(0), c(1)],
                 bits,
-                halved: !matches!(pf, PixelFormat::YCBCR84442P | PixelFormat::YCBCR104442P),
+                halved: match pf {
+                    PixelFormat::YCBCR84202P | PixelFormat::YCBCR104202P => [true, true],
+                    PixelFormat::YCBCR84222P | PixelFormat::YCBCR104222P => [true, false],
+                    _ => [false, false],
+                },
             }
         }
 
         /// The bytes between rows of the chroma plane.
         fn chroma_pitch(&self) -> u64 {
-            match self.bits > 8 && !self.halved {
+            match self.bits > 8 && !self.halved[0] {
                 true => 2 * PITCH,
                 false => PITCH,
             }
@@ -233,15 +244,16 @@ pub(crate) mod on_device {
             ((self.sum(row, n) + (1 << (s - 1))) >> s).clamp(0, self.max())
         }
 
-        /// Row `row`'s code of a 2 x 2 group's steps.
-        fn mean(&self, row: usize, group: [[i64; 3]; 4]) -> i64 {
+        /// Row `row`'s code of a group's steps, `2^k` texels.
+        fn mean(&self, row: usize, group: &[[i64; 3]]) -> i64 {
             let f = match self.bits {
                 8 => 6,
                 _ => 4,
             };
             let s = self.rows[row].shift;
             let t: i64 = group.iter().map(|&n| self.sum(row, n) >> (s - f)).sum();
-            ((t + (1 << (f + 1))) >> (f + 2)).clamp(0, self.max())
+            let k = group.len().ilog2();
+            ((t + (1 << (f + k - 1))) >> (f + k)).clamp(0, self.max())
         }
     }
 
@@ -299,10 +311,7 @@ pub(crate) mod on_device {
             false => u16::from(bytes[at as usize]),
         };
         let size = 1 + u64::from(wide);
-        let [across, down] = match rule.halved {
-            true => [SIDE / 2; 2],
-            false => [SIDE; 2],
-        };
+        let [across, down] = rule.halved.map(|halved| SIDE >> u32::from(halved));
         let at = |x: u32, y: u32| (u64::from(x), u64::from(y));
         Planes {
             luma: (0..SIDE)
@@ -331,7 +340,7 @@ pub(crate) mod on_device {
 
     /// `rule`'s store of texels of `steps` (by row, `SIDE` across) over `before`: the luma texels
     /// inside `[x0, x1) x [y0, y1)`, and the chroma pairs of the box rounded out to whole groups
-    /// for a 4:2:0 plane; every other unit as `before` holds it.
+    /// for a subsampled plane; every other unit as `before` holds it.
     fn stored_steps(
         rule: &Rule,
         steps: &[[i64; 3]],
@@ -346,18 +355,16 @@ pub(crate) mod on_device {
                 after.luma[(y * SIDE + x) as usize] = rule.unit(rule.code(0, n(x, y)));
             }
         }
-        let (c0, c1) = match rule.halved {
-            true => ([x0 / 2, y0 / 2], [x1.div_ceil(2), y1.div_ceil(2)]),
-            false => ([x0, y0], [x1, y1]),
-        };
+        let [tw, th] = rule.halved.map(|halved| 1 + u32::from(halved));
+        let (c0, c1) = ([x0 / tw, y0 / th], [x1.div_ceil(tw), y1.div_ceil(th)]);
         for cy in c0[1]..c1[1] {
             for cx in c0[0]..c1[0] {
-                let pair = [1, 2].map(|row| match rule.halved {
-                    true => rule.mean(
-                        row,
-                        [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| n(2 * cx + i, 2 * cy + j)),
-                    ),
-                    false => rule.code(row, n(cx, cy)),
+                let group: Vec<_> = (0..tw * th)
+                    .map(|k| n(tw * cx + k % tw, th * cy + k / tw))
+                    .collect();
+                let pair = [1, 2].map(|row| match group[..] {
+                    [n] => rule.code(row, n),
+                    _ => rule.mean(row, &group),
                 });
                 after.chroma[(cy * after.across + cx) as usize] = pair.map(|c| rule.unit(c));
             }
@@ -568,8 +575,9 @@ pub(crate) mod on_device {
     }
 
     /// Each converted format under each conversion, cleared and drawn whole, stores into its
-    /// planes [`Rule`]'s codes of its image of floats; the planes of `444f`, `xf20` and `xf44`
-    /// under BT.601 hold every 8-bit code and every 10-bit word in each channel (the module docs).
+    /// planes [`Rule`]'s codes of its image of floats; the planes of `444f`, `xf20`, `xf22` and
+    /// `xf44` under BT.601 hold every 8-bit code and every 10-bit word in each channel (the module
+    /// docs).
     #[test]
     fn every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes() {
         let values = values();
@@ -618,7 +626,7 @@ pub(crate) mod on_device {
                     let got = planes(&rule, &bytes(&surface));
                     check(name, &what, &got, &want);
                     let every = conversion == (YCbCrRange::Full, YCbCrMatrix::Bt601)
-                        && pf != PixelFormat::YCBCR84202P;
+                        && !matches!(pf, PixelFormat::YCBCR84202P | PixelFormat::YCBCR84222P);
                     if every {
                         let max = rule.max() as usize + 1;
                         let mut seen = [vec![false; max], vec![false; max], vec![false; max]];
@@ -650,13 +658,15 @@ pub(crate) mod on_device {
     type Probed = (PixelFormat, (YCbCrRange, YCbCrMatrix), u32, u64, u32);
 
     /// Our probe's draws of random `float`s on an Apple M4 under macOS 27.0.1, `SIDE` square.
-    const PROBED: [Probed; 5] = {
+    const PROBED: [Probed; 7] = {
         const VIDEO_601: (YCbCrRange, YCbCrMatrix) = (YCbCrRange::Video, YCbCrMatrix::Bt601);
         const FULL_709: (YCbCrRange, YCbCrMatrix) = (YCbCrRange::Full, YCbCrMatrix::Bt709);
         use PixelFormat as P;
         [
             (P::YCBCR104202P, VIDEO_601, 49152, 9421, 0x97e7_9cdd),
             (P::YCBCR104202P, FULL_709, 49152, 9424, 0x4163_03cc),
+            (P::YCBCR104222P, VIDEO_601, 65536, 9427, 0x400c_8554),
+            (P::YCBCR104222P, FULL_709, 65536, 9428, 0x9a24_9e19),
             (P::YCBCR104442P, VIDEO_601, 98304, 9409, 0x936a_163e),
             (P::YCBCR104442P, FULL_709, 98304, 9417, 0xb234_96ee),
             (P::YCBCR84442P, VIDEO_601, 49152, 9431, 0xee71_6133),
@@ -935,6 +945,14 @@ pub(crate) mod on_device {
                 (YCbCrRange::Video, YCbCrMatrix::Bt601),
             ),
             (
+                PixelFormat::YCBCR84222P,
+                (YCbCrRange::Video, YCbCrMatrix::Bt709),
+            ),
+            (
+                PixelFormat::YCBCR104222P,
+                (YCbCrRange::Full, YCbCrMatrix::Bt2020),
+            ),
+            (
                 PixelFormat::YCBCR84442P,
                 (YCbCrRange::Full, YCbCrMatrix::Bt709),
             ),
@@ -994,11 +1012,9 @@ pub(crate) mod on_device {
                     for y in 0..SIDE as usize {
                         let row = y * PITCH as usize;
                         kept[row..row + SIDE as usize * size].fill(0);
-                        let pairs = match rule.halved {
-                            true => SIDE as usize / 2,
-                            false => SIDE as usize,
-                        };
-                        if !rule.halved || y < SIDE as usize / 2 {
+                        let [pairs, rows] =
+                            rule.halved.map(|halved| SIDE as usize >> u32::from(halved));
+                        if y < rows {
                             let chroma = CHROMA as usize + y * rule.chroma_pitch() as usize;
                             kept[chroma..chroma + 2 * pairs * size].fill(0);
                         }

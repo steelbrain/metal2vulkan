@@ -512,7 +512,8 @@ impl RenderPassDescriptor {
     /// Metal rounds to nearest (`metal::format::ycbcr_renders`), 0.5, its one tie, to 128; an
     /// `RGB8_420_2P` chroma code the store's draw works out as Metal does, from the codes of its
     /// 2 x 2 group's clamped channels, their sum rounded half up. Also where it is a converted
-    /// texture (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_444_2P`) and its store
+    /// texture (`YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+    /// `YCBCR10_422_2P`, `YCBCR10_444_2P`) and its store
     /// action is not `DontCare`: the store's kernel works Metal's codes in integers
     /// (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`) and writes each to its plane's normalized
     /// storage view as the `float` of the code over `2^8 - 1` (a 10-bit code's word over
@@ -904,7 +905,8 @@ pub(crate) struct YCbCrTarget {
     pub(crate) planes: [Attachment; 2],
     /// The store's reach, clipped to this attachment alone, set in [`Pass::floats`].
     pub(crate) reach: [u32; 2],
-    /// Whether the store writes a half-size chroma plane in a separate draw.
+    /// Whether the store writes a half-size chroma plane in a separate draw: of the two-plane RGB
+    /// formats, the 4:2:0 one's.
     pub(crate) halved: bool,
     /// The load's pipeline, made as the pass begins (null where the pass loads nothing).
     pub(crate) loaded: vk::Pipeline,
@@ -1909,10 +1911,7 @@ impl Pass {
                         chroma,
                         planes,
                         reach: [0; 2],
-                        halved: match converted {
-                            Some(planes) => planes.layout.halved(),
-                            None => pf == PixelFormat::RGB84202P,
-                        },
+                        halved: pf == PixelFormat::RGB84202P,
                         loaded: vk::Pipeline::null(),
                         chroma_store: None,
                         load: c.load_action == LoadAction::Load,
