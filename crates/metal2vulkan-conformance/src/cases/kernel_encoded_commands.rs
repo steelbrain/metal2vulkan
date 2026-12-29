@@ -21,6 +21,7 @@
 //! | [`ROUTED`] | commands of a buffer beside the pipeline state they set, both of one argument buffer |
 //! | [`HOSTS`] | commands beside what only the host sets: copies of commands that each have a pipeline state, and draws into a buffer that holds a strip |
 //! | [`COPIED`] | copies of draws with what the host set of them beside their buffers: beside another program's buffer whose commands each have a pipeline state, each with one state, and of three primitive types |
+//! | [`STRIPS`] | copies of draws of indexed strips, whose indices each lie at a place of their own |
 //! | [`TEXTURED`] | draws a vertex function encodes, each with an argument buffer of its own |
 //! | [`VERTEX_TYPES`] | draws of points, lines and strips that vertex functions encode, the buffer declared ahead of the first of them |
 //! | [`DISPATCHES`] | dispatches that inherit the encoder's kernel and buffers, and the host's of a kernel that reports its region |
@@ -68,6 +69,7 @@ pub const SEVERAL: &str = "kernel-commands-of-several-types";
 pub const ROUTED: &str = "kernel-commands-beside-their-states";
 pub const HOSTS: &str = "kernel-commands-beside-the-hosts";
 pub const COPIED: &str = "kernel-commands-copied-as-the-host-set-them";
+pub const STRIPS: &str = "kernel-commands-copies-of-indexed-strips";
 pub const TEXTURED: &str = "vertex-commands-textured";
 pub const VERTEX_TYPES: &str = "vertex-commands-of-several-types";
 pub const DISPATCHES: &str = "kernel-commands-dispatches";
@@ -99,6 +101,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         ])),
         Box::new(Scene::new(HOSTS, hosts).announcing(&[Degradation::DevicePointSize])),
         Box::new(Scene::new(COPIED, copied).announcing(&[Degradation::DevicePointSize])),
+        Box::new(Scene::new(STRIPS, strips)),
         Box::new(Scene::new(TEXTURED, textured)),
         Box::new(
             Scene::new(VERTEX_TYPES, vertex_types).announcing(&[Degradation::DevicePointSize]),
@@ -1757,6 +1760,66 @@ fn copied(b: &mut Bench<'_>) {
             b.shows_texels("texels", target, SIZE, Element::U32, 4)
         });
     }
+}
+
+fn strips(b: &mut Bench<'_>) {
+    b.row("to-other-places", |b| {
+        let copy = b.kernel("icb_command_copies", "icb_copies_render")?;
+        let spec = RenderPipelineSpec::new("icb_merged_vertex", "icb_merged_fragment", &WORDS);
+        let pipeline = b.pipeline("icb_merged_draws", &spec.for_indirect_commands())?;
+        let marks = b.words(&[41, 42, 43, 44])?;
+        let frame = b.floats(&FRAME)?;
+        // The four corners of each command's cell, and their indices as a strip takes them.
+        let corners: Vec<f32> = (0..N)
+            .flat_map(|i| {
+                let x = (4 * i) as f32;
+                let (left, right) = (x + 0.25, x + 3.25);
+                [left, 0.25, right, 0.25, left, 3.25, right, 3.25]
+            })
+            .collect();
+        let corners = b.floats(&corners)?;
+        let indices = b.words(&(0..4 * N).collect::<Vec<_>>())?;
+        let encoded: Vec<EncodedCommand> = (0..N)
+            .map(|i| {
+                let bound = [(marks, u64::from(4 * i)), (frame, 0), (corners, 0)];
+                let mut steps: Vec<_> = (bound.into_iter().zip(0..))
+                    .map(
+                        |((buffer, offset), index)| RenderCommandStep::VertexBuffer {
+                            buffer,
+                            offset,
+                            index,
+                        },
+                    )
+                    .collect();
+                steps.push(RenderCommandStep::DrawIndexed {
+                    primitive: PrimitiveType::TriangleStrip,
+                    count: 4,
+                    index_type: IndexType::UInt32,
+                    indices,
+                    offset: u64::from(16 * i),
+                    instances: 1,
+                    base_vertex: 0,
+                    base_instance: 0,
+                });
+                EncodedCommand::Render(steps)
+            })
+            .collect();
+        let descriptor = own_buffers(IndirectCommandType::DRAW_INDEXED, 3, 0);
+        let from = b.commands(&descriptor, &encoded)?;
+        let into = b.commands(&descriptor, &blank(N))?;
+        let table = b.arguments(&[ArgumentSlot::Commands(into), ArgumentSlot::Commands(from)])?;
+        let copies = b.words(&[0, 3, 1, 2, 2, 1, 3, 0])?;
+        let (target, pass) = words_target(b)?;
+        let mut steps = vec![RenderStep::Pipeline(pipeline)];
+        steps.extend(using(&[marks, frame, corners, indices]));
+        // The last command's copy is not executed: its cell stays as it was cleared.
+        steps.push(executing(into, 0, N - 1));
+        b.render(&[
+            encoding(copy, vec![(table, 0), (copies, 0)], N),
+            RenderWork::Pass(pass.drawing(steps)),
+        ])?;
+        b.shows_texels("texels", target, SIZE, Element::U32, 4)
+    });
 }
 
 // ---- Commands a vertex function encodes ----------------------------------------------------------

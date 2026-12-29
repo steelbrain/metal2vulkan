@@ -175,14 +175,14 @@ rt:Limit	TextureSamples	case buffer-colour-samples-r8u-2
 rt:Limit	TextureContentsSamples	consumer
 rt:Limit	NoCaptureReplay	consumer
 rt:Limit	ReplayAddress	consumer
-rt:Gap	IndirectCommandBuffers:ChosenStates	case command-states-in-order
+rt:Gap	IndirectCommandBuffers:ChosenStates	case command-states-beside-two-planes
 rt:Gap	IndirectCommandBuffers:Extension	host	Every test device has `VK_EXT_device_generated_commands`, or `multiDrawIndirect` and `drawIndirectCount`
 rt:Gap	IndirectCommandBuffers:CommandTypes	no-oracle	`MTLIndirectCommandBuffer.h` says that dispatches cannot be mixed with any other command type
 rt:Gap	IndirectCommandBuffers:DrawsAndMeshDraws	case indirect-command-buffer-descriptor-properties
 rt:Gap	IndirectCommandBuffers:MeshStages	case indirect-command-buffer-descriptor-properties
 rt:Gap	IndirectCommandBuffers:TessellationStages	case indirect-commands-copied-by-a-blit-indexed-patch-draws
 rt:Gap	IndirectCommandBuffers:StateAfterExecution	case commands-set-again-behind-their-execution
-rt:Gap	IndirectCommandBuffers:CommandCopies	case kernel-commands-beside-the-hosts
+rt:Gap	IndirectCommandBuffers:CommandCopies	case kernel-commands-copies-of-indexed-strips
 rt:Gap	IndirectCommandBuffers:Capacity	host	No test device's `maxIndirectSequenceCount` is below the most commands Metal's page allows a buffer
 rt:Gap	IndirectCommandBuffers:BindCount	metal	Metal's validation layer refuses 32 buffers a command: at most 31 (macOS 27.0.1)
 rt:Gap	IndirectCommandBuffers:UnflaggedState	metal	Metal's validation layer refuses an execution under a state made without `supportIndirectCommandBuffers` (macOS 27.0.1)

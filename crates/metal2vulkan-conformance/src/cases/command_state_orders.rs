@@ -12,6 +12,9 @@
 //! - `behind-a-read-of-its-depth`: a draw of the encoder's own, whose vertex function reads the depth
 //!   the pass attaches and no draw of it writes, before the execution.
 //!
+//! `command-states-beside-two-planes` executes those of `in-turn` in a pass that attaches a texture
+//! over a surface's two planes beside the target, which every state leaves as it is (`loaded`).
+//!
 //! Every command covers the target with numbers of its own (`shader_programs/indirect_draw_states`),
 //! of 0 to 63 of a channel's 255, which each state adds, subtracts or writes exactly.
 //!
@@ -21,7 +24,8 @@
 //! whole or reset, and nothing outside the target is written.
 
 use super::by_lot::Lot;
-use crate::case::{Abort, ArgumentSlot, Handle};
+use crate::case::{Abort, ArgumentSlot, Handle, PlaneTexture};
+use crate::degradation::Degradation;
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::render::{
     Blend, ColorState, Dispatch, PassColor, PassDepth, RenderPass, RenderPipelineSpec, RenderStep,
@@ -30,14 +34,19 @@ use crate::render::{
 use crate::scene::{Bench, Scene};
 use crate::transcript::Element;
 use crate::values::{LoadAction, VisibilityResultMode};
+use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::{
     BlendFactor, BlendOperation, ColorWriteMask, IndirectCommandType, PixelFormat, PrimitiveType,
 };
 
-/// The case.
+/// The cases.
 pub fn all() -> Vec<Scene> {
-    // Row: Indirect command buffers (rendering), from Apple3
-    vec![Scene::new("command-states-in-order", orders)]
+    vec![
+        // Row: Indirect command buffers (rendering), from Apple3
+        Scene::new("command-states-in-order", orders),
+        Scene::new("command-states-beside-two-planes", beside_planes)
+            .announcing(&[Degradation::PlaneSampleConversion]),
+    ]
 }
 
 const FIXTURE: &str = "shader_programs/indirect_draw_states";
@@ -67,11 +76,17 @@ struct Objects {
 
 impl Objects {
     fn new(b: &mut Bench<'_>, seed: u32) -> Result<Objects, Abort> {
-        Objects::beside(b, seed, None)
+        Objects::beside(b, seed, None, None)
     }
 
-    /// The same, for passes with a depth attachment of format `depth`, which no command writes.
-    fn beside(b: &mut Bench<'_>, seed: u32, depth: Option<PixelFormat>) -> Result<Objects, Abort> {
+    /// The same, for passes with a second colour attachment of format `second` and a depth attachment
+    /// of format `depth`, which no command writes.
+    fn beside(
+        b: &mut Bench<'_>,
+        seed: u32,
+        second: Option<PixelFormat>,
+        depth: Option<PixelFormat>,
+    ) -> Result<Objects, Abort> {
         let color = ColorState::new(PixelFormat::RGBA8Unorm);
         let one = BlendFactor::One;
         let subtract = (one, one, BlendOperation::ReverseSubtract);
@@ -82,7 +97,8 @@ impl Objects {
             color.masked(ColorWriteMask::RED),
             color.masked(ColorWriteMask::GREEN | ColorWriteMask::ALPHA),
         ] {
-            let colors = [Some(color)];
+            let mut colors = vec![Some(color)];
+            colors.extend(second.map(|f| Some(ColorState::new(f).masked(ColorWriteMask::NONE))));
             let spec = RenderPipelineSpec::new("ids_vertex", "ids_fragment", &colors)
                 .depth_stencil(depth, None);
             states.push(b.pipeline(FIXTURE, &spec.for_indirect_commands())?);
@@ -147,6 +163,13 @@ impl Objects {
     }
 }
 
+/// The states that add and subtract, one after the other.
+fn in_turn() -> Vec<u32> {
+    (0..COMMANDS)
+        .map(|at| [ADDS, SUBTRACTS][at as usize % 2])
+        .collect()
+}
+
 /// Runs of one state of 1 to 8 commands, a reset one behind each eighth run.
 fn runs(lot: &mut Lot) -> Vec<u32> {
     let mut plan = Vec::new();
@@ -164,10 +187,7 @@ fn runs(lot: &mut Lot) -> Vec<u32> {
 fn orders(b: &mut Bench<'_>) {
     b.row("in-turn", |b| {
         let objects = Objects::new(b, 1)?;
-        let plan: Vec<u32> = (0..COMMANDS)
-            .map(|at| [ADDS, SUBTRACTS][at as usize % 2])
-            .collect();
-        let chosen = objects.choose(b, &plan)?;
+        let chosen = objects.choose(b, &in_turn())?;
         let pass = objects.pass(true, vec![objects.executes(0, COMMANDS)]);
         objects.shows(b, &[chosen, pass])
     });
@@ -245,7 +265,7 @@ fn orders(b: &mut Bench<'_>) {
         Ok(())
     });
     b.row("behind-a-read-of-its-depth", |b| {
-        let objects = Objects::beside(b, 9, Some(PixelFormat::Depth32Float))?;
+        let objects = Objects::beside(b, 9, None, Some(PixelFormat::Depth32Float))?;
         let depth = b.target(&TargetSpec::read(PixelFormat::Depth32Float, SIZE))?;
         let chosen = objects.choose(b, &runs(&mut Lot::of_row(7)))?;
         let colors = [Some(ColorState::new(PixelFormat::RGBA8Unorm))];
@@ -286,5 +306,34 @@ fn orders(b: &mut Bench<'_>) {
             other => other,
         };
         objects.shows(b, &[chosen, RenderWork::Pass(before), pass])
+    });
+}
+
+fn beside_planes(b: &mut Bench<'_>) {
+    const FORMAT: PixelFormat = PixelFormat::RGB84202P;
+    /// Bytes between the rows of either plane.
+    const PITCH: u32 = 64;
+    b.row("loaded", |b| {
+        let objects = Objects::beside(b, 10, Some(FORMAT), None)?;
+        let luma = PITCH * SIZE[1];
+        let codes = b.buffer(&vec![128; (luma + luma / 2) as usize])?;
+        let planes = b.plane_target(
+            codes,
+            &PlaneTexture {
+                ostype: Some(*b"420f"),
+                format: FORMAT.as_raw(),
+                size: SIZE,
+                plane: 0,
+                planes: [(0, u64::from(PITCH)), (u64::from(luma), u64::from(PITCH))],
+                conversion: Some((YCbCrRange::Full, YCbCrMatrix::Bt601)),
+            },
+        )?;
+        let chosen = objects.choose(b, &in_turn())?;
+        let mut pass = match objects.pass(true, vec![objects.executes(0, COMMANDS)]) {
+            RenderWork::Pass(pass) => pass,
+            other => return objects.shows(b, &[chosen, other]),
+        };
+        pass.colors.push(PassColor::loaded(planes));
+        objects.shows(b, &[chosen, RenderWork::Pass(pass)])
     });
 }
