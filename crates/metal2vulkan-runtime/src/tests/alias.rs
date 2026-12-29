@@ -12,6 +12,8 @@
 //!   command buffer under way ends at most one segment of it.
 //! - A `useHeap:` that follows an event signal: its checks lead the segment behind the signal.
 //! - A `useHeap:` ahead of a cut of its pass: each piece checks the heap's textures.
+//! - The instructions the release of one placement among many over the same bytes retires, by each
+//!   it meets.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -1544,6 +1546,62 @@ mod on_device {
             drop(buffers);
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             println!("heap checks: {name}: a new buffer looks at {textures} textures alone");
+        });
+    }
+
+    /// The release of one texture's placement among many over the same bytes costs instructions by
+    /// each placement it meets, and no more for each where they are many: at 512 at most 1.5 times
+    /// what it is at 32, on the thread that releases it, where a look at every link of each it
+    /// meets made it several times. Counted, and held, in an optimised build where the kernel
+    /// offers the counter (`crate::tests::budget`).
+    #[test]
+    fn every_device_releases_one_of_many_placements_over_the_same_bytes_at_a_flat_cost_each() {
+        use crate::alias::{Homed, Moved, Placement};
+        use ash::vk;
+        each_device(|name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let (block, heap) = private_heap(name, &device);
+            let id = device.core().heap_ids.of(device.core(), &heap);
+            // No command names it, so nothing looks at its images.
+            let own = Homed {
+                image: vk::Image::null(),
+                home: vk::ImageLayout::GENERAL,
+                aspects: vk::ImageAspectFlags::COLOR,
+            };
+            let place = || Placement::new(&id, 0, TEXELS, Some(Moved { own, plane: None }));
+            let each = [32_u64, 512].map(|met| {
+                let mut places: Vec<_> = (0..=met).map(|_| place()).collect();
+                let mut least = u64::MAX;
+                for _ in 0..16 {
+                    // The oldest but one: neither the first nor the last link of those it meets.
+                    let released = places.remove(1);
+                    let ((), counted) = counter.measure(|| drop(released)).expect("a count");
+                    least = least.min(counted / met);
+                    places.push(place());
+                    let links = places.iter().map(|place| place.links());
+                    assert!(
+                        links.into_iter().all(|links| links as u64 == met),
+                        "{name}: each links with the {met} others"
+                    );
+                }
+                least
+            });
+            println!(
+                "{name}: user-space instructions a release retires for each placement it meets: \
+                 {} where it meets 32, {} where it meets 512",
+                each[0], each[1]
+            );
+            crate::tests::budget::measured(name);
+            drop(id);
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert!(
+                2 * each[1] <= 3 * each[0],
+                "{name}: {} instructions for each of 512, past 1.5 times the {} for each of 32",
+                each[1],
+                each[0]
+            );
         });
     }
 

@@ -157,32 +157,34 @@ struct Link {
 }
 
 /// A placement's links: to textures, which its writes make stale, and a texture's to buffers,
-/// which only its checks look at (a read of one before its move).
+/// which only its checks look at (a read of one before its move). By the linked placement's
+/// address, so one released among many over the same bytes looks once at each of them, and not at
+/// all their links. A link holds its placement's memory, so the address names no other meanwhile.
 #[derive(Default)]
 struct Links {
-    textures: Vec<Link>,
-    buffers: Vec<Link>,
+    textures: ByAddress<Link>,
+    buffers: ByAddress<Link>,
 }
 
 impl Links {
     fn push(&mut self, link: Link, texture: bool) {
+        let key = link.place.as_ptr() as usize;
         match texture {
-            true => self.textures.push(link),
-            false => self.buffers.push(link),
-        }
+            true => self.textures.insert(key, link),
+            false => self.buffers.insert(key, link),
+        };
     }
 
     fn all(&self) -> impl Iterator<Item = &Link> {
-        self.textures.iter().chain(&self.buffers)
+        self.textures.values().chain(self.buffers.values())
     }
 
-    /// Drops the links to `place`, a texture where `texture`.
-    fn drop_to(&mut self, place: *const Placement, texture: bool) {
-        let other = |link: &Link| !std::ptr::eq(link.place.as_ptr(), place);
+    /// Drops the link to the placement at `key`, a texture where `texture`.
+    fn drop_to(&mut self, key: usize, texture: bool) {
         match texture {
-            true => self.textures.retain(other),
-            false => self.buffers.retain(other),
-        }
+            true => self.textures.remove(&key),
+            false => self.buffers.remove(&key),
+        };
     }
 
     /// Whether its placement takes part: it has a link, which a buffer has only to a texture.
@@ -199,14 +201,15 @@ struct Entry {
     place: Weak<Placement>,
 }
 
-type ByAddress = HashMap<usize, Entry, BuildHasherDefault<DefaultHasher>>;
+/// By a placement's address ([`Placement::key`]). Its hasher takes no seed.
+type ByAddress<T> = HashMap<usize, T, BuildHasherDefault<DefaultHasher>>;
 
 /// A heap's live placements, its textures' apart from its buffers', by address: a placement
 /// removes its own as it is released, so the heap holds its live placements alone.
 #[derive(Default)]
 pub(crate) struct Places {
-    textures: ByAddress,
-    buffers: ByAddress,
+    textures: ByAddress<Entry>,
+    buffers: ByAddress<Entry>,
     /// Its unmoved textures ([`Placement::unmoved`]), held weakly: each leaves as it moves or is
     /// released, so the list holds at most the heap's live textures, and none once each moved.
     unmoved: Vec<Weak<Placement>>,
@@ -216,7 +219,7 @@ pub(crate) struct Places {
 }
 
 impl Places {
-    fn of(&mut self, texture: bool) -> &mut ByAddress {
+    fn of(&mut self, texture: bool) -> &mut ByAddress<Entry> {
         match texture {
             true => &mut self.textures,
             false => &mut self.buffers,
@@ -440,7 +443,7 @@ impl Placement {
         self.left_undefined();
         self.shared.stale.store(false, Relaxed);
         let links = lock(&self.links);
-        for link in links.textures.iter() {
+        for link in links.textures.values() {
             link.shared.stale.store(true, Relaxed);
             link.shared.over.store(true, Relaxed);
         }
@@ -476,7 +479,7 @@ impl Drop for Placement {
         }
         for other in &met {
             let mut links = lock(&other.links);
-            links.drop_to(me, texture);
+            links.drop_to(self.key(), texture);
             let linked = links.take_part() || other.owes_move();
             if other.linked.swap(linked, Relaxed) && !linked {
                 self.heap.linked(false);
@@ -540,7 +543,7 @@ pub(crate) fn takes_over(uses: &[(&Arc<Placement>, Use)], since: Option<u64>) ->
         |link: &Link| since.is_none_or(|since| link.shared.written.load(Relaxed) >= since);
     (uses.iter())
         .filter(|(place, how)| *how == Use::Write && place.moved.is_none())
-        .any(|(place, _)| lock(&place.links).textures.iter().any(written))
+        .any(|(place, _)| lock(&place.links).textures.values().any(written))
 }
 
 /// What a placement's state is in a command buffer, as its commands so far leave it.
@@ -568,7 +571,7 @@ struct Mark {
 /// address. Its hasher takes no seed, so a command buffer that touches none makes nothing.
 #[derive(Default)]
 pub(crate) struct Marks {
-    marks: HashMap<usize, Mark, BuildHasherDefault<DefaultHasher>>,
+    marks: ByAddress<Mark>,
 }
 
 impl Marks {
@@ -635,12 +638,12 @@ impl Marks {
             if *how == Use::Write && self.state(place) != State::Fresh {
                 self.mark(place.key(), || Arc::downgrade(place)).state = State::Fresh;
                 let links = lock(&place.links);
-                for link in links.textures.iter() {
+                for link in links.textures.values() {
                     let key = link.place.as_ptr() as usize;
                     self.mark(key, || link.place.clone()).state = State::Stale;
                 }
                 // A buffer moves nothing, but its next write is one after this texture's.
-                for link in links.buffers.iter() {
+                for link in links.buffers.values() {
                     if let Some(mark) = self.marks.get_mut(&(link.place.as_ptr() as usize)) {
                         mark.state = State::Stale;
                     }
