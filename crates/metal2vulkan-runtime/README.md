@@ -11378,6 +11378,8 @@ of the record's address, on every device: no extension, and no kernel beside the
   state may have written them, each live state whose `gpu_resource_id` the program has asked for, or
   gave it. The program may ask between the call that executes the commands and the commit, so such an
   execution is recorded by the commit, as one of a command first encoded behind its call is (below).
+  Where it asked for many, each command runs once instead, under the state its word names, read once
+  the GPU has run the kernel (Known gaps of indirect command buffers).
 - A command whose record names a state that is gone runs nothing (Metal leaves it undefined), and
   `CommandRecords::dispatches` answers its number with no state
   (`DispatchRecord::compute_pipeline_state_id`; 0 where none was ever set). Where a kernel may have
@@ -11758,10 +11760,20 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   translator's refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
   command is.
 - An execution of commands a kernel may have given a pipeline state runs them once under each live
-  state whose `gpu_resource_id` the program asked for: N commands and S such states are N times S
-  dispatches, all but N of them of no workgroups, behind one dispatch of the range kernel, where
-  Metal runs N. Where the commands inherit the encoder's buffers, or another state that the runtime
-  records at the call (below) holds, those are the states asked for by the call.
+  state whose `gpu_resource_id` the program asked for, where those are at most 16 or the commands
+  times the states at most 128: N commands and S such states are N times S dispatches, all but N of
+  them of no workgroups, behind one dispatch of the range kernel, where Metal runs N. Of more, it
+  waits for the command buffer's own part before it, as an execution of render commands does
+  (below), and runs each command once, under the state its record's word names. A second execution
+  of the commands with no write of them between waits for nothing. Both bounds are one for every
+  device: on an RTX 2080, an RX 7900 XTX, a Radeon 780M and an Iris Xe, no execution measured past them (1 to
+  1,024 commands, 24 to 1,000 states) took longer from its call to its end than it had under every
+  state; 1,024 commands of 1,000 states took 3 to 6 ms, for 157 to 1,088 before. What they leave is
+  the time of executions within them: 1,024 commands of 16 states take 8.8 to 9.2 ms on the RTX 2080,
+  3.3 to 4.2 on the two Radeons, and would take 1.6 and 1.9 to 2.6 behind the wait, which with 4
+  states loses on both Radeons, and on the RTX 2080 gains from 8 states on. Where the commands
+  inherit the encoder's buffers, or another state that the runtime records at the call (below)
+  holds, they run once under each of the states asked for by the call, however many.
 - An execution of render commands whose states a function chose (above) waits for the command
   buffer's own part before it, where Metal draws on: the GPU idles from that part's end until the
   CPU has recorded and submitted the rest, once for all executions that no write of their commands

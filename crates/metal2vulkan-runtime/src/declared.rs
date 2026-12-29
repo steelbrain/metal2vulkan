@@ -178,6 +178,30 @@ impl DeclaredResources {
         }
     }
 
+    /// These, made again for an encoder of `building`, another command buffer, which keeps what they
+    /// name.
+    pub(crate) fn carried(&self, building: &mut Building) -> DeclaredResources {
+        let mut each = Vec::with_capacity(self.each.len());
+        for (id, access, texture, buffer, place) in &self.each {
+            let texture = texture.as_ref().map(|texture| {
+                if access.writes() {
+                    building.wrote_texture(&**texture);
+                }
+                // SAFETY: the declarations of `building`'s encoder hold the borrow.
+                unsafe { building.lend_texture_object(texture) }
+            });
+            let buffer = buffer.as_ref().map(|buffer| {
+                if access.writes() {
+                    building.wrote_buffer(&**buffer);
+                }
+                // SAFETY: as above.
+                unsafe { building.lend_buffer_object(buffer) }
+            });
+            each.push((*id, *access, texture, buffer, place.clone()));
+        }
+        DeclaredResources::again(each, self)
+    }
+
     /// What an execution left for the commit (`crate::deferred`) takes of them: what the kernels it
     /// runs ask of a texture they reach through a handle, its storage alias and its levels' table
     /// entry, and whether the host reads what they write.

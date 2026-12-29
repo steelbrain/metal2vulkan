@@ -310,7 +310,7 @@ pub(crate) struct Left {
 /// Owned: one thread encodes at a time. Dropping it ends it, as
 /// [`end_encoding`](Self::end_encoding) does.
 pub struct ComputeCommandEncoder {
-    command_buffer: CommandBuffer,
+    pub(crate) command_buffer: CommandBuffer,
     /// The device, borrowed from the recording's own handle in `building` with no count of its
     /// own: every use is while the encoder is open, and so while `building` holds that handle.
     core: Uncounted<Core>,
@@ -857,6 +857,14 @@ impl ComputeCommandEncoder {
             Some(state) => self.set_compute_pipeline_state(state),
             None => Ok(()),
         }
+    }
+
+    /// Runs what comes as the encoder that `left` is of would, one of another command buffer, whose
+    /// state the commands do not inherit; this one's keeps what it declared.
+    pub(crate) fn go_on_beside(&mut self, left: &Left) {
+        self.heaps = left.heaps;
+        self.declared = left.declared.carried(recording(&mut self.building));
+        self.changed();
     }
 
     /// The kernel's argument table.

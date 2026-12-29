@@ -3855,7 +3855,8 @@ counted! {
     indirect_state_runs: u64 = IndirectStateRuns,
     /// The times a command buffer waits for its own part so far, for the CPU to read which pipeline
     /// states a function gave the draws it executes next
-    /// ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer)):
+    /// ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer)),
+    /// or a kernel the dispatches, where the program asked many for their ID:
     /// one for all executions with no write of their commands in between, and none for commands whose
     /// states the CPU set. Metal counts none.
     indirect_state_trips: u64 = IndirectStateTrips,

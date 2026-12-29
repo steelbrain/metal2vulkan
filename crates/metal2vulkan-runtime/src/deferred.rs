@@ -18,6 +18,11 @@
 //! are the functions'. What a pipeline is made for changes behind none of those
 //! ([`IndirectCommandsKind::StateAfterExecution`](crate::IndirectCommandsKind::StateAfterExecution)).
 //!
+//! An execution of commands a kernel may have given their pipeline states is left too, as the program
+//! may ask a state for its ID until the commit. Where it asked for too many ([`in_place`]), the
+//! commit records a copy of the words that name the commands' states, and the submit thread the
+//! execution, once the GPU made it (`crate::later`): each command under its own state alone.
+//!
 //! A copy over some of the commands, in the same command buffer, gives them others for what comes
 //! after it, so the executions left are recorded ahead of it, with what the commands hold then.
 //!
@@ -27,14 +32,22 @@
 //! ([`CommandBuffer::take_refused_executions`]). Where the device or the driver fails, or the
 //! consumer has work to do first, the execution is still left and the commit fails.
 
+use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 
-use crate::buffer::Buffer;
+use ash::vk;
+
+use crate::buffer::{Buffer, BufferObject as _};
 use crate::command::{Building, CommandBuffer, RefusedExecution};
-use crate::counters::Metric;
+use crate::command_states::{Dispatched, Dispatches, Other, Run};
+use crate::counters::{Metric, Site};
 use crate::encoder::{ComputeCommandEncoder, Left};
 use crate::error::{Error, Limit};
 use crate::indirect::IndirectCommandBuffer;
+use crate::memory::Block;
+use crate::pipeline::ComputePipelineState;
+use crate::{Device, MemoryClass};
 
 /// An execution to be recorded.
 pub(crate) struct Deferred {
@@ -48,6 +61,161 @@ pub(crate) struct Deferred {
     pub(crate) held: Option<(Buffer, u64)>,
     /// What it takes of the encoder that left it.
     pub(crate) encoder: Left,
+    /// How often its commands had been written, where a kernel may have given them their states: the
+    /// segment after `segment` is left too, for an execution the GPU's answer waits for
+    /// ([`Words`]).
+    pub(crate) writes: Option<u64>,
+}
+
+/// The most pipeline states a kernel may have given an execution's commands, however many those
+/// are, for [`in_place`]. Fixed: the README names the measurement.
+pub(crate) const STATES_IN_PLACE: usize = 16;
+
+/// The most dispatches an execution's commands may take under all of more states, for [`in_place`].
+/// Fixed as well.
+const DISPATCHES_IN_PLACE: usize = 128;
+
+/// Whether an execution of `commands` commands, to which a kernel may have given `states` pipeline
+/// states, dispatches each command under every one of them, with no workgroups but under its own.
+/// Else the submit thread reads which state each command has once the GPU has written it
+/// (`crate::later`), and dispatches each under that one alone.
+pub(crate) fn in_place(states: usize, commands: usize) -> bool {
+    states <= STATES_IN_PLACE || states.saturating_mul(commands) <= DISPATCHES_IN_PLACE
+}
+
+/// The words that name the commands' states, one each, as a copy the GPU makes of them leaves them.
+#[derive(Clone)]
+pub(crate) struct Words {
+    commands: IndirectCommandBuffer,
+    writes: u64,
+    words: Buffer,
+}
+
+impl Words {
+    /// A copy, recorded by `building`, of those of `commands`, written `writes` times so far.
+    ///
+    /// Err: [`Error::Vulkan`] or a limit of the memory's.
+    pub(crate) fn copied(
+        building: &mut Building,
+        commands: &IndirectCommandBuffer,
+        writes: u64,
+    ) -> Result<Words, Error> {
+        let (layout, core) = (commands.dispatches()?, Arc::clone(commands.core()));
+        let length = 4 * u64::from(commands.size());
+        let memory = core.take_memory(MemoryClass::Shared, length, Site::SharedTake)?;
+        let block = Arc::new(Block::new(memory, Arc::clone(&core)));
+        let contents = block.memory.mapping;
+        // Held behind the commit, where no handle of the program's device may be.
+        let words = Device::aside(&core).buffer(block, 0, length, contents, None, None);
+        let (records, base) = commands.records();
+        let (into, at) = words.device_range();
+        let regions: Vec<_> = (0..commands.size())
+            .map(|command| vk::BufferCopy {
+                src_offset: base + layout.command(command) + u64::from(layout.state(false)),
+                dst_offset: at + 4 * u64::from(command),
+                size: 4,
+            })
+            .collect();
+        building.open_segment()?;
+        building.keep_commands(commands);
+        building.keep(&words);
+        let command = building.paying_command()?;
+        building.order(command, &[], Metric::OtherBarriers);
+        // SAFETY: the command buffer records outside any rendering and keeps both buffers until it
+        // retires; each region is a word of a command's record and one of the copy's.
+        unsafe { (core.device).cmd_copy_buffer(command, records, into, &regions) };
+        building.wrote_memory();
+        building.wrote_buffer(&words);
+        building.wrote_host();
+        Ok(Words {
+            commands: commands.clone(),
+            writes,
+            words,
+        })
+    }
+
+    /// Whether they are those of `commands` written `writes` times.
+    pub(crate) fn are_of(&self, commands: &IndirectCommandBuffer, writes: u64) -> bool {
+        self.commands.is(commands) && self.writes == writes
+    }
+
+    /// `runs`, each command under the state its word names, once the copy is made: runs of
+    /// neighbours of one state, the ones of a state together where nothing orders the commands.
+    /// None of a command whose word names none.
+    pub(crate) fn runs(&self, runs: &[Run]) -> Result<Vec<Run>, Error> {
+        if let Some(coherence) = &self.commands.core().coherence {
+            coherence.signal_seen(self.commands.core());
+        }
+        let words = self.words.contents().map_or(&[][..], |contents| {
+            // SAFETY: the buffer is one of the runtime's own, mapped, of that length; the copy that
+            // wrote it has completed, and nothing writes it again.
+            unsafe { crate::readback::state_words(contents, self.words.length() as usize) }
+        });
+        let words = words.as_chunks::<4>().0;
+        let (named, _) = self.commands.named_states();
+        let mut chosen = Vec::new();
+        for run in runs {
+            let Some((dispatches, encoded)) =
+                (run.dispatches()).and_then(|of| Some((of, of.encoded.as_ref()?)))
+            else {
+                chosen.push(run.clone());
+                continue;
+            };
+            let own = &dispatches.dispatched;
+            let states: HashMap<u32, (usize, ComputePipelineState)> = (encoded
+                .states_of(own, &dispatches.strides, &named)?
+                .into_iter())
+            .enumerate()
+            .map(|(at, state)| (state.command_word(), (at, state)))
+            .collect();
+            let encoded_so = Arc::new(encoded.without_states());
+            let mut of: Vec<(usize, Run)> = Vec::new();
+            let mut last = None;
+            for command in run.commands.clone() {
+                let word = words
+                    .get(command as usize)
+                    .copied()
+                    .map_or(0, u32::from_le_bytes);
+                match of.last_mut() {
+                    Some((_, before)) if last == Some(word) => {
+                        before.commands.end = command + 1;
+                        continue;
+                    }
+                    _ => {}
+                }
+                let Some((at, state)) = states.get(&word) else {
+                    last = None;
+                    continue;
+                };
+                last = Some(word);
+                let dispatches = Dispatches {
+                    dispatched: Dispatched {
+                        state: Some(state.clone()),
+                        ..own.clone()
+                    },
+                    strides: dispatches.strides.clone(),
+                    encoded: Some(Arc::clone(&encoded_so)),
+                };
+                of.push((
+                    *at,
+                    Run {
+                        commands: command..command + 1,
+                        barrier: false,
+                        other: Some(Box::new(Other::Dispatches(dispatches))),
+                        ..run.clone()
+                    },
+                ));
+            }
+            if !encoded.barrier() {
+                of.sort_by_key(|(at, _)| *at);
+            }
+            if let Some((_, first)) = of.first_mut() {
+                first.barrier = run.barrier;
+            }
+            chosen.extend(of.into_iter().map(|(_, run)| run));
+        }
+        Ok(chosen)
+    }
 }
 
 /// Where an execution that is refused is counted, by what refused it; `None` for an error that is no
@@ -79,11 +247,18 @@ pub(crate) fn record(
 ) -> (Box<Building>, Result<(), Error>) {
     let mut encoder = ComputeCommandEncoder::over(command_buffer, building, true);
     let mut recorded = Ok(());
+    let mut words = None;
     while let Some(left) = encoder.building().next_deferred() {
         let after = encoder.building().enter(left.segment);
-        let ran = encoder.run_deferred(&left);
+        let (ran, later) = match encoder.run_deferred(&left, &mut words) {
+            Ok(later) => (Ok(()), later),
+            Err(error) => (Err(error), None),
+        };
         let building = encoder.building();
         let Err(error) = building.leave(after, ran) else {
+            if let Some(later) = later {
+                building.leave_later(left.segment + 1, later);
+            }
             continue;
         };
         let Some(refused) = refusal(&error) else {

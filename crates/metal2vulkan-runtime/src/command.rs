@@ -2965,6 +2965,16 @@ impl Building {
         Ok(left)
     }
 
+    /// Leaves one empty after the segment [`leaves_segment`](Self::leaves_segment) left, before any
+    /// command goes behind it: its place is the next.
+    ///
+    /// Err: as [`leaves_segment`](Self::leaves_segment).
+    pub(crate) fn leaves_another(&mut self) -> Result<(), Error> {
+        self.split()?;
+        self.last().continues = true;
+        Ok(())
+    }
+
     /// Ends the segment here, where it has commands and executions were left, for them to be
     /// recorded ahead of the next command, which goes in a new one.
     ///

@@ -43,20 +43,22 @@ use metal2vulkan::pipeline::{
 
 use crate::bound::Size;
 use crate::buffer::{Buffer, BufferObject};
-use crate::command::{Building, Owed};
+use crate::command::{Building, CommandBuffer, Owed};
 use crate::command_functions::Encoded;
-use crate::command_states::{Dispatched, Run};
+use crate::command_states::{Dispatched, Run, Runs};
 use crate::counters::Metric;
-use crate::deferred::Deferred;
+use crate::deferred::{in_place, Deferred, Words};
 use crate::device::Core;
 use crate::encoder::{size_checked, Choice, ComputeCommandEncoder, Grid, Launch, Module};
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
 use crate::hazard::Access;
 use crate::indirect::IndirectCommandBuffer;
+use crate::later::Later;
 use crate::over::Sides;
 use crate::pipeline::{ComputePipelineState, FieldValue, Form, PUSH_STAGES};
 use crate::ring::{Placed, CHUNK};
 use crate::tables::Tables;
+use crate::{Device, DispatchType};
 
 /// What the runs of one execution share.
 #[derive(Default)]
@@ -384,10 +386,15 @@ impl ComputeCommandEncoder {
         let states = buffer.states();
         if !buffer.inherits_buffers() && states.awaits(&range) && self.may_defer() {
             // What the others hold is refused here where the commit would refuse it.
-            self.passes(buffer, &states.now(range.clone()))?;
+            let now = states.now(range.clone());
+            self.passes(buffer, &now)?;
             let encoder = self.left(states.inherits());
             let building = self.building();
             let segment = building.leaves_segment()?;
+            let writes = names_states(&now).then(|| states.writes());
+            if writes.is_some() {
+                building.leaves_another()?;
+            }
             states.defer(building.uncommitted(), range.clone());
             building.keep_commands(buffer);
             building.count(Metric::IndirectDeferredExecutions);
@@ -397,6 +404,7 @@ impl ComputeCommandEncoder {
                 range,
                 held: held.map(|(buffer, offset)| (buffer.clone(), offset)),
                 encoder,
+                writes,
             });
             self.last = None;
             self.changed();
@@ -408,18 +416,73 @@ impl ComputeCommandEncoder {
         Ok(())
     }
 
-    /// Runs the commands of `left`, with what they hold now.
-    pub(crate) fn run_deferred(&mut self, left: &Deferred) -> Result<(), Error> {
+    /// Runs the commands of `left`, with what they hold now; or, where a kernel may have given them
+    /// one of many states, copies the words that say which, unless `words` are those already, and
+    /// answers what runs them once the GPU made the copy.
+    pub(crate) fn run_deferred(
+        &mut self,
+        left: &Deferred,
+        words: &mut Option<Words>,
+    ) -> Result<Option<Later>, Error> {
         self.go_on_as(&left.encoder)?;
         let buffer = &left.commands;
         let layout = buffer.dispatches()?;
         let runs = buffer.states().now(left.range.clone());
         let held = left.held.as_ref().map(|(buffer, offset)| (buffer, *offset));
-        self.execute((buffer, layout), &runs, held)?;
+        let many = (left.writes.filter(|_| names_states(&runs)))
+            .filter(|_| !in_place(buffer.named_states().0.len(), left.range.len()));
+        let later = match many {
+            Some(writes) => Some(self.leaves_chosen((left, layout), runs, writes, words)?),
+            None => {
+                self.execute((buffer, layout), &runs, held)?;
+                (self.building()).count_by(Metric::IndirectStateRuns, runs.len() as u64);
+                None
+            }
+        };
         let by = self.building().uncommitted();
         buffer.states().deferred(by, left.range.clone());
-        (self.building()).count_by(Metric::IndirectStateRuns, runs.len() as u64);
-        Ok(())
+        Ok(later)
+    }
+
+    /// What runs `runs`, the commands of `left` written `writes` times, each under the state its word
+    /// of `words` names, behind this command buffer's part so far, which copies them where `words` are
+    /// others.
+    ///
+    /// Err: [`Error::Vulkan`] or a limit of the memory's.
+    fn leaves_chosen(
+        &mut self,
+        (left, layout): (&Deferred, IndirectDispatchLayout),
+        runs: Runs,
+        writes: u64,
+        words: &mut Option<Words>,
+    ) -> Result<Later, Error> {
+        let commands = left.commands.clone();
+        let types = commands.command_types();
+        let (own, waits) = match words.take().filter(|own| own.are_of(&commands, writes)) {
+            Some(own) => (own, false),
+            None => (Words::copied(self.building(), &commands, writes)?, true),
+        };
+        *words = Some(own.clone());
+        self.building()
+            .count_by(Metric::IndirectStateTrips, u64::from(waits));
+        let core = std::sync::Arc::clone(commands.core());
+        let aside = self.command_buffer.queue().aside(&core);
+        // Held behind the commit, where no handle of the program's device may be.
+        let held = (left.held.as_ref()).map(|(range, offset)| {
+            let object = std::sync::Arc::clone(range.object());
+            (Buffer::of(object, Device::aside(&core)), *offset)
+        });
+        let mut encoder = aside.compute_command_encoder(DispatchType::Serial)?;
+        encoder.go_on_beside(&left.encoder);
+        let record = move |_: &CommandBuffer| {
+            let runs = own.runs(&runs)?;
+            let held = held.as_ref().map(|(range, offset)| (range, *offset));
+            encoder.execute((&commands, layout), &runs, held)?;
+            (encoder.building()).count_by(Metric::IndirectStateRuns, runs.len() as u64);
+            encoder.end_encoding();
+            Ok(())
+        };
+        Ok(Later::new(waits, types, aside, Box::new(record)))
     }
 
     /// What each of `runs`, of `buffer`'s commands, dispatches, and how.
@@ -633,6 +696,14 @@ impl ComputeCommandEncoder {
         building.count(Metric::IndirectExecutions);
         building.count_by(Metric::IndirectExecutionCommands, u64::from(commands));
     }
+}
+
+/// Whether a kernel may have given one of the commands of `runs` its pipeline state.
+fn names_states(runs: &[Run]) -> bool {
+    (runs
+        .iter()
+        .filter_map(|run| run.dispatches()?.encoded.as_deref()))
+    .any(Encoded::names_states)
 }
 
 /// Records the range kernel's `pipeline` over each of `blocks`, its address with its commands,

@@ -24,7 +24,9 @@
 //! (`compute_command::set_compute_pipeline_state`), any whose ID the program asked for
 //! ([`NamedStates`]). A command's record names its state by a word
 //! (`IndirectDispatchLayout::state`), so commands that may be of several run once under each, the
-//! range kernel giving each run the counts of the commands of its state, as of its size.
+//! range kernel giving each run the counts of the commands of its state, as of its size, or, where
+//! the program asked many for their ID, under the one its word names once the CPU has read it
+//! (`crate::deferred`).
 //!
 //! A function copies draws so too (`render_command::copy_command`,
 //! [`Written::copies_draws`]): the types, the barriers and the pipeline states of the ones it may
@@ -46,6 +48,7 @@
 //! [`CommandStates::join`]: crate::command_states::CommandStates::join
 //! [`CommandStates::reset`]: crate::command_states::CommandStates::reset
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use metal2vulkan::metal::PrimitiveType;
@@ -575,11 +578,21 @@ impl Named {
     }
 }
 
-/// Puts `state` among `states`, where it is not among them.
-fn add(states: &mut Vec<ComputePipelineState>, state: &ComputePipelineState) {
-    if !states.iter().any(|own| own.is(state)) {
-        states.push(state.clone());
+/// Puts each of `more` among `states` that is not among them: every one once, in the order given.
+fn add<'a>(
+    states: &mut Vec<ComputePipelineState>,
+    more: impl IntoIterator<Item = &'a ComputePipelineState>,
+) {
+    let mut more = more.into_iter().peekable();
+    if more.peek().is_some() {
+        let mut held: HashSet<_> = states.iter().map(place).collect();
+        states.extend(more.filter(|state| held.insert(place(state))).cloned());
     }
+}
+
+/// What tells a pipeline state from every other that lives.
+fn place(state: &ComputePipelineState) -> *const () {
+    Arc::as_ptr(&state.inner).cast()
 }
 
 impl Encoded {
@@ -600,20 +613,20 @@ impl Encoded {
             copied: true,
             ..Encoded::default()
         };
-        for (own, barrier, strides) in dispatched {
+        let mut states = Vec::new();
+        let given = dispatched.filter_map(|(own, barrier, strides)| {
             if let Some(size) = own.size {
                 encoded.named.size(size, own.ragged);
             }
             for &(index, length) in &own.lengths {
                 encoded.named.length(index, length);
             }
-            if let Some(state) = &own.state {
-                add(&mut encoded.states, state);
-            }
             encoded.named.barrier |= barrier;
             encoded.apart |= strides || set_apart(own);
-        }
-        encoded
+            own.state.as_ref()
+        });
+        add(&mut states, given);
+        Encoded { states, ..encoded }
     }
 
     /// The same, for commands that inherit the encoder's pipeline state, which take none.
@@ -658,14 +671,8 @@ impl Encoded {
             }));
         }
         let mut states = Vec::from_iter(own.state.clone());
-        for state in &self.states {
-            add(&mut states, state);
-        }
-        if self.named.state {
-            for state in named {
-                add(&mut states, state);
-            }
-        }
+        let named = if self.named.state { named } else { &[] };
+        add(&mut states, self.states.iter().chain(named));
         Ok(states)
     }
 
@@ -687,9 +694,7 @@ impl Encoded {
         joined.named = self.named.joined(&other.named);
         joined.copied |= other.copied;
         joined.apart |= other.apart;
-        for state in &other.states {
-            add(&mut joined.states, state);
-        }
+        add(&mut joined.states, &other.states);
         joined
     }
 
