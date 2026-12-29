@@ -30,7 +30,7 @@
 use std::ops::Range;
 
 use crate::buffer::Buffer;
-use crate::command::{Building, CommandBuffer};
+use crate::command::{Building, CommandBuffer, RefusedExecution};
 use crate::counters::Metric;
 use crate::encoder::{ComputeCommandEncoder, Left};
 use crate::error::{Error, Limit};
@@ -93,7 +93,10 @@ pub(crate) fn record(
         };
         building.count(refused);
         (left.commands.states()).drops(building.uncommitted(), &left.range);
-        command_buffer.refused_execution(error);
+        command_buffer.refused_execution(RefusedExecution {
+            command_types: left.commands.command_types(),
+            error,
+        });
     }
     (encoder.into_building(), recorded)
 }

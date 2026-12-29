@@ -24,10 +24,11 @@
 
 use std::sync::Arc;
 
-use crate::command::{CbInner, CommandBuffer, Gpu, Pending};
+use crate::command::{CbInner, CommandBuffer, Gpu, Pending, RefusedExecution};
 use crate::deferred::refusal;
 use crate::device::Core;
 use crate::error::Error;
+use crate::IndirectCommandType;
 
 /// What records a [`Later`], into the command buffer it is given, no encoder of which is open as it
 /// returns.
@@ -42,18 +43,32 @@ pub(crate) struct Later {
     /// They wait for the command buffer's part before them; else they need what an earlier such
     /// wait of the command buffer brought alone.
     pub(crate) waits: bool,
+    /// The types of the commands it is an execution of.
+    command_types: IndirectCommandType,
     into: CommandBuffer,
     record: Record,
 }
 
 impl Later {
-    /// What `record` records `into` a command buffer of the runtime's own.
-    pub(crate) fn new(waits: bool, into: CommandBuffer, record: Record) -> Later {
+    /// What `record` records `into` a command buffer of the runtime's own, an execution of commands
+    /// of `command_types`.
+    pub(crate) fn new(
+        waits: bool,
+        command_types: IndirectCommandType,
+        into: CommandBuffer,
+        record: Record,
+    ) -> Later {
         Later {
             waits,
+            command_types,
             into,
             record,
         }
+    }
+
+    /// The types of the commands it is an execution of.
+    pub(crate) fn command_types(&self) -> IndirectCommandType {
+        self.command_types
     }
 
     /// Records it, on the submit thread, with no lock held: the record made, or `None` where it holds
@@ -67,16 +82,17 @@ impl Later {
     }
 }
 
-/// Puts what `ran`, a [`Later`] of `cb`'s, recorded in the segment left for it, the next of
-/// `pending`. Refused, it leaves the segment empty and `cb` keeps the error; where the device or the
-/// driver failed, `cb` ends with [`CommandBufferError::OutOfMemory`], or with the device's loss.
+/// Puts what `ran`, a [`Later`] of `cb`'s of commands of `command_types`, recorded in the segment left
+/// for it, the next of `pending`. Refused, it leaves the segment empty and `cb` keeps the error; where
+/// the device or the driver failed, `cb` ends with [`CommandBufferError::OutOfMemory`], or with the
+/// device's loss.
 ///
 /// [`CommandBufferError::OutOfMemory`]: crate::CommandBufferError::OutOfMemory
 pub(crate) fn put(
     core: &Core,
     cb: &Arc<CbInner>,
     pending: &mut Pending,
-    ran: Result<Option<Box<Gpu>>, Error>,
+    (command_types, ran): (IndirectCommandType, Result<Option<Box<Gpu>>, Error>),
 ) {
     let at = pending.next;
     match ran {
@@ -95,7 +111,10 @@ pub(crate) fn put(
             match refusal(&error) {
                 Some(refused) => {
                     core.counters.count(refused);
-                    cb.refused_execution(error);
+                    cb.refused_execution(RefusedExecution {
+                        command_types,
+                        error,
+                    });
                 }
                 None => pending.out_of_memory(at, &core.counters),
             }

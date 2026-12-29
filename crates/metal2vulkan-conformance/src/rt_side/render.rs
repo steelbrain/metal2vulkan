@@ -119,15 +119,17 @@ struct Encoded {
 }
 
 /// What a committed command buffer ended with, waited for within [`WAIT`]. Behind the pieces'
-/// refusals come those of the executions it left for its commit, which had answered `Ok`: of the
-/// command buffers its work was cut into, each holds its own.
+/// refusals come those of the executions it left for its commit or for what the GPU writes, which had
+/// answered `Ok`: they are all there once it ended, and of the command buffers its work was cut into
+/// each holds its own.
 fn ended(command_buffer: &rt::CommandBuffer, encoded: Encoded) -> PassOutcome {
     let Encoded { mut refused, ahead } = encoded;
+    let word = waited_for(command_buffer, WAIT);
     for held in ahead.iter().chain([command_buffer]) {
         let late = held.take_refused_executions();
-        refused.extend(late.iter().map(|error| Some(Failure::of_rt(error))));
+        refused.extend((late.iter()).map(|refused| Some(Failure::of_rt(&refused.error))));
     }
-    let Some(word) = waited_for(command_buffer, WAIT) else {
+    let Some(word) = word else {
         return PassOutcome {
             refused,
             status: Value::Nothing(Negative::NeverReturned),

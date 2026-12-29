@@ -121,7 +121,9 @@ pub use arrays::{IndexClass, IndexGrant, ResourceId};
 pub use blit::{BlitCommandEncoder, BlitOption, BufferLayout, TexturePlace};
 pub use block::Block;
 pub use buffer::{Buffer, ModifiedRange, MAX_BUFFER_LENGTH, WHOLE_COPY_IN};
-pub use command::{CommandBuffer, CommandBufferError, CommandBufferStatus, DeviceLoss};
+pub use command::{
+    CommandBuffer, CommandBufferError, CommandBufferStatus, DeviceLoss, RefusedExecution,
+};
 pub use command_records::{
     CommandRecord, CommandRecords, DispatchRecord, RecordedDispatch, RecordedDraw,
 };

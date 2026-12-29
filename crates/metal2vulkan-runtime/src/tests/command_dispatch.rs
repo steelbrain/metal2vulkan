@@ -926,7 +926,14 @@ pub(crate) mod on_device {
                     "input" => (gap(IndirectCommandsKind::DispatchInput), [0, 1]),
                     _ => (Error::Refused(Refusal::NoPipeline), [1, 0]),
                 };
-                assert_eq!(format!("{errors:?}"), format!("{:?}", [wanted]), "{what}");
+                let types = descriptor().command_types;
+                assert_eq!(
+                    (errors.iter())
+                        .map(|refused| (refused.command_types, format!("{:?}", refused.error)))
+                        .collect::<Vec<_>>(),
+                    [(types, format!("{wanted:?}"))],
+                    "{what}"
+                );
                 assert_eq!(counted, by, "{what}");
                 assert!(
                     command_buffer.take_refused_executions().is_empty(),

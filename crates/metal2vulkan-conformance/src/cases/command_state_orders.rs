@@ -39,6 +39,9 @@ use metal2vulkan::metal::{
     BlendFactor, BlendOperation, ColorWriteMask, IndirectCommandType, PixelFormat, PrimitiveType,
 };
 
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+mod tests;
+
 /// The cases.
 pub fn all() -> Vec<Scene> {
     vec![

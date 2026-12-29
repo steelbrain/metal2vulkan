@@ -430,6 +430,8 @@ pub struct IndirectCommandBuffer {
 
 struct IcbInner {
     core: Arc<Core>,
+    /// `commandTypes`.
+    command_types: IndirectCommandType,
     records: Arc<Block>,
     /// The records' first byte in `records`.
     offset: u64,
@@ -769,6 +771,11 @@ impl IndirectCommandBuffer {
     /// The records' first byte in their block.
     pub(crate) fn offset(&self) -> u64 {
         self.inner.offset
+    }
+
+    /// `commandTypes`.
+    pub(crate) fn command_types(&self) -> IndirectCommandType {
+        self.inner.command_types
     }
 
     /// The block its records lie in, which what uses them keeps.
@@ -2380,6 +2387,7 @@ fn command_buffer(
     let buffer = IndirectCommandBuffer {
         inner: Arc::new(IcbInner {
             core: Arc::clone(core),
+            command_types: descriptor.command_types,
             records,
             offset,
             nil: zeros,

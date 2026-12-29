@@ -156,6 +156,7 @@ impl RenderCommandEncoder {
             buffer.clone(),
             held.map(|(range, offset)| (kept(range), offset)),
         );
+        let command_types = buffer.command_types();
         let record = move |_: &CommandBuffer| {
             let states = buffer.drawn_states();
             let named = words.as_ref().map(|words| StateWords::of(&buffer, words));
@@ -165,7 +166,8 @@ impl RenderCommandEncoder {
             piece.end_encoding();
             Ok(())
         };
-        building.leave_later(left, Later::new(waits, aside, Box::new(record)));
+        let later = Later::new(waits, command_types, aside, Box::new(record));
+        building.leave_later(left, later);
         Ok(())
     }
 }

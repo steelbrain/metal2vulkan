@@ -41,7 +41,7 @@ mod on_device {
         CompareFunction, ComputePipelineState, DepthStencilDescriptor, Device, DispatchType, Error,
         Gap, IndexClass, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
         IndirectCommandType, IndirectCommandsKind, KeptWhole, Library, LoadAction, MemoryClass,
-        PixelFormat, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
+        PixelFormat, PrimitiveType, RefusedExecution, RenderCommandEncoder, RenderPassDescriptor,
         RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, StorageMode,
         StoreAction, TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
         VisibilityResultType, YCbCrMatrix, YCbCrRange,
@@ -721,7 +721,14 @@ mod on_device {
             ran(name, &command_buffer);
             let refused = command_buffer.take_refused_executions();
             assert!(
-                matches!(refused[..], [Error::Unsupported(Gap::Draw { .. })]),
+                matches!(
+                    refused[..],
+                    [RefusedExecution {
+                        command_types: IndirectCommandType::DRAW,
+                        error: Error::Unsupported(Gap::Draw { .. }),
+                        ..
+                    }]
+                ),
                 "{name}: {refused:?}"
             );
             let want = scene.drawn(name, |e| {

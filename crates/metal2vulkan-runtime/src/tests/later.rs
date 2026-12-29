@@ -17,7 +17,7 @@ use crate::tests::command::on_device::{
 };
 use crate::{
     Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue, Device,
-    DeviceLoss, Gauges,
+    DeviceLoss, Gauges, IndirectCommandType, RefusedExecution,
 };
 use ash::vk;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
@@ -86,6 +86,9 @@ pub(crate) fn rounds_hold_alike(name: &str, device: &Device, mut round: impl FnM
     drop(held);
 }
 
+/// The types of the commands each part here is said to execute.
+const TYPES: IndirectCommandType = IndirectCommandType::DRAW_MESH_THREADS;
+
 /// Leaves what `record` records behind `command_buffer`'s part so far, where it `waits` for that.
 fn leave(
     command_buffer: &CommandBuffer,
@@ -93,7 +96,8 @@ fn leave(
     record: impl FnOnce(&CommandBuffer) -> Result<(), Error> + Send + 'static,
 ) {
     let core = Arc::clone(command_buffer.device().expect("open").core());
-    let later = Later::new(waits, command_buffer.queue().aside(&core), Box::new(record));
+    let aside = command_buffer.queue().aside(&core);
+    let later = Later::new(waits, TYPES, aside, Box::new(record));
     let left = command_buffer.building(|building| {
         let at = building.leaves_segment()?;
         building.leave_later(at, later);
@@ -272,14 +276,23 @@ fn every_device_runs_the_rest_of_a_command_buffer_whose_later_part_is_refused() 
             Err(Error::Refused(Refusal::NoPipeline))
         });
         fill(&command_buffer, &last, 7);
+        let busy = Busy::new(&device);
         command_buffer.commit().expect("a commit");
+        assert!(
+            command_buffer.take_refused_executions().is_empty(),
+            "{name}: nothing is refused while the part before it runs"
+        );
+        drop(busy);
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
         assert_eq!([&first, &then, &last].map(word), [5, 0, 7], "{name}");
         assert!(
             matches!(
                 command_buffer.take_refused_executions()[..],
-                [Error::Refused(Refusal::NoPipeline)]
+                [RefusedExecution {
+                    command_types: TYPES,
+                    error: Error::Refused(Refusal::NoPipeline)
+                }]
             ),
             "{name}: the refusal is kept"
         );

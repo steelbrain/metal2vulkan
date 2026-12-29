@@ -4291,7 +4291,7 @@ fn record_later<'a>(
     };
     let now = times::host_time();
     drop(state);
-    let ran = left.run(core);
+    let ran = (left.command_types(), left.run(core));
     let mut state = core.work.lock();
     state.busy = Some((now, By::Submission));
     if let Some((cb, pending)) = state.head_mut(index) {
