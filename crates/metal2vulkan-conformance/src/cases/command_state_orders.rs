@@ -15,6 +15,9 @@
 //! `command-states-beside-two-planes` executes those of `in-turn` in a pass that attaches a texture
 //! over a surface's two planes beside the target, which every state leaves as it is (`loaded`).
 //!
+//! `command-states-behind-a-slice-read` executes them in a pass over one slice of a texture, behind a
+//! draw of the encoder's own whose fragment function reads the other slice (`another-slice`).
+//!
 //! Every command covers the target with numbers of its own (`shader_programs/indirect_draw_states`),
 //! of 0 to 63 of a channel's 255, which each state adds, subtracts or writes exactly.
 //!
@@ -28,15 +31,17 @@ use crate::case::{Abort, ArgumentSlot, Handle, PlaneTexture};
 use crate::degradation::Degradation;
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::render::{
-    Blend, ColorState, Dispatch, PassColor, PassDepth, RenderPass, RenderPipelineSpec, RenderStep,
-    RenderWork, TargetSpec,
+    AttachmentPlace, Blend, ColorState, Dispatch, PassColor, PassDepth, RenderPass,
+    RenderPipelineSpec, RenderStep, RenderWork, TargetShape, TargetSpec,
 };
 use crate::scene::{Bench, Scene};
+use crate::texture_views::{ParentShape, ViewCall, ViewRequest};
 use crate::transcript::Element;
 use crate::values::{LoadAction, VisibilityResultMode};
 use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::{
     BlendFactor, BlendOperation, ColorWriteMask, IndirectCommandType, PixelFormat, PrimitiveType,
+    TextureType,
 };
 
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -49,6 +54,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("command-states-in-order", orders),
         Scene::new("command-states-beside-two-planes", beside_planes)
             .announcing(&[Degradation::PlaneSampleConversion]),
+        Scene::new("command-states-behind-a-slice-read", behind_a_slice),
     ]
 }
 
@@ -309,6 +315,61 @@ fn orders(b: &mut Bench<'_>) {
             other => other,
         };
         objects.shows(b, &[chosen, RenderWork::Pass(before), pass])
+    });
+}
+
+fn behind_a_slice(b: &mut Bench<'_>) {
+    const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
+    b.row("another-slice", |b| {
+        let mut objects = Objects::new(b, 11)?;
+        let shape = TargetShape::array(2);
+        let array = b.target(&TargetSpec::read(FORMAT, SIZE).shaped(shape))?;
+        objects.target = array;
+        let parent = ParentShape {
+            texture_type: TextureType::Type2DArray,
+            format: FORMAT,
+            levels: 1,
+            slices: 2,
+            is_a_view: false,
+        };
+        let other = ViewRequest::whole(ViewCall::LevelsSlices, &parent, FORMAT).slices(
+            TextureType::Type2D,
+            1,
+            1,
+        );
+        let other = b.view(array, &other)?;
+        let colors = [Some(ColorState::new(FORMAT))];
+        let reads = RenderPipelineSpec::new("lrd_plain_vertex", "lrd_plane", &colors);
+        let reads = b.pipeline("layer_reads/layer_reads", &reads)?;
+        let mut cleared = PassColor::cleared(array, [0.5, 0.25, 0.125, 1.0]);
+        cleared.place = AttachmentPlace::slice(1);
+        let before = RenderPass::clearing(vec![cleared]);
+        let chosen = objects.choose(b, &in_turn())?;
+        // The executing encoder's binding is one that a draw of its own reads too, else Metal's
+        // validation layer calls it unused.
+        let mut steps = vec![RenderStep::Pipeline(objects.states[0])];
+        steps.push(RenderStep::DrawInstanced {
+            primitive: PrimitiveType::Triangle,
+            first: 0,
+            count: 3,
+            instances: 1,
+        });
+        steps.extend([
+            RenderStep::Pipeline(reads),
+            RenderStep::FragmentTexture {
+                texture: other,
+                index: 0,
+            },
+            RenderStep::DrawInstanced {
+                primitive: PrimitiveType::Triangle,
+                first: 0,
+                count: 3,
+                instances: 1,
+            },
+            objects.executes(0, COMMANDS),
+        ]);
+        let pass = objects.pass(true, steps);
+        objects.shows(b, &[RenderWork::Pass(before), chosen, pass])
     });
 }
 
