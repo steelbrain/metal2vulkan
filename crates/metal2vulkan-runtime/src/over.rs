@@ -76,13 +76,14 @@ pub(crate) const FEW: usize = 1024;
 
 /// The spans a segment's commands wrote, in a list: a write costs a scan of the last [`RECENT`] and
 /// a place at the end, however many the segment made, and a texture's first use looks through the
-/// list. At its bound the list drops what it holds twice ([`once`](Self::once)), so it is never
+/// list. At its bound the list joins overlapping spans ([`once`](Self::once)), so it is never
 /// longer than [`FEW`] or twice the spans written, whichever is more.
 #[derive(Default)]
 pub(crate) struct Written {
     spans: Vec<Span>,
-    /// The bound, where that is more than [`FEW`].
-    most: usize,
+    /// The disjoint prefix left by [`once`](Self::once), in block and byte order. Appending a
+    /// span or another list leaves this prefix intact.
+    sorted: usize,
 }
 
 impl Written {
@@ -91,28 +92,43 @@ impl Written {
         if self.spans[recent..].contains(&span) {
             return;
         }
-        if self.spans.len() >= self.most.max(FEW) {
+        if self.spans.len() >= (2 * self.sorted).max(FEW) {
             self.once();
         }
         self.spans.push(span);
     }
 
-    /// Drops every span the list holds twice, and sets its bound to twice what is left.
+    /// Join overlapping writes within a block. The ends then increase with the starts, even
+    /// where one write contained several others. Keep the order for the next texture lookups.
     #[inline(never)]
     fn once(&mut self) {
         (self.spans).sort_unstable_by_key(|span| (span.block, span.start, span.end));
-        self.spans.dedup();
-        self.most = 2 * self.spans.len();
+        self.spans.dedup_by(|next, last| {
+            if next.block == last.block && (next.start < last.end || next.start == last.start) {
+                last.end = last.end.max(next.end);
+                true
+            } else {
+                false
+            }
+        });
+        self.sorted = self.spans.len();
     }
 
     /// Whether a span written meets `span`.
     pub(crate) fn meets(&self, span: Span) -> bool {
-        self.spans.iter().any(|written| written.meets(span))
+        if self.sorted == 0 {
+            return self.spans.iter().any(|s| s.meets(span));
+        }
+        let (sorted, tail) = self.spans.split_at(self.sorted);
+        // Skip every write ending at or before the first byte. If the next starts too late,
+        // so does the rest of the sorted prefix.
+        let at = sorted.partition_point(|s| (s.block, s.end) <= (span.block, span.start));
+        sorted.get(at).is_some_and(|s| s.meets(span)) || tail.iter().any(|s| s.meets(span))
     }
 
     pub(crate) fn extend(&mut self, other: &Written) {
         self.spans.extend_from_slice(&other.spans);
-        if self.spans.len() > self.most.max(FEW) {
+        if self.spans.len() > (2 * self.sorted).max(FEW) {
             self.once();
         }
     }

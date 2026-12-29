@@ -363,3 +363,33 @@ fn the_spans_written_are_all_held_within_the_bound() {
         }
     }
 }
+
+/// A short write nested in a long one must not hide its end from a lookup in the sorted part.
+/// A later write and a joined list are searched too, even before they have been sorted.
+#[test]
+fn nested_writes_and_unsorted_additions_meet_the_same_bytes_as_their_union() {
+    use crate::memory::BlockId;
+    use crate::over::{Span, Written, FEW};
+    let span = |block, start, end| Span {
+        block: BlockId(block),
+        start,
+        end,
+    };
+    let mut written = Written::default();
+    written.insert(span(1, 10, 100));
+    written.insert(span(1, 20, 30));
+    for i in (0..FEW as u64).rev() {
+        written.insert(span(2, 4 * i, 4 * i + 1));
+    }
+    written.insert(span(1, 5, 7));
+    let mut later = Written::default();
+    later.insert(span(1, 110, 130));
+    written.extend(&later);
+    assert!(written.meets(span(1, 99, 100)));
+    assert!(written.meets(span(1, 4, 6)));
+    assert!(written.meets(span(1, 129, 131)));
+    assert!(!written.meets(span(1, 7, 10)));
+    assert!(!written.meets(span(1, 100, 110)));
+    assert!(!written.meets(span(2, 1, 4)));
+    assert!(!written.meets(span(3, 10, 100)));
+}
