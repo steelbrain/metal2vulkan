@@ -260,7 +260,9 @@ and in how many looks at them, and the words, and does not fail for it. A word t
 difference of another shape, is a gap at once, and `replay` prints what each run answered. A third such case in one replay fails all three, and so does the case on any other venue. A picture's word
 is a sum over a tile, so nothing here judges which colour its texels held; `lost_writes` says what that
 could hide. The replay's last line on such a venue is the count, 0 included, and a venue whose driver is of
-another version than the rows' is named above it, so that somebody looks again.
+another version than the rows' is named above it, so that somebody looks again. The tests that replay the
+cases another way (`cut_work`, `moved_blocks`, `second_process`) judge the same, each its part of the cases,
+by replays of the same way (`part`).
 
 One answer is the host's and no verdict: the translator's deadline, 20 seconds of wall time, met by a
 thread the host held up (an error of `Retry::Later`, which the runtime keeps nowhere). `replay` runs such a
@@ -521,6 +523,7 @@ one.
 | `cut_work` | Every case replayed with its work cut into more command buffers than it made |
 | `moved_blocks` | Every case replayed with its Shared buffers' memory moved ahead of each commit |
 | `second_process` | Every case replayed in a second process, over the first one's cache directory |
+| `part` | What the replays of those three come to beside the recordings and the known gaps |
 | `late` | The translations the host held up past the translator's deadline, and the one more run their case gets |
 | `lost_writes` | The colour writes a driver loses now and then, and which difference passes for one |
 | `record`, `replay` | Taking Metal's answer, and comparing a run against it |

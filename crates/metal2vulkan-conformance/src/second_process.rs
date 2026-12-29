@@ -8,8 +8,9 @@
 //! ledger of known gaps. The second lowers nothing the first kept: a run that read nothing from the
 //! directory fails.
 
-use crate::cut_work::{cases_of, differs, named, PARTS, VENUE};
-use crate::known_gaps;
+use crate::cut_work::{cases_of, named, PARTS, VENUE};
+use crate::known_gaps::{self, KnownGap};
+use crate::part::Part;
 use crate::replay::replay;
 use crate::rt_side::{RtDevice, RtSide};
 use std::path::Path;
@@ -18,30 +19,28 @@ use std::path::Path;
 const DIRECTORY: &str = "M2V_CONFORMANCE_SECOND_PROCESS";
 
 /// Replays every [`PARTS`]th case from `part` on, on a device over `directory`: how many lowerings
-/// it took from there, and what differs from the recordings and the ledger.
-fn replayed_over(directory: &Path, part: usize) -> (u64, Vec<String>) {
+/// it took from there, and what the replays came to.
+fn replayed_over(directory: &Path, part: usize, ledger: &[KnownGap]) -> (u64, Part) {
     let device = RtDevice::open_over(VENUE, Some(directory)).unwrap_or_else(|why| panic!("{why}"));
-    let ledger = known_gaps::ledger().unwrap_or_else(|why| panic!("{why}"));
-    let mut wrong = Vec::new();
-    for (_, case) in cases_of(part, &ledger, &device) {
-        match replay(case.as_ref(), &mut RtSide::new(&device)) {
-            Ok(replayed) => wrong.extend(differs(&replayed, &ledger)),
-            Err(why) => wrong.push(why.to_string()),
-        }
+    let mut held = Part::default();
+    for (_, case) in cases_of(part, ledger, &device) {
+        let replayed = || replay(case.as_ref(), &mut RtSide::new(&device));
+        held.takes(replayed(), ledger, replayed);
     }
     let metrics = device.device().counters().metrics();
     println!(
         "part {part}: {} lowerings made, {} read",
         metrics.translations, metrics.translations_loaded
     );
-    (metrics.translations_loaded, wrong)
+    (metrics.translations_loaded, held)
 }
 
 /// The test `name`, of `part`, in its first process or its second.
 fn twice(name: &str, part: usize) {
+    let ledger = known_gaps::ledger().unwrap_or_else(|why| panic!("{why}"));
     if let Some(directory) = std::env::var_os(DIRECTORY) {
-        let (read, wrong) = replayed_over(Path::new(&directory), part);
-        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        let (read, held) = replayed_over(Path::new(&directory), part, &ledger);
+        held.holds(&ledger);
         assert!(
             read != 0 || named().is_some(),
             "nothing came from the directory"
@@ -50,7 +49,7 @@ fn twice(name: &str, part: usize) {
     }
     let directory = std::env::temp_dir().join(format!("m2v-second-{}-{part}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("a directory");
-    let (_, first) = replayed_over(&directory, part);
+    let (_, first) = replayed_over(&directory, part, &ledger);
     let second = std::process::Command::new(std::env::current_exe().expect("this test"))
         .args([&format!("second_process::{name}"), "--exact", "--nocapture"])
         .env(DIRECTORY, &directory)
@@ -58,7 +57,7 @@ fn twice(name: &str, part: usize) {
         .expect("a second process");
     std::fs::remove_dir_all(&directory).expect("the directory's removal");
     println!("{}", String::from_utf8_lossy(&second.stdout));
-    assert!(first.is_empty(), "{}", first.join("\n"));
+    first.holds(&ledger);
     assert!(
         second.status.success(),
         "the second process: {}",

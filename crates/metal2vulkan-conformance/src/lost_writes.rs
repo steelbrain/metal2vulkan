@@ -244,6 +244,26 @@ pub fn suspected(row: &Replayed, ledger: &[KnownGap]) -> Option<Suspect> {
     })
 }
 
+/// What `row` lost, or did not, where it is [`suspected`]: `again` replays the case while
+/// another replay is asked for, and each answer goes to the standard error stream whole.
+pub fn judged(
+    row: &Replayed,
+    ledger: &[KnownGap],
+    mut again: impl FnMut() -> Result<Replayed, ReplayError>,
+) -> Option<Suspect> {
+    let mut suspect = suspected(row, ledger)?;
+    while suspect.is_open() {
+        eprintln!("replaying {} again", suspect.case);
+        let replayed = again();
+        match &replayed {
+            Ok(row) => eprintln!("{} again: {}", suspect.case, row.verdict),
+            Err(why) => eprintln!("{} again: {why}", suspect.case),
+        }
+        suspect.answered(&replayed);
+    }
+    Some(suspect)
+}
+
 /// The report's last lines where a `loses` row of `ledger` names a case and venue of `rows`: each of
 /// `suspects`, a loss or not, whether the driver is another version than the rows name, and the count
 /// of the writes lost. Empty elsewhere.

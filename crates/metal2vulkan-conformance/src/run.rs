@@ -196,19 +196,13 @@ pub fn replay_rt_on_under(
     let mut report = pass();
     let ledger = crate::known_gaps::ledger()?;
     let suspects: Vec<_> = (report.rows().iter())
-        .filter_map(|row| lost_writes::suspected(row, &ledger))
+        .filter_map(|row| {
+            let case = cases.iter().find(|case| case.name() == row.case)?;
+            let again = || replay(case.as_ref(), &mut crate::rt_side::RtSide::new(&device));
+            lost_writes::judged(row, &ledger, again)
+        })
         .collect();
-    for mut suspect in suspects {
-        let case = crate::cases::named(&suspect.case).ok_or("a replayed case has no name")?;
-        while suspect.is_open() {
-            eprintln!("replaying {} again", suspect.case);
-            let again = replay(case.as_ref(), &mut crate::rt_side::RtSide::new(&device));
-            match &again {
-                Ok(row) => eprintln!("{} again: {}", suspect.case, row.verdict),
-                Err(why) => eprintln!("{} again: {why}", suspect.case),
-            }
-            suspect.answered(&again);
-        }
+    for suspect in suspects {
         report.suspect(suspect);
     }
     let mut stability = Stability::new(runs);
