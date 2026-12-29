@@ -10251,9 +10251,7 @@ impl RenderCommandEncoder {
                 let building = recording(&mut self.building);
                 building.count(Metric::OtherBarriers);
                 let depth = self.pass.depth.as_ref().expect("a depth it clears apart");
-                if TextureObject::object(&depth.texture).depth_zeroed() {
-                    building.depths_cleared.push(depth.texture.clone());
-                }
+                building.clears_depth(TextureObject::object(&depth.texture).depth_zeroed());
             }
         }
         // A clear writes its attachment as a colour attachment (vkspec 1.4.366, 8.5, Render Pass

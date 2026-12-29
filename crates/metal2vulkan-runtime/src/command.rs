@@ -544,9 +544,6 @@ pub(crate) struct Building {
     /// The executions of indirect command buffers its commit records, in order
     /// (`crate::deferred`).
     deferred: VecDeque<Deferred>,
-    /// The depth textures whose making's clear to 0 its passes clear past, until its commit
-    /// (`TextureInner::clears_depth_apart`).
-    pub(crate) depths_cleared: Vec<Texture>,
 }
 
 /// For the device tests: one thing a command buffer recorded that bears on the attachment feedback
@@ -771,6 +768,9 @@ pub(crate) struct Gpu {
     /// textures a `useHeap:` found not yet moved ([`Building::reads_unmoved`]), kept until the
     /// command buffer retires.
     pub(crate) images: Vec<Arc<Image>>,
+    /// The depth images whose making's clear to 0 its passes clear past, each in a rendering of its
+    /// own (`TextureInner::clears_depth_apart`): of a texture it keeps.
+    pub(crate) depths_cleared: Vec<Arc<Image>>,
     /// The fences its encoders wait on and update: the submit thread orders it after another
     /// queue's command buffer it holds that updates one it waits on (`crate::fence`).
     pub(crate) fences: Fences,
@@ -868,6 +868,7 @@ impl Gpu {
             managed_imaged,
             copy_in_only,
             images,
+            depths_cleared,
             fences,
             executed,
             queries,
@@ -884,6 +885,7 @@ impl Gpu {
         empty(segments, SEGMENTS_KEPT);
         empty(managed_imaged, KEPT_BOUND);
         empty(images, KEPT_BOUND);
+        empty(depths_cleared, KEPT_BOUND);
         fences.clear();
         empty(executed, EXECUTIONS_KEPT);
         kept.clear();
@@ -920,6 +922,7 @@ impl Gpu {
         };
         self.segments.splice(at..=at, part.segments.drain(..));
         self.managed_imaged.append(&mut part.managed_imaged);
+        self.depths_cleared.append(&mut part.depths_cleared);
         self.invalid_resource |= part.invalid_resource;
         self.writes_unbound |= part.writes_unbound;
         self.parts.push(*part);
@@ -1212,7 +1215,6 @@ impl CommandBuffer {
                         commands: Vec::new(),
                         chosen: Vec::new(),
                         deferred: VecDeque::new(),
-                        depths_cleared: Vec::new(),
                     })),
                     ended: None,
                     times: Times::default(),
@@ -1264,15 +1266,7 @@ impl CommandBuffer {
         building.wrote_named();
         core.counters.add(&mut building.tally);
         core.submit_calls.committed(building.gpu.recorder.is_some());
-        let Building {
-            gpu,
-            depths_cleared,
-            ..
-        } = *building;
-        for texture in &depths_cleared {
-            TextureObject::object(texture).depth_cleared();
-        }
-        Ok(Some(gpu))
+        Ok(Some(building.gpu))
     }
 
     fn state(&self) -> MutexGuard<'_, CbState> {
@@ -1911,7 +1905,6 @@ impl CommandBuffer {
             stamps,
             presents,
             acquires,
-            depths_cleared,
             ..
         } = *building;
         if started && stamps.is_none() {
@@ -1922,9 +1915,6 @@ impl CommandBuffer {
         // Its drawables are presented: the presentation engine's once it has run.
         for (drawable, _, generation) in &presents {
             drawable.presented(*generation);
-        }
-        for texture in &depths_cleared {
-            TextureObject::object(texture).depth_cleared();
         }
         let seq = work.seq();
         // What is given back from now waits for this command buffer where it may reach past what
@@ -1963,7 +1953,7 @@ impl CommandBuffer {
         drop(state);
         // The textures' handles of the device go while the command buffer's own lives, so none of
         // them is the last; the command buffer keeps the textures without one.
-        drop((presents, acquires, depths_cleared));
+        drop((presents, acquires));
         // Where it is the last handle, the device ends below, once no lock is held.
         let last = device.release();
         // One ended while enqueued retires behind its queue's work held or in flight. On a lost
@@ -3653,6 +3643,12 @@ impl Building {
             self.device.core().counters.took_over();
         }
         over
+    }
+
+    /// A pass clears `image`'s depth past its making's clear to 0, in a rendering of its own
+    /// (`TextureInner::clears_depth_apart`); nothing where that clear is behind it.
+    pub(crate) fn clears_depth(&mut self, image: Option<&Arc<Image>>) {
+        self.gpu.depths_cleared.extend(image.cloned());
     }
 
     /// Whether a heap placement of the device takes part (`crate::alias`): while none does, a

@@ -5105,6 +5105,10 @@ fn submit(
     // completed handlers. What the submission leaves its textures and buffers is settled, so a
     // command buffer a handler commits finds it.
     if went {
+        let ran = (finished.iter()).filter(|(_, pending)| pending.withdrawn.is_none());
+        for image in ran.flat_map(|(_, pending)| &pending.gpu.depths_cleared) {
+            image.depth_cleared();
+        }
         run_submitted(&mut finished);
     }
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

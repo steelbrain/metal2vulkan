@@ -9,9 +9,9 @@
 //! triangle partly covers.
 //!
 //! The clear takes a rendering of its own, one barrier more, where a clear to 0 may come before it
-//! alone: at a new texture's first command buffer that clears it to 1, not at the next, not where
-//! that command buffer never commits, and from a pass of the program's that clears it to 0 on, on a
-//! device with the attachment feedback loop.
+//! alone: at a new texture's first command buffer to run that clears it to 1, not at the next, not
+//! where that command buffer never commits, and from a pass of the program's that clears it to 0
+//! on, on a device with the attachment feedback loop.
 
 use crate::tests::command::on_device::{each_device, ran};
 use crate::tests::draw::on_device::{descriptor, examples, floats, pass, state, Buffers, SIDE};
@@ -241,6 +241,59 @@ fn a_depth_clear_takes_a_rendering_of_its_own_only_past_a_clear_to_zero() {
             barriers(&reversed, 0.0, true),
             0,
             "{what}: a new texture cleared to 0"
+        );
+    });
+}
+
+/// A command buffer committed first whose clear to 1 waits for an event runs behind one committed
+/// after it that signals the event, whose clear to 1 is then the first past the new texture's
+/// zeroing: that one takes a rendering of its own too, and its next pass loses no draw. A clear to
+/// 1 encoded once both are submitted takes none.
+#[test]
+fn a_depth_clear_held_at_an_event_leaves_the_one_that_runs_first_a_rendering_of_its_own() {
+    each_scene(|what, device, queue, scene, format| {
+        let count = || device.counters().metrics().other_barriers;
+        let whole = {
+            let [color, depth] = [color(device), texture(device, format, StorageMode::Private)];
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            scene.pass(&command_buffer, [&color, &depth], Some(1.0), &DRAWS);
+            ran(what, &command_buffer);
+            texels(&color)
+        };
+        let [color, aside] = [color(device), color(device)];
+        let depth = texture(device, format, StorageMode::Private);
+        let other = device.new_command_queue(4).expect("a queue");
+        let event = device.new_event().expect("an event");
+        let held = queue.command_buffer().expect("a command buffer");
+        held.encode_wait_for_event(&event, 1).expect("a wait");
+        scene.pass(&held, [&aside, &depth], Some(1.0), &DRAWS);
+        held.commit().expect("a commit");
+        let first = other.command_buffer().expect("a command buffer");
+        let before = count();
+        scene.pass(&first, [&color, &depth], Some(1.0), &DRAWS[..1]);
+        first.commit().expect("a commit");
+        let next = other.command_buffer().expect("a command buffer");
+        scene.pass(&next, [&color, &depth], None, &DRAWS[1..]);
+        (next.encode_signal_event(&event, 1)).expect("a signal");
+        next.commit().expect("a commit");
+        let apart = count() - before;
+        held.wait_until_completed().expect("a wait");
+        for command_buffer in [&held, &first, &next] {
+            assert_eq!(command_buffer.error(), None, "{what}");
+        }
+        let before = count();
+        let last = queue.command_buffer().expect("a command buffer");
+        scene.pass(&last, [&aside, &depth], Some(1.0), &DRAWS);
+        ran(what, &last);
+        let cut = texels(&color);
+        let lost = (cut.chunks(4).zip(whole.chunks(4)))
+            .filter(|(cut, whole)| cut != whole)
+            .count();
+        let taken = u64::from(device.core().capabilities.feedback_loop);
+        assert_eq!(
+            ([apart, count() - before], lost),
+            ([taken, 0], 0),
+            "{what}: the renderings apart, and the texels unlike one pass's"
         );
     });
 }

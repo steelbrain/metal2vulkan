@@ -2261,6 +2261,13 @@ impl Zeroing {
 }
 
 impl Image {
+    /// The last segment of a command buffer that clears its depth to another value than 0 in a
+    /// rendering of its own is submitted: its making's clear is behind every command encoded from
+    /// here on ([`TextureInner::clears_depth_apart`]).
+    pub(crate) fn depth_cleared(&self) {
+        (self.depth_zeros).fetch_and(!DEPTH_ZEROED, Ordering::Relaxed);
+    }
+
     /// The program released its texture, and a holder of its own work (an upload, a command
     /// buffer) may keep it past that: its release counts as waiting from here until it is given
     /// up ([`Drop`]), which counts until the image is freed. Its second plane's and its shadow's
@@ -9311,9 +9318,10 @@ impl TextureInner {
     /// Whether a pass that clears its whole level to `depth` clears it in a rendering of its own,
     /// ahead of the one that draws (`crate::pass::Pass::clears_apart`): where the image may still
     /// hold a clear to 0, its making's or a pass's, and `depth` is another value. Its making's
-    /// counts until a command buffer with such a rendering commits
-    /// ([`depth_cleared`](Self::depth_cleared)), a pass's from then on; only an image of one level
-    /// and one layer counts its making's.
+    /// counts until a command buffer with such a rendering is submitted
+    /// ([`Image::depth_cleared`]), a pass's from then on; only an image of one level and one layer
+    /// counts its making's. The commit is too early for that: one held at an event runs behind
+    /// command buffers encoded after its commit.
     ///
     /// RADV (Mesa 26.3.2) on Polaris keeps beside a depth image that shaders or copies read whether
     /// its last clear was to 0, by which it sets the precision its hierarchical depth is coded in
@@ -9350,17 +9358,11 @@ impl TextureInner {
         self.holds_depth() && self.imaged().usage.contains(attached)
     }
 
-    /// Whether its depth may still hold its making's clear to 0
+    /// Its image, where its depth may still hold its making's clear to 0
     /// ([`clears_depth_apart`](Self::clears_depth_apart)).
-    pub(crate) fn depth_zeroed(&self) -> bool {
-        self.imaged().depth_zeros.load(Ordering::Relaxed) & DEPTH_ZEROED != 0
-    }
-
-    /// A command buffer that clears its depth to another value than 0 in a rendering of its own
-    /// commits: its making's clear is behind every later command
-    /// ([`clears_depth_apart`](Self::clears_depth_apart)).
-    pub(crate) fn depth_cleared(&self) {
-        (self.imaged().depth_zeros).fetch_and(!DEPTH_ZEROED, Ordering::Relaxed);
+    pub(crate) fn depth_zeroed(&self) -> Option<&Arc<Image>> {
+        let image = self.imaged();
+        (image.depth_zeros.load(Ordering::Relaxed) & DEPTH_ZEROED != 0).then_some(image)
     }
 
     /// Its image, on a path a texture buffer never reaches: each call that would take one there

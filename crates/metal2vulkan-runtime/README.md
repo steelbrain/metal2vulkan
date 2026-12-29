@@ -9333,7 +9333,9 @@ cache is answered compile-required on both.
   still hold a clear to 0, clears it in a rendering of its own, which draws nothing, and then loads
   it in the one that draws: one barrier more (`Metrics::other_barriers`). Such a texture is a new
   one of one level and one layer, which the runtime zeroed, until the first command buffer with
-  such a pass commits, and one a pass of the program's cleared to 0, from then on. RADV (Mesa
+  such a pass is submitted, and one a pass of the program's cleared to 0, from that pass's encoding
+  on: a pass encoded before the program's first clear to 0 that runs behind it, held at an event or
+  committed later, clears in the one that draws. RADV (Mesa
   26.3.2) on a Radeon RX 550 (Polaris 12) codes the hierarchical depth of the clearing rendering's
   own draws one way and reads it another in a later rendering that loads it, whose draws then lost
   whole tiles; a rendering that begins after the clear is right. The form is the same on every
