@@ -18,7 +18,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::command::on_device::ran;
+    use crate::tests::command::on_device::{ran, Ends, PATIENCE};
     use crate::tests::draw::on_device::{examples, pass, starts_with_a_pass, target};
     use crate::tests::import::on_device::HostImport;
     use crate::texture::TextureObject;
@@ -30,6 +30,7 @@ mod on_device {
     };
     use std::ptr::NonNull;
     use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+    use std::sync::mpsc;
 
     const WIDTH: u32 = 33;
     const HEIGHT: u32 = 4;
@@ -172,8 +173,13 @@ mod on_device {
     }
 
     /// Sweeps `lines` of the memory at `base` until `stop`, one byte of each a sweep, each read
-    /// before it is written; then reads every one of them once more.
-    fn sweep(base: usize, lines: &[(Beside, Vec<u64>)], stop: &AtomicBool) -> Tally {
+    /// before it is written; then reads every one of them once more. Tells `began` of its first.
+    fn sweep(
+        base: usize,
+        lines: &[(Beside, Vec<u64>)],
+        stop: &AtomicBool,
+        began: &mpsc::Sender<()>,
+    ) -> Tally {
         // SAFETY: every offset lies in the test's memory, mapped while the thread runs; the GPU's
         // accesses of its line are what the test observes, through atomic bytes.
         let byte = |at: u64| unsafe { AtomicU8::from_ptr((base + at as usize) as *mut u8) };
@@ -196,12 +202,37 @@ mod on_device {
                 cell.store(held[at], Ordering::Relaxed);
             }
             tally.sweeps.push(host_time());
+            if tally.sweeps.len() == 1 {
+                let _ = began.send(());
+            }
         }
         for ((beside, bytes), held) in lines.iter().zip(&held) {
             let lost = |(at, held): &(&u64, &u8)| byte(**at).load(Ordering::Relaxed) != **held;
             tally.lost[*beside as usize] += bytes.iter().zip(held).filter(lost).count() as u64;
         }
         tally
+    }
+
+    /// What a thread of the test counts that sweeps `lines` of the memory at `base` beside
+    /// `rounds`, and what these give. They begin once it swept a first time: on a host with more to
+    /// do than it has CPUs it may come to run only after them all.
+    fn beside<T>(
+        name: &str,
+        base: usize,
+        lines: &[(Beside, Vec<u64>)],
+        rounds: impl FnOnce() -> T,
+    ) -> (Tally, T) {
+        let stop = AtomicBool::new(false);
+        let (began, begins) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let thread = scope.spawn(|| sweep(base, lines, &stop, &began));
+            let ends = Ends(&stop);
+            let begun = begins.recv_timeout(PATIENCE);
+            assert!(begun.is_ok(), "{name}: the sweeping thread did not begin");
+            let given = rounds();
+            drop(ends);
+            (thread.join().expect("the sweeping thread"), given)
+        })
     }
 
     /// What the kinds take from, and write to, beside the targets.
@@ -377,19 +408,14 @@ mod on_device {
                 sources,
             );
             let lines = lines(&places);
-            let stop = AtomicBool::new(false);
             let base = memory.pointer.as_ptr() as usize;
-            let (tally, times) = std::thread::scope(|scope| {
-                let thread = scope.spawn(|| sweep(base, &lines, &stop));
-                let times: Vec<(u64, u64)> = (0..ROUNDS)
-                    .map(|_| {
-                        let target = (&memory.buffer, &places);
-                        let ran = round(name, &queue, kind, target, &textures, sources);
-                        (ran.gpu_start_time(), ran.gpu_end_time())
-                    })
-                    .collect();
-                stop.store(true, Ordering::Release);
-                (thread.join().expect("the sweeping thread"), times)
+            let (tally, times) = beside(name, base, &lines, || {
+                let timed = |_| {
+                    let target = (&memory.buffer, &places);
+                    let ran = round(name, &queue, kind, target, &textures, sources);
+                    (ran.gpu_start_time(), ran.gpu_end_time())
+                };
+                (0..ROUNDS).map(timed).collect::<Vec<(u64, u64)>>()
             });
             let inside = |&(start, end): &(u64, u64)| {
                 (tally.sweeps.iter())
@@ -517,32 +543,26 @@ mod on_device {
                 .map(|(at, _)| (Beside::After, (*at..at + fit.size).collect()))
                 .collect();
             let base = block.contents.expect("Shared").as_ptr() as usize;
-            let stop = AtomicBool::new(false);
-            let (tally, times) = std::thread::scope(|scope| {
-                let thread = scope.spawn(|| sweep(base, &lines, &stop));
-                let times: Vec<(u64, u64)> = (0..16 * ROUNDS)
-                    .map(|_| {
-                        let command_buffer = queue.command_buffer().expect("a command buffer");
-                        starts_with_a_pass(&command_buffer, &color);
-                        let mut encoder =
-                            command_buffer.blit_command_encoder().expect("an encoder");
-                        for (_, texture) in placed.iter().step_by(2) {
-                            let place = TexturePlace::default();
-                            let size = [TEXELS, 1, 1];
-                            let result =
-                                encoder.copy_from_buffer(&source, layout, size, texture, place);
-                            done(name, result);
-                        }
-                        encoder.end_encoding();
-                        ran(name, &command_buffer);
-                        (
-                            command_buffer.gpu_start_time(),
-                            command_buffer.gpu_end_time(),
-                        )
-                    })
-                    .collect();
-                stop.store(true, Ordering::Release);
-                (thread.join().expect("the sweeping thread"), times)
+            let (tally, times) = beside(name, base, &lines, || {
+                let timed = |_| {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    starts_with_a_pass(&command_buffer, &color);
+                    let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                    for (_, texture) in placed.iter().step_by(2) {
+                        let place = TexturePlace::default();
+                        let size = [TEXELS, 1, 1];
+                        let result =
+                            encoder.copy_from_buffer(&source, layout, size, texture, place);
+                        done(name, result);
+                    }
+                    encoder.end_encoding();
+                    ran(name, &command_buffer);
+                    (
+                        command_buffer.gpu_start_time(),
+                        command_buffer.gpu_end_time(),
+                    )
+                };
+                (0..16 * ROUNDS).map(timed).collect::<Vec<(u64, u64)>>()
             });
             let during: usize = (times.iter())
                 .map(|&(start, end)| {
