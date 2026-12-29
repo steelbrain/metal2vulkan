@@ -245,6 +245,14 @@ jobs:
       - name: Test the conformance suite
         run: cargo nextest run --no-fail-fast -p metal2vulkan-conformance --all-features
 
+      # Each of our Metal sources, compiled with each compiler setting that adds to its AIR (debug
+      # information among them), keeps every function that translates without the setting. Apple's
+      # compiler runs thousands of times, so the test is ignored and has a step of its own,
+      # in release as it is run by hand.
+      - name: Translate our Metal sources under every compiler setting (macOS)
+        if: runner.os == 'macOS'
+        run: cargo nextest run --release -p metal2vulkan --all-features --run-ignored only -E 'test(=tests::engine_debug_info::a_function_translates_under_every_compiler_setting)'
+
       # nextest does not run doctests.
       - name: Doc tests
         run: cargo test --workspace --all-features --doc
