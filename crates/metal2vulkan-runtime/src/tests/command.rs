@@ -367,6 +367,17 @@ pub(crate) mod on_device {
         }
     }
 
+    /// Sets the flag as it drops. A `thread::scope` whose threads run until a flag is set makes one
+    /// before it checks anything: a check that fails there then ends them and the test, where the
+    /// scope would wait for them without end.
+    pub(crate) struct Ends<'a>(pub(crate) &'a AtomicBool);
+
+    impl Drop for Ends<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// `n` of the device's events (`crate::memory::Pool::event`), as `n` command buffers committed
     /// count them: the idle rule's count (`crate::memory::IDLE_EVENTS`).
     pub(crate) fn pass_events(device: &Device, n: u64) {

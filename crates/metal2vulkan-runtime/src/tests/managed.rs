@@ -253,7 +253,7 @@ pub(crate) mod on_device {
     use crate::submit::UNSEEN_JOINS;
     use crate::tests::command::on_device::{
         behind_busy, each_device, each_device_in_both_forms, fill, finished, ran, two_queues,
-        within, Arena, Busy,
+        within, Arena, Busy, Ends,
     };
     use crate::tests::compute::on_device::{
         add, add_reaching, add_unbound, quiet_step, step, WORDS,
@@ -1110,6 +1110,7 @@ pub(crate) mod on_device {
             let (reads, reaches) = (add(&device), add_reaching(&device));
             let ended = std::sync::atomic::AtomicBool::new(false);
             let elsewhere = std::thread::scope(|scope| {
+                let ends = Ends(&ended);
                 let commits = scope.spawn(|| {
                     let queue = device.new_command_queue(4).expect("a queue");
                     let mut commits = 0;
@@ -1123,14 +1124,6 @@ pub(crate) mod on_device {
                     }
                     commits
                 });
-                // Ends the other thread at a failed check too.
-                struct Ends<'a>(&'a std::sync::atomic::AtomicBool);
-                impl Drop for Ends<'_> {
-                    fn drop(&mut self) {
-                        self.0.store(true, Ordering::Relaxed);
-                    }
-                }
-                let ends = Ends(&ended);
                 let queue = device.new_command_queue(4).expect("a queue");
                 for round in 0..ROUNDS {
                     let managed = (new_managed(&device, cpu.id, 0, 256, 256))

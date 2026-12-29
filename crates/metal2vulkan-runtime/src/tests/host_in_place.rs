@@ -57,8 +57,7 @@ fn a_restore_copies_a_tight_texture_whole_and_any_other_row_by_row() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::ran;
-    use crate::tests::command::on_device::{each_device, each_device_in_both_forms};
+    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, ran, Ends};
     use crate::tests::import::on_device::HostImport;
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
     use crate::texture::TextureObject;
@@ -672,6 +671,7 @@ mod on_device {
                 write_row(pointer, pitch, 0, 0x33);
                 let stop = AtomicBool::new(false);
                 let last = std::thread::scope(|scope| {
+                    let ends = Ends(&stop);
                     let committer = scope.spawn(|| {
                         let mut value = 0u8;
                         while !stop.load(Ordering::Relaxed) {
@@ -689,7 +689,7 @@ mod on_device {
                             write_row(pointer, pitch, row, byte);
                         }
                     }
-                    stop.store(true, Ordering::Relaxed);
+                    drop(ends);
                     committer.join().expect("the committer");
                     (texture, byte)
                 });
@@ -977,6 +977,7 @@ mod on_device {
                 told.met.store(false, Ordering::SeqCst);
                 told.ended.store(false, Ordering::SeqCst);
                 let (made, (stamped, held)) = std::thread::scope(|scope| {
+                    let ends = Ends(&stop);
                     let writer = scope.spawn(|| stamp(base, len, &gate, (&started, &stop, &told)));
                     while !started.load(Ordering::SeqCst) {
                         std::hint::spin_loop();
@@ -989,7 +990,7 @@ mod on_device {
                         None => buffer.new_texture(&frame, Some(index), 0, pitch),
                     };
                     std::thread::sleep(Duration::from_millis(2));
-                    stop.store(true, Ordering::SeqCst);
+                    drop(ends);
                     (made, writer.join().expect("the writer"))
                 });
                 let kept = unstamped_hold(base, len, stamped, round);

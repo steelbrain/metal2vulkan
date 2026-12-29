@@ -24,7 +24,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::tests::command::on_device::{each_device, finished, ran};
+    use crate::tests::command::on_device::{each_device, finished, ran, Ends};
     use crate::tests::draw::on_device::{descriptor, examples, library, pass, state};
     use crate::tests::draw::on_device::{floats, Buffers};
     use crate::tests::import::on_device::{wait_until, HostImport};
@@ -632,6 +632,7 @@ mod on_device {
             for beside in [false, true] {
                 let stop = AtomicBool::new(false);
                 let (made, took) = thread::scope(|scope| {
+                    let ends = Ends(&stop);
                     let churned =
                         beside.then(|| scope.spawn(|| churn(name, &device, &live, &stop)));
                     let before = textures();
@@ -665,7 +666,7 @@ mod on_device {
                         live.leave(id);
                         drop(check);
                     }
-                    stop.store(true, Ordering::Relaxed);
+                    drop(ends);
                     let made = churned.map_or(0, |churned| churned.join().expect("the churn"));
                     (made, freed.copied || held.copied)
                 });

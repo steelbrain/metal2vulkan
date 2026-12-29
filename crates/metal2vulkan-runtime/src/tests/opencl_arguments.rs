@@ -5,7 +5,7 @@
 //! `opencl_arguments`).
 
 use crate::tests::command::on_device::{
-    dispatched, each_device, each_device_in_both_forms, within,
+    dispatched, each_device, each_device_in_both_forms, within, Ends,
 };
 use crate::tests::draw::on_device::write;
 use crate::tests::import::on_device::HostImport;
@@ -557,6 +557,7 @@ fn hundreds_of_buffers_are_read_right_beside_other_queues_commits() {
         let (mut wrong, mut kept) = (Vec::new(), VecDeque::new());
         std::thread::scope(|scope| {
             let (stop, commits, device, others) = (&stop, &commits, &device, &others);
+            let _ends = Ends(stop);
             scope.spawn(|| {
                 let (state, mut kept) = (state(device, &other, "__entry_many"), VecDeque::new());
                 for round in 1000.. {
@@ -642,7 +643,6 @@ fn hundreds_of_buffers_are_read_right_beside_other_queues_commits() {
                     event.set_signaled_value(1);
                 }
             }
-            stop.store(true, Ordering::SeqCst);
         });
         for inputs in kept {
             inputs.end(&device);

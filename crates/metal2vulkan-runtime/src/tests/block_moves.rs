@@ -65,7 +65,7 @@ fn a_block_moves_only_whole_at_a_granule_into_a_like_import() {
 
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, ran, PATIENCE};
+    use crate::tests::command::on_device::{each_device, finished, ran, Ends, PATIENCE};
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::draw::on_device::bytes_of;
     use crate::tests::import::on_device::{memfd, releasing, udmabuf_runs, wait_until};
@@ -551,6 +551,7 @@ pub(crate) mod on_device {
             let expected = a.bytes(&all);
             let over = AtomicBool::new(false);
             let (moves, refused) = std::thread::scope(|scope| {
+                let ends = Ends(&over);
                 let mover = scope.spawn(|| {
                     let (mut moves, mut refused) = (0usize, 0usize);
                     while !over.load(Ordering::SeqCst) {
@@ -583,7 +584,7 @@ pub(crate) mod on_device {
                         wrong.get_or_insert(commit);
                     }
                 }
-                over.store(true, Ordering::SeqCst);
+                drop(ends);
                 let counted = mover.join().expect("the mover");
                 assert_eq!(
                     wrong, None,
