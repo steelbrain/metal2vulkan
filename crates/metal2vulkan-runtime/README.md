@@ -5120,8 +5120,9 @@ same colour with the larger mantissas.
   (`Metrics::aside_copies`), and what the bytes that two rows share hold is the device's own, as
   Metal states no order for them.
 - A texture of a two-plane YCbCr format held as its planes (`Buffer::new_ycbcr_texture`:
-  `YCBCR10_420_2P`, `RGB10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and
-  `YCBCR8_444_2P`) is two images over its surface's bytes. Its luma plane is at its index's
+  `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P`,
+  `YCBCR10_444_2P`, the `_sRGB` twins of these, `RGB8_420_2P`, `RGB8_444_2P` and `RGB10_420_2P`) is
+  two images over its surface's bytes. Its luma plane is at its index's
   element of set 1 and its chroma plane at the same element of set 2. Each is the image
   `Buffer::new_texture` makes of the plane's own format
   (`R16Unorm` and `RG16Unorm`, or `R8Unorm` and `RG8Unorm`) at the plane's start and pitch: in place
@@ -5129,7 +5130,8 @@ same colour with the larger mantissas.
   (`Metrics::over_copies`, of its cause). Only a function lowered for the texture reads its texels
   as Metal's (`LoweringInputs::two_plane_slots`, `two_plane_handles`, made as the set 2 paragraph
   above says): a read inside the texture, a pixel fetch and a nearest sample are Metal's texel
-  exactly, under each format's own addressing (a read outside it, docs/API.md section 10); a linear
+  exactly, under each format's own addressing (a read outside it, docs/API.md section 10; a 4:2:2
+  one's past its edge under a repeating or a mirroring mode, the next item); a linear
   sample is the device's sample of each plane converted or taken as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
   footprint's four texels, exactly; a bicubic sample reads its sixteen texels from both planes, each
   converted before the sum (the conformance case `bicubic-samples-of-surfaces`). Refused by
@@ -5162,13 +5164,29 @@ same colour with the larger mantissas.
   (Set 1 and index grants), never at the texture's index. Both planes of a texture made for shader
   writes so take the storage usage, and a plane whose linear tiling lacks it is the counted copy;
   of Metal's unknown usage they go without it there, and a write is `Gap::StorageElement`. So is,
-  of any of these textures, a slot declared `access::read_write`, and a write declared by
+  of any of these textures, a slot declared `access::read_write`, any write of a 4:2:2 or a 10-bit
+  4:4:4 one, neither built nor recorded on Metal, and a write declared by
   `use_resource`, which reaches the texture by its resource ID. An
   `RGB8_420_2P` or `RGB10_420_2P` texture of an odd width or height is refused at its making where
   its usage has render target or is Metal's unknown usage (`Refusal::YCbCrTargetExtent`), as Metal
   makes neither and makes it for shader read alone (the conformance cases
   `ycbcr-plane-targets-odd-makes` and `ycbcr-plane-targets-odd-makes-codes10`, an Apple M3 Max,
   macOS 27.0.1).
+- How a 4:2:2 texture (`YCBCR8_422_2P`, `YCBCR10_422_2P` and their `_sRGB` twins) answers a sample
+  or a gather past its edge under repeat, mirrored repeat and mirror clamp to edge is open: Metal's
+  answer is not recorded. The runtime clamps it to the edge on both axes, as Metal does a 4:2:0
+  one, where a 4:4:4 one repeats and mirrors: Metal's rule tells a texture whose chroma plane is
+  smaller than its luma plane, and no recording tells whether it does so for each axis. Clamp to
+  edge and the two border modes are not in question. The conformance cases of the 4:2:2 formats past
+  the edge are to be recorded.
+- A render pass into a `YCBCR8_422_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` texture, or one of an
+  `_sRGB` twin of these, is refused at its start (`YCbCrPlanesGap::RenderTarget`), its store not
+  built. A texture of these formats is made of every usage and every size, a 4:2:2 one of an odd
+  width or height for rendering among them, as Metal makes a converted 4:2:0 one; its answer for
+  these is not recorded.
+- A texture of `RGB8_422_2P`, `RGB10_422_2P` or `RGB10_444_2P`, whose texels are their codes, and of
+  a packed two-plane format (`_PACKED`) is refused at its making (`Gap::TextureFormat`), as is one
+  of a two-plane format read through another curve (`_PQ`, `_HLG`, `_XR`).
 - A render pass into an `RGB10_420_2P` texture is refused at its start
   (`YCbCrPlanesGap::RenderTarget`), its store not built. Metal makes such a texture of an even size
   with render-target usage, and what a pass stores into one is not recorded. Its reads, samples and gathers are built: red, green and blue are Cr, Y and Cb, each the high ten

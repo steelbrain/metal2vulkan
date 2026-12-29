@@ -1,8 +1,8 @@
-//! The two-plane formats held as their planes (`metal::format::plane_formats`: `YCBCR10_420_2P`,
-//! `RGB10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`): a function's
-//! reads, samples and gathers of the texture read its texels from both planes as Metal does.
-//! And `RGB10A8_2P_XR10`, whose own image is its color plane and whose second plane
-//! (`metal::format::second_plane`, an
+//! The two-plane formats held as their planes (`metal::format::plane_formats`: `YCBCR8_420_2P`,
+//! `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P`, `YCBCR10_444_2P`, their
+//! `_sRGB` twins, `RGB8_420_2P`, `RGB8_444_2P` and `RGB10_420_2P`): a function's reads, samples and
+//! gathers of the texture read its texels from both planes as Metal does. And `RGB10A8_2P_XR10`,
+//! whose own image is its color plane and whose second plane (`metal::format::second_plane`, an
 //! `R8Unorm` image read with its byte in every lane) its alpha: at the same sites a texel's alpha
 //! is that plane's read, sample, gather or fetch with the site's own operands, beside the device's
 //! access at a sample of the fragment's implicit level ([`with_alpha`]) and elsewhere in a branch
@@ -11,11 +11,11 @@
 //!
 //! **Held.** The texture is two images over its surface's bytes: its luma plane at the texture's
 //! size, the element of the sampled-image array at its index, and its chroma plane (a Cb and then
-//! a Cr code a texel) at half the size rounded up for a 4:2:0 format and at the texture's size for
-//! a 4:4:4 one, the element of the second-plane array at the same index ([`declare`]): `R16Unorm`
-//! and `RG16Unorm` for the 10-bit formats, each code the high 10 bits of its 16-bit word, and
-//! `R8Unorm` and `RG8Unorm` for the 8-bit formats, a byte a code. The
-//! texture's resource ID's word carries the surface's range and matrix
+//! a Cr code a texel) at half the size rounded up for a 4:2:0 format, at half the width rounded up
+//! for a 4:2:2 one and at the texture's size for a 4:4:4 one, the element of the second-plane array
+//! at the same index ([`declare`]): `R16Unorm` and `RG16Unorm` for the 10-bit formats, each code
+//! the high 10 bits of its 16-bit word, and `R8Unorm` and `RG8Unorm` for the 8-bit formats, a byte
+//! a code. The texture's resource ID's word carries the surface's range and matrix
 //! (`TextureWord::YCBCR_FULL_RANGE`, `TextureWord::YCBCR_MATRIX`), which a converted format reads.
 //!
 //! **Metal's texel** (`bind::ycbcr_convert`, measured): luma code `Y` of the texel; chroma the
@@ -52,9 +52,12 @@
 //! itself, alpha 1: a nearest sample there reads that colour, and a linear one weighs its taps
 //! within the texture by their own converted values and the rest by the colour, a subsampled
 //! texture's chroma taps by their weight on the chroma plane's grid scaled to the luma taps'
-//! ([`converted_bordered`]). A 4:4:4 converted texture honours every other mode too, and a 4:4:4
-//! texture's mirror modes mirror, where a subsampled one clamps to its edge under both. An
-//! implicit-level sample's level comes from the derivatives of the coordinate it takes.
+//! ([`converted_bordered`]). A 4:2:2 texture is addressed as a 4:2:0 one on both axes, the rows
+//! its chroma plane does not halve among them: Metal's answer past its edge under a repeating or a
+//! mirroring mode is not recorded (`docs/API.md`, the note of a plane's sample). A 4:4:4 converted
+//! texture honours every other mode too, and a 4:4:4 texture's mirror modes mirror, where a
+//! subsampled one clamps to its edge under both. An implicit-level sample's level comes from the
+//! derivatives of the coordinate it takes.
 //!
 //! **Where a function converts.** The function is lowered for its bindings
 //! (`LoweringInputs::two_plane_slots` at a slot, `LoweringInputs::two_plane_handles` through a
@@ -1962,7 +1965,7 @@ mod tests {
     /// The two-plane formats whose handles carry shape bits, those held as their planes: the ones
     /// every function lowered under `LoweringInputs::two_plane_handles` tells apart, then the
     /// `_sRGB` twins, which one lowered under `LoweringInputs::two_plane_srgb` tells too.
-    const SHAPED: [(PixelFormat, u32); 9] = [
+    const SHAPED: [(PixelFormat, u32); 15] = [
         (PixelFormat::YCBCR104202P, 0),
         (PixelFormat::RGB104202P, 1 << 22),
         (PixelFormat::YCBCR84202P, 1 << 19),
@@ -1972,6 +1975,12 @@ mod tests {
             1 << 19 | 1 << 20 | 1 << 21 | 1 << 22,
         ),
         (PixelFormat::YCBCR84442P, 1 << 19 | 1 << 20 | 1 << 21),
+        (PixelFormat::YCBCR84222P, 1 << 19 | 1 << 20),
+        (PixelFormat::YCBCR104222P, 1 << 20),
+        (PixelFormat::YCBCR104442P, 1 << 20 | 1 << 21),
+        (PixelFormat::YCBCR84222PSRGB, 1 << 19 | 1 << 20 | 1 << 23),
+        (PixelFormat::YCBCR104222PSRGB, 1 << 20 | 1 << 23),
+        (PixelFormat::YCBCR104442PSRGB, 1 << 20 | 1 << 21 | 1 << 23),
         (PixelFormat::YCBCR104202PSRGB, 1 << 23),
         (PixelFormat::YCBCR84202PSRGB, 1 << 19 | 1 << 23),
         (
@@ -1992,7 +2001,7 @@ mod tests {
     /// held as its planes always.
     #[test]
     fn only_a_function_lowered_for_the_twins_tells_them() {
-        for (encoded, count) in [(false, 6), (true, 9)] {
+        for (encoded, count) in [(false, 9), (true, 15)] {
             let mut held: Vec<_> = held_formats(encoded).map(|(pf, _)| pf.as_raw()).collect();
             let mut want: Vec<_> = shaped(encoded).iter().map(|pf| pf.as_raw()).collect();
             held.sort_unstable();
@@ -2026,6 +2035,12 @@ mod tests {
         assert_eq!(vector(PixelFormat::YCBCR104202PSRGB), 0x3081_0005);
         assert_eq!(vector(PixelFormat::YCBCR84202PSRGB), 0x3089_0005);
         assert_eq!(vector(PixelFormat::YCBCR84442PSRGB), 0x30b9_0005);
+        assert_eq!(vector(PixelFormat::YCBCR84222P), 0x3019_0005);
+        assert_eq!(vector(PixelFormat::YCBCR104222P), 0x3011_0005);
+        assert_eq!(vector(PixelFormat::YCBCR104442P), 0x3031_0005);
+        assert_eq!(vector(PixelFormat::YCBCR84222PSRGB), 0x3099_0005);
+        assert_eq!(vector(PixelFormat::YCBCR104222PSRGB), 0x3091_0005);
+        assert_eq!(vector(PixelFormat::YCBCR104442PSRGB), 0x30b1_0005);
     }
 
     /// What a function is lowered under of the inputs that name the textures it reaches through
@@ -2178,7 +2193,9 @@ mod tests {
     /// The addressing of each format under every mode. On an M4 Pro, nearest and linear
     /// samples two texels past either edge of an 8 x 4 4:2:0 surface still read the edge
     /// under both mirror modes, as under repeat. A converted format alone takes the border
-    /// colour under the two border modes.
+    /// colour under the two border modes. The rows of the 4:2:2 formats under the repeating and
+    /// mirroring modes are the 4:2:0 ones', not Metal's recorded answer (module docs,
+    /// **Addressing**).
     #[test]
     fn each_two_plane_format_addresses_an_axis_past_its_edge_as_metal_does() {
         use super::{class, reads_codes, Axis, Flag};
@@ -2203,7 +2220,7 @@ mod tests {
             M::Repeat,
             M::MirrorRepeat,
         ];
-        let rows: [(PixelFormat, &[M], &[M]); 9] = [
+        let rows: [(PixelFormat, &[M], &[M]); 15] = [
             (PixelFormat::RGB84202P, &MODES, &[]),
             (PixelFormat::RGB104202P, &MODES, &[]),
             (PixelFormat::RGB84442P, &BORDER, &[]),
@@ -2213,6 +2230,12 @@ mod tests {
             (PixelFormat::YCBCR84442PSRGB, &[], &BORDER),
             (PixelFormat::YCBCR84202PSRGB, non_border, &BORDER),
             (PixelFormat::YCBCR104202PSRGB, non_border, &BORDER),
+            (PixelFormat::YCBCR84222P, non_border, &BORDER),
+            (PixelFormat::YCBCR104222P, non_border, &BORDER),
+            (PixelFormat::YCBCR104442P, &[], &BORDER),
+            (PixelFormat::YCBCR84222PSRGB, non_border, &BORDER),
+            (PixelFormat::YCBCR104222PSRGB, non_border, &BORDER),
+            (PixelFormat::YCBCR104442PSRGB, &[], &BORDER),
         ];
         let mut b = ModuleBuilder::new();
         let void = b.ty(SType::Void).expect("void");

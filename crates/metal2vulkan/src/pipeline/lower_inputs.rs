@@ -692,11 +692,11 @@ pub struct LoweringInputs {
     pub two_plane_handles: bool,
     /// A texture of [`two_plane_slots`](Self::two_plane_slots), or one the function may reach
     /// under [`two_plane_handles`](Self::two_plane_handles), may be of an `_sRGB` two-plane format
-    /// (`YCBCR8_420_2P_sRGB`, `YCBCR8_444_2P_sRGB`, `YCBCR10_420_2P_sRGB`), whose texels are the
-    /// converted colours through the sRGB curve: each access that reads a two-plane texture's
-    /// texels tells such a format too and decodes it, and a sample that may filter linearly filters
-    /// four of its decoded texels. Without it such a texture reads as one held in one plane, and
-    /// without either of the two it changes nothing.
+    /// (the twins `metal::format::plane_formats` holds as their planes: 4:2:0, 4:2:2 and 4:4:4, of
+    /// 8 and of 10 bits, unpacked), whose texels are the converted colours through the sRGB curve:
+    /// each access that reads a two-plane texture's texels tells such a format too and decodes it,
+    /// and a sample that may filter linearly filters four of its decoded texels. Without it such a
+    /// texture reads as one held in one plane, and without either of the two it changes nothing.
     #[cfg_attr(feature = "serde", serde(default))]
     pub two_plane_srgb: bool,
     /// Texture slots bound to a texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, whose image holds

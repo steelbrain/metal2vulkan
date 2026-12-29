@@ -75,8 +75,8 @@ use crate::ImportHandle;
 use ash::vk;
 use metal2vulkan::device::FormatUsage;
 use metal2vulkan::metal::format::{
-    self as formats, bicubic_texels_word, ExtendedRange, FormatEmulation, WordAttachment,
-    YCbCrMatrix, YCbCrRange,
+    self as formats, bicubic_texels_word, ChromaSubsampling, ExtendedRange, FormatEmulation,
+    WordAttachment, YCbCrMatrix, YCbCrRange, YCbCrReads,
 };
 use metal2vulkan::metal::resource_word::{HandleLevels, TexelSwizzle, TextureWord};
 use metal2vulkan::metal::{
@@ -7044,7 +7044,8 @@ fn views_ycbcr(pf: PixelFormat, view: PixelFormat) -> bool {
 /// luma plane's codes, with the swizzle that reads them in their channel: `(Y, 0, 0, 1)`, and of an
 /// `RGB8_*` format, whose codes are not converted and whose luma is its green, `(0, Y, 0, 1)`, as
 /// Metal reads them on an Apple M3 Max (macOS 27.0.1, the conformance case `ycbcr-plane-views`), a
-/// 4:2:0 and a 4:4:4 texture's alike; an `_sRGB` format's too, whose luma Metal does not decode
+/// 4:2:0 and a 4:4:4 texture's alike (a 4:2:2 one's is read so too, not recorded there); an `_sRGB`
+/// format's too, whose luma Metal does not decode
 /// there, its green and blue then stray. `None` for a texture of 10-bit codes, which a function
 /// decodes from their words in a 2D texture alone (`form`), and for a format that is not one of
 /// [`Buffer::new_ycbcr_texture`]'s.
@@ -9419,8 +9420,8 @@ impl TextureInner {
     /// two-plane format).
     fn holds_srgb_planes(&self) -> bool {
         self.two_plane
-            && ConvertedLayout::of(self.descriptor.pixel_format)
-                .is_some_and(ConvertedLayout::encoded)
+            && formats::ycbcr_format(self.descriptor.pixel_format)
+                .is_some_and(|f| f.reads == YCbCrReads::Srgb)
     }
 
     /// Whether it is held in two planes of which the first is an extended-range format's UNORM
@@ -13180,12 +13181,13 @@ pub(crate) trait TextureObject {
     /// Whether a function's write of it through a slot leaves its texels as they are: a 4:2:0
     /// two-plane YCbCr texture held as its planes, which a kernel on an Apple M3 Max (macOS 27.0.1)
     /// writes nothing to and completes (the conformance cases `two-plane-usage-*`). The storage
-    /// element at its index is a null descriptor, whose writes Vulkan discards. A 4:4:4 one's write
-    /// stores into both planes ([`TextureInner::stored_plane`]).
+    /// element at its index is a null descriptor, whose writes Vulkan discards. An 8-bit 4:4:4
+    /// one's write stores into both planes ([`TextureInner::stored_plane`]). A 4:2:2 or 10-bit
+    /// 4:4:4 one's is [`Gap::StorageElement`], neither built nor recorded on Metal.
     fn discards_writes(&self) -> bool {
         let inner = self.object();
         let halved = (formats::ycbcr_format(inner.descriptor.pixel_format))
-            .is_some_and(|f| f.subsampling.halved() != [false; 2]);
+            .is_some_and(|f| f.subsampling == ChromaSubsampling::Chroma420);
         inner.held_as_planes() && halved
     }
 
@@ -14356,20 +14358,20 @@ impl Buffer {
 
     /// `newTextureWithDescriptor:iosurface:plane:` of plane 0 of a two-plane YCbCr surface whose
     /// bytes this buffer holds: a texture of `descriptor`'s format held as its planes
-    /// (`metal::format::plane_formats`: `YCBCR10_420_2P`, `RGB10_420_2P`, `YCBCR8_420_2P`,
-    /// `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`, and the `_sRGB` twins of the `YCBCR` ones),
-    /// at `index` as for
+    /// (`metal::format::plane_formats`: `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`,
+    /// `YCBCR10_420_2P`, `YCBCR10_422_2P`, `YCBCR10_444_2P`, the `_sRGB` twins of these,
+    /// `RGB8_420_2P`, `RGB8_444_2P` and `RGB10_420_2P`), at `index` as for
     /// [`Device::new_texture`]. Its luma plane lies from `planes[0]`'s offset, rows its bytes per
     /// row apart, one code a texel of `descriptor`'s width and height; its chroma plane from
     /// `planes[1]`'s, a Cb and a Cr code a texel, half the width and height rounded up for a 4:2:0
-    /// format and the texture's own for a 4:4:4 one; `range` and `matrix` are the surface's (its OSType's range, its
-    /// `IOSurfaceYCbCrMatrix`, none being BT.601), which Metal reads at the make, and which an
-    /// `RGB*_2P` texture's texels, its codes, do not read. Each plane is the image
-    /// [`Buffer::new_texture`] makes over the buffer of the plane's own format (`R16Unorm` and
-    /// `RG16Unorm`, or `R8Unorm` and `RG8Unorm`) at the plane's
-    /// place, in place where the device's linear image takes it and the counted copy elsewhere,
-    /// for the same causes; nothing else is copied. The texture answers `descriptor`, and its
-    /// [`Texture::gpu_resource_id`]'s word carries the range and matrix
+    /// format, half the width rounded up for a 4:2:2 one and the texture's own for a 4:4:4 one;
+    /// `range` and `matrix` are the surface's (its OSType's range, its `IOSurfaceYCbCrMatrix`, none
+    /// being BT.601), which Metal reads at the make, and which an `RGB*_2P` texture's texels, its
+    /// codes, do not read. Each plane is the image [`Buffer::new_texture`] makes over the buffer of
+    /// the plane's own format (`R16Unorm` and `RG16Unorm`, or `R8Unorm` and `RG8Unorm`) at the
+    /// plane's place, in place where the device's linear image takes it and the counted copy
+    /// elsewhere, for the same causes; nothing else is copied. The texture answers `descriptor`,
+    /// and its [`Texture::gpu_resource_id`]'s word carries the range and matrix
     /// (`TextureWord::of_ycbcr`). Its luma plane's view is its element of set 1's sampled-image
     /// array and its chroma plane's its element of the second-plane array, which a function
     /// lowered for the texture reads and converts. A render pass into an `RGB8_444_2P` or
@@ -14399,13 +14401,15 @@ impl Buffer {
     /// other view.
     ///
     /// The texture is made of any usage and answers it, as Metal's is. A render pass into one
-    /// whose usage has no `RenderTarget`, into `RGB10_420_2P`, into a converted 4:2:0 one of
+    /// whose usage has no `RenderTarget`, into `RGB10_420_2P`, `YCBCR8_422_2P`, `YCBCR10_422_2P`,
+    /// `YCBCR10_444_2P` or an `_sRGB` twin of these, into a converted 4:2:0 one of
     /// an odd width or height or into a converted one whose planes take no store is
     /// [`Gap::YCbCrPlanes`] at the pass's start. A shader's write through a slot leaves the texels
-    /// of a 4:2:0 one as they are, as Metal's does, and stores the codes of a 4:4:4 one's texel, or
-    /// a view's, into both planes
+    /// of a 4:2:0 one as they are, as Metal's does, and stores the codes of an 8-bit 4:4:4 one's
+    /// texel, or a view's, into both planes
     /// (`metal::format::plane_store_choice`), as a pass's store works them. The texture has no
-    /// storage element: a write of a 4:4:4 one of unknown usage whose planes' linear tiling lacks storage, a write by a function the
+    /// storage element: any write of a 4:2:2 or a 10-bit 4:4:4 one, a write of an 8-bit 4:4:4 one
+    /// of unknown usage whose planes' linear tiling lacks storage, a write by a function the
     /// consumer compiled, an `access::read_write` slot, and a write declared by
     /// [`use_resource`](crate::ComputeCommandEncoder::use_resource), is [`Gap::StorageElement`].
     ///
@@ -14460,16 +14464,17 @@ impl Buffer {
             })
         };
         let [luma, chroma] = formats::plane_formats(pf).ok_or_else(gap)?;
-        let halved = (formats::ycbcr_format(pf).ok_or_else(gap)?)
-            .subsampling
-            .halved();
+        let format = formats::ycbcr_format(pf).ok_or_else(gap)?;
+        let halved = format.subsampling.halved();
         // Metal makes no render target whose halved chroma would cover half a texel, Metal's
         // unknown usage included: an `RGB8_420_2P` or `RGB10_420_2P` one of an odd width or height
-        // (`Refusal::YCbCrTargetExtent`). A converted 4:2:0 texture of an odd size is made, and
-        // its planes take no store: a pass into it is refused (`YCbCrPlanesGap::RenderTarget`).
+        // (`Refusal::YCbCrTargetExtent`). A converted 4:2:0 or 4:2:2 texture of an odd size is
+        // made, and its planes take no store: a pass into it is refused
+        // (`YCbCrPlanesGap::RenderTarget`).
         let odd = (halved[0] && d.width % 2 == 1) || (halved[1] && d.height % 2 == 1);
         let layout = ConvertedLayout::of(pf);
-        if layout.is_none() && odd && usage_taken(&d).contains(TextureUsage::RENDER_TARGET) {
+        let codes = format.reads == YCbCrReads::Codes;
+        if codes && odd && usage_taken(&d).contains(TextureUsage::RENDER_TARGET) {
             return Err(Error::Refused(Refusal::YCbCrTargetExtent {
                 pixel_format: pf,
                 width: d.width,
@@ -14494,8 +14499,8 @@ impl Buffer {
         // An explicit render target needs the store. Ask for storage on both planes and
         // let Unplaced::Copy give a plane an optimal image and copy its writes back where
         // the linear image lacks storage. Keep unknown usage directly readable in place.
-        // So does a function's write at a slot, which stores into both planes of a 4:4:4 one and
-        // leaves a 4:2:0 one's as they are (`TextureObject::discards_writes`).
+        // So does a function's write at a slot, which stores into both planes of an 8-bit 4:4:4 one
+        // and leaves a 4:2:0 one's as they are (`TextureObject::discards_writes`).
         let alias = planes_alias(pf, (range, matrix), luma)
             .filter(|_| usage_taken(&d).contains(TextureUsage::SHADER_WRITE));
         let lost = d.usage == TextureUsage::UNKNOWN

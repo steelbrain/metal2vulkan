@@ -3402,20 +3402,24 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   count of differing elements.
 - `metal2vulkan-degrade-plane-sample-conversion` (precision).
   `PrecisionNote::PlaneSampleConversion`: A sample of a texture held as its planes
-  (`YCBCR10_420_2P`, `RGB10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`,
-  `YCBCR8_444_2P`, made with `Buffer::new_ycbcr_texture`) through a sampler that may filter
+  (`YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P`,
+  `YCBCR10_444_2P`, `RGB8_420_2P`, `RGB8_444_2P`, `RGB10_420_2P`, made with
+  `Buffer::new_ycbcr_texture`) through a sampler that may filter
   linearly is the device's bilinear sample of its luma plane and of its chroma plane by the
   program's sampler (a texel offset moves both planes' coordinate by as many luma texels), the
   sampled codes converted by the surface's range and matrix in `f32` with nothing rounded, or for
   an `RGB*_2P` format taken as they are, an `RGB10_420_2P` one's 16-bit words scaled by
   `65535 / (64 · 1023)` and held to at most 1 (their low six bits, which Metal's texels do not
   read, are filtered with the rest). Metal filters its own texels: a 4:2:0 texel's chroma is the
-  `9 / 3 / 3 / 1` filter of the four nearest chroma texels, and a converted texel lies on the grid
+  `9 / 3 / 3 / 1` filter of the four nearest chroma texels, a 4:2:2 texel's the `3 / 1` filter of
+  its row's two nearest, and a converted texel lies on the grid
   of `1 / 2048`, clamped to `[0, 1]`, before the filter. The addressing is each format's own, as Metal's on an Apple M3 Max under every
   mode (`RGB8_420_2P` and `RGB10_420_2P` clamp to their edge under every mode, `RGB8_444_2P`
   under a border mode, `YCBCR8_444_2P` takes every mode, its border texel the border colour with
   alpha 1, and `YCBCR8_420_2P` and `YCBCR10_420_2P` take both border modes so and clamp to the edge under every
-  other mode, both mirror modes among them), and a nearest sample, a read inside the texture and a
+  other mode, both mirror modes among them; `YCBCR10_444_2P` is addressed as `YCBCR8_444_2P`, and
+  `YCBCR8_422_2P` and `YCBCR10_422_2P` as `YCBCR8_420_2P`, Metal's answer for these three not
+  recorded), and a nearest sample, a read inside the texture and a
   pixel fetch are Metal's texel exactly and record nothing (section 10 states a read outside). The
   bound is the largest difference from Metal's sample, recorded on an Apple M3 Max, over 12 x 6 texels of noise codes (the conformance suite's
   `ycbcr-plane-samples-*`) under edge, border and repeat addressing, on lavapipe, the RX 7900 XTX,
@@ -3458,12 +3462,13 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   `420v` surface differ by up to 0.3131 on the RTX 2080 and 5080, 0.3145 on the AMD cards and the
   Iris Xe and 0.3184 on lavapipe. No other range and matrix is recorded (video range with BT.709,
   full range with BT.709 or BT.2020): the cause is the same, and the size is not known.
+  `YCBCR8_422_2P`'s, `YCBCR10_422_2P`'s and `YCBCR10_444_2P`'s are not recorded either.
   `RGB10_420_2P`'s bound over 12 x 6 texels of 10-bit noise codes
   under edge, border and mirror addressing (an `x420` surface, `ycbcr-plane-samples-x420-codes-*`)
   is up to 0.1424 on the RTX 2080 and 5080, 0.1418 on the RX 7900 XTX, RX 550 and 780M, the Iris
   Xe and KosmicKrisp on the M3, and 0.1408 on lavapipe; its nearest samples, gathers and reads are
-  Metal's on each of them. A linear sample of an `_sRGB` twin (`YCBCR8_420_2P_sRGB`,
-  `YCBCR8_444_2P_sRGB`, `YCBCR10_420_2P_sRGB`) samples no plane: the shader mixes the four texels
+  Metal's on each of them. A linear sample of an `_sRGB` twin (of any of the six converted formats
+  above) samples no plane: the shader mixes the four texels
   Metal reads there, each through the sRGB curve, by the coordinate's fractions in `f32`, where
   Metal mixes the same four by fractions to the nearest 256th and rounds to `1 / 8192`. The bound is
   `1 / 256 + 1 / 16384`, 0.00397 of a channel, by that arithmetic: a decoded texel lies in `[0, 1]`,
