@@ -86,8 +86,8 @@
 //! constant's offset and not only as a total.
 //!
 //! `MTLDataTypeNone` and `MTLDataTypeTensor` are the two values a descriptor cannot carry: Metal's
-//! own validation ends the process for each, which `scripts/conformance-coverage/unreachable_values.tsv`
-//! records with the assertion it printed.
+//! own validation ends the process for each, which `scripts/conformance-coverage/words.tsv` records
+//! with the assertion it printed.
 //!
 //! # Why this family is safe
 //!

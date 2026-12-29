@@ -350,6 +350,7 @@ AIR_ENUMS = [
 TABLE_ONLY = [
     "MTLBlitOption",
     "MTLCPUCacheMode",
+    "MTLCommandBufferError",
     "MTLCommandBufferStatus",
     "MTLHazardTrackingMode",
     "MTLHeapType",

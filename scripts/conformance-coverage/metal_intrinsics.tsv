@@ -1,0 +1,3688 @@
+# Generated from the headers of the Metal toolchain (Apple metal version 32023.928 (metalfe-32023.928.1)).
+# Regenerate with scripts/conformance-coverage/regen_intrinsics.py; do not edit.
+# Each `air.` function an overload of the shading language's library calls, and up to four
+# of the functions that call it.
+# name	functions
+air.abs.s.i16	abs
+air.abs.s.i32	abs
+air.abs.s.i64	abs
+air.abs.s.i8	abs
+air.abs.s.v2i16	abs
+air.abs.s.v2i32	abs
+air.abs.s.v2i64	abs
+air.abs.s.v2i8	abs
+air.abs.s.v3i16	abs
+air.abs.s.v3i32	abs
+air.abs.s.v3i64	abs
+air.abs.s.v3i8	abs
+air.abs.s.v4i16	abs
+air.abs.s.v4i32	abs
+air.abs.s.v4i64	abs
+air.abs.s.v4i8	abs
+air.abs.u.i16	abs
+air.abs.u.i32	abs
+air.abs.u.i64	abs
+air.abs.u.i8	abs
+air.abs.u.v2i16	abs
+air.abs.u.v2i32	abs
+air.abs.u.v2i64	abs
+air.abs.u.v2i8	abs
+air.abs.u.v3i16	abs
+air.abs.u.v3i32	abs
+air.abs.u.v3i64	abs
+air.abs.u.v3i8	abs
+air.abs.u.v4i16	abs
+air.abs.u.v4i32	abs
+air.abs.u.v4i64	abs
+air.abs.u.v4i8	abs
+air.abs_diff.s.i16	absdiff
+air.abs_diff.s.i32	absdiff
+air.abs_diff.s.i64	absdiff
+air.abs_diff.s.i8	absdiff
+air.abs_diff.s.v2i16	absdiff
+air.abs_diff.s.v2i32	absdiff
+air.abs_diff.s.v2i64	absdiff
+air.abs_diff.s.v2i8	absdiff
+air.abs_diff.s.v3i16	absdiff
+air.abs_diff.s.v3i32	absdiff
+air.abs_diff.s.v3i64	absdiff
+air.abs_diff.s.v3i8	absdiff
+air.abs_diff.s.v4i16	absdiff
+air.abs_diff.s.v4i32	absdiff
+air.abs_diff.s.v4i64	absdiff
+air.abs_diff.s.v4i8	absdiff
+air.abs_diff.u.i16	absdiff
+air.abs_diff.u.i32	absdiff
+air.abs_diff.u.i64	absdiff
+air.abs_diff.u.i8	absdiff
+air.abs_diff.u.v2i16	absdiff
+air.abs_diff.u.v2i32	absdiff
+air.abs_diff.u.v2i64	absdiff
+air.abs_diff.u.v2i8	absdiff
+air.abs_diff.u.v3i16	absdiff
+air.abs_diff.u.v3i32	absdiff
+air.abs_diff.u.v3i64	absdiff
+air.abs_diff.u.v3i8	absdiff
+air.abs_diff.u.v4i16	absdiff
+air.abs_diff.u.v4i32	absdiff
+air.abs_diff.u.v4i64	absdiff
+air.abs_diff.u.v4i8	absdiff
+air.acos.f16	acos
+air.acos.f32	precise::acos
+air.acos.v2f16	acos
+air.acos.v2f32	precise::acos
+air.acos.v3f16	acos
+air.acos.v3f32	precise::acos
+air.acos.v4f16	acos
+air.acos.v4f32	precise::acos
+air.acosh.f16	acosh
+air.acosh.f32	precise::acosh
+air.acosh.v2f16	acosh
+air.acosh.v2f32	precise::acosh
+air.acosh.v3f16	acosh
+air.acosh.v3f32	precise::acosh
+air.acosh.v4f16	acosh
+air.acosh.v4f32	precise::acosh
+air.add_sat.s.i16	addsat
+air.add_sat.s.i32	addsat
+air.add_sat.s.i64	addsat
+air.add_sat.s.i8	addsat
+air.add_sat.s.v2i16	addsat
+air.add_sat.s.v2i32	addsat
+air.add_sat.s.v2i64	addsat
+air.add_sat.s.v2i8	addsat
+air.add_sat.s.v3i16	addsat
+air.add_sat.s.v3i32	addsat
+air.add_sat.s.v3i64	addsat
+air.add_sat.s.v3i8	addsat
+air.add_sat.s.v4i16	addsat
+air.add_sat.s.v4i32	addsat
+air.add_sat.s.v4i64	addsat
+air.add_sat.s.v4i8	addsat
+air.add_sat.u.i16	addsat
+air.add_sat.u.i32	addsat
+air.add_sat.u.i64	addsat
+air.add_sat.u.i8	addsat
+air.add_sat.u.v2i16	addsat
+air.add_sat.u.v2i32	addsat
+air.add_sat.u.v2i64	addsat
+air.add_sat.u.v2i8	addsat
+air.add_sat.u.v3i16	addsat
+air.add_sat.u.v3i32	addsat
+air.add_sat.u.v3i64	addsat
+air.add_sat.u.v3i8	addsat
+air.add_sat.u.v4i16	addsat
+air.add_sat.u.v4i32	addsat
+air.add_sat.u.v4i64	addsat
+air.add_sat.u.v4i8	addsat
+air.all.v2i1	all
+air.all.v3i1	all
+air.all.v4i1	all
+air.any.v2i1	any precise::normalize
+air.any.v3i1	any precise::normalize
+air.any.v4i1	any precise::normalize
+air.asin.f16	asin
+air.asin.f32	precise::asin
+air.asin.v2f16	asin
+air.asin.v2f32	precise::asin
+air.asin.v3f16	asin
+air.asin.v3f32	precise::asin
+air.asin.v4f16	asin
+air.asin.v4f32	precise::asin
+air.asinh.f16	asinh
+air.asinh.f32	precise::asinh
+air.asinh.v2f16	asinh
+air.asinh.v2f32	precise::asinh
+air.asinh.v3f16	asinh
+air.asinh.v3f32	precise::asinh
+air.asinh.v4f16	asinh
+air.asinh.v4f32	precise::asinh
+air.atan.f16	atan
+air.atan.f32	precise::atan
+air.atan.v2f16	atan
+air.atan.v2f32	precise::atan
+air.atan.v3f16	atan
+air.atan.v3f32	precise::atan
+air.atan.v4f16	atan
+air.atan.v4f32	precise::atan
+air.atan2.f16	atan2
+air.atan2.f32	precise::atan2
+air.atan2.v2f16	atan2
+air.atan2.v2f32	precise::atan2
+air.atan2.v3f16	atan2
+air.atan2.v3f32	precise::atan2
+air.atan2.v4f16	atan2
+air.atan2.v4f32	precise::atan2
+air.atanh.f16	atanh
+air.atanh.f32	precise::atanh
+air.atanh.v2f16	atanh
+air.atanh.v2f32	precise::atanh
+air.atanh.v3f16	atanh
+air.atanh.v3f32	precise::atanh
+air.atanh.v4f16	atanh
+air.atanh.v4f32	precise::atanh
+air.atomic.fence	atomic_thread_fence
+air.atomic.global.add.f32	atomic_fetch_add atomic_fetch_add_explicit
+air.atomic.global.add.s.i32	atomic_fetch_add atomic_fetch_add_explicit
+air.atomic.global.add.u.i32	atomic_fetch_add atomic_fetch_add_explicit
+air.atomic.global.and.s.i32	atomic_fetch_and atomic_fetch_and_explicit
+air.atomic.global.and.u.i32	atomic_fetch_and atomic_fetch_and_explicit
+air.atomic.global.cmpxchg.weak.f32	atomic_compare_exchange_weak atomic_compare_exchange_weak_explicit
+air.atomic.global.cmpxchg.weak.i32	atomic_compare_exchange_weak atomic_compare_exchange_weak_explicit
+air.atomic.global.load.f32	atomic_load atomic_load_explicit
+air.atomic.global.load.i32	atomic_load atomic_load_explicit
+air.atomic.global.max.s.i32	atomic_fetch_max atomic_fetch_max_explicit
+air.atomic.global.max.u.i32	atomic_fetch_max atomic_fetch_max_explicit
+air.atomic.global.max.u.i64	atomic_max_explicit
+air.atomic.global.min.s.i32	atomic_fetch_min atomic_fetch_min_explicit
+air.atomic.global.min.u.i32	atomic_fetch_min atomic_fetch_min_explicit
+air.atomic.global.min.u.i64	atomic_min_explicit
+air.atomic.global.notify.all.simdgroup.f32	atomic_notify_all_simdgroup
+air.atomic.global.notify.all.simdgroup.i32	atomic_notify_all_simdgroup
+air.atomic.global.notify.one.simdgroup.f32	atomic_notify_one_simdgroup
+air.atomic.global.notify.one.simdgroup.i32	atomic_notify_one_simdgroup
+air.atomic.global.or.s.i32	atomic_fetch_or atomic_fetch_or_explicit
+air.atomic.global.or.u.i32	atomic_fetch_or atomic_fetch_or_explicit
+air.atomic.global.store.f32	atomic_store atomic_store_explicit
+air.atomic.global.store.i32	atomic_store atomic_store_explicit
+air.atomic.global.sub.f32	atomic_fetch_sub atomic_fetch_sub_explicit
+air.atomic.global.sub.s.i32	atomic_fetch_sub atomic_fetch_sub_explicit
+air.atomic.global.sub.u.i32	atomic_fetch_sub atomic_fetch_sub_explicit
+air.atomic.global.wait.simdgroup.f32	atomic_wait_explicit_simdgroup atomic_wait_simdgroup atomic_wait_value_explicit_simdgroup atomic_wait_value_simdgroup
+air.atomic.global.wait.simdgroup.i32	atomic_wait_explicit_simdgroup atomic_wait_simdgroup atomic_wait_value_explicit_simdgroup atomic_wait_value_simdgroup
+air.atomic.global.wait_with_predicate.private.simdgroup.f32	atomic_wait_with_predicate_explicit_simdgroup
+air.atomic.global.wait_with_predicate.private.simdgroup.i32	atomic_wait_with_predicate_explicit_simdgroup
+air.atomic.global.xchg.f32	atomic_exchange atomic_exchange_explicit
+air.atomic.global.xchg.i32	atomic_exchange atomic_exchange_explicit
+air.atomic.global.xor.s.i32	atomic_fetch_xor atomic_fetch_xor_explicit
+air.atomic.global.xor.u.i32	atomic_fetch_xor atomic_fetch_xor_explicit
+air.atomic.local.add.f32	atomic_fetch_add atomic_fetch_add_explicit
+air.atomic.local.add.s.i32	atomic_fetch_add atomic_fetch_add_explicit
+air.atomic.local.add.u.i32	atomic_fetch_add atomic_fetch_add_explicit
+air.atomic.local.and.s.i32	atomic_fetch_and atomic_fetch_and_explicit
+air.atomic.local.and.u.i32	atomic_fetch_and atomic_fetch_and_explicit
+air.atomic.local.cmpxchg.weak.f32	atomic_compare_exchange_weak atomic_compare_exchange_weak_explicit
+air.atomic.local.cmpxchg.weak.i32	atomic_compare_exchange_weak atomic_compare_exchange_weak_explicit
+air.atomic.local.load.f32	atomic_load atomic_load_explicit
+air.atomic.local.load.i32	atomic_load atomic_load_explicit
+air.atomic.local.max.s.i32	atomic_fetch_max atomic_fetch_max_explicit
+air.atomic.local.max.u.i32	atomic_fetch_max atomic_fetch_max_explicit
+air.atomic.local.min.s.i32	atomic_fetch_min atomic_fetch_min_explicit
+air.atomic.local.min.u.i32	atomic_fetch_min atomic_fetch_min_explicit
+air.atomic.local.notify.all.simdgroup.f32	atomic_notify_all_simdgroup
+air.atomic.local.notify.all.simdgroup.i32	atomic_notify_all_simdgroup
+air.atomic.local.notify.one.simdgroup.f32	atomic_notify_one_simdgroup
+air.atomic.local.notify.one.simdgroup.i32	atomic_notify_one_simdgroup
+air.atomic.local.or.s.i32	atomic_fetch_or atomic_fetch_or_explicit
+air.atomic.local.or.u.i32	atomic_fetch_or atomic_fetch_or_explicit
+air.atomic.local.store.f32	atomic_store atomic_store_explicit
+air.atomic.local.store.i32	atomic_store atomic_store_explicit
+air.atomic.local.sub.f32	atomic_fetch_sub atomic_fetch_sub_explicit
+air.atomic.local.sub.s.i32	atomic_fetch_sub atomic_fetch_sub_explicit
+air.atomic.local.sub.u.i32	atomic_fetch_sub atomic_fetch_sub_explicit
+air.atomic.local.wait.simdgroup.f32	atomic_wait_explicit_simdgroup atomic_wait_simdgroup atomic_wait_value_explicit_simdgroup atomic_wait_value_simdgroup
+air.atomic.local.wait.simdgroup.i32	atomic_wait_explicit_simdgroup atomic_wait_simdgroup atomic_wait_value_explicit_simdgroup atomic_wait_value_simdgroup
+air.atomic.local.wait_with_predicate.private.simdgroup.f32	atomic_wait_with_predicate_explicit_simdgroup
+air.atomic.local.wait_with_predicate.private.simdgroup.i32	atomic_wait_with_predicate_explicit_simdgroup
+air.atomic.local.xchg.f32	atomic_exchange atomic_exchange_explicit
+air.atomic.local.xchg.i32	atomic_exchange atomic_exchange_explicit
+air.atomic.local.xor.s.i32	atomic_fetch_xor atomic_fetch_xor_explicit
+air.atomic.local.xor.u.i32	atomic_fetch_xor atomic_fetch_xor_explicit
+air.atomic.private.add.f32	atomic_fetch_add atomic_fetch_add_explicit
+air.atomic.private.add.s.i32	atomic_fetch_add atomic_fetch_add_explicit
+air.atomic.private.add.u.i32	atomic_fetch_add atomic_fetch_add_explicit
+air.atomic.private.and.s.i32	atomic_fetch_and atomic_fetch_and_explicit
+air.atomic.private.and.u.i32	atomic_fetch_and atomic_fetch_and_explicit
+air.atomic.private.cmpxchg.weak.f32	atomic_compare_exchange_weak atomic_compare_exchange_weak_explicit
+air.atomic.private.cmpxchg.weak.i32	atomic_compare_exchange_weak atomic_compare_exchange_weak_explicit
+air.atomic.private.load.f32	atomic_load atomic_load_explicit
+air.atomic.private.load.i32	atomic_load atomic_load_explicit
+air.atomic.private.max.s.i32	atomic_fetch_max atomic_fetch_max_explicit
+air.atomic.private.max.u.i32	atomic_fetch_max atomic_fetch_max_explicit
+air.atomic.private.min.s.i32	atomic_fetch_min atomic_fetch_min_explicit
+air.atomic.private.min.u.i32	atomic_fetch_min atomic_fetch_min_explicit
+air.atomic.private.notify.all.simdgroup.f32	atomic_notify_all_simdgroup
+air.atomic.private.notify.all.simdgroup.i32	atomic_notify_all_simdgroup
+air.atomic.private.notify.one.simdgroup.f32	atomic_notify_one_simdgroup
+air.atomic.private.notify.one.simdgroup.i32	atomic_notify_one_simdgroup
+air.atomic.private.or.s.i32	atomic_fetch_or atomic_fetch_or_explicit
+air.atomic.private.or.u.i32	atomic_fetch_or atomic_fetch_or_explicit
+air.atomic.private.store.f32	atomic_store atomic_store_explicit
+air.atomic.private.store.i32	atomic_store atomic_store_explicit
+air.atomic.private.sub.f32	atomic_fetch_sub atomic_fetch_sub_explicit
+air.atomic.private.sub.s.i32	atomic_fetch_sub atomic_fetch_sub_explicit
+air.atomic.private.sub.u.i32	atomic_fetch_sub atomic_fetch_sub_explicit
+air.atomic.private.wait.simdgroup.f32	atomic_wait_explicit_simdgroup atomic_wait_simdgroup atomic_wait_value_explicit_simdgroup atomic_wait_value_simdgroup
+air.atomic.private.wait.simdgroup.i32	atomic_wait_explicit_simdgroup atomic_wait_simdgroup atomic_wait_value_explicit_simdgroup atomic_wait_value_simdgroup
+air.atomic.private.wait_with_predicate.private.simdgroup.f32	atomic_wait_with_predicate_explicit_simdgroup
+air.atomic.private.wait_with_predicate.private.simdgroup.i32	atomic_wait_with_predicate_explicit_simdgroup
+air.atomic.private.xchg.f32	atomic_exchange atomic_exchange_explicit
+air.atomic.private.xchg.i32	atomic_exchange atomic_exchange_explicit
+air.atomic.private.xor.s.i32	atomic_fetch_xor atomic_fetch_xor_explicit
+air.atomic.private.xor.u.i32	atomic_fetch_xor atomic_fetch_xor_explicit
+air.atomic_compare_exchange_weak_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_1d.s.v4i32	texture1d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_1d.u.v4i32	texture1d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_2d.s.v4i32	texture2d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_2d.u.v4i32	texture2d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_3d.s.v4i32	texture3d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_3d.u.v4i32	texture3d.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_cube.s.v4i32	texturecube.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_cube.u.v4i32	texturecube.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_compare_exchange_weak
+air.atomic_compare_exchange_weak_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_compare_exchange_weak
+air.atomic_exchange_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_exchange
+air.atomic_exchange_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_exchange
+air.atomic_exchange_explicit_texture_1d.s.v4i32	texture1d.atomic_exchange
+air.atomic_exchange_explicit_texture_1d.u.v4i32	texture1d.atomic_exchange
+air.atomic_exchange_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_exchange
+air.atomic_exchange_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_exchange
+air.atomic_exchange_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_exchange
+air.atomic_exchange_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_exchange
+air.atomic_exchange_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_exchange
+air.atomic_exchange_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_exchange
+air.atomic_exchange_explicit_texture_2d.s.v4i32	texture2d.atomic_exchange
+air.atomic_exchange_explicit_texture_2d.u.v4i32	texture2d.atomic_exchange
+air.atomic_exchange_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_exchange
+air.atomic_exchange_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_exchange
+air.atomic_exchange_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_exchange
+air.atomic_exchange_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_exchange
+air.atomic_exchange_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_exchange
+air.atomic_exchange_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_exchange
+air.atomic_exchange_explicit_texture_3d.s.v4i32	texture3d.atomic_exchange
+air.atomic_exchange_explicit_texture_3d.u.v4i32	texture3d.atomic_exchange
+air.atomic_exchange_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_exchange
+air.atomic_exchange_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_exchange
+air.atomic_exchange_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_exchange
+air.atomic_exchange_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_exchange
+air.atomic_exchange_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_exchange
+air.atomic_exchange_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_exchange
+air.atomic_exchange_explicit_texture_cube.s.v4i32	texturecube.atomic_exchange
+air.atomic_exchange_explicit_texture_cube.u.v4i32	texturecube.atomic_exchange
+air.atomic_exchange_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_exchange
+air.atomic_exchange_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_exchange
+air.atomic_exchange_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_exchange
+air.atomic_exchange_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_exchange
+air.atomic_fetch_add_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_1d.s.v4i32	texture1d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_1d.u.v4i32	texture1d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_2d.s.v4i32	texture2d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_2d.u.v4i32	texture2d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_3d.s.v4i32	texture3d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_3d.u.v4i32	texture3d.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_cube.s.v4i32	texturecube.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_cube.u.v4i32	texturecube.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_fetch_add
+air.atomic_fetch_add_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_fetch_add
+air.atomic_fetch_and_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_1d.s.v4i32	texture1d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_1d.u.v4i32	texture1d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_2d.s.v4i32	texture2d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_2d.u.v4i32	texture2d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_3d.s.v4i32	texture3d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_3d.u.v4i32	texture3d.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_cube.s.v4i32	texturecube.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_cube.u.v4i32	texturecube.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_fetch_and
+air.atomic_fetch_and_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_fetch_and
+air.atomic_fetch_max_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_1d.s.v4i32	texture1d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_1d.u.v4i32	texture1d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_2d.s.v4i32	texture2d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_2d.u.v4i32	texture2d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_3d.s.v4i32	texture3d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_3d.u.v4i32	texture3d.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_cube.s.v4i32	texturecube.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_cube.u.v4i32	texturecube.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_fetch_max
+air.atomic_fetch_max_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_fetch_max
+air.atomic_fetch_min_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_1d.s.v4i32	texture1d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_1d.u.v4i32	texture1d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_2d.s.v4i32	texture2d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_2d.u.v4i32	texture2d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_3d.s.v4i32	texture3d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_3d.u.v4i32	texture3d.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_cube.s.v4i32	texturecube.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_cube.u.v4i32	texturecube.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_fetch_min
+air.atomic_fetch_min_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_fetch_min
+air.atomic_fetch_or_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_1d.s.v4i32	texture1d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_1d.u.v4i32	texture1d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_2d.s.v4i32	texture2d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_2d.u.v4i32	texture2d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_3d.s.v4i32	texture3d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_3d.u.v4i32	texture3d.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_cube.s.v4i32	texturecube.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_cube.u.v4i32	texturecube.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_fetch_or
+air.atomic_fetch_or_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_fetch_or
+air.atomic_fetch_sub_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_1d.s.v4i32	texture1d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_1d.u.v4i32	texture1d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_2d.s.v4i32	texture2d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_2d.u.v4i32	texture2d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_3d.s.v4i32	texture3d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_3d.u.v4i32	texture3d.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_cube.s.v4i32	texturecube.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_cube.u.v4i32	texturecube.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_fetch_sub
+air.atomic_fetch_sub_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_fetch_sub
+air.atomic_fetch_xor_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_1d.s.v4i32	texture1d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_1d.u.v4i32	texture1d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_2d.s.v4i32	texture2d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_2d.u.v4i32	texture2d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_3d.s.v4i32	texture3d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_3d.u.v4i32	texture3d.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_cube.s.v4i32	texturecube.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_cube.u.v4i32	texturecube.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_fetch_xor
+air.atomic_fetch_xor_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_fetch_xor
+air.atomic_load_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_load
+air.atomic_load_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_load
+air.atomic_load_explicit_texture_1d.s.v4i32	texture1d.atomic_load
+air.atomic_load_explicit_texture_1d.u.v4i32	texture1d.atomic_load
+air.atomic_load_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_load
+air.atomic_load_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_load
+air.atomic_load_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_load
+air.atomic_load_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_load
+air.atomic_load_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_load
+air.atomic_load_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_load
+air.atomic_load_explicit_texture_2d.s.v4i32	texture2d.atomic_load
+air.atomic_load_explicit_texture_2d.u.v4i32	texture2d.atomic_load
+air.atomic_load_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_load
+air.atomic_load_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_load
+air.atomic_load_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_load
+air.atomic_load_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_load
+air.atomic_load_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_load
+air.atomic_load_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_load
+air.atomic_load_explicit_texture_3d.s.v4i32	texture3d.atomic_load
+air.atomic_load_explicit_texture_3d.u.v4i32	texture3d.atomic_load
+air.atomic_load_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_load
+air.atomic_load_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_load
+air.atomic_load_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_load
+air.atomic_load_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_load
+air.atomic_load_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_load
+air.atomic_load_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_load
+air.atomic_load_explicit_texture_cube.s.v4i32	texturecube.atomic_load
+air.atomic_load_explicit_texture_cube.u.v4i32	texturecube.atomic_load
+air.atomic_load_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_load
+air.atomic_load_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_load
+air.atomic_load_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_load
+air.atomic_load_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_load
+air.atomic_max_explicit_texture_1d.i16.u.v4i64	texture1d.atomic_max
+air.atomic_max_explicit_texture_1d.u.v4i64	texture1d.atomic_max
+air.atomic_max_explicit_texture_1d_array.i16.u.v4i64	texture1d_array.atomic_max
+air.atomic_max_explicit_texture_1d_array.u.v4i64	texture1d_array.atomic_max
+air.atomic_max_explicit_texture_2d.i16.u.v4i64	texture2d.atomic_max
+air.atomic_max_explicit_texture_2d.u.v4i64	texture2d.atomic_max
+air.atomic_max_explicit_texture_2d_array.i16.u.v4i64	texture2d_array.atomic_max
+air.atomic_max_explicit_texture_2d_array.u.v4i64	texture2d_array.atomic_max
+air.atomic_max_explicit_texture_3d.i16.u.v4i64	texture3d.atomic_max
+air.atomic_max_explicit_texture_3d.u.v4i64	texture3d.atomic_max
+air.atomic_max_explicit_texture_buffer_1d.i16.u.v4i64	texture_buffer.atomic_max
+air.atomic_max_explicit_texture_buffer_1d.u.v4i64	texture_buffer.atomic_max
+air.atomic_max_explicit_texture_cube.i16.u.v4i64	texturecube.atomic_max
+air.atomic_max_explicit_texture_cube.u.v4i64	texturecube.atomic_max
+air.atomic_max_explicit_texture_cube_array.i16.u.v4i64	texturecube_array.atomic_max
+air.atomic_max_explicit_texture_cube_array.u.v4i64	texturecube_array.atomic_max
+air.atomic_min_explicit_texture_1d.i16.u.v4i64	texture1d.atomic_min
+air.atomic_min_explicit_texture_1d.u.v4i64	texture1d.atomic_min
+air.atomic_min_explicit_texture_1d_array.i16.u.v4i64	texture1d_array.atomic_min
+air.atomic_min_explicit_texture_1d_array.u.v4i64	texture1d_array.atomic_min
+air.atomic_min_explicit_texture_2d.i16.u.v4i64	texture2d.atomic_min
+air.atomic_min_explicit_texture_2d.u.v4i64	texture2d.atomic_min
+air.atomic_min_explicit_texture_2d_array.i16.u.v4i64	texture2d_array.atomic_min
+air.atomic_min_explicit_texture_2d_array.u.v4i64	texture2d_array.atomic_min
+air.atomic_min_explicit_texture_3d.i16.u.v4i64	texture3d.atomic_min
+air.atomic_min_explicit_texture_3d.u.v4i64	texture3d.atomic_min
+air.atomic_min_explicit_texture_buffer_1d.i16.u.v4i64	texture_buffer.atomic_min
+air.atomic_min_explicit_texture_buffer_1d.u.v4i64	texture_buffer.atomic_min
+air.atomic_min_explicit_texture_cube.i16.u.v4i64	texturecube.atomic_min
+air.atomic_min_explicit_texture_cube.u.v4i64	texturecube.atomic_min
+air.atomic_min_explicit_texture_cube_array.i16.u.v4i64	texturecube_array.atomic_min
+air.atomic_min_explicit_texture_cube_array.u.v4i64	texturecube_array.atomic_min
+air.atomic_store_explicit_texture_1d.i16.s.v4i32	texture1d.atomic_store
+air.atomic_store_explicit_texture_1d.i16.u.v4i32	texture1d.atomic_store
+air.atomic_store_explicit_texture_1d.s.v4i32	texture1d.atomic_store
+air.atomic_store_explicit_texture_1d.u.v4i32	texture1d.atomic_store
+air.atomic_store_explicit_texture_1d_array.i16.s.v4i32	texture1d_array.atomic_store
+air.atomic_store_explicit_texture_1d_array.i16.u.v4i32	texture1d_array.atomic_store
+air.atomic_store_explicit_texture_1d_array.s.v4i32	texture1d_array.atomic_store
+air.atomic_store_explicit_texture_1d_array.u.v4i32	texture1d_array.atomic_store
+air.atomic_store_explicit_texture_2d.i16.s.v4i32	texture2d.atomic_store
+air.atomic_store_explicit_texture_2d.i16.u.v4i32	texture2d.atomic_store
+air.atomic_store_explicit_texture_2d.s.v4i32	texture2d.atomic_store
+air.atomic_store_explicit_texture_2d.u.v4i32	texture2d.atomic_store
+air.atomic_store_explicit_texture_2d_array.i16.s.v4i32	texture2d_array.atomic_store
+air.atomic_store_explicit_texture_2d_array.i16.u.v4i32	texture2d_array.atomic_store
+air.atomic_store_explicit_texture_2d_array.s.v4i32	texture2d_array.atomic_store
+air.atomic_store_explicit_texture_2d_array.u.v4i32	texture2d_array.atomic_store
+air.atomic_store_explicit_texture_3d.i16.s.v4i32	texture3d.atomic_store
+air.atomic_store_explicit_texture_3d.i16.u.v4i32	texture3d.atomic_store
+air.atomic_store_explicit_texture_3d.s.v4i32	texture3d.atomic_store
+air.atomic_store_explicit_texture_3d.u.v4i32	texture3d.atomic_store
+air.atomic_store_explicit_texture_buffer_1d.i16.s.v4i32	texture_buffer.atomic_store
+air.atomic_store_explicit_texture_buffer_1d.i16.u.v4i32	texture_buffer.atomic_store
+air.atomic_store_explicit_texture_buffer_1d.s.v4i32	texture_buffer.atomic_store
+air.atomic_store_explicit_texture_buffer_1d.u.v4i32	texture_buffer.atomic_store
+air.atomic_store_explicit_texture_cube.i16.s.v4i32	texturecube.atomic_store
+air.atomic_store_explicit_texture_cube.i16.u.v4i32	texturecube.atomic_store
+air.atomic_store_explicit_texture_cube.s.v4i32	texturecube.atomic_store
+air.atomic_store_explicit_texture_cube.u.v4i32	texturecube.atomic_store
+air.atomic_store_explicit_texture_cube_array.i16.s.v4i32	texturecube_array.atomic_store
+air.atomic_store_explicit_texture_cube_array.i16.u.v4i32	texturecube_array.atomic_store
+air.atomic_store_explicit_texture_cube_array.s.v4i32	texturecube_array.atomic_store
+air.atomic_store_explicit_texture_cube_array.u.v4i32	texturecube_array.atomic_store
+air.block_read_depth_2d.f32	depth2d.block_read depth2d.sparse_block_read
+air.block_read_depth_2d_array.f32	depth2d_array.block_read depth2d_array.sparse_block_read
+air.block_read_depth_cube.f32	depthcube.block_read depthcube.sparse_block_read
+air.block_read_depth_cube_array.f32	depthcube_array.block_read depthcube_array.sparse_block_read
+air.block_read_texture_1d.s.v4i16	texture1d.block_read
+air.block_read_texture_1d.s.v4i32	texture1d.block_read
+air.block_read_texture_1d.u.v4i16	texture1d.block_read
+air.block_read_texture_1d.u.v4i32	texture1d.block_read
+air.block_read_texture_1d.u.v4i64	texture1d.block_read
+air.block_read_texture_1d.v4f16	texture1d.block_read
+air.block_read_texture_1d.v4f32	texture1d.block_read
+air.block_read_texture_1d_array.s.v4i16	texture1d_array.block_read
+air.block_read_texture_1d_array.s.v4i32	texture1d_array.block_read
+air.block_read_texture_1d_array.u.v4i16	texture1d_array.block_read
+air.block_read_texture_1d_array.u.v4i32	texture1d_array.block_read
+air.block_read_texture_1d_array.u.v4i64	texture1d_array.block_read
+air.block_read_texture_1d_array.v4f16	texture1d_array.block_read
+air.block_read_texture_1d_array.v4f32	texture1d_array.block_read
+air.block_read_texture_2d.s.v4i16	texture2d.block_read texture2d.sparse_block_read
+air.block_read_texture_2d.s.v4i32	texture2d.block_read texture2d.sparse_block_read
+air.block_read_texture_2d.u.v4i16	texture2d.block_read texture2d.sparse_block_read
+air.block_read_texture_2d.u.v4i32	texture2d.block_read texture2d.sparse_block_read
+air.block_read_texture_2d.u.v4i64	texture2d.block_read texture2d.sparse_block_read
+air.block_read_texture_2d.v4f16	texture2d.block_read texture2d.sparse_block_read
+air.block_read_texture_2d.v4f32	texture2d.block_read texture2d.sparse_block_read
+air.block_read_texture_2d_array.s.v4i16	texture2d_array.block_read texture2d_array.sparse_block_read
+air.block_read_texture_2d_array.s.v4i32	texture2d_array.block_read texture2d_array.sparse_block_read
+air.block_read_texture_2d_array.u.v4i16	texture2d_array.block_read texture2d_array.sparse_block_read
+air.block_read_texture_2d_array.u.v4i32	texture2d_array.block_read texture2d_array.sparse_block_read
+air.block_read_texture_2d_array.u.v4i64	texture2d_array.block_read texture2d_array.sparse_block_read
+air.block_read_texture_2d_array.v4f16	texture2d_array.block_read texture2d_array.sparse_block_read
+air.block_read_texture_2d_array.v4f32	texture2d_array.block_read texture2d_array.sparse_block_read
+air.block_read_texture_buffer_1d.s.v4i16	texture_buffer.block_read
+air.block_read_texture_buffer_1d.s.v4i32	texture_buffer.block_read
+air.block_read_texture_buffer_1d.u.v4i16	texture_buffer.block_read
+air.block_read_texture_buffer_1d.u.v4i32	texture_buffer.block_read
+air.block_read_texture_buffer_1d.u.v4i64	texture_buffer.block_read
+air.block_read_texture_buffer_1d.v4f16	texture_buffer.block_read
+air.block_read_texture_buffer_1d.v4f32	texture_buffer.block_read
+air.block_read_texture_cube.s.v4i16	texturecube.block_read texturecube.sparse_block_read
+air.block_read_texture_cube.s.v4i32	texturecube.block_read texturecube.sparse_block_read
+air.block_read_texture_cube.u.v4i16	texturecube.block_read texturecube.sparse_block_read
+air.block_read_texture_cube.u.v4i32	texturecube.block_read texturecube.sparse_block_read
+air.block_read_texture_cube.u.v4i64	texturecube.block_read texturecube.sparse_block_read
+air.block_read_texture_cube.v4f16	texturecube.block_read texturecube.sparse_block_read
+air.block_read_texture_cube.v4f32	texturecube.block_read texturecube.sparse_block_read
+air.block_read_texture_cube_array.s.v4i16	texturecube_array.block_read texturecube_array.sparse_block_read
+air.block_read_texture_cube_array.s.v4i32	texturecube_array.block_read texturecube_array.sparse_block_read
+air.block_read_texture_cube_array.u.v4i16	texturecube_array.block_read texturecube_array.sparse_block_read
+air.block_read_texture_cube_array.u.v4i32	texturecube_array.block_read texturecube_array.sparse_block_read
+air.block_read_texture_cube_array.u.v4i64	texturecube_array.block_read texturecube_array.sparse_block_read
+air.block_read_texture_cube_array.v4f16	texturecube_array.block_read texturecube_array.sparse_block_read
+air.block_read_texture_cube_array.v4f32	texturecube_array.block_read texturecube_array.sparse_block_read
+air.calculate_clamped_lod_depth_2d	depth2d.calculate_clamped_lod
+air.calculate_clamped_lod_depth_2d_array	depth2d_array.calculate_clamped_lod
+air.calculate_clamped_lod_depth_cube	depthcube.calculate_clamped_lod
+air.calculate_clamped_lod_depth_cube_array	depthcube_array.calculate_clamped_lod
+air.calculate_clamped_lod_texture_2d	texture2d.calculate_clamped_lod
+air.calculate_clamped_lod_texture_2d_array	texture2d_array.calculate_clamped_lod
+air.calculate_clamped_lod_texture_3d	texture3d.calculate_clamped_lod
+air.calculate_clamped_lod_texture_cube	texturecube.calculate_clamped_lod
+air.calculate_clamped_lod_texture_cube_array	texturecube_array.calculate_clamped_lod
+air.calculate_unclamped_lod_depth_2d	depth2d.calculate_unclamped_lod
+air.calculate_unclamped_lod_depth_2d_array	depth2d_array.calculate_unclamped_lod
+air.calculate_unclamped_lod_depth_cube	depthcube.calculate_unclamped_lod
+air.calculate_unclamped_lod_depth_cube_array	depthcube_array.calculate_unclamped_lod
+air.calculate_unclamped_lod_texture_2d	texture2d.calculate_unclamped_lod
+air.calculate_unclamped_lod_texture_2d_array	texture2d_array.calculate_unclamped_lod
+air.calculate_unclamped_lod_texture_3d	texture3d.calculate_unclamped_lod
+air.calculate_unclamped_lod_texture_cube	texturecube.calculate_unclamped_lod
+air.calculate_unclamped_lod_texture_cube_array	texturecube_array.calculate_unclamped_lod
+air.ceil.f16	ceil
+air.ceil.f32	precise::ceil
+air.ceil.v2f16	ceil
+air.ceil.v2f32	precise::ceil
+air.ceil.v3f16	ceil
+air.ceil.v3f32	precise::ceil
+air.ceil.v4f16	ceil
+air.ceil.v4f32	precise::ceil
+air.clamp.f16	clamp smoothstep
+air.clamp.f32	precise::clamp
+air.clamp.s.i16	clamp
+air.clamp.s.i32	clamp
+air.clamp.s.i64	clamp
+air.clamp.s.i8	clamp
+air.clamp.s.v2i16	clamp
+air.clamp.s.v2i32	clamp
+air.clamp.s.v2i64	clamp
+air.clamp.s.v2i8	clamp
+air.clamp.s.v3i16	clamp
+air.clamp.s.v3i32	clamp
+air.clamp.s.v3i64	clamp
+air.clamp.s.v3i8	clamp
+air.clamp.s.v4i16	clamp
+air.clamp.s.v4i32	clamp
+air.clamp.s.v4i64	clamp
+air.clamp.s.v4i8	clamp
+air.clamp.u.i16	clamp
+air.clamp.u.i32	clamp
+air.clamp.u.i64	clamp
+air.clamp.u.i8	clamp
+air.clamp.u.v2i16	clamp
+air.clamp.u.v2i32	clamp
+air.clamp.u.v2i64	clamp
+air.clamp.u.v2i8	clamp
+air.clamp.u.v3i16	clamp
+air.clamp.u.v3i32	clamp
+air.clamp.u.v3i64	clamp
+air.clamp.u.v3i8	clamp
+air.clamp.u.v4i16	clamp
+air.clamp.u.v4i32	clamp
+air.clamp.u.v4i64	clamp
+air.clamp.u.v4i8	clamp
+air.clamp.v2f16	clamp smoothstep
+air.clamp.v2f32	precise::clamp
+air.clamp.v3f16	clamp smoothstep
+air.clamp.v3f32	precise::clamp
+air.clamp.v4f16	clamp smoothstep
+air.clamp.v4f32	precise::clamp
+air.clz.i16	clz
+air.clz.i32	clz
+air.clz.i64	clz
+air.clz.i8	clz
+air.clz.v2i16	clz
+air.clz.v2i32	clz
+air.clz.v2i64	clz
+air.clz.v2i8	clz
+air.clz.v3i16	clz
+air.clz.v3i32	clz
+air.clz.v3i64	clz
+air.clz.v3i8	clz
+air.clz.v4i16	clz
+air.clz.v4i32	clz
+air.clz.v4i64	clz
+air.clz.v4i8	clz
+air.convert.f.f16.u.i1	step
+air.convert.f.f32.u.i1	step
+air.convert.f.v2f16.u.v2i1	step
+air.convert.f.v2f32.u.v2i1	step
+air.convert.f.v3f16.u.v3i1	step
+air.convert.f.v3f32.u.v3i1	step
+air.convert.f.v4f16.u.v4i1	step
+air.convert.f.v4f32.u.v4i1	step
+air.cos.f16	cos
+air.cos.f32	precise::cos
+air.cos.v2f16	cos
+air.cos.v2f32	precise::cos
+air.cos.v3f16	cos
+air.cos.v3f32	precise::cos
+air.cos.v4f16	cos
+air.cos.v4f32	precise::cos
+air.cosh.f16	cosh
+air.cosh.f32	precise::cosh
+air.cosh.v2f16	cosh
+air.cosh.v2f32	precise::cosh
+air.cosh.v3f16	cosh
+air.cosh.v3f32	precise::cosh
+air.cosh.v4f16	cosh
+air.cosh.v4f32	precise::cosh
+air.cospi.f16	cospi
+air.cospi.f32	precise::cospi
+air.cospi.v2f16	cospi
+air.cospi.v2f32	precise::cospi
+air.cospi.v3f16	cospi
+air.cospi.v3f32	precise::cospi
+air.cospi.v4f16	cospi
+air.cospi.v4f32	precise::cospi
+air.critical_section.private	critical_section
+air.ctz.i16	ctz
+air.ctz.i32	ctz
+air.ctz.i64	ctz
+air.ctz.i8	ctz
+air.ctz.v2i16	ctz
+air.ctz.v2i32	ctz
+air.ctz.v2i64	ctz
+air.ctz.v2i8	ctz
+air.ctz.v3i16	ctz
+air.ctz.v3i32	ctz
+air.ctz.v3i64	ctz
+air.ctz.v3i8	ctz
+air.ctz.v4i16	ctz
+air.ctz.v4i32	ctz
+air.ctz.v4i64	ctz
+air.ctz.v4i8	ctz
+air.deinterleave.i16	deinterleave
+air.deinterleave.i32	deinterleave
+air.deinterleave.i64	deinterleave
+air.dfdx.f16	dfdx
+air.dfdx.f32	dfdx
+air.dfdx.v2f16	dfdx
+air.dfdx.v2f32	dfdx
+air.dfdx.v3f16	dfdx
+air.dfdx.v3f32	dfdx
+air.dfdx.v4f16	dfdx
+air.dfdx.v4f32	dfdx
+air.dfdy.f16	dfdy
+air.dfdy.f32	dfdy
+air.dfdy.v2f16	dfdy
+air.dfdy.v2f32	dfdy
+air.dfdy.v3f16	dfdy
+air.dfdy.v3f32	dfdy
+air.dfdy.v4f16	dfdy
+air.dfdy.v4f32	dfdy
+air.discard_fragment	discard_fragment
+air.dot.v2f16	distance distance_squared dot faceforward
+air.dot.v2f32	distance distance_squared dot faceforward
+air.dot.v3f16	distance distance_squared dot faceforward
+air.dot.v3f32	distance distance_squared dot faceforward
+air.dot.v4f16	distance distance_squared dot faceforward
+air.dot.v4f32	distance distance_squared dot faceforward
+air.exp.f16	exp
+air.exp.f32	precise::exp
+air.exp.v2f16	exp
+air.exp.v2f32	precise::exp
+air.exp.v3f16	exp
+air.exp.v3f32	precise::exp
+air.exp.v4f16	exp
+air.exp.v4f32	precise::exp
+air.exp10.f16	exp10
+air.exp10.f32	precise::exp10
+air.exp10.v2f16	exp10
+air.exp10.v2f32	precise::exp10
+air.exp10.v3f16	exp10
+air.exp10.v3f32	precise::exp10
+air.exp10.v4f16	exp10
+air.exp10.v4f32	precise::exp10
+air.exp2.f16	exp2
+air.exp2.f32	precise::exp2
+air.exp2.v2f16	exp2
+air.exp2.v2f32	precise::exp2
+air.exp2.v3f16	exp2
+air.exp2.v3f32	precise::exp2
+air.exp2.v4f16	exp2
+air.exp2.v4f32	precise::exp2
+air.extract_bits.s.i16	extract_bits
+air.extract_bits.s.i32	extract_bits
+air.extract_bits.s.i64	extract_bits
+air.extract_bits.s.i8	extract_bits
+air.extract_bits.s.v2i16	extract_bits
+air.extract_bits.s.v2i32	extract_bits
+air.extract_bits.s.v2i64	extract_bits
+air.extract_bits.s.v2i8	extract_bits
+air.extract_bits.s.v3i16	extract_bits
+air.extract_bits.s.v3i32	extract_bits
+air.extract_bits.s.v3i64	extract_bits
+air.extract_bits.s.v3i8	extract_bits
+air.extract_bits.s.v4i16	extract_bits
+air.extract_bits.s.v4i32	extract_bits
+air.extract_bits.s.v4i64	extract_bits
+air.extract_bits.s.v4i8	extract_bits
+air.extract_bits.u.i16	extract_bits
+air.extract_bits.u.i32	extract_bits
+air.extract_bits.u.i64	extract_bits
+air.extract_bits.u.i8	extract_bits
+air.extract_bits.u.v2i16	extract_bits
+air.extract_bits.u.v2i32	extract_bits
+air.extract_bits.u.v2i64	extract_bits
+air.extract_bits.u.v2i8	extract_bits
+air.extract_bits.u.v3i16	extract_bits
+air.extract_bits.u.v3i32	extract_bits
+air.extract_bits.u.v3i64	extract_bits
+air.extract_bits.u.v3i8	extract_bits
+air.extract_bits.u.v4i16	extract_bits
+air.extract_bits.u.v4i32	extract_bits
+air.extract_bits.u.v4i64	extract_bits
+air.extract_bits.u.v4i8	extract_bits
+air.fabs.f16	abs fabs
+air.fabs.f32	precise::abs precise::fabs
+air.fabs.v2f16	abs fabs
+air.fabs.v2f32	precise::abs precise::fabs
+air.fabs.v3f16	abs fabs
+air.fabs.v3f32	precise::abs precise::fabs
+air.fabs.v4f16	abs fabs
+air.fabs.v4f32	precise::abs precise::fabs
+air.fast_acos.f32	acos fast::acos
+air.fast_acos.v2f32	acos fast::acos
+air.fast_acos.v3f32	acos fast::acos
+air.fast_acos.v4f32	acos fast::acos
+air.fast_acosh.f32	acosh fast::acosh
+air.fast_acosh.v2f32	acosh fast::acosh
+air.fast_acosh.v3f32	acosh fast::acosh
+air.fast_acosh.v4f32	acosh fast::acosh
+air.fast_asin.f32	asin fast::asin
+air.fast_asin.v2f32	asin fast::asin
+air.fast_asin.v3f32	asin fast::asin
+air.fast_asin.v4f32	asin fast::asin
+air.fast_asinh.f32	asinh fast::asinh
+air.fast_asinh.v2f32	asinh fast::asinh
+air.fast_asinh.v3f32	asinh fast::asinh
+air.fast_asinh.v4f32	asinh fast::asinh
+air.fast_atan.f32	atan fast::atan
+air.fast_atan.v2f32	atan fast::atan
+air.fast_atan.v3f32	atan fast::atan
+air.fast_atan.v4f32	atan fast::atan
+air.fast_atan2.f32	atan2 fast::atan2
+air.fast_atan2.v2f32	atan2 fast::atan2
+air.fast_atan2.v3f32	atan2 fast::atan2
+air.fast_atan2.v4f32	atan2 fast::atan2
+air.fast_atanh.f32	atanh fast::atanh
+air.fast_atanh.v2f32	atanh fast::atanh
+air.fast_atanh.v3f32	atanh fast::atanh
+air.fast_atanh.v4f32	atanh fast::atanh
+air.fast_ceil.f32	ceil fast::ceil
+air.fast_ceil.v2f32	ceil fast::ceil
+air.fast_ceil.v3f32	ceil fast::ceil
+air.fast_ceil.v4f32	ceil fast::ceil
+air.fast_clamp.f32	clamp fast::clamp smoothstep
+air.fast_clamp.v2f32	clamp fast::clamp smoothstep
+air.fast_clamp.v3f32	clamp fast::clamp smoothstep
+air.fast_clamp.v4f32	clamp fast::clamp smoothstep
+air.fast_cos.f32	cos fast::cos
+air.fast_cos.v2f32	cos fast::cos
+air.fast_cos.v3f32	cos fast::cos
+air.fast_cos.v4f32	cos fast::cos
+air.fast_cosh.f32	cosh fast::cosh
+air.fast_cosh.v2f32	cosh fast::cosh
+air.fast_cosh.v3f32	cosh fast::cosh
+air.fast_cosh.v4f32	cosh fast::cosh
+air.fast_cospi.f32	cospi fast::cospi
+air.fast_cospi.v2f32	cospi fast::cospi
+air.fast_cospi.v3f32	cospi fast::cospi
+air.fast_cospi.v4f32	cospi fast::cospi
+air.fast_exp.f32	exp fast::exp
+air.fast_exp.v2f32	exp fast::exp
+air.fast_exp.v3f32	exp fast::exp
+air.fast_exp.v4f32	exp fast::exp
+air.fast_exp10.f32	exp10 fast::exp10
+air.fast_exp10.v2f32	exp10 fast::exp10
+air.fast_exp10.v3f32	exp10 fast::exp10
+air.fast_exp10.v4f32	exp10 fast::exp10
+air.fast_exp2.f32	exp2 fast::exp2
+air.fast_exp2.v2f32	exp2 fast::exp2
+air.fast_exp2.v3f32	exp2 fast::exp2
+air.fast_exp2.v4f32	exp2 fast::exp2
+air.fast_fabs.f32	abs fabs fast::abs fast::fabs
+air.fast_fabs.v2f32	abs fabs fast::abs fast::fabs
+air.fast_fabs.v3f32	abs fabs fast::abs fast::fabs
+air.fast_fabs.v4f32	abs fabs fast::abs fast::fabs
+air.fast_floor.f32	fast::floor floor
+air.fast_floor.v2f32	fast::floor floor
+air.fast_floor.v3f32	fast::floor floor
+air.fast_floor.v4f32	fast::floor floor
+air.fast_fmax.f32	fast::fmax fast::max fmax max
+air.fast_fmax.v2f32	fast::fmax fast::max fmax max
+air.fast_fmax.v3f32	fast::fmax fast::max fmax max
+air.fast_fmax.v4f32	fast::fmax fast::max fmax max
+air.fast_fmax3.f32	fast::fmax3 fast::max3 fmax3 max3
+air.fast_fmax3.v2f32	fast::fmax3 fast::max3 fmax3 max3
+air.fast_fmax3.v3f32	fast::fmax3 fast::max3 fmax3 max3
+air.fast_fmax3.v4f32	fast::fmax3 fast::max3 fmax3 max3
+air.fast_fmedian3.f32	fast::fmedian3 fast::median3 fmedian3 median3
+air.fast_fmedian3.v2f32	fast::fmedian3 fast::median3 fmedian3 median3
+air.fast_fmedian3.v3f32	fast::fmedian3 fast::median3 fmedian3 median3
+air.fast_fmedian3.v4f32	fast::fmedian3 fast::median3 fmedian3 median3
+air.fast_fmin.f32	fast::fmin fast::min fmin min
+air.fast_fmin.v2f32	fast::fmin fast::min fmin min
+air.fast_fmin.v3f32	fast::fmin fast::min fmin min
+air.fast_fmin.v4f32	fast::fmin fast::min fmin min
+air.fast_fmin3.f32	fast::fmin3 fast::min3 fmin3 min3
+air.fast_fmin3.v2f32	fast::fmin3 fast::min3 fmin3 min3
+air.fast_fmin3.v3f32	fast::fmin3 fast::min3 fmin3 min3
+air.fast_fmin3.v4f32	fast::fmin3 fast::min3 fmin3 min3
+air.fast_fmod.f32	fast::fmod fmod
+air.fast_fmod.v2f32	fast::fmod fmod
+air.fast_fmod.v3f32	fast::fmod fmod
+air.fast_fmod.v4f32	fast::fmod fmod
+air.fast_fract.f32	fast::fract fract
+air.fast_fract.v2f32	fast::fract fract
+air.fast_fract.v3f32	fast::fract fract
+air.fast_fract.v4f32	fast::fract fract
+air.fast_ldexp.f32	fast::ldexp ldexp
+air.fast_ldexp.v2f32	fast::ldexp ldexp
+air.fast_ldexp.v3f32	fast::ldexp ldexp
+air.fast_ldexp.v4f32	fast::ldexp ldexp
+air.fast_log.f32	fast::log log
+air.fast_log.v2f32	fast::log log
+air.fast_log.v3f32	fast::log log
+air.fast_log.v4f32	fast::log log
+air.fast_log10.f32	fast::log10 log10
+air.fast_log10.v2f32	fast::log10 log10
+air.fast_log10.v3f32	fast::log10 log10
+air.fast_log10.v4f32	fast::log10 log10
+air.fast_log2.f32	fast::log2 log2
+air.fast_log2.v2f32	fast::log2 log2
+air.fast_log2.v3f32	fast::log2 log2
+air.fast_log2.v4f32	fast::log2 log2
+air.fast_pow.f32	fast::pow pow
+air.fast_pow.v2f32	fast::pow pow
+air.fast_pow.v3f32	fast::pow pow
+air.fast_pow.v4f32	fast::pow pow
+air.fast_powr.f32	fast::powr powr
+air.fast_powr.v2f32	fast::powr powr
+air.fast_powr.v3f32	fast::powr powr
+air.fast_powr.v4f32	fast::powr powr
+air.fast_rint.f32	fast::rint rint
+air.fast_rint.v2f32	fast::rint rint
+air.fast_rint.v3f32	fast::rint rint
+air.fast_rint.v4f32	fast::rint rint
+air.fast_round.f32	fast::round round
+air.fast_round.v2f32	fast::round round
+air.fast_round.v3f32	fast::round round
+air.fast_round.v4f32	fast::round round
+air.fast_rsqrt.f32	fast::normalize fast::rsqrt normalize rsqrt
+air.fast_rsqrt.v2f32	fast::rsqrt rsqrt
+air.fast_rsqrt.v3f32	fast::rsqrt rsqrt
+air.fast_rsqrt.v4f32	fast::rsqrt rsqrt
+air.fast_saturate.f32	fast::saturate saturate
+air.fast_saturate.v2f32	fast::saturate saturate
+air.fast_saturate.v3f32	fast::saturate saturate
+air.fast_saturate.v4f32	fast::saturate saturate
+air.fast_sin.f32	fast::sin sin
+air.fast_sin.v2f32	fast::sin sin
+air.fast_sin.v3f32	fast::sin sin
+air.fast_sin.v4f32	fast::sin sin
+air.fast_sincos.f32	fast::sincos sincos
+air.fast_sincos.v2f32	fast::sincos sincos
+air.fast_sincos.v3f32	fast::sincos sincos
+air.fast_sincos.v4f32	fast::sincos sincos
+air.fast_sinh.f32	fast::sinh sinh
+air.fast_sinh.v2f32	fast::sinh sinh
+air.fast_sinh.v3f32	fast::sinh sinh
+air.fast_sinh.v4f32	fast::sinh sinh
+air.fast_sinpi.f32	fast::sinpi sinpi
+air.fast_sinpi.v2f32	fast::sinpi sinpi
+air.fast_sinpi.v3f32	fast::sinpi sinpi
+air.fast_sinpi.v4f32	fast::sinpi sinpi
+air.fast_sqrt.f32	distance fast::distance fast::length fast::sqrt
+air.fast_sqrt.v2f32	fast::sqrt sqrt
+air.fast_sqrt.v3f32	fast::sqrt sqrt
+air.fast_sqrt.v4f32	fast::sqrt sqrt
+air.fast_tan.f32	fast::tan tan
+air.fast_tan.v2f32	fast::tan tan
+air.fast_tan.v3f32	fast::tan tan
+air.fast_tan.v4f32	fast::tan tan
+air.fast_tanh.f32	fast::tanh tanh
+air.fast_tanh.v2f32	fast::tanh tanh
+air.fast_tanh.v3f32	fast::tanh tanh
+air.fast_tanh.v4f32	fast::tanh tanh
+air.fast_tanpi.f32	fast::tanpi tanpi
+air.fast_tanpi.v2f32	fast::tanpi tanpi
+air.fast_tanpi.v3f32	fast::tanpi tanpi
+air.fast_tanpi.v4f32	fast::tanpi tanpi
+air.fast_trunc.f32	fast::modf fast::trunc modf trunc
+air.fast_trunc.v2f32	fast::modf fast::trunc modf trunc
+air.fast_trunc.v3f32	fast::modf fast::trunc modf trunc
+air.fast_trunc.v4f32	fast::modf fast::trunc modf trunc
+air.fence_texture_1d	texture1d.fence
+air.fence_texture_1d_array	texture1d_array.fence
+air.fence_texture_2d	texture2d.fence
+air.fence_texture_2d_array	texture2d_array.fence
+air.fence_texture_3d	texture3d.fence
+air.fence_texture_buffer_1d	texture_buffer.fence
+air.fence_texture_cube	texturecube.fence
+air.fence_texture_cube_array	texturecube_array.fence
+air.floor.f16	floor
+air.floor.f32	precise::floor
+air.floor.v2f16	floor
+air.floor.v2f32	precise::floor
+air.floor.v3f16	floor
+air.floor.v3f32	precise::floor
+air.floor.v4f16	floor
+air.floor.v4f32	precise::floor
+air.fma.f16	fma
+air.fma.f32	fast::fma fma precise::fma
+air.fma.v2f16	fma
+air.fma.v2f32	fast::fma fma precise::fma
+air.fma.v3f16	fma
+air.fma.v3f32	fast::fma fma precise::fma
+air.fma.v4f16	fma
+air.fma.v4f32	fast::fma fma precise::fma
+air.fmax.f16	fmax max
+air.fmax.f32	precise::fmax precise::max
+air.fmax.v2f16	fmax max
+air.fmax.v2f32	precise::fmax precise::max
+air.fmax.v3f16	fmax max
+air.fmax.v3f32	precise::fmax precise::max
+air.fmax.v4f16	fmax max
+air.fmax.v4f32	precise::fmax precise::max
+air.fmax3.f16	fmax3 max3
+air.fmax3.f32	precise::fmax3 precise::max3
+air.fmax3.v2f16	fmax3 max3
+air.fmax3.v2f32	precise::fmax3 precise::max3
+air.fmax3.v3f16	fmax3 max3
+air.fmax3.v3f32	precise::fmax3 precise::max3
+air.fmax3.v4f16	fmax3 max3
+air.fmax3.v4f32	precise::fmax3 precise::max3
+air.fmedian3.f16	fmedian3 median3
+air.fmedian3.f32	precise::fmedian3 precise::median3
+air.fmedian3.v2f16	fmedian3 median3
+air.fmedian3.v2f32	precise::fmedian3 precise::median3
+air.fmedian3.v3f16	fmedian3 median3
+air.fmedian3.v3f32	precise::fmedian3 precise::median3
+air.fmedian3.v4f16	fmedian3 median3
+air.fmedian3.v4f32	precise::fmedian3 precise::median3
+air.fmin.f16	fmin min
+air.fmin.f32	precise::fmin precise::min
+air.fmin.v2f16	fmin min
+air.fmin.v2f32	precise::fmin precise::min
+air.fmin.v3f16	fmin min
+air.fmin.v3f32	precise::fmin precise::min
+air.fmin.v4f16	fmin min
+air.fmin.v4f32	precise::fmin precise::min
+air.fmin3.f16	fmin3 min3
+air.fmin3.f32	precise::fmin3 precise::min3
+air.fmin3.v2f16	fmin3 min3
+air.fmin3.v2f32	precise::fmin3 precise::min3
+air.fmin3.v3f16	fmin3 min3
+air.fmin3.v3f32	precise::fmin3 precise::min3
+air.fmin3.v4f16	fmin3 min3
+air.fmin3.v4f32	precise::fmin3 precise::min3
+air.fmod.f16	fmod
+air.fmod.f32	precise::fmod
+air.fmod.v2f16	fmod
+air.fmod.v2f32	precise::fmod
+air.fmod.v3f16	fmod
+air.fmod.v3f32	precise::fmod
+air.fmod.v4f16	fmod
+air.fmod.v4f32	precise::fmod
+air.fract.f16	fract
+air.fract.f32	precise::fract
+air.fract.v2f16	fract
+air.fract.v2f32	precise::fract
+air.fract.v3f16	fract
+air.fract.v3f32	precise::fract
+air.fract.v4f16	fract
+air.fract.v4f32	precise::fract
+air.frexp.f16	frexp
+air.frexp.f32	fast::frexp frexp precise::frexp
+air.frexp.v2f16	frexp
+air.frexp.v2f32	fast::frexp frexp precise::frexp
+air.frexp.v3f16	frexp
+air.frexp.v3f32	fast::frexp frexp precise::frexp
+air.frexp.v4f16	frexp
+air.frexp.v4f32	fast::frexp frexp precise::frexp
+air.fwidth.f16	fwidth
+air.fwidth.f32	fwidth
+air.fwidth.v2f16	fwidth
+air.fwidth.v2f32	fwidth
+air.fwidth.v3f16	fwidth
+air.fwidth.v3f32	fwidth
+air.fwidth.v4f16	fwidth
+air.fwidth.v4f32	fwidth
+air.gather_compare_depth_2d.f32	depth2d.gather_compare depth2d.sparse_gather_compare
+air.gather_compare_depth_2d_array.f32	depth2d_array.gather_compare depth2d_array.sparse_gather_compare
+air.gather_compare_depth_cube.f32	depthcube.gather_compare depthcube.sparse_gather_compare
+air.gather_compare_depth_cube_array.f32	depthcube_array.gather_compare depthcube_array.sparse_gather_compare
+air.gather_depth_2d.v4f32	depth2d.gather depth2d.sparse_gather
+air.gather_depth_2d_array.v4f32	depth2d_array.gather depth2d_array.sparse_gather
+air.gather_depth_cube.v4f32	depthcube.gather depthcube.sparse_gather
+air.gather_depth_cube_array.v4f32	depthcube_array.gather depthcube_array.sparse_gather
+air.gather_texture_2d.s.v4i16	texture2d.gather texture2d.sparse_gather
+air.gather_texture_2d.s.v4i32	texture2d.gather texture2d.sparse_gather
+air.gather_texture_2d.u.v4i16	texture2d.gather texture2d.sparse_gather
+air.gather_texture_2d.u.v4i32	texture2d.gather texture2d.sparse_gather
+air.gather_texture_2d.u.v4i64	texture2d.gather texture2d.sparse_gather
+air.gather_texture_2d.v4f16	texture2d.gather texture2d.sparse_gather
+air.gather_texture_2d.v4f32	texture2d.gather texture2d.sparse_gather
+air.gather_texture_2d_array.s.v4i16	texture2d_array.gather texture2d_array.sparse_gather
+air.gather_texture_2d_array.s.v4i32	texture2d_array.gather texture2d_array.sparse_gather
+air.gather_texture_2d_array.u.v4i16	texture2d_array.gather texture2d_array.sparse_gather
+air.gather_texture_2d_array.u.v4i32	texture2d_array.gather texture2d_array.sparse_gather
+air.gather_texture_2d_array.u.v4i64	texture2d_array.gather texture2d_array.sparse_gather
+air.gather_texture_2d_array.v4f16	texture2d_array.gather texture2d_array.sparse_gather
+air.gather_texture_2d_array.v4f32	texture2d_array.gather texture2d_array.sparse_gather
+air.gather_texture_cube.s.v4i16	texturecube.gather texturecube.sparse_gather
+air.gather_texture_cube.s.v4i32	texturecube.gather texturecube.sparse_gather
+air.gather_texture_cube.u.v4i16	texturecube.gather texturecube.sparse_gather
+air.gather_texture_cube.u.v4i32	texturecube.gather texturecube.sparse_gather
+air.gather_texture_cube.u.v4i64	texturecube.gather texturecube.sparse_gather
+air.gather_texture_cube.v4f16	texturecube.gather texturecube.sparse_gather
+air.gather_texture_cube.v4f32	texturecube.gather texturecube.sparse_gather
+air.gather_texture_cube_array.s.v4i16	texturecube_array.gather texturecube_array.sparse_gather
+air.gather_texture_cube_array.s.v4i32	texturecube_array.gather texturecube_array.sparse_gather
+air.gather_texture_cube_array.u.v4i16	texturecube_array.gather texturecube_array.sparse_gather
+air.gather_texture_cube_array.u.v4i32	texturecube_array.gather texturecube_array.sparse_gather
+air.gather_texture_cube_array.u.v4i64	texturecube_array.gather texturecube_array.sparse_gather
+air.gather_texture_cube_array.v4f16	texturecube_array.gather texturecube_array.sparse_gather
+air.gather_texture_cube_array.v4f32	texturecube_array.gather texturecube_array.sparse_gather
+air.get_array_size_depth_2d_array	depth2d_array.get_array_size
+air.get_array_size_depth_2d_ms_array	depth2d_ms_array.get_array_size
+air.get_array_size_depth_cube_array	depthcube_array.get_array_size
+air.get_array_size_texture_1d_array	texture1d_array.get_array_size
+air.get_array_size_texture_2d_array	texture2d_array.get_array_size
+air.get_array_size_texture_2d_ms_array	texture2d_ms_array.get_array_size
+air.get_array_size_texture_cube_array	texturecube_array.get_array_size
+air.get_depth_texture_3d	texture3d.get_depth
+air.get_height_depth_2d	depth2d.get_height
+air.get_height_depth_2d_array	depth2d_array.get_height
+air.get_height_depth_2d_ms	depth2d_ms.get_height
+air.get_height_depth_2d_ms_array	depth2d_ms_array.get_height
+air.get_height_depth_cube	depthcube.get_height
+air.get_height_depth_cube_array	depthcube_array.get_height
+air.get_height_texture_2d	texture2d.get_height
+air.get_height_texture_2d_array	texture2d_array.get_height
+air.get_height_texture_2d_ms	texture2d_ms.get_height
+air.get_height_texture_2d_ms_array	texture2d_ms_array.get_height
+air.get_height_texture_3d	texture3d.get_height
+air.get_height_texture_cube	texturecube.get_height
+air.get_height_texture_cube_array	texturecube_array.get_height
+air.get_num_mip_levels_depth_2d	depth2d.get_num_mip_levels
+air.get_num_mip_levels_depth_2d_array	depth2d_array.get_num_mip_levels
+air.get_num_mip_levels_depth_cube	depthcube.get_num_mip_levels
+air.get_num_mip_levels_depth_cube_array	depthcube_array.get_num_mip_levels
+air.get_num_mip_levels_texture_1d	texture1d.get_num_mip_levels
+air.get_num_mip_levels_texture_1d_array	texture1d_array.get_num_mip_levels
+air.get_num_mip_levels_texture_2d	texture2d.get_num_mip_levels
+air.get_num_mip_levels_texture_2d_array	texture2d_array.get_num_mip_levels
+air.get_num_mip_levels_texture_3d	texture3d.get_num_mip_levels
+air.get_num_mip_levels_texture_cube	texturecube.get_num_mip_levels
+air.get_num_mip_levels_texture_cube_array	texturecube_array.get_num_mip_levels
+air.get_num_samples.i32	get_num_samples
+air.get_num_samples_depth_2d_ms	depth2d_ms.get_num_samples
+air.get_num_samples_depth_2d_ms_array	depth2d_ms_array.get_num_samples
+air.get_num_samples_texture_2d_ms	texture2d_ms.get_num_samples
+air.get_num_samples_texture_2d_ms_array	texture2d_ms_array.get_num_samples
+air.get_read_sampler	depth2d.block_read depth2d.read depth2d.sparse_block_read depth2d.sparse_read
+air.get_sample_position.v2f32	get_sample_position
+air.get_simdgroup_size.i16	simd_shuffle_and_fill_down simd_shuffle_and_fill_up
+air.get_width_depth_2d	depth2d.get_width
+air.get_width_depth_2d_array	depth2d_array.get_width
+air.get_width_depth_2d_ms	depth2d_ms.get_width
+air.get_width_depth_2d_ms_array	depth2d_ms_array.get_width
+air.get_width_depth_cube	depthcube.get_width
+air.get_width_depth_cube_array	depthcube_array.get_width
+air.get_width_texture_1d	texture1d.get_width
+air.get_width_texture_1d_array	texture1d_array.get_width
+air.get_width_texture_2d	texture2d.get_width
+air.get_width_texture_2d_array	texture2d_array.get_width
+air.get_width_texture_2d_ms	texture2d_ms.get_width
+air.get_width_texture_2d_ms_array	texture2d_ms_array.get_width
+air.get_width_texture_3d	texture3d.get_width
+air.get_width_texture_buffer_1d	texture_buffer.get_width
+air.get_width_texture_cube	texturecube.get_width
+air.get_width_texture_cube_array	texturecube_array.get_width
+air.hadd.s.i16	hadd
+air.hadd.s.i32	hadd
+air.hadd.s.i64	hadd
+air.hadd.s.i8	hadd
+air.hadd.s.v2i16	hadd
+air.hadd.s.v2i32	hadd
+air.hadd.s.v2i64	hadd
+air.hadd.s.v2i8	hadd
+air.hadd.s.v3i16	hadd
+air.hadd.s.v3i32	hadd
+air.hadd.s.v3i64	hadd
+air.hadd.s.v3i8	hadd
+air.hadd.s.v4i16	hadd
+air.hadd.s.v4i32	hadd
+air.hadd.s.v4i64	hadd
+air.hadd.s.v4i8	hadd
+air.hadd.u.i16	hadd
+air.hadd.u.i32	hadd
+air.hadd.u.i64	hadd
+air.hadd.u.i8	hadd
+air.hadd.u.v2i16	hadd
+air.hadd.u.v2i32	hadd
+air.hadd.u.v2i64	hadd
+air.hadd.u.v2i8	hadd
+air.hadd.u.v3i16	hadd
+air.hadd.u.v3i32	hadd
+air.hadd.u.v3i64	hadd
+air.hadd.u.v3i8	hadd
+air.hadd.u.v4i16	hadd
+air.hadd.u.v4i32	hadd
+air.hadd.u.v4i64	hadd
+air.hadd.u.v4i8	hadd
+air.ilogb.f16	ilogb
+air.ilogb.f32	fast::ilogb ilogb precise::ilogb
+air.ilogb.v2f16	ilogb
+air.ilogb.v2f32	fast::ilogb ilogb precise::ilogb
+air.ilogb.v3f16	ilogb
+air.ilogb.v3f32	fast::ilogb ilogb precise::ilogb
+air.ilogb.v4f16	ilogb
+air.ilogb.v4f32	fast::ilogb ilogb precise::ilogb
+air.insert_bits.s.i16	insert_bits
+air.insert_bits.s.i32	insert_bits
+air.insert_bits.s.i64	insert_bits
+air.insert_bits.s.i8	insert_bits
+air.insert_bits.s.v2i16	insert_bits
+air.insert_bits.s.v2i32	insert_bits
+air.insert_bits.s.v2i64	insert_bits
+air.insert_bits.s.v2i8	insert_bits
+air.insert_bits.s.v3i16	insert_bits
+air.insert_bits.s.v3i32	insert_bits
+air.insert_bits.s.v3i64	insert_bits
+air.insert_bits.s.v3i8	insert_bits
+air.insert_bits.s.v4i16	insert_bits
+air.insert_bits.s.v4i32	insert_bits
+air.insert_bits.s.v4i64	insert_bits
+air.insert_bits.s.v4i8	insert_bits
+air.insert_bits.u.i16	insert_bits
+air.insert_bits.u.i32	insert_bits
+air.insert_bits.u.i64	insert_bits
+air.insert_bits.u.i8	insert_bits
+air.insert_bits.u.v2i16	insert_bits
+air.insert_bits.u.v2i32	insert_bits
+air.insert_bits.u.v2i64	insert_bits
+air.insert_bits.u.v2i8	insert_bits
+air.insert_bits.u.v3i16	insert_bits
+air.insert_bits.u.v3i32	insert_bits
+air.insert_bits.u.v3i64	insert_bits
+air.insert_bits.u.v3i8	insert_bits
+air.insert_bits.u.v4i16	insert_bits
+air.insert_bits.u.v4i32	insert_bits
+air.insert_bits.u.v4i64	insert_bits
+air.insert_bits.u.v4i8	insert_bits
+air.interleave.i16	interleave
+air.interleave.i32	interleave
+air.interleave.i64	interleave
+air.interpolate_center_no_perspective.f16	interpolant.interpolate_at_center
+air.interpolate_center_no_perspective.f32	interpolant.interpolate_at_center
+air.interpolate_center_no_perspective.v2f16	interpolant.interpolate_at_center
+air.interpolate_center_no_perspective.v2f32	interpolant.interpolate_at_center
+air.interpolate_center_no_perspective.v3f16	interpolant.interpolate_at_center
+air.interpolate_center_no_perspective.v3f32	interpolant.interpolate_at_center
+air.interpolate_center_no_perspective.v4f16	interpolant.interpolate_at_center
+air.interpolate_center_no_perspective.v4f32	interpolant.interpolate_at_center
+air.interpolate_center_perspective.f16	interpolant.interpolate_at_center
+air.interpolate_center_perspective.f32	interpolant.interpolate_at_center
+air.interpolate_center_perspective.v2f16	interpolant.interpolate_at_center
+air.interpolate_center_perspective.v2f32	interpolant.interpolate_at_center
+air.interpolate_center_perspective.v3f16	interpolant.interpolate_at_center
+air.interpolate_center_perspective.v3f32	interpolant.interpolate_at_center
+air.interpolate_center_perspective.v4f16	interpolant.interpolate_at_center
+air.interpolate_center_perspective.v4f32	interpolant.interpolate_at_center
+air.interpolate_centroid_no_perspective.f16	interpolant.interpolate_at_centroid
+air.interpolate_centroid_no_perspective.f32	interpolant.interpolate_at_centroid
+air.interpolate_centroid_no_perspective.v2f16	interpolant.interpolate_at_centroid
+air.interpolate_centroid_no_perspective.v2f32	interpolant.interpolate_at_centroid
+air.interpolate_centroid_no_perspective.v3f16	interpolant.interpolate_at_centroid
+air.interpolate_centroid_no_perspective.v3f32	interpolant.interpolate_at_centroid
+air.interpolate_centroid_no_perspective.v4f16	interpolant.interpolate_at_centroid
+air.interpolate_centroid_no_perspective.v4f32	interpolant.interpolate_at_centroid
+air.interpolate_centroid_perspective.f16	interpolant.interpolate_at_centroid
+air.interpolate_centroid_perspective.f32	interpolant.interpolate_at_centroid
+air.interpolate_centroid_perspective.v2f16	interpolant.interpolate_at_centroid
+air.interpolate_centroid_perspective.v2f32	interpolant.interpolate_at_centroid
+air.interpolate_centroid_perspective.v3f16	interpolant.interpolate_at_centroid
+air.interpolate_centroid_perspective.v3f32	interpolant.interpolate_at_centroid
+air.interpolate_centroid_perspective.v4f16	interpolant.interpolate_at_centroid
+air.interpolate_centroid_perspective.v4f32	interpolant.interpolate_at_centroid
+air.interpolate_offset_no_perspective.f16	interpolant.interpolate_at_offset
+air.interpolate_offset_no_perspective.f32	interpolant.interpolate_at_offset
+air.interpolate_offset_no_perspective.v2f16	interpolant.interpolate_at_offset
+air.interpolate_offset_no_perspective.v2f32	interpolant.interpolate_at_offset
+air.interpolate_offset_no_perspective.v3f16	interpolant.interpolate_at_offset
+air.interpolate_offset_no_perspective.v3f32	interpolant.interpolate_at_offset
+air.interpolate_offset_no_perspective.v4f16	interpolant.interpolate_at_offset
+air.interpolate_offset_no_perspective.v4f32	interpolant.interpolate_at_offset
+air.interpolate_offset_perspective.f16	interpolant.interpolate_at_offset
+air.interpolate_offset_perspective.f32	interpolant.interpolate_at_offset
+air.interpolate_offset_perspective.v2f16	interpolant.interpolate_at_offset
+air.interpolate_offset_perspective.v2f32	interpolant.interpolate_at_offset
+air.interpolate_offset_perspective.v3f16	interpolant.interpolate_at_offset
+air.interpolate_offset_perspective.v3f32	interpolant.interpolate_at_offset
+air.interpolate_offset_perspective.v4f16	interpolant.interpolate_at_offset
+air.interpolate_offset_perspective.v4f32	interpolant.interpolate_at_offset
+air.interpolate_sample_no_perspective.f16	interpolant.interpolate_at_sample
+air.interpolate_sample_no_perspective.f32	interpolant.interpolate_at_sample
+air.interpolate_sample_no_perspective.v2f16	interpolant.interpolate_at_sample
+air.interpolate_sample_no_perspective.v2f32	interpolant.interpolate_at_sample
+air.interpolate_sample_no_perspective.v3f16	interpolant.interpolate_at_sample
+air.interpolate_sample_no_perspective.v3f32	interpolant.interpolate_at_sample
+air.interpolate_sample_no_perspective.v4f16	interpolant.interpolate_at_sample
+air.interpolate_sample_no_perspective.v4f32	interpolant.interpolate_at_sample
+air.interpolate_sample_perspective.f16	interpolant.interpolate_at_sample
+air.interpolate_sample_perspective.f32	interpolant.interpolate_at_sample
+air.interpolate_sample_perspective.v2f16	interpolant.interpolate_at_sample
+air.interpolate_sample_perspective.v2f32	interpolant.interpolate_at_sample
+air.interpolate_sample_perspective.v3f16	interpolant.interpolate_at_sample
+air.interpolate_sample_perspective.v3f32	interpolant.interpolate_at_sample
+air.interpolate_sample_perspective.v4f16	interpolant.interpolate_at_sample
+air.interpolate_sample_perspective.v4f32	interpolant.interpolate_at_sample
+air.ldexp.f16	ldexp
+air.ldexp.f32	precise::ldexp
+air.ldexp.v2f16	ldexp
+air.ldexp.v2f32	precise::ldexp
+air.ldexp.v3f16	ldexp
+air.ldexp.v3f32	precise::ldexp
+air.ldexp.v4f16	ldexp
+air.ldexp.v4f32	precise::ldexp
+air.log.f16	log
+air.log.f32	precise::log
+air.log.v2f16	log
+air.log.v2f32	precise::log
+air.log.v3f16	log
+air.log.v3f32	precise::log
+air.log.v4f16	log
+air.log.v4f32	precise::log
+air.log10.f16	log10
+air.log10.f32	precise::log10
+air.log10.v2f16	log10
+air.log10.v2f32	precise::log10
+air.log10.v3f16	log10
+air.log10.v3f32	precise::log10
+air.log10.v4f16	log10
+air.log10.v4f32	precise::log10
+air.log2.f16	log2
+air.log2.f32	precise::log2
+air.log2.v2f16	log2
+air.log2.v2f32	precise::log2
+air.log2.v3f16	log2
+air.log2.v3f32	precise::log2
+air.log2.v4f16	log2
+air.log2.v4f32	precise::log2
+air.mad24.s.i32	mad24
+air.mad24.s.v2i32	mad24
+air.mad24.s.v3i32	mad24
+air.mad24.s.v4i32	mad24
+air.mad24.u.i32	mad24
+air.mad24.u.v2i32	mad24
+air.mad24.u.v3i32	mad24
+air.mad24.u.v4i32	mad24
+air.mad_hi.s.i16	madhi
+air.mad_hi.s.i32	madhi
+air.mad_hi.s.i64	madhi
+air.mad_hi.s.i8	madhi
+air.mad_hi.s.v2i16	madhi
+air.mad_hi.s.v2i32	madhi
+air.mad_hi.s.v2i64	madhi
+air.mad_hi.s.v2i8	madhi
+air.mad_hi.s.v3i16	madhi
+air.mad_hi.s.v3i32	madhi
+air.mad_hi.s.v3i64	madhi
+air.mad_hi.s.v3i8	madhi
+air.mad_hi.s.v4i16	madhi
+air.mad_hi.s.v4i32	madhi
+air.mad_hi.s.v4i64	madhi
+air.mad_hi.s.v4i8	madhi
+air.mad_hi.u.i16	madhi
+air.mad_hi.u.i32	madhi
+air.mad_hi.u.i64	madhi
+air.mad_hi.u.i8	madhi
+air.mad_hi.u.v2i16	madhi
+air.mad_hi.u.v2i32	madhi
+air.mad_hi.u.v2i64	madhi
+air.mad_hi.u.v2i8	madhi
+air.mad_hi.u.v3i16	madhi
+air.mad_hi.u.v3i32	madhi
+air.mad_hi.u.v3i64	madhi
+air.mad_hi.u.v3i8	madhi
+air.mad_hi.u.v4i16	madhi
+air.mad_hi.u.v4i32	madhi
+air.mad_hi.u.v4i64	madhi
+air.mad_hi.u.v4i8	madhi
+air.mad_sat.s.i16	madsat
+air.mad_sat.s.i32	madsat
+air.mad_sat.s.i64	madsat
+air.mad_sat.s.i8	madsat
+air.mad_sat.s.v2i16	madsat
+air.mad_sat.s.v2i32	madsat
+air.mad_sat.s.v2i64	madsat
+air.mad_sat.s.v2i8	madsat
+air.mad_sat.s.v3i16	madsat
+air.mad_sat.s.v3i32	madsat
+air.mad_sat.s.v3i64	madsat
+air.mad_sat.s.v3i8	madsat
+air.mad_sat.s.v4i16	madsat
+air.mad_sat.s.v4i32	madsat
+air.mad_sat.s.v4i64	madsat
+air.mad_sat.s.v4i8	madsat
+air.mad_sat.u.i16	madsat
+air.mad_sat.u.i32	madsat
+air.mad_sat.u.i64	madsat
+air.mad_sat.u.i8	madsat
+air.mad_sat.u.v2i16	madsat
+air.mad_sat.u.v2i32	madsat
+air.mad_sat.u.v2i64	madsat
+air.mad_sat.u.v2i8	madsat
+air.mad_sat.u.v3i16	madsat
+air.mad_sat.u.v3i32	madsat
+air.mad_sat.u.v3i64	madsat
+air.mad_sat.u.v3i8	madsat
+air.mad_sat.u.v4i16	madsat
+air.mad_sat.u.v4i32	madsat
+air.mad_sat.u.v4i64	madsat
+air.mad_sat.u.v4i8	madsat
+air.max.s.i16	max
+air.max.s.i32	max
+air.max.s.i64	max
+air.max.s.i8	max
+air.max.s.v2i16	max
+air.max.s.v2i32	max
+air.max.s.v2i64	max
+air.max.s.v2i8	max
+air.max.s.v3i16	max
+air.max.s.v3i32	max
+air.max.s.v3i64	max
+air.max.s.v3i8	max
+air.max.s.v4i16	max
+air.max.s.v4i32	max
+air.max.s.v4i64	max
+air.max.s.v4i8	max
+air.max.u.i16	max
+air.max.u.i32	max
+air.max.u.i64	max
+air.max.u.i8	max
+air.max.u.v2i16	max
+air.max.u.v2i32	max
+air.max.u.v2i64	max
+air.max.u.v2i8	max
+air.max.u.v3i16	max
+air.max.u.v3i32	max
+air.max.u.v3i64	max
+air.max.u.v3i8	max
+air.max.u.v4i16	max
+air.max.u.v4i32	max
+air.max.u.v4i64	max
+air.max.u.v4i8	max
+air.max3.s.i16	max3
+air.max3.s.i32	max3
+air.max3.s.i64	max3
+air.max3.s.i8	max3
+air.max3.s.v2i16	max3
+air.max3.s.v2i32	max3
+air.max3.s.v2i64	max3
+air.max3.s.v2i8	max3
+air.max3.s.v3i16	max3
+air.max3.s.v3i32	max3
+air.max3.s.v3i64	max3
+air.max3.s.v3i8	max3
+air.max3.s.v4i16	max3
+air.max3.s.v4i32	max3
+air.max3.s.v4i64	max3
+air.max3.s.v4i8	max3
+air.max3.u.i16	max3
+air.max3.u.i32	max3
+air.max3.u.i64	max3
+air.max3.u.i8	max3
+air.max3.u.v2i16	max3
+air.max3.u.v2i32	max3
+air.max3.u.v2i64	max3
+air.max3.u.v2i8	max3
+air.max3.u.v3i16	max3
+air.max3.u.v3i32	max3
+air.max3.u.v3i64	max3
+air.max3.u.v3i8	max3
+air.max3.u.v4i16	max3
+air.max3.u.v4i32	max3
+air.max3.u.v4i64	max3
+air.max3.u.v4i8	max3
+air.median3.s.i16	median3
+air.median3.s.i32	median3
+air.median3.s.i64	median3
+air.median3.s.i8	median3
+air.median3.s.v2i16	median3
+air.median3.s.v2i32	median3
+air.median3.s.v2i64	median3
+air.median3.s.v2i8	median3
+air.median3.s.v3i16	median3
+air.median3.s.v3i32	median3
+air.median3.s.v3i64	median3
+air.median3.s.v3i8	median3
+air.median3.s.v4i16	median3
+air.median3.s.v4i32	median3
+air.median3.s.v4i64	median3
+air.median3.s.v4i8	median3
+air.median3.u.i16	median3
+air.median3.u.i32	median3
+air.median3.u.i64	median3
+air.median3.u.i8	median3
+air.median3.u.v2i16	median3
+air.median3.u.v2i32	median3
+air.median3.u.v2i64	median3
+air.median3.u.v2i8	median3
+air.median3.u.v3i16	median3
+air.median3.u.v3i32	median3
+air.median3.u.v3i64	median3
+air.median3.u.v3i8	median3
+air.median3.u.v4i16	median3
+air.median3.u.v4i32	median3
+air.median3.u.v4i64	median3
+air.median3.u.v4i8	median3
+air.min.s.i16	min
+air.min.s.i32	min
+air.min.s.i64	min
+air.min.s.i8	min
+air.min.s.v2i16	min
+air.min.s.v2i32	min
+air.min.s.v2i64	min
+air.min.s.v2i8	min
+air.min.s.v3i16	min
+air.min.s.v3i32	min
+air.min.s.v3i64	min
+air.min.s.v3i8	min
+air.min.s.v4i16	min
+air.min.s.v4i32	min
+air.min.s.v4i64	min
+air.min.s.v4i8	min
+air.min.u.i16	min
+air.min.u.i32	min
+air.min.u.i64	min
+air.min.u.i8	min
+air.min.u.v2i16	min
+air.min.u.v2i32	min
+air.min.u.v2i64	min
+air.min.u.v2i8	min
+air.min.u.v3i16	min
+air.min.u.v3i32	min
+air.min.u.v3i64	min
+air.min.u.v3i8	min
+air.min.u.v4i16	min
+air.min.u.v4i32	min
+air.min.u.v4i64	min
+air.min.u.v4i8	min
+air.min3.s.i16	min3
+air.min3.s.i32	min3
+air.min3.s.i64	min3
+air.min3.s.i8	min3
+air.min3.s.v2i16	min3
+air.min3.s.v2i32	min3
+air.min3.s.v2i64	min3
+air.min3.s.v2i8	min3
+air.min3.s.v3i16	min3
+air.min3.s.v3i32	min3
+air.min3.s.v3i64	min3
+air.min3.s.v3i8	min3
+air.min3.s.v4i16	min3
+air.min3.s.v4i32	min3
+air.min3.s.v4i64	min3
+air.min3.s.v4i8	min3
+air.min3.u.i16	min3
+air.min3.u.i32	min3
+air.min3.u.i64	min3
+air.min3.u.i8	min3
+air.min3.u.v2i16	min3
+air.min3.u.v2i32	min3
+air.min3.u.v2i64	min3
+air.min3.u.v2i8	min3
+air.min3.u.v3i16	min3
+air.min3.u.v3i32	min3
+air.min3.u.v3i64	min3
+air.min3.u.v3i8	min3
+air.min3.u.v4i16	min3
+air.min3.u.v4i32	min3
+air.min3.u.v4i64	min3
+air.min3.u.v4i8	min3
+air.mix.f16	mix
+air.mix.f32	mix
+air.mix.v2f16	mix
+air.mix.v2f32	mix
+air.mix.v3f16	mix
+air.mix.v3f32	mix
+air.mix.v4f16	mix
+air.mix.v4f32	mix
+air.mul24.s.i32	mul24
+air.mul24.s.v2i32	mul24
+air.mul24.s.v3i32	mul24
+air.mul24.s.v4i32	mul24
+air.mul24.u.i32	mul24
+air.mul24.u.v2i32	mul24
+air.mul24.u.v3i32	mul24
+air.mul24.u.v4i32	mul24
+air.mul_hi.s.i16	mulhi
+air.mul_hi.s.i32	mulhi
+air.mul_hi.s.i64	mulhi
+air.mul_hi.s.i8	mulhi
+air.mul_hi.s.v2i16	mulhi
+air.mul_hi.s.v2i32	mulhi
+air.mul_hi.s.v2i64	mulhi
+air.mul_hi.s.v2i8	mulhi
+air.mul_hi.s.v3i16	mulhi
+air.mul_hi.s.v3i32	mulhi
+air.mul_hi.s.v3i64	mulhi
+air.mul_hi.s.v3i8	mulhi
+air.mul_hi.s.v4i16	mulhi
+air.mul_hi.s.v4i32	mulhi
+air.mul_hi.s.v4i64	mulhi
+air.mul_hi.s.v4i8	mulhi
+air.mul_hi.u.i16	mulhi
+air.mul_hi.u.i32	mulhi
+air.mul_hi.u.i64	mulhi
+air.mul_hi.u.i8	mulhi
+air.mul_hi.u.v2i16	mulhi
+air.mul_hi.u.v2i32	mulhi
+air.mul_hi.u.v2i64	mulhi
+air.mul_hi.u.v2i8	mulhi
+air.mul_hi.u.v3i16	mulhi
+air.mul_hi.u.v3i32	mulhi
+air.mul_hi.u.v3i64	mulhi
+air.mul_hi.u.v3i8	mulhi
+air.mul_hi.u.v4i16	mulhi
+air.mul_hi.u.v4i32	mulhi
+air.mul_hi.u.v4i64	mulhi
+air.mul_hi.u.v4i8	mulhi
+air.nextafter.f16	nextafter
+air.nextafter.f32	fast::nextafter nextafter precise::nextafter
+air.nextafter.v2f16	nextafter
+air.nextafter.v2f32	fast::nextafter nextafter precise::nextafter
+air.nextafter.v3f16	nextafter
+air.nextafter.v3f32	fast::nextafter nextafter precise::nextafter
+air.nextafter.v4f16	nextafter
+air.nextafter.v4f32	fast::nextafter nextafter precise::nextafter
+air.pack.snorm.rgb10a2.v4f16	pack_half_to_snorm10a2
+air.pack.snorm.rgb10a2.v4f32	pack_float_to_snorm10a2
+air.pack.snorm2x16.v2f16	pack_half_to_snorm2x16
+air.pack.snorm2x16.v2f32	pack_float_to_snorm2x16
+air.pack.snorm4x8.v4f16	pack_half_to_snorm4x8
+air.pack.snorm4x8.v4f32	pack_float_to_snorm4x8
+air.pack.unorm.rgb10a2.v4f16	pack_half_to_unorm10a2
+air.pack.unorm.rgb10a2.v4f32	pack_float_to_unorm10a2
+air.pack.unorm.rgb565.v3f16	pack_half_to_unorm565
+air.pack.unorm.rgb565.v3f32	pack_float_to_unorm565
+air.pack.unorm2x16.v2f16	pack_half_to_unorm2x16
+air.pack.unorm2x16.v2f32	pack_float_to_unorm2x16
+air.pack.unorm4x8.srgb.v4f16	pack_half_to_srgb_unorm4x8
+air.pack.unorm4x8.srgb.v4f32	pack_float_to_srgb_unorm4x8
+air.pack.unorm4x8.v4f16	pack_half_to_unorm4x8
+air.pack.unorm4x8.v4f32	pack_float_to_unorm4x8
+air.popcount.i16	popcount
+air.popcount.i32	popcount
+air.popcount.i64	popcount
+air.popcount.i8	popcount
+air.popcount.v2i16	popcount
+air.popcount.v2i32	popcount
+air.popcount.v2i64	popcount
+air.popcount.v2i8	popcount
+air.popcount.v3i16	popcount
+air.popcount.v3i32	popcount
+air.popcount.v3i64	popcount
+air.popcount.v3i8	popcount
+air.popcount.v4i16	popcount
+air.popcount.v4i32	popcount
+air.popcount.v4i64	popcount
+air.popcount.v4i8	popcount
+air.pow.f16	pow
+air.pow.f32	precise::pow
+air.pow.v2f16	pow
+air.pow.v2f32	precise::pow
+air.pow.v3f16	pow
+air.pow.v3f32	precise::pow
+air.pow.v4f16	pow
+air.pow.v4f32	precise::pow
+air.powr.f16	powr
+air.powr.f32	precise::powr
+air.powr.v2f16	powr
+air.powr.v2f32	precise::powr
+air.powr.v3f16	powr
+air.powr.v3f32	precise::powr
+air.powr.v4f16	powr
+air.powr.v4f32	precise::powr
+air.quad_active_threads_mask	quad_active_threads_mask
+air.quad_all	quad_all
+air.quad_and.s.i16	quad_and
+air.quad_and.s.i32	quad_and
+air.quad_and.s.i8	quad_and
+air.quad_and.s.v2i16	quad_and
+air.quad_and.s.v2i32	quad_and
+air.quad_and.s.v2i8	quad_and
+air.quad_and.s.v3i16	quad_and
+air.quad_and.s.v3i32	quad_and
+air.quad_and.s.v3i8	quad_and
+air.quad_and.s.v4i16	quad_and
+air.quad_and.s.v4i32	quad_and
+air.quad_and.s.v4i8	quad_and
+air.quad_and.u.i16	quad_and
+air.quad_and.u.i32	quad_and
+air.quad_and.u.i8	quad_and
+air.quad_and.u.v2i16	quad_and
+air.quad_and.u.v2i32	quad_and
+air.quad_and.u.v2i8	quad_and
+air.quad_and.u.v3i16	quad_and
+air.quad_and.u.v3i32	quad_and
+air.quad_and.u.v3i8	quad_and
+air.quad_and.u.v4i16	quad_and
+air.quad_and.u.v4i32	quad_and
+air.quad_and.u.v4i8	quad_and
+air.quad_any	quad_any
+air.quad_ballot	quad_ballot
+air.quad_broadcast.f16	quad_broadcast
+air.quad_broadcast.f32	quad_broadcast
+air.quad_broadcast.s.i16	quad_broadcast
+air.quad_broadcast.s.i32	quad_broadcast
+air.quad_broadcast.s.i8	quad_broadcast
+air.quad_broadcast.s.v2i16	quad_broadcast
+air.quad_broadcast.s.v2i32	quad_broadcast
+air.quad_broadcast.s.v2i8	quad_broadcast
+air.quad_broadcast.s.v3i16	quad_broadcast
+air.quad_broadcast.s.v3i32	quad_broadcast
+air.quad_broadcast.s.v3i8	quad_broadcast
+air.quad_broadcast.s.v4i16	quad_broadcast
+air.quad_broadcast.s.v4i32	quad_broadcast
+air.quad_broadcast.s.v4i8	quad_broadcast
+air.quad_broadcast.u.i16	quad_broadcast
+air.quad_broadcast.u.i32	quad_broadcast
+air.quad_broadcast.u.i8	quad_broadcast
+air.quad_broadcast.u.v2i16	quad_broadcast
+air.quad_broadcast.u.v2i32	quad_broadcast
+air.quad_broadcast.u.v2i8	quad_broadcast
+air.quad_broadcast.u.v3i16	quad_broadcast
+air.quad_broadcast.u.v3i32	quad_broadcast
+air.quad_broadcast.u.v3i8	quad_broadcast
+air.quad_broadcast.u.v4i16	quad_broadcast
+air.quad_broadcast.u.v4i32	quad_broadcast
+air.quad_broadcast.u.v4i8	quad_broadcast
+air.quad_broadcast.v2f16	quad_broadcast
+air.quad_broadcast.v2f32	quad_broadcast
+air.quad_broadcast.v3f16	quad_broadcast
+air.quad_broadcast.v3f32	quad_broadcast
+air.quad_broadcast.v4f16	quad_broadcast
+air.quad_broadcast.v4f32	quad_broadcast
+air.quad_broadcast_first.f16	quad_broadcast_first
+air.quad_broadcast_first.f32	quad_broadcast_first
+air.quad_broadcast_first.s.i16	quad_broadcast_first
+air.quad_broadcast_first.s.i32	quad_broadcast_first
+air.quad_broadcast_first.s.i8	quad_broadcast_first
+air.quad_broadcast_first.s.v2i16	quad_broadcast_first
+air.quad_broadcast_first.s.v2i32	quad_broadcast_first
+air.quad_broadcast_first.s.v2i8	quad_broadcast_first
+air.quad_broadcast_first.s.v3i16	quad_broadcast_first
+air.quad_broadcast_first.s.v3i32	quad_broadcast_first
+air.quad_broadcast_first.s.v3i8	quad_broadcast_first
+air.quad_broadcast_first.s.v4i16	quad_broadcast_first
+air.quad_broadcast_first.s.v4i32	quad_broadcast_first
+air.quad_broadcast_first.s.v4i8	quad_broadcast_first
+air.quad_broadcast_first.u.i16	quad_broadcast_first
+air.quad_broadcast_first.u.i32	quad_broadcast_first
+air.quad_broadcast_first.u.i8	quad_broadcast_first
+air.quad_broadcast_first.u.v2i16	quad_broadcast_first
+air.quad_broadcast_first.u.v2i32	quad_broadcast_first
+air.quad_broadcast_first.u.v2i8	quad_broadcast_first
+air.quad_broadcast_first.u.v3i16	quad_broadcast_first
+air.quad_broadcast_first.u.v3i32	quad_broadcast_first
+air.quad_broadcast_first.u.v3i8	quad_broadcast_first
+air.quad_broadcast_first.u.v4i16	quad_broadcast_first
+air.quad_broadcast_first.u.v4i32	quad_broadcast_first
+air.quad_broadcast_first.u.v4i8	quad_broadcast_first
+air.quad_broadcast_first.v2f16	quad_broadcast_first
+air.quad_broadcast_first.v2f32	quad_broadcast_first
+air.quad_broadcast_first.v3f16	quad_broadcast_first
+air.quad_broadcast_first.v3f32	quad_broadcast_first
+air.quad_broadcast_first.v4f16	quad_broadcast_first
+air.quad_broadcast_first.v4f32	quad_broadcast_first
+air.quad_is_first	quad_is_first
+air.quad_is_helper_thread	quad_is_helper_thread
+air.quad_max.f16	quad_max
+air.quad_max.f32	quad_max
+air.quad_max.s.i16	quad_max
+air.quad_max.s.i32	quad_max
+air.quad_max.s.i8	quad_max
+air.quad_max.s.v2i16	quad_max
+air.quad_max.s.v2i32	quad_max
+air.quad_max.s.v2i8	quad_max
+air.quad_max.s.v3i16	quad_max
+air.quad_max.s.v3i32	quad_max
+air.quad_max.s.v3i8	quad_max
+air.quad_max.s.v4i16	quad_max
+air.quad_max.s.v4i32	quad_max
+air.quad_max.s.v4i8	quad_max
+air.quad_max.u.i16	quad_max
+air.quad_max.u.i32	quad_max
+air.quad_max.u.i8	quad_max
+air.quad_max.u.v2i16	quad_max
+air.quad_max.u.v2i32	quad_max
+air.quad_max.u.v2i8	quad_max
+air.quad_max.u.v3i16	quad_max
+air.quad_max.u.v3i32	quad_max
+air.quad_max.u.v3i8	quad_max
+air.quad_max.u.v4i16	quad_max
+air.quad_max.u.v4i32	quad_max
+air.quad_max.u.v4i8	quad_max
+air.quad_max.v2f16	quad_max
+air.quad_max.v2f32	quad_max
+air.quad_max.v3f16	quad_max
+air.quad_max.v3f32	quad_max
+air.quad_max.v4f16	quad_max
+air.quad_max.v4f32	quad_max
+air.quad_min.f16	quad_min
+air.quad_min.f32	quad_min
+air.quad_min.s.i16	quad_min
+air.quad_min.s.i32	quad_min
+air.quad_min.s.i8	quad_min
+air.quad_min.s.v2i16	quad_min
+air.quad_min.s.v2i32	quad_min
+air.quad_min.s.v2i8	quad_min
+air.quad_min.s.v3i16	quad_min
+air.quad_min.s.v3i32	quad_min
+air.quad_min.s.v3i8	quad_min
+air.quad_min.s.v4i16	quad_min
+air.quad_min.s.v4i32	quad_min
+air.quad_min.s.v4i8	quad_min
+air.quad_min.u.i16	quad_min
+air.quad_min.u.i32	quad_min
+air.quad_min.u.i8	quad_min
+air.quad_min.u.v2i16	quad_min
+air.quad_min.u.v2i32	quad_min
+air.quad_min.u.v2i8	quad_min
+air.quad_min.u.v3i16	quad_min
+air.quad_min.u.v3i32	quad_min
+air.quad_min.u.v3i8	quad_min
+air.quad_min.u.v4i16	quad_min
+air.quad_min.u.v4i32	quad_min
+air.quad_min.u.v4i8	quad_min
+air.quad_min.v2f16	quad_min
+air.quad_min.v2f32	quad_min
+air.quad_min.v3f16	quad_min
+air.quad_min.v3f32	quad_min
+air.quad_min.v4f16	quad_min
+air.quad_min.v4f32	quad_min
+air.quad_or.s.i16	quad_or
+air.quad_or.s.i32	quad_or
+air.quad_or.s.i8	quad_or
+air.quad_or.s.v2i16	quad_or
+air.quad_or.s.v2i32	quad_or
+air.quad_or.s.v2i8	quad_or
+air.quad_or.s.v3i16	quad_or
+air.quad_or.s.v3i32	quad_or
+air.quad_or.s.v3i8	quad_or
+air.quad_or.s.v4i16	quad_or
+air.quad_or.s.v4i32	quad_or
+air.quad_or.s.v4i8	quad_or
+air.quad_or.u.i16	quad_or
+air.quad_or.u.i32	quad_or
+air.quad_or.u.i8	quad_or
+air.quad_or.u.v2i16	quad_or
+air.quad_or.u.v2i32	quad_or
+air.quad_or.u.v2i8	quad_or
+air.quad_or.u.v3i16	quad_or
+air.quad_or.u.v3i32	quad_or
+air.quad_or.u.v3i8	quad_or
+air.quad_or.u.v4i16	quad_or
+air.quad_or.u.v4i32	quad_or
+air.quad_or.u.v4i8	quad_or
+air.quad_prefix_exclusive_product.f16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.f32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.i16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.i32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.i8	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.v2i16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.v2i32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.v2i8	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.v3i16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.v3i32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.v3i8	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.v4i16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.v4i32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.s.v4i8	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.i16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.i32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.i8	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.v2i16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.v2i32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.v2i8	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.v3i16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.v3i32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.v3i8	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.v4i16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.v4i32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.u.v4i8	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.v2f16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.v2f32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.v3f16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.v3f32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.v4f16	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_product.v4f32	quad_prefix_exclusive_product
+air.quad_prefix_exclusive_sum.f16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.f32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.i16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.i32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.i8	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.v2i16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.v2i32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.v2i8	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.v3i16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.v3i32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.v3i8	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.v4i16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.v4i32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.s.v4i8	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.i16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.i32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.i8	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.v2i16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.v2i32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.v2i8	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.v3i16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.v3i32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.v3i8	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.v4i16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.v4i32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.u.v4i8	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.v2f16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.v2f32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.v3f16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.v3f32	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.v4f16	quad_prefix_exclusive_sum
+air.quad_prefix_exclusive_sum.v4f32	quad_prefix_exclusive_sum
+air.quad_prefix_inclusive_product.f16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.f32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.i16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.i32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.i8	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.v2i16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.v2i32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.v2i8	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.v3i16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.v3i32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.v3i8	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.v4i16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.v4i32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.s.v4i8	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.i16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.i32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.i8	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.v2i16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.v2i32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.v2i8	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.v3i16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.v3i32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.v3i8	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.v4i16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.v4i32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.u.v4i8	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.v2f16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.v2f32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.v3f16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.v3f32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.v4f16	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_product.v4f32	quad_prefix_inclusive_product
+air.quad_prefix_inclusive_sum.f16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.f32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.i16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.i32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.i8	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.v2i16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.v2i32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.v2i8	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.v3i16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.v3i32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.v3i8	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.v4i16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.v4i32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.s.v4i8	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.i16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.i32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.i8	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.v2i16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.v2i32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.v2i8	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.v3i16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.v3i32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.v3i8	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.v4i16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.v4i32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.u.v4i8	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.v2f16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.v2f32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.v3f16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.v3f32	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.v4f16	quad_prefix_inclusive_sum
+air.quad_prefix_inclusive_sum.v4f32	quad_prefix_inclusive_sum
+air.quad_product.f16	quad_product
+air.quad_product.f32	quad_product
+air.quad_product.s.i16	quad_product
+air.quad_product.s.i32	quad_product
+air.quad_product.s.i8	quad_product
+air.quad_product.s.v2i16	quad_product
+air.quad_product.s.v2i32	quad_product
+air.quad_product.s.v2i8	quad_product
+air.quad_product.s.v3i16	quad_product
+air.quad_product.s.v3i32	quad_product
+air.quad_product.s.v3i8	quad_product
+air.quad_product.s.v4i16	quad_product
+air.quad_product.s.v4i32	quad_product
+air.quad_product.s.v4i8	quad_product
+air.quad_product.u.i16	quad_product
+air.quad_product.u.i32	quad_product
+air.quad_product.u.i8	quad_product
+air.quad_product.u.v2i16	quad_product
+air.quad_product.u.v2i32	quad_product
+air.quad_product.u.v2i8	quad_product
+air.quad_product.u.v3i16	quad_product
+air.quad_product.u.v3i32	quad_product
+air.quad_product.u.v3i8	quad_product
+air.quad_product.u.v4i16	quad_product
+air.quad_product.u.v4i32	quad_product
+air.quad_product.u.v4i8	quad_product
+air.quad_product.v2f16	quad_product
+air.quad_product.v2f32	quad_product
+air.quad_product.v3f16	quad_product
+air.quad_product.v3f32	quad_product
+air.quad_product.v4f16	quad_product
+air.quad_product.v4f32	quad_product
+air.quad_shuffle.f16	quad_shuffle
+air.quad_shuffle.f32	quad_shuffle
+air.quad_shuffle.s.i16	quad_shuffle
+air.quad_shuffle.s.i32	quad_shuffle
+air.quad_shuffle.s.i8	quad_shuffle
+air.quad_shuffle.s.v2i16	quad_shuffle
+air.quad_shuffle.s.v2i32	quad_shuffle
+air.quad_shuffle.s.v2i8	quad_shuffle
+air.quad_shuffle.s.v3i16	quad_shuffle
+air.quad_shuffle.s.v3i32	quad_shuffle
+air.quad_shuffle.s.v3i8	quad_shuffle
+air.quad_shuffle.s.v4i16	quad_shuffle
+air.quad_shuffle.s.v4i32	quad_shuffle
+air.quad_shuffle.s.v4i8	quad_shuffle
+air.quad_shuffle.u.i16	quad_shuffle
+air.quad_shuffle.u.i32	quad_shuffle
+air.quad_shuffle.u.i8	quad_shuffle
+air.quad_shuffle.u.v2i16	quad_shuffle
+air.quad_shuffle.u.v2i32	quad_shuffle
+air.quad_shuffle.u.v2i8	quad_shuffle
+air.quad_shuffle.u.v3i16	quad_shuffle
+air.quad_shuffle.u.v3i32	quad_shuffle
+air.quad_shuffle.u.v3i8	quad_shuffle
+air.quad_shuffle.u.v4i16	quad_shuffle
+air.quad_shuffle.u.v4i32	quad_shuffle
+air.quad_shuffle.u.v4i8	quad_shuffle
+air.quad_shuffle.v2f16	quad_shuffle
+air.quad_shuffle.v2f32	quad_shuffle
+air.quad_shuffle.v3f16	quad_shuffle
+air.quad_shuffle.v3f32	quad_shuffle
+air.quad_shuffle.v4f16	quad_shuffle
+air.quad_shuffle.v4f32	quad_shuffle
+air.quad_shuffle_and_fill_down.f16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.f32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.i16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.i32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.i8	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.v2i16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.v2i32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.v2i8	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.v3i16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.v3i32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.v3i8	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.v4i16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.v4i32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.s.v4i8	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.i16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.i32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.i8	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.v2i16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.v2i32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.v2i8	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.v3i16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.v3i32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.v3i8	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.v4i16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.v4i32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.u.v4i8	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.v2f16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.v2f32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.v3f16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.v3f32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.v4f16	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_down.v4f32	quad_shuffle_and_fill_down
+air.quad_shuffle_and_fill_up.f16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.f32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.i16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.i32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.i8	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.v2i16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.v2i32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.v2i8	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.v3i16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.v3i32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.v3i8	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.v4i16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.v4i32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.s.v4i8	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.i16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.i32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.i8	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.v2i16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.v2i32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.v2i8	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.v3i16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.v3i32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.v3i8	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.v4i16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.v4i32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.u.v4i8	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.v2f16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.v2f32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.v3f16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.v3f32	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.v4f16	quad_shuffle_and_fill_up
+air.quad_shuffle_and_fill_up.v4f32	quad_shuffle_and_fill_up
+air.quad_shuffle_down.f16	quad_shuffle_down
+air.quad_shuffle_down.f32	quad_shuffle_down
+air.quad_shuffle_down.s.i16	quad_shuffle_down
+air.quad_shuffle_down.s.i32	quad_shuffle_down
+air.quad_shuffle_down.s.i8	quad_shuffle_down
+air.quad_shuffle_down.s.v2i16	quad_shuffle_down
+air.quad_shuffle_down.s.v2i32	quad_shuffle_down
+air.quad_shuffle_down.s.v2i8	quad_shuffle_down
+air.quad_shuffle_down.s.v3i16	quad_shuffle_down
+air.quad_shuffle_down.s.v3i32	quad_shuffle_down
+air.quad_shuffle_down.s.v3i8	quad_shuffle_down
+air.quad_shuffle_down.s.v4i16	quad_shuffle_down
+air.quad_shuffle_down.s.v4i32	quad_shuffle_down
+air.quad_shuffle_down.s.v4i8	quad_shuffle_down
+air.quad_shuffle_down.u.i16	quad_shuffle_down
+air.quad_shuffle_down.u.i32	quad_shuffle_down
+air.quad_shuffle_down.u.i8	quad_shuffle_down
+air.quad_shuffle_down.u.v2i16	quad_shuffle_down
+air.quad_shuffle_down.u.v2i32	quad_shuffle_down
+air.quad_shuffle_down.u.v2i8	quad_shuffle_down
+air.quad_shuffle_down.u.v3i16	quad_shuffle_down
+air.quad_shuffle_down.u.v3i32	quad_shuffle_down
+air.quad_shuffle_down.u.v3i8	quad_shuffle_down
+air.quad_shuffle_down.u.v4i16	quad_shuffle_down
+air.quad_shuffle_down.u.v4i32	quad_shuffle_down
+air.quad_shuffle_down.u.v4i8	quad_shuffle_down
+air.quad_shuffle_down.v2f16	quad_shuffle_down
+air.quad_shuffle_down.v2f32	quad_shuffle_down
+air.quad_shuffle_down.v3f16	quad_shuffle_down
+air.quad_shuffle_down.v3f32	quad_shuffle_down
+air.quad_shuffle_down.v4f16	quad_shuffle_down
+air.quad_shuffle_down.v4f32	quad_shuffle_down
+air.quad_shuffle_rotate_down.f16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.f32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.i16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.i32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.i8	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.v2i16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.v2i32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.v2i8	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.v3i16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.v3i32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.v3i8	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.v4i16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.v4i32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.s.v4i8	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.i16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.i32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.i8	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.v2i16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.v2i32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.v2i8	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.v3i16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.v3i32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.v3i8	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.v4i16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.v4i32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.u.v4i8	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.v2f16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.v2f32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.v3f16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.v3f32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.v4f16	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_down.v4f32	quad_shuffle_rotate_down
+air.quad_shuffle_rotate_up.f16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.f32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.i16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.i32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.i8	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.v2i16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.v2i32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.v2i8	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.v3i16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.v3i32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.v3i8	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.v4i16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.v4i32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.s.v4i8	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.i16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.i32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.i8	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.v2i16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.v2i32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.v2i8	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.v3i16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.v3i32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.v3i8	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.v4i16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.v4i32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.u.v4i8	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.v2f16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.v2f32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.v3f16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.v3f32	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.v4f16	quad_shuffle_rotate_up
+air.quad_shuffle_rotate_up.v4f32	quad_shuffle_rotate_up
+air.quad_shuffle_up.f16	quad_shuffle_up
+air.quad_shuffle_up.f32	quad_shuffle_up
+air.quad_shuffle_up.s.i16	quad_shuffle_up
+air.quad_shuffle_up.s.i32	quad_shuffle_up
+air.quad_shuffle_up.s.i8	quad_shuffle_up
+air.quad_shuffle_up.s.v2i16	quad_shuffle_up
+air.quad_shuffle_up.s.v2i32	quad_shuffle_up
+air.quad_shuffle_up.s.v2i8	quad_shuffle_up
+air.quad_shuffle_up.s.v3i16	quad_shuffle_up
+air.quad_shuffle_up.s.v3i32	quad_shuffle_up
+air.quad_shuffle_up.s.v3i8	quad_shuffle_up
+air.quad_shuffle_up.s.v4i16	quad_shuffle_up
+air.quad_shuffle_up.s.v4i32	quad_shuffle_up
+air.quad_shuffle_up.s.v4i8	quad_shuffle_up
+air.quad_shuffle_up.u.i16	quad_shuffle_up
+air.quad_shuffle_up.u.i32	quad_shuffle_up
+air.quad_shuffle_up.u.i8	quad_shuffle_up
+air.quad_shuffle_up.u.v2i16	quad_shuffle_up
+air.quad_shuffle_up.u.v2i32	quad_shuffle_up
+air.quad_shuffle_up.u.v2i8	quad_shuffle_up
+air.quad_shuffle_up.u.v3i16	quad_shuffle_up
+air.quad_shuffle_up.u.v3i32	quad_shuffle_up
+air.quad_shuffle_up.u.v3i8	quad_shuffle_up
+air.quad_shuffle_up.u.v4i16	quad_shuffle_up
+air.quad_shuffle_up.u.v4i32	quad_shuffle_up
+air.quad_shuffle_up.u.v4i8	quad_shuffle_up
+air.quad_shuffle_up.v2f16	quad_shuffle_up
+air.quad_shuffle_up.v2f32	quad_shuffle_up
+air.quad_shuffle_up.v3f16	quad_shuffle_up
+air.quad_shuffle_up.v3f32	quad_shuffle_up
+air.quad_shuffle_up.v4f16	quad_shuffle_up
+air.quad_shuffle_up.v4f32	quad_shuffle_up
+air.quad_shuffle_xor.f16	quad_shuffle_xor
+air.quad_shuffle_xor.f32	quad_shuffle_xor
+air.quad_shuffle_xor.s.i16	quad_shuffle_xor
+air.quad_shuffle_xor.s.i32	quad_shuffle_xor
+air.quad_shuffle_xor.s.i8	quad_shuffle_xor
+air.quad_shuffle_xor.s.v2i16	quad_shuffle_xor
+air.quad_shuffle_xor.s.v2i32	quad_shuffle_xor
+air.quad_shuffle_xor.s.v2i8	quad_shuffle_xor
+air.quad_shuffle_xor.s.v3i16	quad_shuffle_xor
+air.quad_shuffle_xor.s.v3i32	quad_shuffle_xor
+air.quad_shuffle_xor.s.v3i8	quad_shuffle_xor
+air.quad_shuffle_xor.s.v4i16	quad_shuffle_xor
+air.quad_shuffle_xor.s.v4i32	quad_shuffle_xor
+air.quad_shuffle_xor.s.v4i8	quad_shuffle_xor
+air.quad_shuffle_xor.u.i16	quad_shuffle_xor
+air.quad_shuffle_xor.u.i32	quad_shuffle_xor
+air.quad_shuffle_xor.u.i8	quad_shuffle_xor
+air.quad_shuffle_xor.u.v2i16	quad_shuffle_xor
+air.quad_shuffle_xor.u.v2i32	quad_shuffle_xor
+air.quad_shuffle_xor.u.v2i8	quad_shuffle_xor
+air.quad_shuffle_xor.u.v3i16	quad_shuffle_xor
+air.quad_shuffle_xor.u.v3i32	quad_shuffle_xor
+air.quad_shuffle_xor.u.v3i8	quad_shuffle_xor
+air.quad_shuffle_xor.u.v4i16	quad_shuffle_xor
+air.quad_shuffle_xor.u.v4i32	quad_shuffle_xor
+air.quad_shuffle_xor.u.v4i8	quad_shuffle_xor
+air.quad_shuffle_xor.v2f16	quad_shuffle_xor
+air.quad_shuffle_xor.v2f32	quad_shuffle_xor
+air.quad_shuffle_xor.v3f16	quad_shuffle_xor
+air.quad_shuffle_xor.v3f32	quad_shuffle_xor
+air.quad_shuffle_xor.v4f16	quad_shuffle_xor
+air.quad_shuffle_xor.v4f32	quad_shuffle_xor
+air.quad_sum.f16	quad_sum
+air.quad_sum.f32	quad_sum
+air.quad_sum.s.i16	quad_sum
+air.quad_sum.s.i32	quad_sum
+air.quad_sum.s.i8	quad_sum
+air.quad_sum.s.v2i16	quad_sum
+air.quad_sum.s.v2i32	quad_sum
+air.quad_sum.s.v2i8	quad_sum
+air.quad_sum.s.v3i16	quad_sum
+air.quad_sum.s.v3i32	quad_sum
+air.quad_sum.s.v3i8	quad_sum
+air.quad_sum.s.v4i16	quad_sum
+air.quad_sum.s.v4i32	quad_sum
+air.quad_sum.s.v4i8	quad_sum
+air.quad_sum.u.i16	quad_sum
+air.quad_sum.u.i32	quad_sum
+air.quad_sum.u.i8	quad_sum
+air.quad_sum.u.v2i16	quad_sum
+air.quad_sum.u.v2i32	quad_sum
+air.quad_sum.u.v2i8	quad_sum
+air.quad_sum.u.v3i16	quad_sum
+air.quad_sum.u.v3i32	quad_sum
+air.quad_sum.u.v3i8	quad_sum
+air.quad_sum.u.v4i16	quad_sum
+air.quad_sum.u.v4i32	quad_sum
+air.quad_sum.u.v4i8	quad_sum
+air.quad_sum.v2f16	quad_sum
+air.quad_sum.v2f32	quad_sum
+air.quad_sum.v3f16	quad_sum
+air.quad_sum.v3f32	quad_sum
+air.quad_sum.v4f16	quad_sum
+air.quad_sum.v4f32	quad_sum
+air.quad_xor.s.i16	quad_xor
+air.quad_xor.s.i32	quad_xor
+air.quad_xor.s.i8	quad_xor
+air.quad_xor.s.v2i16	quad_xor
+air.quad_xor.s.v2i32	quad_xor
+air.quad_xor.s.v2i8	quad_xor
+air.quad_xor.s.v3i16	quad_xor
+air.quad_xor.s.v3i32	quad_xor
+air.quad_xor.s.v3i8	quad_xor
+air.quad_xor.s.v4i16	quad_xor
+air.quad_xor.s.v4i32	quad_xor
+air.quad_xor.s.v4i8	quad_xor
+air.quad_xor.u.i16	quad_xor
+air.quad_xor.u.i32	quad_xor
+air.quad_xor.u.i8	quad_xor
+air.quad_xor.u.v2i16	quad_xor
+air.quad_xor.u.v2i32	quad_xor
+air.quad_xor.u.v2i8	quad_xor
+air.quad_xor.u.v3i16	quad_xor
+air.quad_xor.u.v3i32	quad_xor
+air.quad_xor.u.v3i8	quad_xor
+air.quad_xor.u.v4i16	quad_xor
+air.quad_xor.u.v4i32	quad_xor
+air.quad_xor.u.v4i8	quad_xor
+air.read_depth_2d.f32	depth2d.read depth2d.sparse_read
+air.read_depth_2d.i16.f32	depth2d.read depth2d.sparse_read
+air.read_depth_2d_array.f32	depth2d_array.read depth2d_array.sparse_read
+air.read_depth_2d_array.i16.f32	depth2d_array.read depth2d_array.sparse_read
+air.read_depth_2d_ms.f32	depth2d_ms.read depth2d_ms.sparse_read
+air.read_depth_2d_ms.i16.f32	depth2d_ms.read depth2d_ms.sparse_read
+air.read_depth_2d_ms_array.f32	depth2d_ms_array.read depth2d_ms_array.sparse_read
+air.read_depth_2d_ms_array.i16.f32	depth2d_ms_array.read depth2d_ms_array.sparse_read
+air.read_depth_cube.f32	depthcube.read depthcube.sparse_read
+air.read_depth_cube.i16.f32	depthcube.read depthcube.sparse_read
+air.read_depth_cube_array.f32	depthcube_array.read depthcube_array.sparse_read
+air.read_depth_cube_array.i16.f32	depthcube_array.read depthcube_array.sparse_read
+air.read_texture_1d.i16.s.v4i16	texture1d.read texture1d.sparse_read
+air.read_texture_1d.i16.s.v4i32	texture1d.read texture1d.sparse_read
+air.read_texture_1d.i16.u.v4i16	texture1d.read texture1d.sparse_read
+air.read_texture_1d.i16.u.v4i32	texture1d.read texture1d.sparse_read
+air.read_texture_1d.i16.u.v4i64	texture1d.read texture1d.sparse_read
+air.read_texture_1d.i16.v4f16	texture1d.read texture1d.sparse_read
+air.read_texture_1d.i16.v4f32	texture1d.read texture1d.sparse_read
+air.read_texture_1d.s.v4i16	texture1d.read texture1d.sparse_read
+air.read_texture_1d.s.v4i32	texture1d.read texture1d.sparse_read
+air.read_texture_1d.u.v4i16	texture1d.read texture1d.sparse_read
+air.read_texture_1d.u.v4i32	texture1d.read texture1d.sparse_read
+air.read_texture_1d.u.v4i64	texture1d.read texture1d.sparse_read
+air.read_texture_1d.v4f16	texture1d.read texture1d.sparse_read
+air.read_texture_1d.v4f32	texture1d.read texture1d.sparse_read
+air.read_texture_1d_array.i16.s.v4i16	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.i16.s.v4i32	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.i16.u.v4i16	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.i16.u.v4i32	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.i16.u.v4i64	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.i16.v4f16	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.i16.v4f32	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.s.v4i16	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.s.v4i32	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.u.v4i16	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.u.v4i32	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.u.v4i64	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.v4f16	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_1d_array.v4f32	texture1d_array.read texture1d_array.sparse_read
+air.read_texture_2d.i16.s.v4i16	texture2d.read texture2d.sparse_read
+air.read_texture_2d.i16.s.v4i32	texture2d.read texture2d.sparse_read
+air.read_texture_2d.i16.u.v4i16	texture2d.read texture2d.sparse_read
+air.read_texture_2d.i16.u.v4i32	texture2d.read texture2d.sparse_read
+air.read_texture_2d.i16.u.v4i64	texture2d.read texture2d.sparse_read
+air.read_texture_2d.i16.v4f16	texture2d.read texture2d.sparse_read
+air.read_texture_2d.i16.v4f32	texture2d.read texture2d.sparse_read
+air.read_texture_2d.s.v4i16	texture2d.read texture2d.sparse_read
+air.read_texture_2d.s.v4i32	texture2d.read texture2d.sparse_read
+air.read_texture_2d.u.v4i16	texture2d.read texture2d.sparse_read
+air.read_texture_2d.u.v4i32	texture2d.read texture2d.sparse_read
+air.read_texture_2d.u.v4i64	texture2d.read texture2d.sparse_read
+air.read_texture_2d.v4f16	texture2d.read texture2d.sparse_read
+air.read_texture_2d.v4f32	texture2d.read texture2d.sparse_read
+air.read_texture_2d_array.i16.s.v4i16	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.i16.s.v4i32	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.i16.u.v4i16	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.i16.u.v4i32	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.i16.u.v4i64	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.i16.v4f16	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.i16.v4f32	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.s.v4i16	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.s.v4i32	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.u.v4i16	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.u.v4i32	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.u.v4i64	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.v4f16	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_array.v4f32	texture2d_array.read texture2d_array.sparse_read
+air.read_texture_2d_ms.i16.s.v4i16	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.i16.s.v4i32	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.i16.u.v4i16	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.i16.u.v4i32	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.i16.v4f16	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.i16.v4f32	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.s.v4i16	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.s.v4i32	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.u.v4i16	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.u.v4i32	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.v4f16	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms.v4f32	texture2d_ms.read texture2d_ms.sparse_read
+air.read_texture_2d_ms_array.i16.s.v4i16	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.i16.s.v4i32	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.i16.u.v4i16	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.i16.u.v4i32	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.i16.v4f16	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.i16.v4f32	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.s.v4i16	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.s.v4i32	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.u.v4i16	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.u.v4i32	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.v4f16	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_2d_ms_array.v4f32	texture2d_ms_array.read texture2d_ms_array.sparse_read
+air.read_texture_3d.i16.s.v4i16	texture3d.read texture3d.sparse_read
+air.read_texture_3d.i16.s.v4i32	texture3d.read texture3d.sparse_read
+air.read_texture_3d.i16.u.v4i16	texture3d.read texture3d.sparse_read
+air.read_texture_3d.i16.u.v4i32	texture3d.read texture3d.sparse_read
+air.read_texture_3d.i16.u.v4i64	texture3d.read texture3d.sparse_read
+air.read_texture_3d.i16.v4f16	texture3d.read texture3d.sparse_read
+air.read_texture_3d.i16.v4f32	texture3d.read texture3d.sparse_read
+air.read_texture_3d.s.v4i16	texture3d.read texture3d.sparse_read
+air.read_texture_3d.s.v4i32	texture3d.read texture3d.sparse_read
+air.read_texture_3d.u.v4i16	texture3d.read texture3d.sparse_read
+air.read_texture_3d.u.v4i32	texture3d.read texture3d.sparse_read
+air.read_texture_3d.u.v4i64	texture3d.read texture3d.sparse_read
+air.read_texture_3d.v4f16	texture3d.read texture3d.sparse_read
+air.read_texture_3d.v4f32	texture3d.read texture3d.sparse_read
+air.read_texture_buffer_1d.i16.s.v4i16	texture_buffer.read
+air.read_texture_buffer_1d.i16.s.v4i32	texture_buffer.read
+air.read_texture_buffer_1d.i16.u.v4i16	texture_buffer.read
+air.read_texture_buffer_1d.i16.u.v4i32	texture_buffer.read
+air.read_texture_buffer_1d.i16.u.v4i64	texture_buffer.read
+air.read_texture_buffer_1d.i16.v4f16	texture_buffer.read
+air.read_texture_buffer_1d.i16.v4f32	texture_buffer.read
+air.read_texture_buffer_1d.s.v4i16	texture_buffer.read
+air.read_texture_buffer_1d.s.v4i32	texture_buffer.read
+air.read_texture_buffer_1d.u.v4i16	texture_buffer.read
+air.read_texture_buffer_1d.u.v4i32	texture_buffer.read
+air.read_texture_buffer_1d.u.v4i64	texture_buffer.read
+air.read_texture_buffer_1d.v4f16	texture_buffer.read
+air.read_texture_buffer_1d.v4f32	texture_buffer.read
+air.read_texture_cube.i16.s.v4i16	texturecube.read texturecube.sparse_read
+air.read_texture_cube.i16.s.v4i32	texturecube.read texturecube.sparse_read
+air.read_texture_cube.i16.u.v4i16	texturecube.read texturecube.sparse_read
+air.read_texture_cube.i16.u.v4i32	texturecube.read texturecube.sparse_read
+air.read_texture_cube.i16.u.v4i64	texturecube.read texturecube.sparse_read
+air.read_texture_cube.i16.v4f16	texturecube.read texturecube.sparse_read
+air.read_texture_cube.i16.v4f32	texturecube.read texturecube.sparse_read
+air.read_texture_cube.s.v4i16	texturecube.read texturecube.sparse_read
+air.read_texture_cube.s.v4i32	texturecube.read texturecube.sparse_read
+air.read_texture_cube.u.v4i16	texturecube.read texturecube.sparse_read
+air.read_texture_cube.u.v4i32	texturecube.read texturecube.sparse_read
+air.read_texture_cube.u.v4i64	texturecube.read texturecube.sparse_read
+air.read_texture_cube.v4f16	texturecube.read texturecube.sparse_read
+air.read_texture_cube.v4f32	texturecube.read texturecube.sparse_read
+air.read_texture_cube_array.i16.s.v4i16	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.i16.s.v4i32	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.i16.u.v4i16	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.i16.u.v4i32	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.i16.u.v4i64	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.i16.v4f16	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.i16.v4f32	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.s.v4i16	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.s.v4i32	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.u.v4i16	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.u.v4i32	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.u.v4i64	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.v4f16	texturecube_array.read texturecube_array.sparse_read
+air.read_texture_cube_array.v4f32	texturecube_array.read texturecube_array.sparse_read
+air.reverse_bits.i16	reverse_bits
+air.reverse_bits.i32	reverse_bits
+air.reverse_bits.i64	reverse_bits
+air.reverse_bits.i8	reverse_bits
+air.reverse_bits.v2i16	reverse_bits
+air.reverse_bits.v2i32	reverse_bits
+air.reverse_bits.v2i64	reverse_bits
+air.reverse_bits.v2i8	reverse_bits
+air.reverse_bits.v3i16	reverse_bits
+air.reverse_bits.v3i32	reverse_bits
+air.reverse_bits.v3i64	reverse_bits
+air.reverse_bits.v3i8	reverse_bits
+air.reverse_bits.v4i16	reverse_bits
+air.reverse_bits.v4i32	reverse_bits
+air.reverse_bits.v4i64	reverse_bits
+air.reverse_bits.v4i8	reverse_bits
+air.rhadd.s.i16	rhadd
+air.rhadd.s.i32	rhadd
+air.rhadd.s.i64	rhadd
+air.rhadd.s.i8	rhadd
+air.rhadd.s.v2i16	rhadd
+air.rhadd.s.v2i32	rhadd
+air.rhadd.s.v2i64	rhadd
+air.rhadd.s.v2i8	rhadd
+air.rhadd.s.v3i16	rhadd
+air.rhadd.s.v3i32	rhadd
+air.rhadd.s.v3i64	rhadd
+air.rhadd.s.v3i8	rhadd
+air.rhadd.s.v4i16	rhadd
+air.rhadd.s.v4i32	rhadd
+air.rhadd.s.v4i64	rhadd
+air.rhadd.s.v4i8	rhadd
+air.rhadd.u.i16	rhadd
+air.rhadd.u.i32	rhadd
+air.rhadd.u.i64	rhadd
+air.rhadd.u.i8	rhadd
+air.rhadd.u.v2i16	rhadd
+air.rhadd.u.v2i32	rhadd
+air.rhadd.u.v2i64	rhadd
+air.rhadd.u.v2i8	rhadd
+air.rhadd.u.v3i16	rhadd
+air.rhadd.u.v3i32	rhadd
+air.rhadd.u.v3i64	rhadd
+air.rhadd.u.v3i8	rhadd
+air.rhadd.u.v4i16	rhadd
+air.rhadd.u.v4i32	rhadd
+air.rhadd.u.v4i64	rhadd
+air.rhadd.u.v4i8	rhadd
+air.rint.f16	rint
+air.rint.f32	precise::rint
+air.rint.v2f16	rint
+air.rint.v2f32	precise::rint
+air.rint.v3f16	rint
+air.rint.v3f32	precise::rint
+air.rint.v4f16	rint
+air.rint.v4f32	precise::rint
+air.rotate.i16	rotate
+air.rotate.i32	rotate
+air.rotate.i64	rotate
+air.rotate.i8	rotate
+air.rotate.v2i16	rotate
+air.rotate.v2i32	rotate
+air.rotate.v2i64	rotate
+air.rotate.v2i8	rotate
+air.rotate.v3i16	rotate
+air.rotate.v3i32	rotate
+air.rotate.v3i64	rotate
+air.rotate.v3i8	rotate
+air.rotate.v4i16	rotate
+air.rotate.v4i32	rotate
+air.rotate.v4i64	rotate
+air.rotate.v4i8	rotate
+air.round.f16	round
+air.round.f32	precise::round
+air.round.v2f16	round
+air.round.v2f32	precise::round
+air.round.v3f16	round
+air.round.v3f32	precise::round
+air.round.v4f16	round
+air.round.v4f32	precise::round
+air.rsqrt.f16	normalize rsqrt
+air.rsqrt.f32	precise::normalize precise::rsqrt
+air.rsqrt.v2f16	rsqrt
+air.rsqrt.v2f32	precise::rsqrt
+air.rsqrt.v3f16	rsqrt
+air.rsqrt.v3f32	precise::rsqrt
+air.rsqrt.v4f16	rsqrt
+air.rsqrt.v4f32	precise::rsqrt
+air.sample_compare_depth_2d.f32	depth2d.sample_compare depth2d.sparse_sample_compare
+air.sample_compare_depth_2d_array.f32	depth2d_array.sample_compare depth2d_array.sparse_sample_compare
+air.sample_compare_depth_2d_array_grad.f32	depth2d_array.sample_compare depth2d_array.sparse_sample_compare
+air.sample_compare_depth_2d_grad.f32	depth2d.sample_compare depth2d.sparse_sample_compare
+air.sample_compare_depth_cube.f32	depthcube.sample_compare depthcube.sparse_sample_compare
+air.sample_compare_depth_cube_array.f32	depthcube_array.sample_compare depthcube_array.sparse_sample_compare
+air.sample_compare_depth_cube_array_grad.f32	depthcube_array.sample_compare depthcube_array.sparse_sample_compare
+air.sample_compare_depth_cube_grad.f32	depthcube.sample_compare depthcube.sparse_sample_compare
+air.sample_depth_2d.f32	depth2d.sample depth2d.sparse_sample
+air.sample_depth_2d_array.f32	depth2d_array.sample depth2d_array.sparse_sample
+air.sample_depth_2d_array_grad.f32	depth2d_array.sample depth2d_array.sparse_sample
+air.sample_depth_2d_grad.f32	depth2d.sample depth2d.sparse_sample
+air.sample_depth_cube.f32	depthcube.sample depthcube.sparse_sample
+air.sample_depth_cube_array.f32	depthcube_array.sample depthcube_array.sparse_sample
+air.sample_depth_cube_array_grad.f32	depthcube_array.sample depthcube_array.sparse_sample
+air.sample_depth_cube_grad.f32	depthcube.sample depthcube.sparse_sample
+air.sample_texture_1d.s.v4i16	texture1d.sample texture1d.sparse_sample
+air.sample_texture_1d.s.v4i32	texture1d.sample texture1d.sparse_sample
+air.sample_texture_1d.u.v4i16	texture1d.sample texture1d.sparse_sample
+air.sample_texture_1d.u.v4i32	texture1d.sample texture1d.sparse_sample
+air.sample_texture_1d.v4f16	texture1d.sample texture1d.sparse_sample
+air.sample_texture_1d.v4f32	texture1d.sample texture1d.sparse_sample
+air.sample_texture_1d_array.s.v4i16	texture1d_array.sample texture1d_array.sparse_sample
+air.sample_texture_1d_array.s.v4i32	texture1d_array.sample texture1d_array.sparse_sample
+air.sample_texture_1d_array.u.v4i16	texture1d_array.sample texture1d_array.sparse_sample
+air.sample_texture_1d_array.u.v4i32	texture1d_array.sample texture1d_array.sparse_sample
+air.sample_texture_1d_array.v4f16	texture1d_array.sample texture1d_array.sparse_sample
+air.sample_texture_1d_array.v4f32	texture1d_array.sample texture1d_array.sparse_sample
+air.sample_texture_2d.s.v4i16	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d.s.v4i32	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d.u.v4i16	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d.u.v4i32	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d.v4f16	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d.v4f32	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d_array.s.v4i16	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array.s.v4i32	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array.u.v4i16	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array.u.v4i32	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array.v4f16	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array.v4f32	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array_grad.s.v4i16	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array_grad.s.v4i32	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array_grad.u.v4i16	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array_grad.u.v4i32	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array_grad.v4f16	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_array_grad.v4f32	texture2d_array.sample texture2d_array.sparse_sample
+air.sample_texture_2d_grad.s.v4i16	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d_grad.s.v4i32	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d_grad.u.v4i16	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d_grad.u.v4i32	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d_grad.v4f16	texture2d.sample texture2d.sparse_sample
+air.sample_texture_2d_grad.v4f32	texture2d.sample texture2d.sparse_sample
+air.sample_texture_3d.s.v4i16	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d.s.v4i32	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d.u.v4i16	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d.u.v4i32	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d.v4f16	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d.v4f32	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d_grad.s.v4i16	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d_grad.s.v4i32	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d_grad.u.v4i16	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d_grad.u.v4i32	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d_grad.v4f16	texture3d.sample texture3d.sparse_sample
+air.sample_texture_3d_grad.v4f32	texture3d.sample texture3d.sparse_sample
+air.sample_texture_cube.s.v4i16	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube.s.v4i32	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube.u.v4i16	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube.u.v4i32	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube.v4f16	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube.v4f32	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube_array.s.v4i16	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array.s.v4i32	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array.u.v4i16	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array.u.v4i32	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array.v4f16	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array.v4f32	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array_grad.s.v4i16	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array_grad.s.v4i32	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array_grad.u.v4i16	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array_grad.u.v4i32	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array_grad.v4f16	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_array_grad.v4f32	texturecube_array.sample texturecube_array.sparse_sample
+air.sample_texture_cube_grad.s.v4i16	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube_grad.s.v4i32	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube_grad.u.v4i16	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube_grad.u.v4i32	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube_grad.v4f16	texturecube.sample texturecube.sparse_sample
+air.sample_texture_cube_grad.v4f32	texturecube.sample texturecube.sparse_sample
+air.saturate.f16	saturate
+air.saturate.f32	precise::saturate
+air.saturate.v2f16	saturate
+air.saturate.v2f32	precise::saturate
+air.saturate.v3f16	saturate
+air.saturate.v3f32	precise::saturate
+air.saturate.v4f16	saturate
+air.saturate.v4f32	precise::saturate
+air.sign.f16	sign
+air.sign.f32	sign
+air.sign.v2f16	sign
+air.sign.v2f32	sign
+air.sign.v3f16	sign
+air.sign.v3f32	sign
+air.sign.v4f16	sign
+air.sign.v4f32	sign
+air.simd_active_threads_mask.i64	simd_active_threads_mask
+air.simd_all	simd_all
+air.simd_and.s.i16	simd_and
+air.simd_and.s.i32	simd_and
+air.simd_and.s.i8	simd_and
+air.simd_and.s.v2i16	simd_and
+air.simd_and.s.v2i32	simd_and
+air.simd_and.s.v2i8	simd_and
+air.simd_and.s.v3i16	simd_and
+air.simd_and.s.v3i32	simd_and
+air.simd_and.s.v3i8	simd_and
+air.simd_and.s.v4i16	simd_and
+air.simd_and.s.v4i32	simd_and
+air.simd_and.s.v4i8	simd_and
+air.simd_and.u.i16	simd_and
+air.simd_and.u.i32	simd_and
+air.simd_and.u.i8	simd_and
+air.simd_and.u.v2i16	simd_and
+air.simd_and.u.v2i32	simd_and
+air.simd_and.u.v2i8	simd_and
+air.simd_and.u.v3i16	simd_and
+air.simd_and.u.v3i32	simd_and
+air.simd_and.u.v3i8	simd_and
+air.simd_and.u.v4i16	simd_and
+air.simd_and.u.v4i32	simd_and
+air.simd_and.u.v4i8	simd_and
+air.simd_any	simd_any
+air.simd_ballot.i64	simd_ballot
+air.simd_broadcast.f16	simd_broadcast
+air.simd_broadcast.f32	simd_broadcast
+air.simd_broadcast.s.i16	simd_broadcast
+air.simd_broadcast.s.i32	simd_broadcast
+air.simd_broadcast.s.i8	simd_broadcast
+air.simd_broadcast.s.v2i16	simd_broadcast
+air.simd_broadcast.s.v2i32	simd_broadcast
+air.simd_broadcast.s.v2i8	simd_broadcast
+air.simd_broadcast.s.v3i16	simd_broadcast
+air.simd_broadcast.s.v3i32	simd_broadcast
+air.simd_broadcast.s.v3i8	simd_broadcast
+air.simd_broadcast.s.v4i16	simd_broadcast
+air.simd_broadcast.s.v4i32	simd_broadcast
+air.simd_broadcast.s.v4i8	simd_broadcast
+air.simd_broadcast.u.i16	simd_broadcast
+air.simd_broadcast.u.i32	simd_broadcast
+air.simd_broadcast.u.i8	simd_broadcast
+air.simd_broadcast.u.v2i16	simd_broadcast
+air.simd_broadcast.u.v2i32	simd_broadcast
+air.simd_broadcast.u.v2i8	simd_broadcast
+air.simd_broadcast.u.v3i16	simd_broadcast
+air.simd_broadcast.u.v3i32	simd_broadcast
+air.simd_broadcast.u.v3i8	simd_broadcast
+air.simd_broadcast.u.v4i16	simd_broadcast
+air.simd_broadcast.u.v4i32	simd_broadcast
+air.simd_broadcast.u.v4i8	simd_broadcast
+air.simd_broadcast.v2f16	simd_broadcast
+air.simd_broadcast.v2f32	simd_broadcast
+air.simd_broadcast.v3f16	simd_broadcast
+air.simd_broadcast.v3f32	simd_broadcast
+air.simd_broadcast.v4f16	simd_broadcast
+air.simd_broadcast.v4f32	simd_broadcast
+air.simd_broadcast_first.f16	simd_broadcast_first
+air.simd_broadcast_first.f32	simd_broadcast_first
+air.simd_broadcast_first.s.i16	simd_broadcast_first
+air.simd_broadcast_first.s.i32	simd_broadcast_first
+air.simd_broadcast_first.s.i8	simd_broadcast_first
+air.simd_broadcast_first.s.v2i16	simd_broadcast_first
+air.simd_broadcast_first.s.v2i32	simd_broadcast_first
+air.simd_broadcast_first.s.v2i8	simd_broadcast_first
+air.simd_broadcast_first.s.v3i16	simd_broadcast_first
+air.simd_broadcast_first.s.v3i32	simd_broadcast_first
+air.simd_broadcast_first.s.v3i8	simd_broadcast_first
+air.simd_broadcast_first.s.v4i16	simd_broadcast_first
+air.simd_broadcast_first.s.v4i32	simd_broadcast_first
+air.simd_broadcast_first.s.v4i8	simd_broadcast_first
+air.simd_broadcast_first.u.i16	simd_broadcast_first
+air.simd_broadcast_first.u.i32	simd_broadcast_first
+air.simd_broadcast_first.u.i8	simd_broadcast_first
+air.simd_broadcast_first.u.v2i16	simd_broadcast_first
+air.simd_broadcast_first.u.v2i32	simd_broadcast_first
+air.simd_broadcast_first.u.v2i8	simd_broadcast_first
+air.simd_broadcast_first.u.v3i16	simd_broadcast_first
+air.simd_broadcast_first.u.v3i32	simd_broadcast_first
+air.simd_broadcast_first.u.v3i8	simd_broadcast_first
+air.simd_broadcast_first.u.v4i16	simd_broadcast_first
+air.simd_broadcast_first.u.v4i32	simd_broadcast_first
+air.simd_broadcast_first.u.v4i8	simd_broadcast_first
+air.simd_broadcast_first.v2f16	simd_broadcast_first
+air.simd_broadcast_first.v2f32	simd_broadcast_first
+air.simd_broadcast_first.v3f16	simd_broadcast_first
+air.simd_broadcast_first.v3f32	simd_broadcast_first
+air.simd_broadcast_first.v4f16	simd_broadcast_first
+air.simd_broadcast_first.v4f32	simd_broadcast_first
+air.simd_is_first	simd_is_first
+air.simd_is_helper_thread	simd_is_helper_thread
+air.simd_max.f16	simd_max
+air.simd_max.f32	simd_max
+air.simd_max.s.i16	simd_max
+air.simd_max.s.i32	simd_max
+air.simd_max.s.i8	simd_max
+air.simd_max.s.v2i16	simd_max
+air.simd_max.s.v2i32	simd_max
+air.simd_max.s.v2i8	simd_max
+air.simd_max.s.v3i16	simd_max
+air.simd_max.s.v3i32	simd_max
+air.simd_max.s.v3i8	simd_max
+air.simd_max.s.v4i16	simd_max
+air.simd_max.s.v4i32	simd_max
+air.simd_max.s.v4i8	simd_max
+air.simd_max.u.i16	simd_max
+air.simd_max.u.i32	simd_max
+air.simd_max.u.i8	simd_max
+air.simd_max.u.v2i16	simd_max
+air.simd_max.u.v2i32	simd_max
+air.simd_max.u.v2i8	simd_max
+air.simd_max.u.v3i16	simd_max
+air.simd_max.u.v3i32	simd_max
+air.simd_max.u.v3i8	simd_max
+air.simd_max.u.v4i16	simd_max
+air.simd_max.u.v4i32	simd_max
+air.simd_max.u.v4i8	simd_max
+air.simd_max.v2f16	simd_max
+air.simd_max.v2f32	simd_max
+air.simd_max.v3f16	simd_max
+air.simd_max.v3f32	simd_max
+air.simd_max.v4f16	simd_max
+air.simd_max.v4f32	simd_max
+air.simd_min.f16	simd_min
+air.simd_min.f32	simd_min
+air.simd_min.s.i16	simd_min
+air.simd_min.s.i32	simd_min
+air.simd_min.s.i8	simd_min
+air.simd_min.s.v2i16	simd_min
+air.simd_min.s.v2i32	simd_min
+air.simd_min.s.v2i8	simd_min
+air.simd_min.s.v3i16	simd_min
+air.simd_min.s.v3i32	simd_min
+air.simd_min.s.v3i8	simd_min
+air.simd_min.s.v4i16	simd_min
+air.simd_min.s.v4i32	simd_min
+air.simd_min.s.v4i8	simd_min
+air.simd_min.u.i16	simd_min
+air.simd_min.u.i32	simd_min
+air.simd_min.u.i8	simd_min
+air.simd_min.u.v2i16	simd_min
+air.simd_min.u.v2i32	simd_min
+air.simd_min.u.v2i8	simd_min
+air.simd_min.u.v3i16	simd_min
+air.simd_min.u.v3i32	simd_min
+air.simd_min.u.v3i8	simd_min
+air.simd_min.u.v4i16	simd_min
+air.simd_min.u.v4i32	simd_min
+air.simd_min.u.v4i8	simd_min
+air.simd_min.v2f16	simd_min
+air.simd_min.v2f32	simd_min
+air.simd_min.v3f16	simd_min
+air.simd_min.v3f32	simd_min
+air.simd_min.v4f16	simd_min
+air.simd_min.v4f32	simd_min
+air.simd_or.s.i16	simd_or
+air.simd_or.s.i32	simd_or
+air.simd_or.s.i8	simd_or
+air.simd_or.s.v2i16	simd_or
+air.simd_or.s.v2i32	simd_or
+air.simd_or.s.v2i8	simd_or
+air.simd_or.s.v3i16	simd_or
+air.simd_or.s.v3i32	simd_or
+air.simd_or.s.v3i8	simd_or
+air.simd_or.s.v4i16	simd_or
+air.simd_or.s.v4i32	simd_or
+air.simd_or.s.v4i8	simd_or
+air.simd_or.u.i16	simd_or
+air.simd_or.u.i32	simd_or
+air.simd_or.u.i8	simd_or
+air.simd_or.u.v2i16	simd_or
+air.simd_or.u.v2i32	simd_or
+air.simd_or.u.v2i8	simd_or
+air.simd_or.u.v3i16	simd_or
+air.simd_or.u.v3i32	simd_or
+air.simd_or.u.v3i8	simd_or
+air.simd_or.u.v4i16	simd_or
+air.simd_or.u.v4i32	simd_or
+air.simd_or.u.v4i8	simd_or
+air.simd_prefix_exclusive_product.f16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.f32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.i16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.i32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.i8	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.v2i16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.v2i32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.v2i8	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.v3i16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.v3i32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.v3i8	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.v4i16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.v4i32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.s.v4i8	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.i16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.i32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.i8	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.v2i16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.v2i32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.v2i8	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.v3i16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.v3i32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.v3i8	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.v4i16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.v4i32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.u.v4i8	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.v2f16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.v2f32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.v3f16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.v3f32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.v4f16	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_product.v4f32	simd_prefix_exclusive_product
+air.simd_prefix_exclusive_sum.f16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.f32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.i16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.i32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.i8	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.v2i16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.v2i32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.v2i8	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.v3i16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.v3i32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.v3i8	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.v4i16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.v4i32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.s.v4i8	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.i16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.i32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.i8	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.v2i16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.v2i32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.v2i8	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.v3i16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.v3i32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.v3i8	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.v4i16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.v4i32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.u.v4i8	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.v2f16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.v2f32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.v3f16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.v3f32	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.v4f16	simd_prefix_exclusive_sum
+air.simd_prefix_exclusive_sum.v4f32	simd_prefix_exclusive_sum
+air.simd_prefix_inclusive_product.f16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.f32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.i16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.i32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.i8	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.v2i16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.v2i32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.v2i8	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.v3i16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.v3i32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.v3i8	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.v4i16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.v4i32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.s.v4i8	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.i16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.i32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.i8	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.v2i16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.v2i32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.v2i8	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.v3i16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.v3i32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.v3i8	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.v4i16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.v4i32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.u.v4i8	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.v2f16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.v2f32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.v3f16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.v3f32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.v4f16	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_product.v4f32	simd_prefix_inclusive_product
+air.simd_prefix_inclusive_sum.f16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.f32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.i16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.i32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.i8	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.v2i16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.v2i32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.v2i8	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.v3i16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.v3i32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.v3i8	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.v4i16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.v4i32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.s.v4i8	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.i16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.i32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.i8	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.v2i16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.v2i32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.v2i8	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.v3i16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.v3i32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.v3i8	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.v4i16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.v4i32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.u.v4i8	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.v2f16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.v2f32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.v3f16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.v3f32	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.v4f16	simd_prefix_inclusive_sum
+air.simd_prefix_inclusive_sum.v4f32	simd_prefix_inclusive_sum
+air.simd_product.f16	simd_product
+air.simd_product.f32	simd_product
+air.simd_product.s.i16	simd_product
+air.simd_product.s.i32	simd_product
+air.simd_product.s.i8	simd_product
+air.simd_product.s.v2i16	simd_product
+air.simd_product.s.v2i32	simd_product
+air.simd_product.s.v2i8	simd_product
+air.simd_product.s.v3i16	simd_product
+air.simd_product.s.v3i32	simd_product
+air.simd_product.s.v3i8	simd_product
+air.simd_product.s.v4i16	simd_product
+air.simd_product.s.v4i32	simd_product
+air.simd_product.s.v4i8	simd_product
+air.simd_product.u.i16	simd_product
+air.simd_product.u.i32	simd_product
+air.simd_product.u.i8	simd_product
+air.simd_product.u.v2i16	simd_product
+air.simd_product.u.v2i32	simd_product
+air.simd_product.u.v2i8	simd_product
+air.simd_product.u.v3i16	simd_product
+air.simd_product.u.v3i32	simd_product
+air.simd_product.u.v3i8	simd_product
+air.simd_product.u.v4i16	simd_product
+air.simd_product.u.v4i32	simd_product
+air.simd_product.u.v4i8	simd_product
+air.simd_product.v2f16	simd_product
+air.simd_product.v2f32	simd_product
+air.simd_product.v3f16	simd_product
+air.simd_product.v3f32	simd_product
+air.simd_product.v4f16	simd_product
+air.simd_product.v4f32	simd_product
+air.simd_shuffle.f16	simd_shuffle
+air.simd_shuffle.f32	simd_shuffle
+air.simd_shuffle.s.i16	simd_shuffle
+air.simd_shuffle.s.i32	simd_shuffle
+air.simd_shuffle.s.i8	simd_shuffle
+air.simd_shuffle.s.v2i16	simd_shuffle
+air.simd_shuffle.s.v2i32	simd_shuffle
+air.simd_shuffle.s.v2i8	simd_shuffle
+air.simd_shuffle.s.v3i16	simd_shuffle
+air.simd_shuffle.s.v3i32	simd_shuffle
+air.simd_shuffle.s.v3i8	simd_shuffle
+air.simd_shuffle.s.v4i16	simd_shuffle
+air.simd_shuffle.s.v4i32	simd_shuffle
+air.simd_shuffle.s.v4i8	simd_shuffle
+air.simd_shuffle.u.i16	simd_shuffle
+air.simd_shuffle.u.i32	simd_shuffle
+air.simd_shuffle.u.i8	simd_shuffle
+air.simd_shuffle.u.v2i16	simd_shuffle
+air.simd_shuffle.u.v2i32	simd_shuffle
+air.simd_shuffle.u.v2i8	simd_shuffle
+air.simd_shuffle.u.v3i16	simd_shuffle
+air.simd_shuffle.u.v3i32	simd_shuffle
+air.simd_shuffle.u.v3i8	simd_shuffle
+air.simd_shuffle.u.v4i16	simd_shuffle
+air.simd_shuffle.u.v4i32	simd_shuffle
+air.simd_shuffle.u.v4i8	simd_shuffle
+air.simd_shuffle.v2f16	simd_shuffle
+air.simd_shuffle.v2f32	simd_shuffle
+air.simd_shuffle.v3f16	simd_shuffle
+air.simd_shuffle.v3f32	simd_shuffle
+air.simd_shuffle.v4f16	simd_shuffle
+air.simd_shuffle.v4f32	simd_shuffle
+air.simd_shuffle_and_fill_down.f16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.f32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.i16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.i32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.i8	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.v2i16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.v2i32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.v2i8	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.v3i16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.v3i32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.v3i8	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.v4i16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.v4i32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.s.v4i8	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.i16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.i32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.i8	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.v2i16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.v2i32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.v2i8	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.v3i16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.v3i32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.v3i8	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.v4i16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.v4i32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.u.v4i8	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.v2f16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.v2f32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.v3f16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.v3f32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.v4f16	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_down.v4f32	simd_shuffle_and_fill_down
+air.simd_shuffle_and_fill_up.f16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.f32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.i16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.i32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.i8	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.v2i16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.v2i32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.v2i8	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.v3i16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.v3i32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.v3i8	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.v4i16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.v4i32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.s.v4i8	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.i16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.i32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.i8	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.v2i16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.v2i32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.v2i8	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.v3i16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.v3i32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.v3i8	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.v4i16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.v4i32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.u.v4i8	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.v2f16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.v2f32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.v3f16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.v3f32	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.v4f16	simd_shuffle_and_fill_up
+air.simd_shuffle_and_fill_up.v4f32	simd_shuffle_and_fill_up
+air.simd_shuffle_down.f16	simd_shuffle_down
+air.simd_shuffle_down.f32	simd_shuffle_down
+air.simd_shuffle_down.s.i16	simd_shuffle_down
+air.simd_shuffle_down.s.i32	simd_shuffle_down
+air.simd_shuffle_down.s.i8	simd_shuffle_down
+air.simd_shuffle_down.s.v2i16	simd_shuffle_down
+air.simd_shuffle_down.s.v2i32	simd_shuffle_down
+air.simd_shuffle_down.s.v2i8	simd_shuffle_down
+air.simd_shuffle_down.s.v3i16	simd_shuffle_down
+air.simd_shuffle_down.s.v3i32	simd_shuffle_down
+air.simd_shuffle_down.s.v3i8	simd_shuffle_down
+air.simd_shuffle_down.s.v4i16	simd_shuffle_down
+air.simd_shuffle_down.s.v4i32	simd_shuffle_down
+air.simd_shuffle_down.s.v4i8	simd_shuffle_down
+air.simd_shuffle_down.u.i16	simd_shuffle_down
+air.simd_shuffle_down.u.i32	simd_shuffle_down
+air.simd_shuffle_down.u.i8	simd_shuffle_down
+air.simd_shuffle_down.u.v2i16	simd_shuffle_down
+air.simd_shuffle_down.u.v2i32	simd_shuffle_down
+air.simd_shuffle_down.u.v2i8	simd_shuffle_down
+air.simd_shuffle_down.u.v3i16	simd_shuffle_down
+air.simd_shuffle_down.u.v3i32	simd_shuffle_down
+air.simd_shuffle_down.u.v3i8	simd_shuffle_down
+air.simd_shuffle_down.u.v4i16	simd_shuffle_down
+air.simd_shuffle_down.u.v4i32	simd_shuffle_down
+air.simd_shuffle_down.u.v4i8	simd_shuffle_down
+air.simd_shuffle_down.v2f16	simd_shuffle_down
+air.simd_shuffle_down.v2f32	simd_shuffle_down
+air.simd_shuffle_down.v3f16	simd_shuffle_down
+air.simd_shuffle_down.v3f32	simd_shuffle_down
+air.simd_shuffle_down.v4f16	simd_shuffle_down
+air.simd_shuffle_down.v4f32	simd_shuffle_down
+air.simd_shuffle_rotate_down.f16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.f32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.i16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.i32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.i8	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.v2i16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.v2i32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.v2i8	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.v3i16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.v3i32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.v3i8	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.v4i16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.v4i32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.s.v4i8	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.i16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.i32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.i8	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.v2i16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.v2i32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.v2i8	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.v3i16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.v3i32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.v3i8	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.v4i16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.v4i32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.u.v4i8	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.v2f16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.v2f32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.v3f16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.v3f32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.v4f16	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_down.v4f32	simd_shuffle_rotate_down
+air.simd_shuffle_rotate_up.f16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.f32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.i16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.i32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.i8	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.v2i16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.v2i32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.v2i8	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.v3i16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.v3i32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.v3i8	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.v4i16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.v4i32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.s.v4i8	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.i16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.i32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.i8	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.v2i16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.v2i32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.v2i8	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.v3i16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.v3i32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.v3i8	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.v4i16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.v4i32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.u.v4i8	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.v2f16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.v2f32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.v3f16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.v3f32	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.v4f16	simd_shuffle_rotate_up
+air.simd_shuffle_rotate_up.v4f32	simd_shuffle_rotate_up
+air.simd_shuffle_up.f16	simd_shuffle_up
+air.simd_shuffle_up.f32	simd_shuffle_up
+air.simd_shuffle_up.s.i16	simd_shuffle_up
+air.simd_shuffle_up.s.i32	simd_shuffle_up
+air.simd_shuffle_up.s.i8	simd_shuffle_up
+air.simd_shuffle_up.s.v2i16	simd_shuffle_up
+air.simd_shuffle_up.s.v2i32	simd_shuffle_up
+air.simd_shuffle_up.s.v2i8	simd_shuffle_up
+air.simd_shuffle_up.s.v3i16	simd_shuffle_up
+air.simd_shuffle_up.s.v3i32	simd_shuffle_up
+air.simd_shuffle_up.s.v3i8	simd_shuffle_up
+air.simd_shuffle_up.s.v4i16	simd_shuffle_up
+air.simd_shuffle_up.s.v4i32	simd_shuffle_up
+air.simd_shuffle_up.s.v4i8	simd_shuffle_up
+air.simd_shuffle_up.u.i16	simd_shuffle_up
+air.simd_shuffle_up.u.i32	simd_shuffle_up
+air.simd_shuffle_up.u.i8	simd_shuffle_up
+air.simd_shuffle_up.u.v2i16	simd_shuffle_up
+air.simd_shuffle_up.u.v2i32	simd_shuffle_up
+air.simd_shuffle_up.u.v2i8	simd_shuffle_up
+air.simd_shuffle_up.u.v3i16	simd_shuffle_up
+air.simd_shuffle_up.u.v3i32	simd_shuffle_up
+air.simd_shuffle_up.u.v3i8	simd_shuffle_up
+air.simd_shuffle_up.u.v4i16	simd_shuffle_up
+air.simd_shuffle_up.u.v4i32	simd_shuffle_up
+air.simd_shuffle_up.u.v4i8	simd_shuffle_up
+air.simd_shuffle_up.v2f16	simd_shuffle_up
+air.simd_shuffle_up.v2f32	simd_shuffle_up
+air.simd_shuffle_up.v3f16	simd_shuffle_up
+air.simd_shuffle_up.v3f32	simd_shuffle_up
+air.simd_shuffle_up.v4f16	simd_shuffle_up
+air.simd_shuffle_up.v4f32	simd_shuffle_up
+air.simd_shuffle_xor.f16	simd_shuffle_xor
+air.simd_shuffle_xor.f32	simd_shuffle_xor
+air.simd_shuffle_xor.s.i16	simd_shuffle_xor
+air.simd_shuffle_xor.s.i32	simd_shuffle_xor
+air.simd_shuffle_xor.s.i8	simd_shuffle_xor
+air.simd_shuffle_xor.s.v2i16	simd_shuffle_xor
+air.simd_shuffle_xor.s.v2i32	simd_shuffle_xor
+air.simd_shuffle_xor.s.v2i8	simd_shuffle_xor
+air.simd_shuffle_xor.s.v3i16	simd_shuffle_xor
+air.simd_shuffle_xor.s.v3i32	simd_shuffle_xor
+air.simd_shuffle_xor.s.v3i8	simd_shuffle_xor
+air.simd_shuffle_xor.s.v4i16	simd_shuffle_xor
+air.simd_shuffle_xor.s.v4i32	simd_shuffle_xor
+air.simd_shuffle_xor.s.v4i8	simd_shuffle_xor
+air.simd_shuffle_xor.u.i16	simd_shuffle_xor
+air.simd_shuffle_xor.u.i32	simd_shuffle_xor
+air.simd_shuffle_xor.u.i8	simd_shuffle_xor
+air.simd_shuffle_xor.u.v2i16	simd_shuffle_xor
+air.simd_shuffle_xor.u.v2i32	simd_shuffle_xor
+air.simd_shuffle_xor.u.v2i8	simd_shuffle_xor
+air.simd_shuffle_xor.u.v3i16	simd_shuffle_xor
+air.simd_shuffle_xor.u.v3i32	simd_shuffle_xor
+air.simd_shuffle_xor.u.v3i8	simd_shuffle_xor
+air.simd_shuffle_xor.u.v4i16	simd_shuffle_xor
+air.simd_shuffle_xor.u.v4i32	simd_shuffle_xor
+air.simd_shuffle_xor.u.v4i8	simd_shuffle_xor
+air.simd_shuffle_xor.v2f16	simd_shuffle_xor
+air.simd_shuffle_xor.v2f32	simd_shuffle_xor
+air.simd_shuffle_xor.v3f16	simd_shuffle_xor
+air.simd_shuffle_xor.v3f32	simd_shuffle_xor
+air.simd_shuffle_xor.v4f16	simd_shuffle_xor
+air.simd_shuffle_xor.v4f32	simd_shuffle_xor
+air.simd_sum.f16	simd_sum
+air.simd_sum.f32	simd_sum
+air.simd_sum.s.i16	simd_sum
+air.simd_sum.s.i32	simd_sum
+air.simd_sum.s.i8	simd_sum
+air.simd_sum.s.v2i16	simd_sum
+air.simd_sum.s.v2i32	simd_sum
+air.simd_sum.s.v2i8	simd_sum
+air.simd_sum.s.v3i16	simd_sum
+air.simd_sum.s.v3i32	simd_sum
+air.simd_sum.s.v3i8	simd_sum
+air.simd_sum.s.v4i16	simd_sum
+air.simd_sum.s.v4i32	simd_sum
+air.simd_sum.s.v4i8	simd_sum
+air.simd_sum.u.i16	simd_sum
+air.simd_sum.u.i32	simd_sum
+air.simd_sum.u.i8	simd_sum
+air.simd_sum.u.v2i16	simd_sum
+air.simd_sum.u.v2i32	simd_sum
+air.simd_sum.u.v2i8	simd_sum
+air.simd_sum.u.v3i16	simd_sum
+air.simd_sum.u.v3i32	simd_sum
+air.simd_sum.u.v3i8	simd_sum
+air.simd_sum.u.v4i16	simd_sum
+air.simd_sum.u.v4i32	simd_sum
+air.simd_sum.u.v4i8	simd_sum
+air.simd_sum.v2f16	simd_sum
+air.simd_sum.v2f32	simd_sum
+air.simd_sum.v3f16	simd_sum
+air.simd_sum.v3f32	simd_sum
+air.simd_sum.v4f16	simd_sum
+air.simd_sum.v4f32	simd_sum
+air.simd_xor.s.i16	simd_xor
+air.simd_xor.s.i32	simd_xor
+air.simd_xor.s.i8	simd_xor
+air.simd_xor.s.v2i16	simd_xor
+air.simd_xor.s.v2i32	simd_xor
+air.simd_xor.s.v2i8	simd_xor
+air.simd_xor.s.v3i16	simd_xor
+air.simd_xor.s.v3i32	simd_xor
+air.simd_xor.s.v3i8	simd_xor
+air.simd_xor.s.v4i16	simd_xor
+air.simd_xor.s.v4i32	simd_xor
+air.simd_xor.s.v4i8	simd_xor
+air.simd_xor.u.i16	simd_xor
+air.simd_xor.u.i32	simd_xor
+air.simd_xor.u.i8	simd_xor
+air.simd_xor.u.v2i16	simd_xor
+air.simd_xor.u.v2i32	simd_xor
+air.simd_xor.u.v2i8	simd_xor
+air.simd_xor.u.v3i16	simd_xor
+air.simd_xor.u.v3i32	simd_xor
+air.simd_xor.u.v3i8	simd_xor
+air.simd_xor.u.v4i16	simd_xor
+air.simd_xor.u.v4i32	simd_xor
+air.simd_xor.u.v4i8	simd_xor
+air.simdgroup.barrier	simdgroup_barrier
+air.simdgroup_matrix_8x8_init_filled.v64bf16.bf16	make_filled_simdgroup_matrix
+air.simdgroup_matrix_8x8_init_filled.v64f16.f16	make_filled_simdgroup_matrix
+air.simdgroup_matrix_8x8_init_filled.v64f32.f32	make_filled_simdgroup_matrix
+air.simdgroup_matrix_8x8_load.v64bf16.p1bf16	simdgroup_load
+air.simdgroup_matrix_8x8_load.v64bf16.p3bf16	simdgroup_load
+air.simdgroup_matrix_8x8_load.v64f16.p1f16	simdgroup_load
+air.simdgroup_matrix_8x8_load.v64f16.p3f16	simdgroup_load
+air.simdgroup_matrix_8x8_load.v64f32.p1f32	simdgroup_load
+air.simdgroup_matrix_8x8_load.v64f32.p3f32	simdgroup_load
+air.simdgroup_matrix_8x8_multiply_accumulate.v64bf16.v64bf16.v64bf16.v64bf16	simdgroup_multiply simdgroup_multiply_accumulate
+air.simdgroup_matrix_8x8_multiply_accumulate.v64f16.v64f16.v64f16.v64f16	simdgroup_multiply simdgroup_multiply_accumulate
+air.simdgroup_matrix_8x8_multiply_accumulate.v64f32.v64f32.v64f32.v64f32	simdgroup_multiply simdgroup_multiply_accumulate
+air.simdgroup_matrix_8x8_store.v64bf16.p1bf16	simdgroup_store
+air.simdgroup_matrix_8x8_store.v64bf16.p3bf16	simdgroup_store
+air.simdgroup_matrix_8x8_store.v64f16.p1f16	simdgroup_store
+air.simdgroup_matrix_8x8_store.v64f16.p3f16	simdgroup_store
+air.simdgroup_matrix_8x8_store.v64f32.p1f32	simdgroup_store
+air.simdgroup_matrix_8x8_store.v64f32.p3f32	simdgroup_store
+air.sin.f16	sin
+air.sin.f32	precise::sin
+air.sin.v2f16	sin
+air.sin.v2f32	precise::sin
+air.sin.v3f16	sin
+air.sin.v3f32	precise::sin
+air.sin.v4f16	sin
+air.sin.v4f32	precise::sin
+air.sincos.f16	sincos
+air.sincos.f32	precise::sincos
+air.sincos.v2f16	sincos
+air.sincos.v2f32	precise::sincos
+air.sincos.v3f16	sincos
+air.sincos.v3f32	precise::sincos
+air.sincos.v4f16	sincos
+air.sincos.v4f32	precise::sincos
+air.sinh.f16	sinh
+air.sinh.f32	precise::sinh
+air.sinh.v2f16	sinh
+air.sinh.v2f32	precise::sinh
+air.sinh.v3f16	sinh
+air.sinh.v3f32	precise::sinh
+air.sinh.v4f16	sinh
+air.sinh.v4f32	precise::sinh
+air.sinpi.f16	sinpi
+air.sinpi.f32	precise::sinpi
+air.sinpi.v2f16	sinpi
+air.sinpi.v2f32	precise::sinpi
+air.sinpi.v3f16	sinpi
+air.sinpi.v3f32	precise::sinpi
+air.sinpi.v4f16	sinpi
+air.sinpi.v4f32	precise::sinpi
+air.sqrt.f16	distance length refract sqrt
+air.sqrt.f32	precise::distance precise::length precise::sqrt
+air.sqrt.v2f16	sqrt
+air.sqrt.v2f32	precise::sqrt
+air.sqrt.v3f16	sqrt
+air.sqrt.v3f32	precise::sqrt
+air.sqrt.v4f16	sqrt
+air.sqrt.v4f32	precise::sqrt
+air.sub_sat.s.i16	subsat
+air.sub_sat.s.i32	subsat
+air.sub_sat.s.i64	subsat
+air.sub_sat.s.i8	subsat
+air.sub_sat.s.v2i16	subsat
+air.sub_sat.s.v2i32	subsat
+air.sub_sat.s.v2i64	subsat
+air.sub_sat.s.v2i8	subsat
+air.sub_sat.s.v3i16	subsat
+air.sub_sat.s.v3i32	subsat
+air.sub_sat.s.v3i64	subsat
+air.sub_sat.s.v3i8	subsat
+air.sub_sat.s.v4i16	subsat
+air.sub_sat.s.v4i32	subsat
+air.sub_sat.s.v4i64	subsat
+air.sub_sat.s.v4i8	subsat
+air.sub_sat.u.i16	subsat
+air.sub_sat.u.i32	subsat
+air.sub_sat.u.i64	subsat
+air.sub_sat.u.i8	subsat
+air.sub_sat.u.v2i16	subsat
+air.sub_sat.u.v2i32	subsat
+air.sub_sat.u.v2i64	subsat
+air.sub_sat.u.v2i8	subsat
+air.sub_sat.u.v3i16	subsat
+air.sub_sat.u.v3i32	subsat
+air.sub_sat.u.v3i64	subsat
+air.sub_sat.u.v3i8	subsat
+air.sub_sat.u.v4i16	subsat
+air.sub_sat.u.v4i32	subsat
+air.sub_sat.u.v4i64	subsat
+air.sub_sat.u.v4i8	subsat
+air.tan.f16	tan
+air.tan.f32	precise::tan
+air.tan.v2f16	tan
+air.tan.v2f32	precise::tan
+air.tan.v3f16	tan
+air.tan.v3f32	precise::tan
+air.tan.v4f16	tan
+air.tan.v4f32	precise::tan
+air.tanh.f16	tanh
+air.tanh.f32	precise::tanh
+air.tanh.v2f16	tanh
+air.tanh.v2f32	precise::tanh
+air.tanh.v3f16	tanh
+air.tanh.v3f32	precise::tanh
+air.tanh.v4f16	tanh
+air.tanh.v4f32	precise::tanh
+air.tanpi.f16	tanpi
+air.tanpi.f32	precise::tanpi
+air.tanpi.v2f16	tanpi
+air.tanpi.v2f32	precise::tanpi
+air.tanpi.v3f16	tanpi
+air.tanpi.v3f32	precise::tanpi
+air.tanpi.v4f16	tanpi
+air.tanpi.v4f32	precise::tanpi
+air.trunc.f16	modf trunc
+air.trunc.f32	precise::modf precise::trunc
+air.trunc.v2f16	modf trunc
+air.trunc.v2f32	precise::modf precise::trunc
+air.trunc.v3f16	modf trunc
+air.trunc.v3f32	precise::modf precise::trunc
+air.trunc.v4f16	modf trunc
+air.trunc.v4f32	precise::modf precise::trunc
+air.unpack.snorm.rgb10a2.v4f16	unpack_snorm10a2_to_half
+air.unpack.snorm.rgb10a2.v4f32	unpack_snorm10a2_to_float
+air.unpack.snorm2x16.v2f16	unpack_snorm2x16_to_half
+air.unpack.snorm2x16.v2f32	unpack_snorm2x16_to_float
+air.unpack.snorm4x8.v4f16	unpack_snorm4x8_to_half
+air.unpack.snorm4x8.v4f32	unpack_snorm4x8_to_float
+air.unpack.unorm.rgb10a2.v4f16	unpack_unorm10a2_to_half
+air.unpack.unorm.rgb10a2.v4f32	unpack_unorm10a2_to_float
+air.unpack.unorm.rgb565.v3f16	unpack_unorm565_to_half
+air.unpack.unorm.rgb565.v3f32	unpack_unorm565_to_float
+air.unpack.unorm2x16.v2f16	unpack_unorm2x16_to_half
+air.unpack.unorm2x16.v2f32	unpack_unorm2x16_to_float
+air.unpack.unorm4x8.srgb.v4f16	unpack_unorm4x8_srgb_to_half
+air.unpack.unorm4x8.srgb.v4f32	unpack_unorm4x8_srgb_to_float
+air.unpack.unorm4x8.v4f16	unpack_unorm4x8_to_half
+air.unpack.unorm4x8.v4f32	unpack_unorm4x8_to_float
+air.wg.barrier	threadgroup_barrier
+air.write_texture_1d.i16.s.v4i16	texture1d.write
+air.write_texture_1d.i16.s.v4i32	texture1d.write
+air.write_texture_1d.i16.u.v4i16	texture1d.write
+air.write_texture_1d.i16.u.v4i32	texture1d.write
+air.write_texture_1d.i16.u.v4i64	texture1d.write
+air.write_texture_1d.i16.v4f16	texture1d.write
+air.write_texture_1d.i16.v4f32	texture1d.write
+air.write_texture_1d.s.v4i16	texture1d.write
+air.write_texture_1d.s.v4i32	texture1d.write
+air.write_texture_1d.u.v4i16	texture1d.write
+air.write_texture_1d.u.v4i32	texture1d.write
+air.write_texture_1d.u.v4i64	texture1d.write
+air.write_texture_1d.v4f16	texture1d.write
+air.write_texture_1d.v4f32	texture1d.write
+air.write_texture_1d_array.i16.s.v4i16	texture1d_array.write
+air.write_texture_1d_array.i16.s.v4i32	texture1d_array.write
+air.write_texture_1d_array.i16.u.v4i16	texture1d_array.write
+air.write_texture_1d_array.i16.u.v4i32	texture1d_array.write
+air.write_texture_1d_array.i16.u.v4i64	texture1d_array.write
+air.write_texture_1d_array.i16.v4f16	texture1d_array.write
+air.write_texture_1d_array.i16.v4f32	texture1d_array.write
+air.write_texture_1d_array.s.v4i16	texture1d_array.write
+air.write_texture_1d_array.s.v4i32	texture1d_array.write
+air.write_texture_1d_array.u.v4i16	texture1d_array.write
+air.write_texture_1d_array.u.v4i32	texture1d_array.write
+air.write_texture_1d_array.u.v4i64	texture1d_array.write
+air.write_texture_1d_array.v4f16	texture1d_array.write
+air.write_texture_1d_array.v4f32	texture1d_array.write
+air.write_texture_2d.i16.s.v4i16	texture2d.write
+air.write_texture_2d.i16.s.v4i32	texture2d.write
+air.write_texture_2d.i16.u.v4i16	texture2d.write
+air.write_texture_2d.i16.u.v4i32	texture2d.write
+air.write_texture_2d.i16.u.v4i64	texture2d.write
+air.write_texture_2d.i16.v4f16	texture2d.write
+air.write_texture_2d.i16.v4f32	texture2d.write
+air.write_texture_2d.s.v4i16	texture2d.write
+air.write_texture_2d.s.v4i32	texture2d.write
+air.write_texture_2d.u.v4i16	texture2d.write
+air.write_texture_2d.u.v4i32	texture2d.write
+air.write_texture_2d.u.v4i64	texture2d.write
+air.write_texture_2d.v4f16	texture2d.write
+air.write_texture_2d.v4f32	texture2d.write
+air.write_texture_2d_array.i16.s.v4i16	texture2d_array.write
+air.write_texture_2d_array.i16.s.v4i32	texture2d_array.write
+air.write_texture_2d_array.i16.u.v4i16	texture2d_array.write
+air.write_texture_2d_array.i16.u.v4i32	texture2d_array.write
+air.write_texture_2d_array.i16.u.v4i64	texture2d_array.write
+air.write_texture_2d_array.i16.v4f16	texture2d_array.write
+air.write_texture_2d_array.i16.v4f32	texture2d_array.write
+air.write_texture_2d_array.s.v4i16	texture2d_array.write
+air.write_texture_2d_array.s.v4i32	texture2d_array.write
+air.write_texture_2d_array.u.v4i16	texture2d_array.write
+air.write_texture_2d_array.u.v4i32	texture2d_array.write
+air.write_texture_2d_array.u.v4i64	texture2d_array.write
+air.write_texture_2d_array.v4f16	texture2d_array.write
+air.write_texture_2d_array.v4f32	texture2d_array.write
+air.write_texture_3d.i16.s.v4i16	texture3d.write
+air.write_texture_3d.i16.s.v4i32	texture3d.write
+air.write_texture_3d.i16.u.v4i16	texture3d.write
+air.write_texture_3d.i16.u.v4i32	texture3d.write
+air.write_texture_3d.i16.u.v4i64	texture3d.write
+air.write_texture_3d.i16.v4f16	texture3d.write
+air.write_texture_3d.i16.v4f32	texture3d.write
+air.write_texture_3d.s.v4i16	texture3d.write
+air.write_texture_3d.s.v4i32	texture3d.write
+air.write_texture_3d.u.v4i16	texture3d.write
+air.write_texture_3d.u.v4i32	texture3d.write
+air.write_texture_3d.u.v4i64	texture3d.write
+air.write_texture_3d.v4f16	texture3d.write
+air.write_texture_3d.v4f32	texture3d.write
+air.write_texture_buffer_1d.i16.s.v4i16	texture_buffer.write
+air.write_texture_buffer_1d.i16.s.v4i32	texture_buffer.write
+air.write_texture_buffer_1d.i16.u.v4i16	texture_buffer.write
+air.write_texture_buffer_1d.i16.u.v4i32	texture_buffer.write
+air.write_texture_buffer_1d.i16.u.v4i64	texture_buffer.write
+air.write_texture_buffer_1d.i16.v4f16	texture_buffer.write
+air.write_texture_buffer_1d.i16.v4f32	texture_buffer.write
+air.write_texture_buffer_1d.s.v4i16	texture_buffer.write
+air.write_texture_buffer_1d.s.v4i32	texture_buffer.write
+air.write_texture_buffer_1d.u.v4i16	texture_buffer.write
+air.write_texture_buffer_1d.u.v4i32	texture_buffer.write
+air.write_texture_buffer_1d.u.v4i64	texture_buffer.write
+air.write_texture_buffer_1d.v4f16	texture_buffer.write
+air.write_texture_buffer_1d.v4f32	texture_buffer.write
+air.write_texture_cube.i16.s.v4i16	texturecube.write
+air.write_texture_cube.i16.s.v4i32	texturecube.write
+air.write_texture_cube.i16.u.v4i16	texturecube.write
+air.write_texture_cube.i16.u.v4i32	texturecube.write
+air.write_texture_cube.i16.u.v4i64	texturecube.write
+air.write_texture_cube.i16.v4f16	texturecube.write
+air.write_texture_cube.i16.v4f32	texturecube.write
+air.write_texture_cube.s.v4i16	texturecube.write
+air.write_texture_cube.s.v4i32	texturecube.write
+air.write_texture_cube.u.v4i16	texturecube.write
+air.write_texture_cube.u.v4i32	texturecube.write
+air.write_texture_cube.u.v4i64	texturecube.write
+air.write_texture_cube.v4f16	texturecube.write
+air.write_texture_cube.v4f32	texturecube.write
+air.write_texture_cube_array.i16.s.v4i16	texturecube_array.write
+air.write_texture_cube_array.i16.s.v4i32	texturecube_array.write
+air.write_texture_cube_array.i16.u.v4i16	texturecube_array.write
+air.write_texture_cube_array.i16.u.v4i32	texturecube_array.write
+air.write_texture_cube_array.i16.u.v4i64	texturecube_array.write
+air.write_texture_cube_array.i16.v4f16	texturecube_array.write
+air.write_texture_cube_array.i16.v4f32	texturecube_array.write
+air.write_texture_cube_array.s.v4i16	texturecube_array.write
+air.write_texture_cube_array.s.v4i32	texturecube_array.write
+air.write_texture_cube_array.u.v4i16	texturecube_array.write
+air.write_texture_cube_array.u.v4i32	texturecube_array.write
+air.write_texture_cube_array.u.v4i64	texturecube_array.write
+air.write_texture_cube_array.v4f16	texturecube_array.write
+air.write_texture_cube_array.v4f32	texturecube_array.write
+air.yield_simdgroup	yield_simdgroup

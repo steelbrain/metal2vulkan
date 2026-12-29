@@ -1,6 +1,6 @@
 //! The generators under `scripts/` are held here where nothing else runs them: the lint of the
-//! committed device profiles, which rejects one edited by hand, each generator's own suite and the
-//! lavapipe image's.
+//! committed device profiles, which rejects one edited by hand, the conformance coverage, each
+//! generator's own suite and the lavapipe image's.
 //! None needs the network, a device or a pinned tool: the fixture generator's suite brings
 //! stand-ins of the compilers it calls.
 
@@ -43,6 +43,14 @@ fn every_generators_suite_passes() {
         let suite = format!("scripts/{generator}");
         python(&["-m", "unittest", "discover", "-s", &suite]);
     }
+}
+
+/// The conformance suite's coverage is what the sources, the recordings and the committed tables
+/// derive, with a case or a word for every item, value and function; its derivations' suite passes.
+#[test]
+fn the_conformance_coverage_is_as_derived() {
+    python(&["scripts/conformance-coverage/coverage.py", "--selftest"]);
+    python(&["scripts/conformance-coverage/coverage.py", "--check"]);
 }
 
 /// The suite of the lavapipe image's test runner passes: a test ended by a signal ends the runner by

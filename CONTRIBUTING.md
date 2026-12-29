@@ -196,12 +196,13 @@ Edit the source, then regenerate:
 |---|---|---|
 | `docs/REFUSALS.md`, `crates/metal2vulkan-runtime/src/error/basis.rs` | `python3 scripts/refusal-surface/refusal_surface.py` (`--check` to verify, which names each variant without a basis or a reach mark, `--selftest` for the basis parse's and the generator's own cases) | the code's refusal types, the `Basis:` line each refusal's doc comment ends with; `reach.tsv` beside the script |
 | `docs/METAL-COVERAGE.md` | `python3 scripts/metal-coverage/coverage.py` (`--check` to verify) | `scripts/metal-coverage/coverage.tsv` |
-| `docs/CONFORMANCE-COVERAGE.md` | `python3 scripts/conformance-coverage/coverage.py` (`--check` to verify, `--selftest` for the option-space axis's own tests) | the suite's sources, its committed recordings, `scripts/metal-coverage/coverage.tsv`, `objc2_metal.tsv`, and the generated Metal enum tables |
+| `docs/CONFORMANCE-COVERAGE.md` | `python3 scripts/conformance-coverage/coverage.py` (`--check` to verify, `--selftest` for the axes' own tests; it stops at a value, an item or a function that has neither a case nor a row of `words.tsv`) | the suite's sources, its committed recordings, `scripts/metal-coverage/coverage.tsv`, `objc2_metal.tsv`, the generated Metal enum tables, `words.tsv`, and `metal_intrinsics.tsv`, which `regen_intrinsics.py` beside it derives on a Mac |
 | `crates/metal2vulkan/src/spv.rs`, `crates/metal2vulkan/src/spirv_binary/table.rs` | `scripts/regen-spirv-grammar/regen-spirv-grammar.sh` | Khronos SPIRV-Headers' grammar JSON, and `items.txt` beside the script |
 | `crates/metal2vulkan-validation/profiles/*.json` | `scripts/regen-device-profiles/` | gpuinfo reports and local captures |
 
-The validation suite runs the profiles' lint and the suites of the `scripts/regen-*` generators that
-have one (`tests/integration/generator_scripts.rs`), so it needs a `python3`.
+The validation suite runs the profiles' lint, the suites of the `scripts/regen-*` generators that
+have one and the conformance coverage's suite and `--check`
+(`tests/integration/generator_scripts.rs`), so it needs a `python3`.
 
 `crates/metal2vulkan/tests/api_signatures.tsv` is written the same way: the signature-level public
 surface of the three published crates, by

@@ -96,7 +96,7 @@ def tree(
     generated: str = GENERATED,
     table: str = TABLE,
     by_hand: str = "",
-    unreachable: str = "",
+    words: str = "",
 ) -> Path:
     """A repository-shaped tree of exactly these sources and recordings."""
     root = Path(tempfile.mkdtemp(prefix="option-space-selftest-"))
@@ -120,10 +120,10 @@ def tree(
     for module, text in cases.items():
         (suite / "src/cases" / f"{module}.rs").write_text(text)
     (suite / "src/side.rs").write_text(shared)
-    if unreachable:
-        declared = root / option_space.UNREACHABLE
+    if words:
+        declared = root / option_space.WORDS
         declared.parent.mkdir(parents=True, exist_ok=True)
-        declared.write_text(unreachable)
+        declared.write_text(words)
     for data in recordings:
         (suite / "recordings" / f"{data['case']}.json").write_text(json.dumps(data))
     return root
@@ -791,49 +791,92 @@ class NamedWithNoValue(unittest.TestCase):
 
 
 
-class Unreachable(unittest.TestCase):
-    """A value no case can put to Metal is counted apart from the gap, and the list is falsifiable.
+class Words(unittest.TestCase):
+    """A value no case can hold is counted apart from the gap, and the table is falsifiable.
 
-    The column exists so that a work list is work. What makes it trustworthy is not the list but
-    the two refusals: it cannot claim a value some case compared, and it cannot name a value the
-    type does not have. Without those, one row would quietly raise the share this axis reports.
+    The table exists so that a work list is work. What makes it trustworthy is not the rows but the
+    refusals: a row cannot claim a value some case compared, cannot name a value the type does not
+    have, and carries one of the five words. Without those, one row would quietly raise the share
+    this axis reports.
     """
 
-    def test_a_declared_value_leaves_the_gap_and_joins_its_own_column(self):
-        row = axis(tree({}, unreachable="# type\tvalue\twhy\tfinding\nMTLThing\tMTLThingDelta\tthe process ends on it\tcases/m.rs\n"), set())
+    ROW = "MTLThing\tMTLThingDelta\tno-oracle\tthe process ends on it\tcases/m.rs\n"
+
+    def refusal(self, words: str, cases: dict[str, str] | None = None) -> str:
+        """What the axis says to a tree whose table holds `words`."""
+        cases = cases or {}
+        with self.assertRaises(SystemExit) as refused:
+            option_space.inventory(tree(cases, words=words), set(cases))
+        return str(refused.exception)
+
+    def test_a_value_with_a_word_leaves_the_gap_and_joins_its_own_column(self):
+        row = axis(tree({}, words="# type\tname\tword\twhy\tfinding\n" + self.ROW), set())
         self.assertNotIn("MTLThingDelta", row["missing"])
         self.assertEqual(["MTLThingDelta"], row["settled"])
         self.assertNotIn("MTLThingDelta", row["compared"])
 
-    def test_declaring_a_value_a_case_compared_is_refused(self):
-        root = tree(
-            {"blends": "fn go() { let x = Thing::Beta; }"},
-            unreachable="MTLThing\tMTLThingBeta\tclaimed unreachable\tcases/blends.rs\n",
-        )
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends"})
-        self.assertIn("but a case compared it", str(refused.exception))
+    def test_a_value_with_neither_a_case_nor_a_word_is_missing(self):
+        row = axis(tree({}, words=self.ROW), set())
+        self.assertIn("MTLThingBeta", row["missing"])
 
-    def test_declaring_a_value_the_type_does_not_have_is_refused(self):
-        root = tree({}, unreachable="MTLThing\tMTLThingNope\trenamed or mistyped\tcases/m.rs\n")
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {})
-        self.assertIn("is not a value of MTLThing", str(refused.exception))
+    def test_a_word_for_a_value_a_case_compared_is_refused(self):
+        said = self.refusal(
+            self.ROW.replace("Delta", "Beta"), {"blends": "fn go() { let x = Thing::Beta; }"}
+        )
+        self.assertIn("but a case compared it", said)
+
+    def test_a_word_for_a_value_the_type_does_not_have_is_refused(self):
+        self.assertIn("is not a value of MTLThing", self.refusal(self.ROW.replace("Delta", "Nope")))
 
     def test_a_row_without_a_reason_is_refused(self):
-        root = tree({}, unreachable="MTLThing\tMTLThingDelta\t\tcases/m.rs\n")
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {})
-        self.assertIn("carries no reason", str(refused.exception))
+        said = self.refusal("MTLThing\tMTLThingDelta\tno-oracle\t\tcases/m.rs\n")
+        self.assertIn("carries no reason", said)
+
+    def test_a_word_that_is_none_of_the_five_is_refused(self):
+        self.assertIn("is none of", self.refusal(self.ROW.replace("no-oracle", "unbuilt")))
+
+    def test_only_host_may_name_no_case(self):
+        said = self.refusal(self.ROW.replace("cases/m.rs", "-"))
+        self.assertIn("only `host`", said)
+        host = self.ROW.replace("cases/m.rs", "-").replace("no-oracle", "host")
+        self.assertEqual(["MTLThingDelta"], axis(tree({}, words=host), set())["settled"])
+
+    CASE = ROW.replace("no-oracle", "case")
+
+    def test_a_value_a_module_holds_without_naming_it_is_compared(self):
+        row = axis(tree({"m": "fn go() {}"}, words=self.CASE), {"m"})
+        self.assertIn("MTLThingDelta", row["compared"])
+        self.assertEqual(["MTLThingDelta"], row["by_case"])
+        self.assertNotIn("MTLThingDelta", row["missing"])
+
+    def test_a_case_of_a_module_metal_did_not_run_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "Metal ran no case of that module"):
+            option_space.inventory(tree({"m": "fn go() {}"}, words=self.CASE), set())
+
+    def test_a_case_for_a_value_a_module_names_is_refused(self):
+        said = self.refusal(self.CASE, {"m": "fn go() { let x = Thing::Delta; }"})
+        self.assertIn("delete the row", said)
+
+    def test_only_a_function_of_the_library_may_be_a_gap(self):
+        gap = self.ROW.replace("no-oracle", "gap")
+        self.assertIn("is none of", self.refusal(gap))
+        held = option_space.inventory(tree({}, words=gap.replace("MTLThing\t", "air\t")), set())
+        self.assertEqual(["MTLThingDelta"], list(held["library"]))
+        self.assertEqual({}, held["items"])
 
     def test_a_malformed_row_is_refused(self):
-        root = tree({}, unreachable="MTLThing\tMTLThingDelta\n")
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {})
-        self.assertIn("is not `type", str(refused.exception))
+        self.assertIn("is not `type", self.refusal("MTLThing\tMTLThingDelta\n"))
+
+    def test_a_row_of_another_type_is_an_item_s(self):
+        held = option_space.inventory(
+            tree({}, words="MTLOther\tlodBias\thost\tneeds a newer GPU\t-\n"), set()
+        )
+        self.assertEqual([("MTLOther", "lodBias")], list(held["items"]))
+        self.assertEqual({}, held["unreachable"])
 
     def test_a_tree_declaring_none_settles_nothing(self):
         self.assertEqual([], axis(tree({}), set())["settled"])
+
 
 if __name__ == "__main__":
     unittest.main()

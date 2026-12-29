@@ -178,28 +178,50 @@ def read_types(root: Path) -> dict[str, Type]:
     return out
 
 
-#: The settled-unreachable declaration, relative to the tree's root.
-UNREACHABLE = "scripts/conformance-coverage/unreachable_values.tsv"
+#: The table of words, relative to the tree's root.
+WORDS = "scripts/conformance-coverage/words.tsv"
+
+#: Why no case can hold a value or an item, in the words a commit's `Conformance:` line takes.
+WHY = {
+    "driver": "a driver's fault",
+    "race": "timing no deterministic program gives",
+    "no-oracle": "Metal's answer is undefined, or no program can read it",
+    "native": "the device's own answer",
+    "host": "it needs what no test machine has",
+}
 
 
-def read_unreachable(root: Path) -> dict[tuple[str, str], tuple[str, str]]:
-    """`(type, value)` to `(why, finding)` for every value NO case can put to Metal.
+#: The word of a value that a case holds and its module does not name, through a shared source or as
+#: a code, which no text attributes: its finding is the case module.
+BY_CASE = "case"
 
-    This axis's counterpart to the items axis's "`objc2-metal` binds no name for them": a value
-    behind an assertion that ends the process, or with no API that answers it, is not work, and
-    counting it as a gap puts 51 permanent rows on a work list. The share below is then taken over
-    what a case can reach, the way the items axis takes it.
+#: The type a row has that names a function of the compiler's library (`intrinsics.py`), and the word
+#: of one the translator refuses by its name: its finding is the document that says so.
+LIBRARY = "air"
+GAP = "gap"
 
-    The declaration is `unreachable_values.tsv`, beside this script rather than in the suite, for
-    one reason: a `#[cfg(test)]` item is deliberately invisible to this axis (a unit test naming a
-    value must not credit it), so a list in the suite's tests could not be read, and a list in its
-    product text would be a case naming the value.
 
-    The caller checks it rather than trusting it -- see `inventory`, which fails on a row whose
-    value some case did compare and on a row naming a value its type does not have.
+def read_words(root: Path) -> dict[tuple[str, str], tuple[str, str, str]]:
+    """`(type, name)` to `(word, why, finding)`: every value and item NO case can hold, and every
+    value a case holds that its module does not name (the word `case`).
+
+    A row names a value of a Metal type (`MTLPixelFormat`, `MTLPixelFormatRGB8Unorm`) or an item of
+    a container (`MTLSamplerDescriptor`, `lodBias`). A value behind an assertion that ends the
+    process, or that needs a device no machine here has, is not work, and counting it as a gap puts
+    permanent rows on a work list. The share below is then taken over what a case can reach, the
+    way the items axis takes it.
+
+    The table is `words.tsv`, beside this script rather than in the suite, for one reason: a
+    `#[cfg(test)]` item is deliberately invisible to this axis (a unit test naming a value must not
+    credit it), so a list in the suite's tests could not be read, and a list in its product text
+    would be a case naming the value.
+
+    The callers check it rather than trust it: `inventory` fails on a row whose value some case did
+    compare and on one naming a value its type does not have, and `coverage.py` on the same of an
+    item, and on any value or item that has neither a case nor a row.
     """
-    path = root / UNREACHABLE
-    out: dict[tuple[str, str], tuple[str, str]] = {}
+    path = root / WORDS
+    out: dict[tuple[str, str], tuple[str, str, str]] = {}
     if not path.exists():
         # A tree that declares none, which is every synthetic tree the self-test builds. Absence is
         # "nothing is settled", never "everything is", so the share it feeds can only read LOW.
@@ -208,14 +230,20 @@ def read_unreachable(root: Path) -> dict[tuple[str, str], tuple[str, str]]:
         if not line.strip() or line.startswith("#"):
             continue
         fields = line.split("\t")
-        if len(fields) != 4:
-            raise SystemExit(f"{path.name}: {line!r} is not `type\tvalue\twhy\tfinding`")
-        metal, value, why, finding = fields
-        if (metal, value) in out:
-            raise SystemExit(f"{path.name}: {value} of {metal} is listed twice")
+        if len(fields) != 5:
+            raise SystemExit(f"{path.name}: {line!r} is not `type\tname\tword\twhy\tfinding`")
+        metal, name, word, why, finding = fields
+        if (metal, name) in out:
+            raise SystemExit(f"{path.name}: {name} of {metal} is listed twice")
+        known = (*WHY, GAP) if metal == LIBRARY else (*WHY, BY_CASE)
+        if word not in known:
+            known = ", ".join(known)
+            raise SystemExit(f"{path.name}: {name} of {metal}: {word!r} is none of {known}")
         if not why.strip() or not finding.strip():
-            raise SystemExit(f"{path.name}: {value} of {metal} carries no reason or no finding")
-        out[(metal, value)] = (why, finding)
+            raise SystemExit(f"{path.name}: {name} of {metal} carries no reason or no finding")
+        if finding == "-" and word != "host":
+            raise SystemExit(f"{path.name}: {name} of {metal}: only `host` has no case to name")
+        out[(metal, name)] = (word, why, finding)
     return out
 
 
@@ -931,16 +959,25 @@ def inventory(root: Path, ran: set[str]) -> dict:
     vocab = vocabulary(sources, types)
     effect, shared, about = stated(root, held, ran, vocab, sources)
     read_back, at_a_site = answered(root, types)
-    unreachable = read_unreachable(root)
-    for metal, value in unreachable:
+    words = read_words(root)
+    # A row whose type has no value list here is an item's, which `coverage.py` checks.
+    unreachable = {
+        key: row for key, row in words.items() if key[0] in types and row[0] != BY_CASE
+    }
+    by_case = {key: row for key, row in words.items() if row[0] == BY_CASE}
+    for metal, value in [*unreachable, *by_case]:
         if metal not in types:
-            raise SystemExit(
-                f"unreachable_values.tsv names {metal}, which has no generated value list here"
-            )
+            raise SystemExit(f"words.tsv names {metal}, which has no generated value list here")
         if value not in types[metal].names:
             raise SystemExit(
-                f"unreachable_values.tsv names {value}, which is not a value of {metal} -- an "
-                "enumerator renamed in the SDK, or a typo"
+                f"words.tsv names {value}, which is not a value of {metal} -- an enumerator "
+                "renamed in the SDK, or a typo"
+            )
+    for (metal, value), (_, _, finding) in by_case.items():
+        if Path(finding).stem not in ran:
+            raise SystemExit(
+                f"words.tsv says a case of {finding} holds {value} of {metal}, but Metal ran no case "
+                "of that module"
             )
     rows = []
     for metal, held in sorted(types.items()):
@@ -953,9 +990,16 @@ def inventory(root: Path, ran: set[str]) -> dict:
                     # the two is wrong and neither may stand: a wrong row here is how a share gets
                     # inflated, which is the whole thing this column has to be trusted not to do.
                     raise SystemExit(
-                        f"unreachable_values.tsv calls {name} of {metal} unreachable, but a case "
-                        "compared it -- delete the row, or correct what the case claims"
+                        f"words.tsv says no case can hold {name} of {metal}, but a case compared "
+                        "it -- delete the row, or correct what the case claims"
                     )
+                if key in by_case:
+                    raise SystemExit(
+                        f"words.tsv says a case holds {name} of {metal} and does not name it, but a "
+                        "case module names it -- delete the row"
+                    )
+                compared.append(name)
+            elif key in by_case:
                 compared.append(name)
             elif key in unreachable:
                 settled.append(name)
@@ -976,6 +1020,7 @@ def inventory(root: Path, ran: set[str]) -> dict:
                 # but it is not Metal saying the value, which is what *answered* claims.
                 "at_a_site": [n for n in held.names if (metal, n) in at_a_site],
                 "in_effect": [n for n in held.names if (metal, n) in effect],
+                "by_case": [n for n in held.names if (metal, n) in by_case],
                 "shared": only_shared,
                 "missing": missing,
                 # Values no case can reach, settled by a measurement rather than unexercised. Kept
@@ -1009,6 +1054,13 @@ def inventory(root: Path, ran: set[str]) -> dict:
         "at_a_site": at_a_site,
         "in_effect": effect,
         "unreachable": unreachable,
+        "items": {
+            key: row
+            for key, row in words.items()
+            if key not in unreachable and key not in by_case and key[0] != LIBRARY
+        },
+        "library": {name: row for (of, name), row in words.items() if of == LIBRARY},
+        "by_case": by_case,
         # The suite's own enums that spell a Metal enum, as `{spelling: {variant: [values]}}`. The
         # document prints how many Metal types are reached this way, because a spelling nobody
         # declared is the one floor this fix replaced a defect with.

@@ -6,10 +6,11 @@ against Metal**, which is a different and narrower claim: an item is only verifi
 native Metal leg calls it, the case has a committed recording of Metal's answer, and our side's
 answer is compared with it.
 
-Two axes, because one of them alone reads as more than it is. The **items** axis is reachability:
+Three axes, because one of them alone reads as more than it is. The **items** axis is reachability:
 one call of a selector is enough, so a selector that takes an enum counts as exercised whatever
 value reached it. The **option space** axis (`option_space.py`) is depth: of each Metal enum's and
-option set's values, which ones the suite actually compared.
+option set's values, which ones the suite actually compared. The **shading language** axis
+(`intrinsics.py`) is the functions the shaders of the cases call, overload by overload.
 
 Nothing here is a maintained list. Every number is derived, at the moment this runs, from what
 is already in the tree:
@@ -29,6 +30,9 @@ is already in the tree:
 6. `crates/metal2vulkan/src/metal/generated.rs` and the front end's — the SDK's enumerator names
    and ordinals, which `scripts/regen-metal-enums/` extracts from the Metal headers. They are the
    option-space axis's denominator; no value list is written here.
+7. `scripts/conformance-coverage/metal_intrinsics.tsv` — the functions of the compiler's library the
+   shading language's overloads call, which `regen_intrinsics.py` derives from the toolchain's
+   headers on a Mac, and the fixtures' committed AIR, which says what a case's shaders call.
 
 Usage:
   coverage.py            write docs/CONFORMANCE-COVERAGE.md
@@ -49,6 +53,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 
+import intrinsics  # noqa: E402  (the shading language's axis, beside this script)
 import metal_leg  # noqa: E402  (the resolver, beside this script)
 import option_space  # noqa: E402  (the option-space axis, beside this script)
 
@@ -849,6 +854,11 @@ def inventory():
         | {item for items in messaged.values() for item in items}
         | {frees[callee] for callees in leg.calls_function.values() for callee in callees if callee in frees}
     )
+    # The second axis. A module no answer of which Metal ran puts no value to Metal, which is the
+    # same gate the items axis applies to a call.
+    space = option_space.inventory(
+        ROOT, {module for module, family in families.items() if family["ran"]}
+    )
     return {
         "rows": rows,
         "index": index,
@@ -870,12 +880,41 @@ def inventory():
         "unbound": [key for key in unbound(rows, index, api) if key not in called],
         "unlisted": unlisted,
         "field_facts": field_facts(families),
-        # The second axis. A module no answer of which Metal ran puts no value to Metal, which is the
-        # same gate the items axis applies to a call.
-        "option_space": option_space.inventory(
-            ROOT, {module for module, family in families.items() if family["ran"]}
-        ),
+        "option_space": space,
+        "library": intrinsics.inventory(ROOT, space["library"]),
     }
+
+
+def unheld(data) -> list[str]:
+    """Every implemented item, every value and every function of the compiler's library that has
+    neither a case nor a word.
+
+    An item needs a case whose Metal leg calls it, a value one that compares it and a function one
+    whose shaders call it. Anything else needs a row of `words.tsv`, so an item newly implemented or
+    a value or a function of a new SDK cannot sit in the document unread. A value that only a shared source of the suite names needs one too, which
+    says whose case it is.
+    """
+    space = data["option_space"]
+    implemented = {
+        (row["container"], row["name"]) for row in data["rows"] if row["status"] == "I"
+    }
+    for container, name in space["items"]:
+        if (container, name) not in implemented:
+            raise SystemExit(
+                f"words.tsv names {name} of {container}, which is neither a value of a type listed "
+                "here nor an implemented item"
+            )
+        if (container, name) in data["by_item"]:
+            raise SystemExit(
+                f"words.tsv says no case can hold {name} of {container}, but a case calls it -- "
+                "delete the row, or correct what the case claims"
+            )
+    reached = set(data["by_item"]) | set(data["unbound"]) | set(space["items"])
+    return [f"{c}: {n}" for c, n in sorted(implemented - reached)] + [
+        f"{row['metal']}: {name}"
+        for row in space["rows"]
+        for name in (*row["missing"], *row["shared"])
+    ] + [f"air: {name} ({data['library']['names'][name]})" for name in data["library"]["left"]]
 
 
 # --------------------------------------------------------------------------------------------
@@ -899,6 +938,20 @@ def names_line(names: list[str]) -> str:
     return ", ".join(f"`{name}`" for name in names)
 
 
+def write_words(w, words, spelled, of) -> None:
+    """The rows of `words.tsv` in `words`, those of one type, word and reason together: `of` holds
+    how many values each type has, where the rows are values."""
+    by_reason: dict[tuple[str, str, str, str], list[str]] = defaultdict(list)
+    for (metal, name), row in sorted(words.items()):
+        by_reason[(metal, *row)].append(name)
+    for (metal, word, why, finding), named in sorted(by_reason.items()):
+        many = f", {len(named)} of {of[metal]}" if of else ""
+        w(f"- **{spelled(metal)}**{many}, `{word}`: {why}." if spelled(metal) else f"- `{word}`: {why}.")
+        held = "" if finding == "-" else f" (`{finding}`)"
+        w("  " + ", ".join(f"`{name}`" for name in named) + held)
+    w("")
+
+
 def write_option_space(w, space) -> None:
     """The second axis: of each Metal enum's and option set's values, which the suite compared."""
     rows = space["rows"]
@@ -912,8 +965,6 @@ def write_option_space(w, space) -> None:
     }
     values = sum(len(row["values"]) for row in rows)
     compared = sum(len(row["compared"]) for row in rows)
-    shared = sum(len(row["shared"]) for row in rows)
-    missing = sum(len(row["missing"]) for row in rows)
     settled = sum(len(row["settled"]) for row in rows)
     reachable = values - settled
 
@@ -1001,9 +1052,9 @@ def write_option_space(w, space) -> None:
         "that module, even where one of its cases names it and the rest do not."
     )
     w(
-        f"- **A value only the suite's shared sources name** — {shared} of them. Some case puts it "
-        "to Metal through the render or texture vocabulary, but which case is not a property of "
-        "the text, so it is neither compared nor missing and has its own column."
+        f"- **A value a case holds and its module does not name** — {len(space['by_case'])} of them. "
+        "A shared source names it, or Metal answers it as a code; which case holds it is not a "
+        "property of the text, so a row of `words.tsv` says it, and it has its own column."
     )
     w(
         "- **Combinations.** Every column here is per value. A type whose values are all compared "
@@ -1026,20 +1077,14 @@ def write_option_space(w, space) -> None:
     w("|---|---|")
     w(f"| Metal enums and option sets with a generated value list | {len(rows)} |")
     w(f"| their values | {values} |")
-    w(f"| of those, unreachable: no case can put them to Metal | {settled} |")
+    w(f"| of those, no case can hold: each has its word, below | {settled} |")
     w(f"| so reachable by some case | {reachable} |")
     w(f"| values compared | {compared} |")
     w(f"| share of the reachable compared | {100.0 * compared / reachable:.0f}% |")
-    w(f"| values only the suite's shared sources name | {shared} |")
-    w(f"| values no source names and no recording holds | {missing} |")
     w(
         "| of the types above, those the suite also spells through its own vocabulary "
         f"| {len(spelled)} |"
     )
-    # "every REACHABLE value", because `MTLPixelFormat` has 266 compared and 35 that no case can
-    # put to Metal, and calling that "every value compared" would be false of the type.
-    whole = sum(1 for row in rows if not row["missing"] and not row["shared"])
-    w(f"| types every reachable value of which is compared | {whole} |")
     w(f"| types no value of which is compared | {sum(1 for r in rows if not r['compared'])} |")
     w("")
     largest = sorted(rows, key=lambda r: -len(r["values"]))[:4]
@@ -1056,42 +1101,47 @@ def write_option_space(w, space) -> None:
     )
     w("")
     w(
-        "Deepest gap first, which is the order the work list reads in. *answered*, *at a site* "
-        "and *in effect* overlap; *compared* is their union."
+        "The types with a value no case holds come first. *answered*, *at a site* and *in effect* "
+        "overlap; *compared* is their union with *by its row*, the values a case holds and "
+        "its module does not name."
     )
     w("")
     w(
-        "| Metal type | values | compared | answered | at a site | in effect | shared only | "
-        "unreachable | missing |"
+        "| Metal type | values | compared | answered | at a site | in effect | by its row | "
+        "with a word |"
     )
-    w("|---|---|---|---|---|---|---|---|---|")
-    for row in sorted(rows, key=lambda r: (-len(r["missing"]), -len(r["shared"]), r["metal"])):
+    w("|---|---|---|---|---|---|---|---|")
+    for row in sorted(rows, key=lambda r: (-len(r["settled"]), r["metal"])):
         w(
             f"| `{row['metal']}` | {len(row['values'])} | {len(row['compared'])} | "
             f"{len(row['answered'])} | {len(row['at_a_site'])} | {len(row['in_effect'])} | "
-            f"{len(row['shared'])} | {len(row['settled'])} | {len(row['missing'])} |"
+            f"{len(row['by_case'])} | {len(row['settled'])} |"
         )
     w("")
     if settled:
-        w("### The values no case can put to Metal")
+        w("### The values no case can hold")
         w("")
         w(
-            "Counted apart from the gap above, because a gap is work and these are not. Each is "
-            "declared in `scripts/conformance-coverage/unreachable_values.tsv` with the "
-            "measurement that settled it and the case module that holds the finding, and this "
-            "document is **not** written if a value listed there turns out to be one some case "
-            "compared, or one its type does not have. Nothing is listed for being obscure, out of "
-            "scope, or merely unbuilt: a Metal value this suite has simply not reached yet is "
-            "`missing`, which is the column to read as work."
+            "Counted apart from the gap above, because a gap is work and these are not. Each has a "
+            "row in `scripts/conformance-coverage/words.tsv`, with why and the case module that "
+            "holds the finding, and one of five words:"
         )
         w("")
-        by_reason: dict[tuple[str, str, str], list[str]] = defaultdict(list)
-        for (metal, value), (why, finding) in sorted(space["unreachable"].items()):
-            by_reason[(metal, why, finding)].append(value)
-        for (metal, why, finding), named in sorted(by_reason.items()):
-            w(f"- **`{metal}`**, {len(named)} of {len(next(r for r in rows if r['metal'] == metal)['values'])}: {why}.")
-            w(f"  Held by `{finding}`: " + ", ".join(f"`{value}`" for value in named))
+        for word, said in option_space.WHY.items():
+            w(f"- `{word}`: {said}.")
         w("")
+        w(
+            "This document is not written while a value has neither a case nor a row, nor while a "
+            "row names a value some case compared or its type does not have. So a value of a new "
+            "SDK stops the generator until it has one or the other."
+        )
+        w("")
+        write_words(
+            w,
+            space["unreachable"],
+            lambda metal: f"`{metal}`",
+            {row["metal"]: len(row["values"]) for row in rows},
+        )
     unreadable = [row for row in rows if row["named_no_value"]]
     if unreadable:
         w("### Types a case is about, whose values this axis cannot read")
@@ -1124,32 +1174,20 @@ def write_option_space(w, space) -> None:
             )
         w("")
 
-    w("### The values not compared")
-    w("")
-    w(
-        "The work list. A name here is a value of Metal's that no committed recording holds and no "
-        "case module states **by name**: it is not a claim that Metal accepts the value on every "
-        "device, and not a claim that no case reaches it, because a case that sweeps a type by "
-        "ordinal states none of its values here. Each row is a question for the case, not a "
-        "verdict on it."
-    )
-    w("")
-    for row in sorted(rows, key=lambda r: (-len(r["missing"]), r["metal"])):
-        if not row["missing"]:
-            continue
-        w(f"- **`{row['metal']}`**, {len(row['missing'])} of {len(row['values'])}: "
-          + names_line(row["missing"]))
-    w("")
-    only = [row for row in rows if row["shared"]]
-    if only:
+    if space["by_case"]:
+        w("### The values a case holds and its module does not name")
+        w("")
         w(
-            "And the values only the suite's shared sources name, which some case reaches and this "
-            "cannot attribute:"
+            "No case module names them, so no reading of the text finds whose they are: a row of "
+            "`words.tsv` with the word `case` names the module."
         )
         w("")
-        for row in sorted(only, key=lambda r: r["metal"]):
-            w(f"- **`{row['metal']}`**: " + names_line(row["shared"]))
-        w("")
+        write_words(
+            w,
+            space["by_case"],
+            lambda metal: f"`{metal}`",
+            {row["metal"]: len(row["values"]) for row in rows},
+        )
     w("### Metal types with no generated value list")
     w("")
     w(
@@ -1186,6 +1224,44 @@ def write_option_space(w, space) -> None:
     w("")
 
 
+def write_library(w, library) -> None:
+    """The third axis: of the functions the shading language's overloads call, which a case runs."""
+    names, held, words = library["names"], library["held"], library["words"]
+    w("## The shading language's functions")
+    w("")
+    w(
+        "The compiler gives most overloads of a function a function of its library of their own: "
+        "`gather` of a `texture2d<ulong>` is `air.gather_texture_2d.u.v4i64`, whatever the others "
+        "are, and a case that runs one overload says nothing of the next. So this axis counts those "
+        "names. `scripts/conformance-coverage/metal_intrinsics.tsv` holds every name an overload in "
+        "the toolchain's headers of the standard library calls, and a case holds the names its "
+        "shaders reach in the fixtures' committed AIR. It leaves out ray tracing, tensors, "
+        "imageblocks, mesh functions, commands a kernel encodes, function tables and logs, and "
+        "cases whose shaders are made as they run or are OpenCL C."
+    )
+    w("")
+    w("| | |")
+    w("|---|---|")
+    w(f"| functions the overloads call | {len(names)} |")
+    w(f"| of those, run by a case that Metal ran | {len(held)} |")
+    w(f"| of those, held by no case: each has its word, below | {len(words)} |")
+    w("")
+    if words:
+        w(
+            "Each of these has a row in `scripts/conformance-coverage/words.tsv`: one of the five "
+            "words above, or `gap`, for one the translator refuses by its name. This document is not "
+            "written while a name has neither a case nor a row, nor while a row names one a case "
+            "runs, so the functions of a new SDK show themselves."
+        )
+        w("")
+        write_words(
+            w,
+            {(option_space.LIBRARY, name): row for name, row in words.items()},
+            lambda _: "",
+            None,
+        )
+
+
 def write(data) -> str:
     """The document's text."""
     rows, index, api, leg = data["rows"], data["index"], data["api"], data["leg"]
@@ -1200,7 +1276,8 @@ def write(data) -> str:
         }.values()
     )
     keys = {(row["container"], row["name"]) for row in implemented}
-    unreachable = set(data["unbound"])
+    worded = data["option_space"]["items"]
+    unreachable = set(data["unbound"]) | set(worded)
     exercised = {key for key in by_item if key in keys}
     # Reached only by families our side answers nothing of: Metal's answer is recorded and nothing is
     # compared with it.
@@ -1383,7 +1460,8 @@ def write(data) -> str:
     w("| | |")
     w("|---|---|")
     w(f"| implemented Metal items | {len(implemented)} |")
-    w(f"| of those, unreachable: `objc2-metal` binds no name for them | {len(unreachable)} |")
+    w(f"| of those, unreachable: `objc2-metal` binds no name for them | {len(data['unbound'])} |")
+    w(f"| of those, no case can hold: each has its word, below | {len(worded)} |")
     w(f"| so reachable by some case | {len(keys) - len(unreachable)} |")
     w(f"| of the reachable, exercised by the suite's Metal leg | {len(exercised)} |")
     w(f"| of the reachable, not exercised | {len(keys) - len(unreachable) - len(exercised)} |")
@@ -1458,17 +1536,29 @@ def write(data) -> str:
         w(f"| {_container(container)} | {names} | {families_line(reach)} |")
     w("")
 
+    if worded:
+        w("## The items no case can hold")
+        w("")
+        w(
+            "Each has a row in `scripts/conformance-coverage/words.tsv`, with one of the five words "
+            "listed under the values below. This document is not written while an implemented item "
+            "has neither a case nor a row, nor while a row names an item a case calls."
+        )
+        w("")
+        write_words(w, worded, _container, None)
+
     write_option_space(w, data["option_space"])
+    write_library(w, data["library"])
 
     w("## By container")
     w("")
     w(
-        "Every container with an implemented item, by how much of it the suite reaches. *no "
-        "binding* is the container's share of the unreachable items above, held out of "
+        "Every container with an implemented item, by how much of it the suite reaches. *held "
+        "out* is the container's share of the items above that no binding names or that have a word, out of "
         "*unexercised* so each ratio reads as what authoring could close."
     )
     w("")
-    w("| container | implemented | no binding | exercised | unexercised | families |")
+    w("| container | implemented | held out | exercised | unexercised | families |")
     w("|---|---|---|---|---|---|")
     by_container: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in implemented:
@@ -1773,13 +1863,14 @@ def check_api() -> int:
 def selftest() -> int:
     """Run the derivations over inputs whose answers are known.
 
-    Three modules: the option-space axis, the Metal leg's call graph, which is what attributes a
-    call to a case module, and the cases our side answers nothing of. Each is a derivation that
+    Four modules: the option-space axis, the shading language's, the Metal leg's call graph, which is
+    what attributes a call to a case module, and the cases our side answers nothing of. Each is a derivation that
     fails by quietly matching nothing, so each builds its own input where the answer is known by
     construction.
     """
     import unittest
 
+    import test_intrinsics
     import test_metal_leg
     import test_option_space
     import test_refusals
@@ -1787,7 +1878,7 @@ def selftest() -> int:
     loader = unittest.TestLoader()
     loaded = unittest.TestSuite(
         loader.loadTestsFromModule(module)
-        for module in (test_option_space, test_metal_leg, test_refusals)
+        for module in (test_option_space, test_intrinsics, test_metal_leg, test_refusals)
     )
     found = unittest.TextTestRunner(verbosity=2).run(loaded)
     return 0 if found.wasSuccessful() else 1
@@ -1798,7 +1889,15 @@ def main(argv: list[str]) -> int:
         return selftest()
     if "--api" in argv:
         return check_api()
-    text = write(inventory())
+    data = inventory()
+    if left := unheld(data):
+        print(
+            "no case holds these and no row of scripts/conformance-coverage/words.tsv says why. "
+            "Write a case that compares each with Metal, or a row with its word:"
+        )
+        print("\n".join(f"  {one}" for one in left))
+        return 1
+    text = write(data)
     if "--check" in argv:
         if not DOC.exists() or DOC.read_text() != text:
             print(

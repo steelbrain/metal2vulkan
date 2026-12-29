@@ -31,9 +31,10 @@ Its limits, measured rather than asserted:
 |---|---|
 | implemented Metal items | 774 |
 | of those, unreachable: `objc2-metal` binds no name for them | 0 |
-| so reachable by some case | 774 |
+| of those, no case can hold: each has its word, below | 2 |
+| so reachable by some case | 772 |
 | of the reachable, exercised by the suite's Metal leg | 772 |
-| of the reachable, not exercised | 2 |
+| of the reachable, not exercised | 0 |
 | share of the reachable exercised | 100% |
 | of those exercised, compared: our side answers some case of a family that reaches it | 770 |
 | of those exercised, recorded and refused by our side in every such case | 2 |
@@ -60,6 +61,13 @@ The items every case that reaches them records and our side answers nothing of. 
 | `MTLRenderPassColorAttachmentDescriptorArray` | `setObject:atIndexedSubscript:` | `render_pass_descriptors` |
 | `MTLRenderPassDescriptor` | `getSamplePositions:count:` | `render_pass_descriptors` |
 
+## The items no case can hold
+
+Each has a row in `scripts/conformance-coverage/words.tsv`, with one of the five words listed under the values below. This document is not written while an implemented item has neither a case nor a row, nor while a row names an item a case calls.
+
+- **`MTLSamplerDescriptor`**, `host`: needs a GPU of the family Apple10 or later, and the recording Mac is of Apple9.
+  `lodBias`, `reductionMode`
+
 ## By option space, which is depth rather than reach
 
 The axis above counts a Metal **item** as exercised where one call of it ran. A selector that takes an enum therefore counts whatever value reached it, so that axis says nothing about how much of an enum the suite ever put to Metal. This one does, over the values themselves.
@@ -79,102 +87,136 @@ What this axis cannot see, measured rather than asserted:
 - **A value the suite reaches through a shared function that chooses.** The suite's own enums are read, and so are its **tables**: a shared constant, or a function of no argument, whose text names values (`heap_query`'s `CACHE_MODES` and `purgeable_pairs()`), which a case that names it puts to Metal whole. A shared function that takes an argument chooses among the values it names, so no case is credited with one, and such a value reads as *shared only* below.
 - **A value a case states as a raw ordinal.** A case may hand the Metal leg an enum's ordinal as a number — a sweep over `0..n` rather than over named variants — and no reading of the text can say which value a computed number is. So *in effect*, and the *stated* column of the hand-modelled table below, are floors by every sweep written that way: a type they report short of its values may in fact be swept exhaustively, and the case is what says so. Read the case before taking a row of the work list as work.
 - **Which case put a value in effect.** The unit is the case module, as it is for the items axis: a value named anywhere in a module whose cases include a Metal run counts for that module, even where one of its cases names it and the rest do not.
-- **A value only the suite's shared sources name** — 10 of them. Some case puts it to Metal through the render or texture vocabulary, but which case is not a property of the text, so it is neither compared nor missing and has its own column.
+- **A value a case holds and its module does not name** — 11 of them. A shared source names it, or Metal answers it as a code; which case holds it is not a property of the text, so a row of `words.tsv` says it, and it has its own column.
 - **Combinations.** Every column here is per value. A type whose values are all compared says nothing about the pairs and triples of them, which is where most of the behaviour an implementation can get wrong lives.
 - **Metal's API validation is excluded.** Its complaints name enumerators, and the suite records that leg and never compares it, so reading it would count Apple's prose as a comparison. So are the cost and timing tables: a site name there is what was measured, not an answer that was compared.
 - **A `#[cfg(test)]` item is excluded.** One of the suite's unit tests names four blend factors to assert that no case uses them; counting those would have this report the opposite of what the code says.
 
 | | |
 |---|---|
-| Metal enums and option sets with a generated value list | 60 |
-| their values | 787 |
-| of those, unreachable: no case can put them to Metal | 39 |
-| so reachable by some case | 748 |
-| values compared | 729 |
-| share of the reachable compared | 97% |
-| values only the suite's shared sources name | 10 |
-| values no source names and no recording holds | 9 |
+| Metal enums and option sets with a generated value list | 61 |
+| their values | 798 |
+| of those, no case can hold: each has its word, below | 58 |
+| so reachable by some case | 740 |
+| values compared | 740 |
+| share of the reachable compared | 100% |
 | of the types above, those the suite also spells through its own vocabulary | 16 |
-| types every reachable value of which is compared | 49 |
-| types no value of which is compared | 3 |
+| types no value of which is compared | 1 |
 
-The share is weakly informative on its own: `MTLPixelFormat`, `MTLDataType`, `MTLAttributeFormat`, `MTLVertexFormat` hold 532 of the 787 values between them, so an aggregate over types this uneven is mostly theirs. The per-type table is the one to read.
+The share is weakly informative on its own: `MTLPixelFormat`, `MTLDataType`, `MTLAttributeFormat`, `MTLVertexFormat` hold 532 of the 798 values between them, so an aggregate over types this uneven is mostly theirs. The per-type table is the one to read.
 
 ### Depth by type
 
-Deepest gap first, which is the order the work list reads in. *answered*, *at a site* and *in effect* overlap; *compared* is their union.
+The types with a value no case holds come first. *answered*, *at a site* and *in effect* overlap; *compared* is their union with *by its row*, the values a case holds and its module does not name.
 
-| Metal type | values | compared | answered | at a site | in effect | shared only | unreachable | missing |
-|---|---|---|---|---|---|---|---|---|
-| `MTLSamplerReductionMode` | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| `MTLArgumentBuffersTier` | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
-| `MTLBarrierScope` | 3 | 2 | 0 | 0 | 2 | 0 | 0 | 1 |
-| `MTLFunctionType` | 8 | 7 | 7 | 0 | 0 | 0 | 0 | 1 |
-| `MTLPixelFormat` | 301 | 265 | 7 | 157 | 205 | 0 | 35 | 1 |
-| `MTLReadWriteTextureTier` | 3 | 2 | 1 | 0 | 2 | 0 | 0 | 1 |
-| `MTLSamplerMinMagFilter` | 3 | 2 | 0 | 0 | 2 | 0 | 0 | 1 |
-| `MTLCommandBufferStatus` | 6 | 0 | 0 | 0 | 0 | 6 | 0 | 0 |
-| `MTLSparseTextureRegionAlignmentMode` | 2 | 0 | 0 | 0 | 0 | 2 | 0 | 0 |
-| `MTLHeapType` | 3 | 2 | 0 | 0 | 2 | 1 | 0 | 0 |
-| `MTLPipelineOption` | 4 | 3 | 0 | 0 | 3 | 1 | 0 | 0 |
-| `MTLAttributeFormat` | 54 | 54 | 0 | 53 | 14 | 0 | 0 | 0 |
-| `MTLBindingAccess` | 3 | 3 | 3 | 0 | 0 | 0 | 0 | 0 |
-| `MTLBindingType` | 12 | 12 | 12 | 0 | 0 | 0 | 0 | 0 |
-| `MTLBlendFactor` | 20 | 20 | 10 | 0 | 20 | 0 | 0 | 0 |
-| `MTLBlendOperation` | 6 | 6 | 5 | 0 | 6 | 0 | 0 | 0 |
-| `MTLBlitOption` | 4 | 4 | 0 | 2 | 4 | 0 | 0 | 0 |
-| `MTLCPUCacheMode` | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
-| `MTLColorWriteMask` | 7 | 7 | 6 | 0 | 7 | 0 | 0 | 0 |
-| `MTLCompareFunction` | 8 | 8 | 0 | 0 | 8 | 0 | 0 | 0 |
-| `MTLCullMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLDataType` | 123 | 123 | 123 | 0 | 27 | 0 | 0 | 0 |
-| `MTLDepthClipMode` | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
-| `MTLDispatchType` | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
-| `MTLFunctionOptions` | 5 | 5 | 4 | 0 | 5 | 0 | 0 | 0 |
-| `MTLHazardTrackingMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLIndexType` | 2 | 2 | 0 | 2 | 2 | 0 | 0 | 0 |
-| `MTLIndirectCommandType` | 8 | 8 | 0 | 0 | 8 | 0 | 0 | 0 |
-| `MTLLoadAction` | 3 | 3 | 0 | 3 | 3 | 0 | 0 | 0 |
-| `MTLMultisampleDepthResolveFilter` | 3 | 3 | 0 | 3 | 3 | 0 | 0 | 0 |
-| `MTLMultisampleStencilResolveFilter` | 2 | 2 | 0 | 2 | 2 | 0 | 0 | 0 |
-| `MTLMutability` | 3 | 3 | 3 | 0 | 0 | 0 | 0 | 0 |
-| `MTLPatchType` | 3 | 3 | 3 | 0 | 2 | 0 | 0 | 0 |
-| `MTLPrimitiveTopologyClass` | 4 | 4 | 2 | 0 | 4 | 0 | 0 | 0 |
-| `MTLPrimitiveType` | 5 | 5 | 0 | 5 | 5 | 0 | 0 | 0 |
-| `MTLPurgeableState` | 4 | 4 | 0 | 0 | 4 | 0 | 0 | 0 |
-| `MTLRenderStages` | 5 | 5 | 0 | 0 | 5 | 0 | 0 | 0 |
-| `MTLResourceUsage` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLSamplerAddressMode` | 6 | 6 | 0 | 0 | 6 | 0 | 0 | 0 |
-| `MTLSamplerBorderColor` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLSamplerMipFilter` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLSparsePageSize` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLStencilOperation` | 8 | 8 | 0 | 0 | 8 | 0 | 0 | 0 |
-| `MTLStepFunction` | 9 | 5 | 0 | 0 | 5 | 0 | 4 | 0 |
-| `MTLStorageMode` | 4 | 4 | 0 | 0 | 4 | 0 | 0 | 0 |
-| `MTLStoreAction` | 6 | 6 | 0 | 6 | 6 | 0 | 0 | 0 |
-| `MTLStoreActionOptions` | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
-| `MTLTessellationControlPointIndexType` | 3 | 3 | 2 | 1 | 3 | 0 | 0 | 0 |
-| `MTLTessellationFactorFormat` | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
-| `MTLTessellationFactorStepFunction` | 4 | 4 | 2 | 2 | 4 | 0 | 0 | 0 |
-| `MTLTessellationPartitionMode` | 4 | 4 | 2 | 2 | 4 | 0 | 0 | 0 |
-| `MTLTextureSwizzle` | 6 | 6 | 0 | 0 | 6 | 0 | 0 | 0 |
-| `MTLTextureType` | 10 | 10 | 10 | 0 | 10 | 0 | 0 | 0 |
-| `MTLTextureUsage` | 9 | 9 | 0 | 0 | 9 | 0 | 0 | 0 |
-| `MTLTriangleFillMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLVertexFormat` | 54 | 54 | 2 | 52 | 33 | 0 | 0 | 0 |
-| `MTLVertexStepFunction` | 5 | 5 | 2 | 2 | 5 | 0 | 0 | 0 |
-| `MTLVisibilityResultMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLVisibilityResultType` | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
-| `MTLWinding` | 2 | 2 | 2 | 0 | 2 | 0 | 0 | 0 |
+| Metal type | values | compared | answered | at a site | in effect | by its row | with a word |
+|---|---|---|---|---|---|---|---|
+| `MTLPixelFormat` | 301 | 265 | 7 | 157 | 205 | 0 | 36 |
+| `MTLCommandBufferError` | 11 | 1 | 0 | 0 | 0 | 1 | 10 |
+| `MTLStepFunction` | 9 | 5 | 0 | 0 | 5 | 0 | 4 |
+| `MTLSamplerReductionMode` | 3 | 0 | 0 | 0 | 0 | 0 | 3 |
+| `MTLArgumentBuffersTier` | 2 | 1 | 1 | 0 | 0 | 0 | 1 |
+| `MTLBarrierScope` | 3 | 2 | 0 | 0 | 2 | 0 | 1 |
+| `MTLFunctionType` | 8 | 7 | 7 | 0 | 0 | 0 | 1 |
+| `MTLReadWriteTextureTier` | 3 | 2 | 1 | 0 | 2 | 0 | 1 |
+| `MTLSamplerMinMagFilter` | 3 | 2 | 0 | 0 | 2 | 0 | 1 |
+| `MTLAttributeFormat` | 54 | 54 | 0 | 53 | 14 | 0 | 0 |
+| `MTLBindingAccess` | 3 | 3 | 3 | 0 | 0 | 0 | 0 |
+| `MTLBindingType` | 12 | 12 | 12 | 0 | 0 | 0 | 0 |
+| `MTLBlendFactor` | 20 | 20 | 10 | 0 | 20 | 0 | 0 |
+| `MTLBlendOperation` | 6 | 6 | 5 | 0 | 6 | 0 | 0 |
+| `MTLBlitOption` | 4 | 4 | 0 | 2 | 4 | 0 | 0 |
+| `MTLCPUCacheMode` | 2 | 2 | 0 | 0 | 2 | 0 | 0 |
+| `MTLColorWriteMask` | 7 | 7 | 6 | 0 | 7 | 0 | 0 |
+| `MTLCommandBufferStatus` | 6 | 6 | 0 | 0 | 0 | 6 | 0 |
+| `MTLCompareFunction` | 8 | 8 | 0 | 0 | 8 | 0 | 0 |
+| `MTLCullMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 |
+| `MTLDataType` | 123 | 123 | 123 | 0 | 27 | 0 | 0 |
+| `MTLDepthClipMode` | 2 | 2 | 0 | 0 | 2 | 0 | 0 |
+| `MTLDispatchType` | 2 | 2 | 0 | 0 | 2 | 0 | 0 |
+| `MTLFunctionOptions` | 5 | 5 | 4 | 0 | 5 | 0 | 0 |
+| `MTLHazardTrackingMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 |
+| `MTLHeapType` | 3 | 3 | 0 | 0 | 2 | 1 | 0 |
+| `MTLIndexType` | 2 | 2 | 0 | 2 | 2 | 0 | 0 |
+| `MTLIndirectCommandType` | 8 | 8 | 0 | 0 | 8 | 0 | 0 |
+| `MTLLoadAction` | 3 | 3 | 0 | 3 | 3 | 0 | 0 |
+| `MTLMultisampleDepthResolveFilter` | 3 | 3 | 0 | 3 | 3 | 0 | 0 |
+| `MTLMultisampleStencilResolveFilter` | 2 | 2 | 0 | 2 | 2 | 0 | 0 |
+| `MTLMutability` | 3 | 3 | 3 | 0 | 0 | 0 | 0 |
+| `MTLPatchType` | 3 | 3 | 3 | 0 | 2 | 0 | 0 |
+| `MTLPipelineOption` | 4 | 4 | 0 | 0 | 3 | 1 | 0 |
+| `MTLPrimitiveTopologyClass` | 4 | 4 | 2 | 0 | 4 | 0 | 0 |
+| `MTLPrimitiveType` | 5 | 5 | 0 | 5 | 5 | 0 | 0 |
+| `MTLPurgeableState` | 4 | 4 | 0 | 0 | 4 | 0 | 0 |
+| `MTLRenderStages` | 5 | 5 | 0 | 0 | 5 | 0 | 0 |
+| `MTLResourceUsage` | 3 | 3 | 0 | 0 | 3 | 0 | 0 |
+| `MTLSamplerAddressMode` | 6 | 6 | 0 | 0 | 6 | 0 | 0 |
+| `MTLSamplerBorderColor` | 3 | 3 | 0 | 0 | 3 | 0 | 0 |
+| `MTLSamplerMipFilter` | 3 | 3 | 0 | 0 | 3 | 0 | 0 |
+| `MTLSparsePageSize` | 3 | 3 | 0 | 0 | 3 | 0 | 0 |
+| `MTLSparseTextureRegionAlignmentMode` | 2 | 2 | 0 | 0 | 0 | 2 | 0 |
+| `MTLStencilOperation` | 8 | 8 | 0 | 0 | 8 | 0 | 0 |
+| `MTLStorageMode` | 4 | 4 | 0 | 0 | 4 | 0 | 0 |
+| `MTLStoreAction` | 6 | 6 | 0 | 6 | 6 | 0 | 0 |
+| `MTLStoreActionOptions` | 2 | 2 | 0 | 0 | 2 | 0 | 0 |
+| `MTLTessellationControlPointIndexType` | 3 | 3 | 2 | 1 | 3 | 0 | 0 |
+| `MTLTessellationFactorFormat` | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
+| `MTLTessellationFactorStepFunction` | 4 | 4 | 2 | 2 | 4 | 0 | 0 |
+| `MTLTessellationPartitionMode` | 4 | 4 | 2 | 2 | 4 | 0 | 0 |
+| `MTLTextureSwizzle` | 6 | 6 | 0 | 0 | 6 | 0 | 0 |
+| `MTLTextureType` | 10 | 10 | 10 | 0 | 10 | 0 | 0 |
+| `MTLTextureUsage` | 9 | 9 | 0 | 0 | 9 | 0 | 0 |
+| `MTLTriangleFillMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 |
+| `MTLVertexFormat` | 54 | 54 | 2 | 52 | 33 | 0 | 0 |
+| `MTLVertexStepFunction` | 5 | 5 | 2 | 2 | 5 | 0 | 0 |
+| `MTLVisibilityResultMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 |
+| `MTLVisibilityResultType` | 2 | 2 | 0 | 0 | 2 | 0 | 0 |
+| `MTLWinding` | 2 | 2 | 2 | 0 | 2 | 0 | 0 |
 
-### The values no case can put to Metal
+### The values no case can hold
 
-Counted apart from the gap above, because a gap is work and these are not. Each is declared in `scripts/conformance-coverage/unreachable_values.tsv` with the measurement that settled it and the case module that holds the finding, and this document is **not** written if a value listed there turns out to be one some case compared, or one its type does not have. Nothing is listed for being obscure, out of scope, or merely unbuilt: a Metal value this suite has simply not reached yet is `missing`, which is the column to read as work.
+Counted apart from the gap above, because a gap is work and these are not. Each has a row in `scripts/conformance-coverage/words.tsv`, with why and the case module that holds the finding, and one of five words:
 
-- **`MTLPixelFormat`**, 35 of 301: every MTLTextureDescriptor bearing it fails `-[MTLTextureDescriptorInternal validateWithDevice:]` with `has invalid pixelFormat` and the process ends on SIGABRT: measured over 350 shapes on an M3 Max / macOS 27.0.1 (all eight non-multisample texture types, both storage modes, newTextureWithDescriptor: and heapTextureSizeAndAlignWithDescriptor:), every one fatal and not one answering nil.
-  Held by `cases/format_footprints.rs`: `MTLPixelFormatBGRA10Uint`, `MTLPixelFormatBGRA10Uint_PACKED`, `MTLPixelFormatBGRA10Unorm`, `MTLPixelFormatBGRA10Unorm_HLG`, `MTLPixelFormatBGRA10Unorm_PACKED`, `MTLPixelFormatBGRA10Unorm_PACKED_HLG`, `MTLPixelFormatBGRA10Unorm_PACKED_PQ`, `MTLPixelFormatBGRA10Unorm_PACKED_sRGB`, `MTLPixelFormatBGRA10Unorm_PQ`, `MTLPixelFormatBGRA10Unorm_sRGB`, `MTLPixelFormatBGRA10_XR_PACKED`, `MTLPixelFormatBGRA10_XR_PACKED_sRGB`, `MTLPixelFormatR10Uint_PACKED`, `MTLPixelFormatR10Uint_X6`, `MTLPixelFormatR12Uint_PACKED`, `MTLPixelFormatR12Uint_X4`, `MTLPixelFormatRG10Uint_PACKED`, `MTLPixelFormatRG10Uint_X12`, `MTLPixelFormatRG12Uint_PACKED`, `MTLPixelFormatRG12Uint_X8`, `MTLPixelFormatRGB10A8Uint_2P`, `MTLPixelFormatRGB16Bfloat`, `MTLPixelFormatRGB16Float`, `MTLPixelFormatRGB16Sint`, `MTLPixelFormatRGB16Snorm`, `MTLPixelFormatRGB16Uint`, `MTLPixelFormatRGB16Unorm`, `MTLPixelFormatRGB32Float`, `MTLPixelFormatRGB32Sint`, `MTLPixelFormatRGB32Uint`, `MTLPixelFormatRGB8Sint`, `MTLPixelFormatRGB8Snorm`, `MTLPixelFormatRGB8Uint`, `MTLPixelFormatRGB8Unorm`, `MTLPixelFormatX24_Stencil8`
-- **`MTLStepFunction`**, 4 of 9: a kernel's stage-input layout that steps by it fails `-[MTLStageInputOutputDescriptorInternal newSerializedDescriptor]` with `Serialized Descriptor Creation / invalid stepFunction value` and the process ends on SIGABRT: measured on an M3 Max / macOS 27.0.1, with the validation layer and without (`probes/stage_in_step_functions.m`); a render pipeline names its steps by `MTLVertexStepFunction`.
-  Held by `cases/stage_in_regions.rs`: `MTLStepFunctionPerInstance`, `MTLStepFunctionPerPatch`, `MTLStepFunctionPerPatchControlPoint`, `MTLStepFunctionPerVertex`
+- `driver`: a driver's fault.
+- `race`: timing no deterministic program gives.
+- `no-oracle`: Metal's answer is undefined, or no program can read it.
+- `native`: the device's own answer.
+- `host`: it needs what no test machine has.
+
+This document is not written while a value has neither a case nor a row, nor while a row names a value some case compared or its type does not have. So a value of a new SDK stops the generator until it has one or the other.
+
+- **`MTLArgumentBuffersTier`**, 1 of 2, `host`: what a GPU without tier 2 answers, and the recording Mac answers tier 2.
+  `MTLArgumentBuffersTier1`
+- **`MTLBarrierScope`**, 1 of 3, `host`: the Metal Feature Set Tables give the scope to Mac2 GPUs alone, and the recording Mac is of Apple9, which orders nothing with it.
+  `MTLBarrierScopeRenderTargets` (`docs/API.md`)
+- **`MTLCommandBufferError`**, 1 of 11, `host`: the header says that it cannot occur on Apple silicon, which the recording Mac is.
+  `MTLCommandBufferErrorDeviceRemoved`
+- **`MTLCommandBufferError`**, 1 of 11, `host`: what a system answers that lets a process in the background use no GPU, and macOS lets every process.
+  `MTLCommandBufferErrorNotPermitted`
+- **`MTLCommandBufferError`**, 1 of 11, `native`: how many primitives a pass of memoryless targets takes before the GPU must store its tiles is the GPU's own.
+  `MTLCommandBufferErrorMemoryless` (`cases/render_passes.rs`)
+- **`MTLCommandBufferError`**, 1 of 11, `no-oracle`: a chain of calls past `maxCallStackDepth` has no answer Metal states.
+  `MTLCommandBufferErrorStackOverflow` (`cases/shader_linked.rs`)
+- **`MTLCommandBufferError`**, 1 of 11, `no-oracle`: a command buffer that ended well has no error, so no program reads this code.
+  `MTLCommandBufferErrorNone` (`cases/command_buffer_errors.rs`)
+- **`MTLCommandBufferError`**, 4 of 11, `no-oracle`: it is what a fault, a hang or a revoked queue answers, whose results Metal leaves undefined, and a case that brings one on Metal ends the recording.
+  `MTLCommandBufferErrorBlacklisted`, `MTLCommandBufferErrorInternal`, `MTLCommandBufferErrorPageFault`, `MTLCommandBufferErrorTimeout` (`gpu_fault.rs`)
+- **`MTLCommandBufferError`**, 1 of 11, `race`: what else the machine holds in memory decides it.
+  `MTLCommandBufferErrorOutOfMemory` (`cases/command_buffer_errors.rs`)
+- **`MTLFunctionType`**, 1 of 8, `no-oracle`: no document of Apple's declares the raw value 4, which Metal answers for the functions of a Core Image kernel library.
+  `MTLFunctionTypeExtern` (`crates/metal2vulkan/src/tests/core_image_libraries.rs`)
+- **`MTLPixelFormat`**, 1 of 301, `host`: `isDepth24Stencil8PixelFormatSupported` is NO on Apple silicon, which the recording Mac is.
+  `MTLPixelFormatDepth24Unorm_Stencil8`
+- **`MTLPixelFormat`**, 35 of 301, `no-oracle`: every MTLTextureDescriptor bearing it fails `-[MTLTextureDescriptorInternal validateWithDevice:]` with `has invalid pixelFormat` and the process ends on SIGABRT: measured over 350 shapes on an M3 Max / macOS 27.0.1 (all eight non-multisample texture types, both storage modes, newTextureWithDescriptor: and heapTextureSizeAndAlignWithDescriptor:), every one fatal and not one answering nil.
+  `MTLPixelFormatBGRA10Uint`, `MTLPixelFormatBGRA10Uint_PACKED`, `MTLPixelFormatBGRA10Unorm`, `MTLPixelFormatBGRA10Unorm_HLG`, `MTLPixelFormatBGRA10Unorm_PACKED`, `MTLPixelFormatBGRA10Unorm_PACKED_HLG`, `MTLPixelFormatBGRA10Unorm_PACKED_PQ`, `MTLPixelFormatBGRA10Unorm_PACKED_sRGB`, `MTLPixelFormatBGRA10Unorm_PQ`, `MTLPixelFormatBGRA10Unorm_sRGB`, `MTLPixelFormatBGRA10_XR_PACKED`, `MTLPixelFormatBGRA10_XR_PACKED_sRGB`, `MTLPixelFormatR10Uint_PACKED`, `MTLPixelFormatR10Uint_X6`, `MTLPixelFormatR12Uint_PACKED`, `MTLPixelFormatR12Uint_X4`, `MTLPixelFormatRG10Uint_PACKED`, `MTLPixelFormatRG10Uint_X12`, `MTLPixelFormatRG12Uint_PACKED`, `MTLPixelFormatRG12Uint_X8`, `MTLPixelFormatRGB10A8Uint_2P`, `MTLPixelFormatRGB16Bfloat`, `MTLPixelFormatRGB16Float`, `MTLPixelFormatRGB16Sint`, `MTLPixelFormatRGB16Snorm`, `MTLPixelFormatRGB16Uint`, `MTLPixelFormatRGB16Unorm`, `MTLPixelFormatRGB32Float`, `MTLPixelFormatRGB32Sint`, `MTLPixelFormatRGB32Uint`, `MTLPixelFormatRGB8Sint`, `MTLPixelFormatRGB8Snorm`, `MTLPixelFormatRGB8Uint`, `MTLPixelFormatRGB8Unorm`, `MTLPixelFormatX24_Stencil8` (`cases/format_footprints.rs`)
+- **`MTLReadWriteTextureTier`**, 1 of 3, `host`: what a GPU without tier 2 answers, and the recording Mac answers tier 2.
+  `MTLReadWriteTextureTier1`
+- **`MTLSamplerMinMagFilter`**, 1 of 3, `no-oracle`: no document of Apple's declares the raw value 2, and what a sample through it reads differs from Mac to Mac.
+  `MTLSamplerMinMagFilterCubic` (`docs/API.md`)
+- **`MTLSamplerReductionMode`**, 3 of 3, `host`: needs a GPU of the family Apple10 or later, and the recording Mac is of Apple9.
+  `MTLSamplerReductionModeMaximum`, `MTLSamplerReductionModeMinimum`, `MTLSamplerReductionModeWeightedAverage`
+- **`MTLStepFunction`**, 4 of 9, `no-oracle`: a kernel's stage-input layout that steps by it fails `-[MTLStageInputOutputDescriptorInternal newSerializedDescriptor]` with `Serialized Descriptor Creation / invalid stepFunction value` and the process ends on SIGABRT: measured on an M3 Max / macOS 27.0.1, with the validation layer and without (`probes/stage_in_step_functions.m`); a render pipeline names its steps by `MTLVertexStepFunction`.
+  `MTLStepFunctionPerInstance`, `MTLStepFunctionPerPatch`, `MTLStepFunctionPerPatchControlPoint`, `MTLStepFunctionPerVertex` (`cases/stage_in_regions.rs`)
 
 ### Types a case is about, whose values this axis cannot read
 
@@ -194,24 +236,30 @@ It names the type and the module, and no value: which value a computed number is
 | `MTLVertexFormat` | 54 | 54 | `layouts_by_lot`, `vertex_formats`, `wide_int_attributes` |
 | `MTLDataType` | 123 | 123 | `functions_specialized_by_lot` |
 
-### The values not compared
+### The values a case holds and its module does not name
 
-The work list. A name here is a value of Metal's that no committed recording holds and no case module states **by name**: it is not a claim that Metal accepts the value on every device, and not a claim that no case reaches it, because a case that sweeps a type by ordinal states none of its values here. Each row is a question for the case, not a verdict on it.
+No case module names them, so no reading of the text finds whose they are: a row of `words.tsv` with the word `case` names the module.
 
-- **`MTLSamplerReductionMode`**, 3 of 3: `MTLSamplerReductionModeWeightedAverage`, `MTLSamplerReductionModeMinimum`, `MTLSamplerReductionModeMaximum`
-- **`MTLArgumentBuffersTier`**, 1 of 2: `MTLArgumentBuffersTier1`
-- **`MTLBarrierScope`**, 1 of 3: `MTLBarrierScopeRenderTargets`
-- **`MTLFunctionType`**, 1 of 8: `MTLFunctionTypeExtern`
-- **`MTLPixelFormat`**, 1 of 301: `MTLPixelFormatDepth24Unorm_Stencil8`
-- **`MTLReadWriteTextureTier`**, 1 of 3: `MTLReadWriteTextureTier1`
-- **`MTLSamplerMinMagFilter`**, 1 of 3: `MTLSamplerMinMagFilterCubic`
-
-And the values only the suite's shared sources name, which some case reaches and this cannot attribute:
-
-- **`MTLCommandBufferStatus`**: `MTLCommandBufferStatusNotEnqueued`, `MTLCommandBufferStatusEnqueued`, `MTLCommandBufferStatusCommitted`, `MTLCommandBufferStatusScheduled`, `MTLCommandBufferStatusCompleted`, `MTLCommandBufferStatusError`
-- **`MTLHeapType`**: `MTLHeapTypeSparse`
-- **`MTLPipelineOption`**: `MTLPipelineOptionArgumentInfo`
-- **`MTLSparseTextureRegionAlignmentMode`**: `MTLSparseTextureRegionAlignmentModeOutward`, `MTLSparseTextureRegionAlignmentModeInward`
+- **`MTLCommandBufferError`**, 1 of 11, `case`: the memoryless texture a blit reads ends its command buffer with it.
+  `MTLCommandBufferErrorInvalidResource` (`cases/command_buffer_errors.rs`)
+- **`MTLCommandBufferStatus`**, 1 of 6, `case`: a command buffer behind a blocked handler is asked.
+  `MTLCommandBufferStatusCommitted` (`cases/event_orders.rs`)
+- **`MTLCommandBufferStatus`**, 1 of 6, `case`: a command buffer is asked before its `enqueue`.
+  `MTLCommandBufferStatusNotEnqueued` (`cases/scheduled_handlers.rs`)
+- **`MTLCommandBufferStatus`**, 1 of 6, `case`: a command buffer is asked behind its `enqueue`.
+  `MTLCommandBufferStatusEnqueued` (`cases/scheduled_handlers.rs`)
+- **`MTLCommandBufferStatus`**, 1 of 6, `case`: a command buffer is asked from its completed handler.
+  `MTLCommandBufferStatusCompleted` (`cases/scheduled_handlers.rs`)
+- **`MTLCommandBufferStatus`**, 1 of 6, `case`: a command buffer is asked from its scheduled handler.
+  `MTLCommandBufferStatusScheduled` (`cases/scheduled_handlers.rs`)
+- **`MTLCommandBufferStatus`**, 1 of 6, `case`: a command buffer that failed is asked.
+  `MTLCommandBufferStatusError` (`cases/command_buffer_errors.rs`)
+- **`MTLHeapType`**, 1 of 3, `case`: sparse textures are made in such a heap and mapped.
+  `MTLHeapTypeSparse` (`cases/sparse_heaps.rs`)
+- **`MTLPipelineOption`**, 1 of 4, `case`: the older name of the bit `MTLPipelineOptionBindingInfo` is.
+  `MTLPipelineOptionArgumentInfo` (`cases/pipeline_option_reflection.rs`)
+- **`MTLSparseTextureRegionAlignmentMode`**, 2 of 2, `case`: regions of pixels are turned into regions of tiles by it.
+  `MTLSparseTextureRegionAlignmentModeInward`, `MTLSparseTextureRegionAlignmentModeOutward` (`cases/device_queries.rs`)
 
 ### Metal types with no generated value list
 
@@ -219,19 +267,40 @@ These the tree models by hand: a Rust item whose own doc comment opens by naming
 
 For a row here **this axis has no denominator**: *declared* is our own sources' variant count rather than the SDK's — a newtype option set declares none — and there is no *answered* column, because a recording names a value by its Metal enumerator and this has no list of those names to match against.
 
-1 are left, and the list is a floor: a type the tree models without saying so on the item lands in neither table, and so is nowhere in this axis at all.
+0 are left, and the list is a floor: a type the tree models without saying so on the item lands in neither table, and so is nowhere in this axis at all.
 
 | Metal type | the tree's type | declared | stated by a recorded case | shared only |
 |---|---|---|---|---|
-| `MTLCommandBufferError` | `CommandBufferError` | 4 | 0 | 0 |
+
+## The shading language's functions
+
+The compiler gives most overloads of a function a function of its library of their own: `gather` of a `texture2d<ulong>` is `air.gather_texture_2d.u.v4i64`, whatever the others are, and a case that runs one overload says nothing of the next. So this axis counts those names. `scripts/conformance-coverage/metal_intrinsics.tsv` holds every name an overload in the toolchain's headers of the standard library calls, and a case holds the names its shaders reach in the fixtures' committed AIR. It leaves out ray tracing, tensors, imageblocks, mesh functions, commands a kernel encodes, function tables and logs, and cases whose shaders are made as they run or are OpenCL C.
+
+| | |
+|---|---|
+| functions the overloads call | 3683 |
+| of those, run by a case that Metal ran | 3551 |
+| of those, held by no case: each has its word, below | 132 |
+
+Each of these has a row in `scripts/conformance-coverage/words.tsv`: one of the five words above, or `gap`, for one the translator refuses by its name. This document is not written while a name has neither a case nor a row, nor while a row names one a case runs, so the functions of a new SDK show themselves.
+
+- `gap`: made by Metal for GPUs of the family Apple9 and later only, refused by name until built.
+  `air.atomic.global.notify.all.simdgroup.f32`, `air.atomic.global.notify.all.simdgroup.i32`, `air.atomic.global.notify.one.simdgroup.f32`, `air.atomic.global.notify.one.simdgroup.i32`, `air.atomic.local.notify.all.simdgroup.f32`, `air.atomic.local.notify.all.simdgroup.i32`, `air.atomic.local.notify.one.simdgroup.f32`, `air.atomic.local.notify.one.simdgroup.i32`, `air.atomic.private.notify.all.simdgroup.f32`, `air.atomic.private.notify.all.simdgroup.i32`, `air.atomic.private.notify.one.simdgroup.f32`, `air.atomic.private.notify.one.simdgroup.i32` (`docs/REFUSALS.md`)
+- `host`: Apple's Metal Feature Set Tables give "Atomics on cube map and cube map array textures" from the family Apple10 on, and the recording Mac is of Apple9.
+  `air.atomic_compare_exchange_weak_explicit_texture_cube.i16.s.v4i32`, `air.atomic_compare_exchange_weak_explicit_texture_cube.i16.u.v4i32`, `air.atomic_compare_exchange_weak_explicit_texture_cube.s.v4i32`, `air.atomic_compare_exchange_weak_explicit_texture_cube.u.v4i32`, `air.atomic_compare_exchange_weak_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_compare_exchange_weak_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_compare_exchange_weak_explicit_texture_cube_array.s.v4i32`, `air.atomic_compare_exchange_weak_explicit_texture_cube_array.u.v4i32`, `air.atomic_exchange_explicit_texture_cube.i16.s.v4i32`, `air.atomic_exchange_explicit_texture_cube.i16.u.v4i32`, `air.atomic_exchange_explicit_texture_cube.s.v4i32`, `air.atomic_exchange_explicit_texture_cube.u.v4i32`, `air.atomic_exchange_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_exchange_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_exchange_explicit_texture_cube_array.s.v4i32`, `air.atomic_exchange_explicit_texture_cube_array.u.v4i32`, `air.atomic_fetch_add_explicit_texture_cube.i16.s.v4i32`, `air.atomic_fetch_add_explicit_texture_cube.i16.u.v4i32`, `air.atomic_fetch_add_explicit_texture_cube.s.v4i32`, `air.atomic_fetch_add_explicit_texture_cube.u.v4i32`, `air.atomic_fetch_add_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_fetch_add_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_fetch_add_explicit_texture_cube_array.s.v4i32`, `air.atomic_fetch_add_explicit_texture_cube_array.u.v4i32`, `air.atomic_fetch_and_explicit_texture_cube.i16.s.v4i32`, `air.atomic_fetch_and_explicit_texture_cube.i16.u.v4i32`, `air.atomic_fetch_and_explicit_texture_cube.s.v4i32`, `air.atomic_fetch_and_explicit_texture_cube.u.v4i32`, `air.atomic_fetch_and_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_fetch_and_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_fetch_and_explicit_texture_cube_array.s.v4i32`, `air.atomic_fetch_and_explicit_texture_cube_array.u.v4i32`, `air.atomic_fetch_max_explicit_texture_cube.i16.s.v4i32`, `air.atomic_fetch_max_explicit_texture_cube.i16.u.v4i32`, `air.atomic_fetch_max_explicit_texture_cube.s.v4i32`, `air.atomic_fetch_max_explicit_texture_cube.u.v4i32`, `air.atomic_fetch_max_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_fetch_max_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_fetch_max_explicit_texture_cube_array.s.v4i32`, `air.atomic_fetch_max_explicit_texture_cube_array.u.v4i32`, `air.atomic_fetch_min_explicit_texture_cube.i16.s.v4i32`, `air.atomic_fetch_min_explicit_texture_cube.i16.u.v4i32`, `air.atomic_fetch_min_explicit_texture_cube.s.v4i32`, `air.atomic_fetch_min_explicit_texture_cube.u.v4i32`, `air.atomic_fetch_min_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_fetch_min_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_fetch_min_explicit_texture_cube_array.s.v4i32`, `air.atomic_fetch_min_explicit_texture_cube_array.u.v4i32`, `air.atomic_fetch_or_explicit_texture_cube.i16.s.v4i32`, `air.atomic_fetch_or_explicit_texture_cube.i16.u.v4i32`, `air.atomic_fetch_or_explicit_texture_cube.s.v4i32`, `air.atomic_fetch_or_explicit_texture_cube.u.v4i32`, `air.atomic_fetch_or_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_fetch_or_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_fetch_or_explicit_texture_cube_array.s.v4i32`, `air.atomic_fetch_or_explicit_texture_cube_array.u.v4i32`, `air.atomic_fetch_sub_explicit_texture_cube.i16.s.v4i32`, `air.atomic_fetch_sub_explicit_texture_cube.i16.u.v4i32`, `air.atomic_fetch_sub_explicit_texture_cube.s.v4i32`, `air.atomic_fetch_sub_explicit_texture_cube.u.v4i32`, `air.atomic_fetch_sub_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_fetch_sub_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_fetch_sub_explicit_texture_cube_array.s.v4i32`, `air.atomic_fetch_sub_explicit_texture_cube_array.u.v4i32`, `air.atomic_fetch_xor_explicit_texture_cube.i16.s.v4i32`, `air.atomic_fetch_xor_explicit_texture_cube.i16.u.v4i32`, `air.atomic_fetch_xor_explicit_texture_cube.s.v4i32`, `air.atomic_fetch_xor_explicit_texture_cube.u.v4i32`, `air.atomic_fetch_xor_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_fetch_xor_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_fetch_xor_explicit_texture_cube_array.s.v4i32`, `air.atomic_fetch_xor_explicit_texture_cube_array.u.v4i32`, `air.atomic_load_explicit_texture_cube.i16.s.v4i32`, `air.atomic_load_explicit_texture_cube.i16.u.v4i32`, `air.atomic_load_explicit_texture_cube.s.v4i32`, `air.atomic_load_explicit_texture_cube.u.v4i32`, `air.atomic_load_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_load_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_load_explicit_texture_cube_array.s.v4i32`, `air.atomic_load_explicit_texture_cube_array.u.v4i32`, `air.atomic_max_explicit_texture_cube.i16.u.v4i64`, `air.atomic_max_explicit_texture_cube.u.v4i64`, `air.atomic_max_explicit_texture_cube_array.i16.u.v4i64`, `air.atomic_max_explicit_texture_cube_array.u.v4i64`, `air.atomic_min_explicit_texture_cube.i16.u.v4i64`, `air.atomic_min_explicit_texture_cube.u.v4i64`, `air.atomic_min_explicit_texture_cube_array.i16.u.v4i64`, `air.atomic_min_explicit_texture_cube_array.u.v4i64`, `air.atomic_store_explicit_texture_cube.i16.s.v4i32`, `air.atomic_store_explicit_texture_cube.i16.u.v4i32`, `air.atomic_store_explicit_texture_cube.s.v4i32`, `air.atomic_store_explicit_texture_cube.u.v4i32`, `air.atomic_store_explicit_texture_cube_array.i16.s.v4i32`, `air.atomic_store_explicit_texture_cube_array.i16.u.v4i32`, `air.atomic_store_explicit_texture_cube_array.s.v4i32`, `air.atomic_store_explicit_texture_cube_array.u.v4i32`
+- `host`: a function of GPUs of the family Apple11 and later, as the compiler's back end says, and the recording Mac is of Apple9.
+  `air.yield_simdgroup`
+- `host`: the compiler's back end makes no pipeline of it for a GPU up to the family Apple10, and the recording Mac is of Apple9.
+  `air.atomic.global.wait.simdgroup.f32`, `air.atomic.global.wait.simdgroup.i32`, `air.atomic.global.wait_with_predicate.private.simdgroup.f32`, `air.atomic.global.wait_with_predicate.private.simdgroup.i32`, `air.atomic.local.wait.simdgroup.f32`, `air.atomic.local.wait.simdgroup.i32`, `air.atomic.local.wait_with_predicate.private.simdgroup.f32`, `air.atomic.local.wait_with_predicate.private.simdgroup.i32`, `air.atomic.private.wait.simdgroup.f32`, `air.atomic.private.wait.simdgroup.i32`, `air.atomic.private.wait_with_predicate.private.simdgroup.f32`, `air.atomic.private.wait_with_predicate.private.simdgroup.i32`, `air.critical_section.private`, `air.gather_texture_2d.u.v4i64`, `air.gather_texture_2d_array.u.v4i64`, `air.gather_texture_cube.u.v4i64`, `air.gather_texture_cube_array.u.v4i64`
+- `host`: the compiler's back end makes no pipeline of it for a GPU up to the family Apple10, and the recording Mac is of Apple9.
+  `air.deinterleave.i16`, `air.deinterleave.i32`, `air.deinterleave.i64`, `air.interleave.i16`, `air.interleave.i32`, `air.interleave.i64` (`crates/metal2vulkan-conformance/probes/interleave_widths.m`)
 
 ## By container
 
-Every container with an implemented item, by how much of it the suite reaches. *no binding* is the container's share of the unreachable items above, held out of *unexercised* so each ratio reads as what authoring could close.
+Every container with an implemented item, by how much of it the suite reaches. *held out* is the container's share of the items above that no binding names or that have a word, out of *unexercised* so each ratio reads as what authoring could close.
 
-| container | implemented | no binding | exercised | unexercised | families |
+| container | implemented | held out | exercised | unexercised | families |
 |---|---|---|---|---|---|
-| `MTLSamplerDescriptor` | 16 | 0 | 14 | 2 | `argument_encoder_crossings`, `argument_encoders`, `argument_graphs`, `bindings_by_lot`… |
 | the header's free functions | 5 | 0 | 5 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
 | `MTLAllocation` | 1 | 0 | 1 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
 | `MTLArgument` | 17 | 0 | 17 | 0 | `api_probes` |
@@ -298,6 +367,7 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLRenderPipelineReflection` | 9 | 0 | 9 | 0 | `api_probes`, `fragment_imageblock_reflection`, `mesh_pipeline_reflection`, `metadata_answers`… |
 | `MTLRenderPipelineState` | 15 | 0 | 15 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_slices`… |
 | `MTLResource` | 2 | 0 | 2 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
+| `MTLSamplerDescriptor` | 16 | 2 | 14 | 0 | `argument_encoder_crossings`, `argument_encoders`, `argument_graphs`, `bindings_by_lot`… |
 | `MTLSamplerState` | 2 | 0 | 2 | 0 | `argument_encoder_crossings`, `argument_encoders`, `argument_graphs`, `bindings_by_lot`… |
 | `MTLSharedEvent` | 5 | 0 | 5 | 0 | `api_probes`, `argument_encoders`, `argument_graphs`, `argument_slices`… |
 | `MTLSharedEventHandle` | 1 | 0 | 1 | 0 | `shared_events` |
@@ -330,7 +400,6 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 
 | header | implemented | exercised | unexercised |
 |---|---|---|---|
-| `MTLSampler.h` | 18 | 16 | 2 |
 | `MTLAllocation.h` | 1 | 1 | 0 |
 | `MTLArgument.h` | 77 | 77 | 0 |
 | `MTLBlitCommandEncoder.h` | 22 | 22 | 0 |
@@ -360,6 +429,7 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | `MTLRenderPass.h` | 36 | 36 | 0 |
 | `MTLRenderPipeline.h` | 117 | 117 | 0 |
 | `MTLResource.h` | 2 | 2 | 0 |
+| `MTLSampler.h` | 18 | 18 | 0 |
 | `MTLStageInputOutputDescriptor.h` | 21 | 21 | 0 |
 | `MTLTexture.h` | 39 | 39 | 0 |
 | `MTLTypes.h` | 1 | 1 | 0 |
