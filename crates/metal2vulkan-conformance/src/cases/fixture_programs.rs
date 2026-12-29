@@ -133,6 +133,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "fixture-forms-group-functions",
             "fixture-forms-group-numbers",
             "fixture-forms-matrix-numbers",
+            "fixture-forms-products-of-odd-numbers",
             "fixture-forms-seldom-operands",
             "fixture-rows-attend",
             "fixture-simd-matrix",
