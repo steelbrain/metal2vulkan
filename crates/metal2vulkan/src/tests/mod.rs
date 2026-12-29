@@ -121,6 +121,7 @@ mod engine_kernel_lod;
 mod engine_kernel_stage_in;
 mod engine_layoutless_handles;
 mod engine_lazy_operands;
+mod engine_level_queries;
 mod engine_library_functions;
 mod engine_link;
 mod engine_linked_signatures;

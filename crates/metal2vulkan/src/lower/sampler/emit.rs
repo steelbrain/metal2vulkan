@@ -938,11 +938,15 @@ fn sampled_native(
                 }
             }
         }
-        SampleOp::Lod { clamped } => {
+        SampleOp::Lod { clamped, tied } => {
             // `x` is the level the sampler would access (clamped), `y` the level relative to the
             // base (unclamped).
             let l = fb.query_lod(si, coord)?;
-            return fb.composite_extract(l, &[if *clamped { 0 } else { 1 }]);
+            let level = fb.composite_extract(l, &[if *clamped { 0 } else { 1 }])?;
+            return match tied {
+                true => tied_to_quad(fb, level),
+                false => Ok(level),
+            };
         }
         SampleOp::PixelFetch { .. } | SampleOp::Bicubic(_) | SampleOp::QueryLevel { .. } => {
             return Err(cx.fail("a fetching sample or level query past its own path"))
@@ -958,6 +962,14 @@ fn sampled_native(
         None => texel,
     };
     texel_value(cx, fb, s, image, texel)
+}
+
+/// `level`, by arithmetic that takes the level of the whole quad where it stands (`super::query`).
+fn tied_to_quad(fb: &mut FunctionBuilder<'_>, level: SValue) -> BResult<SValue> {
+    let step = fb.derivative(DerivOp::DPdx, level)?;
+    let step = fb.glsl(GlslOp::FAbs, &[step])?;
+    let past = fb.binary(BinOp::FAdd, level, step)?;
+    fb.glsl(GlslOp::NMin, &[level, past])
 }
 
 /// A sample's coordinate, operands and reference, and where its bias passes the device's limit the

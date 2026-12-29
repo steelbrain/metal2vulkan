@@ -4,7 +4,7 @@
 use crate::air::abi::{AddressMode, Coordinates, Filter, MipFilter, SamplerState};
 use crate::air::intrinsics::{ImageDim, LodMode, TexOp, TexRole, Texture};
 use crate::air::ir::{BinOp, Const, Inst, InstId, InstKind, Value, ValueId};
-use crate::budget::Meter;
+use crate::budget::{tree_bytes, Meter};
 use crate::device::requirements::{SubgroupOp, VkFeature, VkLimit, VkProperty};
 use crate::device::subgroup::OpBits;
 use crate::error::{Capability, Error, Feature, FormatCause, LowerFamily, Unsupported};
@@ -19,6 +19,7 @@ use crate::memory::provenance::HandleClass;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ImageAccess, SamplerRef, SlotClass, SlotRef, Stage};
 
+use super::query;
 use super::routine::{Padded, PlaneTaps, Shape};
 use super::{
     BiasReach, BindingKey, CubeFootprint, HeapKey, HeapSamplerKey, Lod, MinLevel, Offset, Pixel,
@@ -267,6 +268,22 @@ struct Call<'a> {
     inst: &'a Inst,
     t: &'a Texture,
     args: &'a [Value],
+    /// A level query [`query::tied`] names.
+    tied: bool,
+}
+
+/// Whether instruction `at`, the texture operation `t`, is a level query [`query::tied`] names.
+fn tied(cx: &mut SelectCx<'_>, at: InstId, t: &Texture, m: &mut Meter) -> Result<bool, Error> {
+    if !matches!(t.op, TexOp::CalculateLod { .. }) || cx.stage != Stage::Fragment {
+        return Ok(false);
+    }
+    if cx.families.sampler.tied.is_none() {
+        let found = query::tied(cx.body, m)?;
+        m.charge(tree_bytes(found.len(), std::mem::size_of::<InstId>()))?;
+        cx.families.sampler.tied = Some(found);
+    }
+    let found = cx.families.sampler.tied.as_ref();
+    Ok(found.is_some_and(|found| found.contains(&at)))
 }
 
 /// The candidates of a target: the one candidate, a switch's non-null candidates with the
@@ -301,7 +318,14 @@ pub fn select_sampling(
     texture: HandleTarget,
     m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
-    let call = Call { at, inst, t, args };
+    let tied = tied(cx, at, t, m)?;
+    let call = Call {
+        at,
+        inst,
+        t,
+        args,
+        tied,
+    };
     let ops = Operands { t, args };
     let smp = ops
         .get(TexRole::Sampler)
@@ -459,7 +483,9 @@ fn select_slot_sampler(
     (smp, sampler): (Value, ValueId),
     m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
-    let Call { at, inst, t, args } = call;
+    let Call {
+        at, inst, t, args, ..
+    } = call;
     let sampler = SamplerArg::Heap(sampler);
     let (handle, textures) = match texture {
         HandleTarget::Null => return null_texture(cx, at, inst),
@@ -592,7 +618,14 @@ pub fn select_heap_sampling(
     handle: ValueId,
     m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
-    let call = Call { at, inst, t, args };
+    let tied = tied(cx, at, t, m)?;
+    let call = Call {
+        at,
+        inst,
+        t,
+        args,
+        tied,
+    };
     let tex = (Operands { t, args })
         .get(TexRole::Texture)
         .ok_or_else(|| cx.invariant("a sampling call without a texture"))?;
@@ -664,7 +697,9 @@ fn select_heap_through(
     mixed: Mixed,
     m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
-    let Call { at, inst, t, args } = call;
+    let Call {
+        at, inst, t, args, ..
+    } = call;
     let ops = Operands { t, args };
     if mixed == Mixed::Levels {
         reads_quads(cx)?;
@@ -1301,7 +1336,9 @@ fn select_extended(
 ) -> Result<TextureStrategy, Error> {
     use super::bicubic::TapAddress;
     use super::extended::{Level, LevelAt, Sample, State};
-    let Call { at, inst, t, args } = call;
+    let Call {
+        at, inst, t, args, ..
+    } = call;
     let ops = Operands { t, args };
     let shape = t.image;
     let refused = || -> Error { Unsupported::format_use(FormatCause::ExtendedRangeTexture).into() };
@@ -1621,7 +1658,13 @@ fn select_one(
     arm: Option<bool>,
 ) -> Result<Sampling, Error> {
     let hoisted = arm == Some(true);
-    let Call { at, inst, t, args } = call;
+    let Call {
+        at,
+        inst,
+        t,
+        args,
+        tied,
+    } = call;
     let ops = Operands { t, args };
     let shape = t.image;
     // Metal samples only `access::sample` textures; a heap group of sampled members holds them.
@@ -1882,7 +1925,9 @@ fn select_one(
             )
         }
         TexOp::CalculateLod { clamped } if fragment => {
-            (SampleOp::Lod { clamped }, None, None, true)
+            // A switch-at-use runs every arm's query before it and uses each in its arm alone.
+            let tied = tied || arm.is_some();
+            (SampleOp::Lod { clamped, tied }, None, None, true)
         }
         // MSL leaves `calculate_*_lod` undefined outside a fragment function (MSL 6.13), of every
         // texture; the answer is the one Metal gives.

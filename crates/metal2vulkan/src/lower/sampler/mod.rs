@@ -152,6 +152,7 @@ pub mod level;
 pub mod linear;
 mod planes;
 pub mod position;
+mod query;
 pub mod routine;
 mod select;
 mod shared;
@@ -575,8 +576,9 @@ pub enum SampleOp {
         dref: Option<ValueId>,
         offset: Option<Offset>,
     },
-    /// `OpImageQueryLod`: the clamped (`x`) or unclamped (`y`) level.
-    Lod { clamped: bool },
+    /// `OpImageQueryLod`: the clamped (`x`) or unclamped (`y`) level, tied to its quad where
+    /// nothing in its own block uses it ([`query`]).
+    Lod { clamped: bool, tied: bool },
     /// Metal's `calculate_clamped_lod` or `calculate_unclamped_lod` outside a fragment function,
     /// measured on the M3 Max and an M4: the level of detail is 0, so the unclamped level (`min`
     /// `None`) is 0, and the clamped one is the sampler's `metal::sampler::query_min_level` bounded
@@ -864,7 +866,8 @@ impl Sampling {
             // The size query, the floor, the clamp, and the fetch.
             SampleOp::PixelFetch { offset } => (96, offset.as_ref()),
             SampleOp::Gather { offset, .. } => (56, offset.as_ref()),
-            SampleOp::Lod { .. } => (24, None),
+            // Tied, a derivative, a magnitude, a sum and a minimum more.
+            SampleOp::Lod { tied, .. } => (if *tied { 48 } else { 24 }, None),
             // The image, its level count, the subtraction, two conversions, the scale, and the
             // minimum.
             SampleOp::QueryLevel { .. } => (40, None),
@@ -977,6 +980,8 @@ pub struct SamplerPlan {
     /// The arms of the entry's armed offsets together ([`OffsetArms`]), at most
     /// [`OFFSET_ARMS_PER_FUNCTION`].
     pub offset_arms: u32,
+    /// The level queries tied to their quad ([`query::tied`]), found at the first query.
+    pub tied: Option<BTreeSet<InstId>>,
     /// Every combined binding the sampling operations read.
     pub combined: BTreeSet<BindingKey>,
     /// Every separate heap sampler use.

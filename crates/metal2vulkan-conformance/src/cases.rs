@@ -237,6 +237,7 @@ pub mod layered_targets;
 pub mod layouts_by_lot;
 pub mod left_out_samples;
 pub mod less_used_forms;
+pub mod level_queries;
 pub mod level_sizes;
 pub mod library_facts;
 pub mod line_multisample_coverage;
@@ -859,6 +860,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(place_actions::all()),
         boxed(drawn_mipmaps::all()),
         boxed(sampled_shapes::all()),
+        boxed(level_queries::all()),
         boxed(less_used_forms::all()),
         boxed(pipeline_reflection::all()),
         boxed(managed_draws::all()),
