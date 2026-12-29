@@ -65,6 +65,7 @@ pub(crate) mod on_device {
             views: Vec::new(),
             view_words: Vec::new(),
             uniform_masks: Vec::new(),
+            slot_masks: crate::pipeline::masks_of(&fields, &[]),
             textures: Vec::new(),
             usages: Vec::new(),
             extended_slots: 0,
@@ -96,6 +97,7 @@ pub(crate) mod on_device {
             block_address: 0,
             other_fields: fields.clone(),
             own_fields: crate::pipeline::of_each_dispatch(&fields),
+            buffer_fields: crate::pipeline::of_a_buffer(&fields),
             stage_in_region: (fields.iter())
                 .any(|field| matches!(field.value, FieldValue::StageInRegion)),
             texture_fields: crate::pipeline::of_textures(&fields),
@@ -1083,20 +1085,19 @@ entry:
     const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 32;
 
     /// The most user-space instructions a dispatch of four textures and eight buffers after one
-    /// buffer's offset moved may retire past one after no change, the `setBufferOffset:atIndex:`
-    /// and the dispatch together, on a device that reaches a kernel's buffers at their addresses,
-    /// in an optimised build: lavapipe's 909 in the lavapipe image (2 278 less 1 369; llvmpipe,
-    /// LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up.
-    const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_000;
+    /// buffer's offset moved may retire, the `setBufferOffset:atIndex:` and the dispatch together,
+    /// on a device that reaches a kernel's buffers at their addresses, in an optimised build:
+    /// lavapipe's 1 725 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4),
+    /// plus a twentieth, rounded up.
+    const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_812;
 
     /// The same of one after another buffer of the same memory was bound at a slot, the bind and the
-    /// dispatch together. Lavapipe's 1 396 (2 720 less 1 324) in the lavapipe image, plus a tenth,
-    /// rounded up.
-    const OTHER_BUFFER_INSTRUCTIONS: u64 = 1_536;
+    /// dispatch together. Lavapipe's 2 174 in the lavapipe image, plus a twentieth, rounded up.
+    const OTHER_BUFFER_INSTRUCTIONS: u64 = 2_283;
 
     /// And of one after another texture was, what a kernel that reaches textures finds again of its
-    /// slots: 2 999 there (4 368 less 1 369), plus a tenth, rounded up.
-    const OTHER_TEXTURE_INSTRUCTIONS: u64 = 3_299;
+    /// slots: 4 402 there, plus a twentieth, rounded up.
+    const OTHER_TEXTURE_INSTRUCTIONS: u64 = 4_623;
 
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in
     /// one encoder after its slots are set once, of a kernel of four textures and eight buffers and
@@ -1111,13 +1112,13 @@ entry:
     /// difference holds the textures' work too, which a reference of the same four would cancel.
     /// Then 512 more of the first kernel, each after its first buffer's bind offset moved, which
     /// looks at that slot again and writes its words: at most [`MOVED_OFFSET_INSTRUCTIONS`]
-    /// past the first count where the device reaches a kernel's buffers at their addresses, and
-    /// printed alone where it binds them, whose driver takes the push. And 512 after another buffer
-    /// was bound at a slot, and 512 after another texture was, held likewise to
-    /// [`OTHER_BUFFER_INSTRUCTIONS`] and [`OTHER_TEXTURE_INSTRUCTIONS`]: after another buffer of the
-    /// same memory the dispatch looks at that slot again, writes its words and its descriptor and
-    /// takes its block, and after another texture it asks each slot again what the kernel's content
-    /// depends on, and a texture no more than its ID where nothing else depends on it.
+    /// where the device reaches a kernel's buffers at their addresses, and printed alone where it
+    /// binds them, whose driver takes the push. And 512 after another buffer was bound at a slot,
+    /// and 512 after another texture was, held likewise to [`OTHER_BUFFER_INSTRUCTIONS`] and
+    /// [`OTHER_TEXTURE_INSTRUCTIONS`]: after another buffer of the same memory the dispatch looks
+    /// at that slot again, writes its words and its descriptor and takes its block, and after
+    /// another texture it asks each slot again what the kernel's content depends on, and a texture
+    /// no more than its ID where nothing else depends on it.
     /// Printed per dispatch, and held, in an optimised build where the kernel offers the counter
     /// (Linux; `crate::tests::budget`).
     ///
@@ -1242,14 +1243,14 @@ entry:
                 "{name}: user-space instructions a dispatch, its slots set once: {twelve} of four \
                  textures and eight buffers (the budget {DISPATCH_INSTRUCTIONS}), {one} of one \
                  buffer, {more} more for the eleven slots in the {form} form (the bar {bar}); \
-                 {moved} of the first after an offset moved (the bar in the address form {twelve} \
-                 and {MOVED_OFFSET_INSTRUCTIONS})"
+                 {moved} of the first after an offset moved (the bar in the address form \
+                 {MOVED_OFFSET_INSTRUCTIONS})"
             );
             let [buffer, texture] = rebound;
             println!(
                 "{name}: user-space instructions a dispatch of those twelve slots, another buffer \
-                 bound before it: {buffer} (the bar in the address form {twelve} and \
-                 {OTHER_BUFFER_INSTRUCTIONS}); another texture: {texture} (the bar {twelve} and \
+                 bound before it: {buffer} (the bar in the address form \
+                 {OTHER_BUFFER_INSTRUCTIONS}); another texture: {texture} (the bar \
                  {OTHER_TEXTURE_INSTRUCTIONS})"
             );
             crate::tests::budget::measured(name);
@@ -1263,19 +1264,19 @@ entry:
                 "{name}: a dispatch {twelve} instructions, over {DISPATCH_INSTRUCTIONS}"
             );
             assert!(
-                form == "bound" || moved <= twelve + MOVED_OFFSET_INSTRUCTIONS,
+                form == "bound" || moved <= MOVED_OFFSET_INSTRUCTIONS,
                 "{name}: a dispatch after an offset moved {moved} instructions, over \
-                 {MOVED_OFFSET_INSTRUCTIONS} past the {twelve} after no change"
+                 {MOVED_OFFSET_INSTRUCTIONS}"
             );
             assert!(
-                form == "bound" || buffer <= twelve + OTHER_BUFFER_INSTRUCTIONS,
+                form == "bound" || buffer <= OTHER_BUFFER_INSTRUCTIONS,
                 "{name}: a dispatch after another buffer was bound {buffer} instructions, over \
-                 {OTHER_BUFFER_INSTRUCTIONS} past the {twelve} after no change"
+                 {OTHER_BUFFER_INSTRUCTIONS}"
             );
             assert!(
-                form == "bound" || texture <= twelve + OTHER_TEXTURE_INSTRUCTIONS,
+                form == "bound" || texture <= OTHER_TEXTURE_INSTRUCTIONS,
                 "{name}: a dispatch after another texture was bound {texture} instructions, over \
-                 {OTHER_TEXTURE_INSTRUCTIONS} past the {twelve} after no change"
+                 {OTHER_TEXTURE_INSTRUCTIONS}"
             );
             drop((queue, textures, buffers));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1418,6 +1419,152 @@ entry:
                 "{name}: a dispatch with its own set_bytes {per_dispatch} instructions, over the \
                  {form} form's {bar}"
             );
+        });
+    }
+
+    /// The most user-space instructions a dispatch over its state's last dispatch may retire on the
+    /// encoding thread where one of its three buffers is another one and the other two moved, the
+    /// three binds and the dispatch together, on a device that reaches a kernel's buffers at their
+    /// addresses, opened without the validation layer, in an optimised build: lavapipe's 2 568
+    /// in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth,
+    /// rounded up.
+    const ADDRESS_AGAIN_INSTRUCTIONS: u64 = 2_825;
+
+    /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`),
+    /// a bar for each driver, as the driver's own calls are most of the count on some: the count
+    /// measured there, plus a tenth, rounded up. Measured: the Radeon 780M's 3 542 (RADV on Mesa
+    /// 26.3.2); the RTX 5080 Laptop's 6 430 (NVIDIA 615.71.09). ANV's is not counted yet, and
+    /// NVIDIA's stands there.
+    const BOUND_AGAIN_INSTRUCTIONS: DriverBars = DriverBars {
+        radv: 3_897,
+        anv: 7_073,
+        nvidia: 7_073,
+    };
+
+    /// The user-space instructions a dispatch retires on the encoding thread where a program runs
+    /// one kernel over many small pieces of work, as a path renderer's fills do: 512 dispatches of
+    /// one state in one concurrent encoder, each one threadgroup of 2 to 32 threads, with the
+    /// kernel's three buffers bound before each: the first another buffer than the last time, the
+    /// others at other offsets. The count is the least of four such encoders', at most
+    /// [`ADDRESS_AGAIN_INSTRUCTIONS`] on a device that reaches a kernel's buffers at their
+    /// addresses, and at most [`BOUND_AGAIN_INSTRUCTIONS`] on a device that binds them. Every
+    /// counted dispatch goes by the last one's facts, and each piece's words end as its kernel
+    /// writes them. Printed per dispatch, and held, in an optimised build where the kernel offers
+    /// the counter (Linux; `crate::tests::budget`).
+    #[test]
+    fn every_device_dispatches_again_over_moved_buffers_within_the_instruction_budget() {
+        use crate::encoder::DISPATCHED_AGAIN;
+        use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
+        use metal2vulkan_devtools::llvm_assemble_text;
+        const DISPATCHES: u32 = 512;
+        /// The words of a piece, at most, and the bytes between two pieces' in the last buffer.
+        const PIECE: u32 = 32;
+        const APART: u64 = 4 * PIECE as u64;
+        let threads = |k: u32| 2 + 7 * k % 31;
+        let library =
+            Library::from_air(&llvm_assemble_text(&slots_kernel(0, 3))).expect("the library");
+        let instance = crate::tests::validation::unlayered();
+        crate::tests::command::on_device::on_each_device(&instance, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let length = u64::from(DISPATCHES + 1) * APART;
+            let block = (device.take_block(MemoryClass::Shared, 4 * length))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffers: Vec<Buffer> = (0..4)
+                .map(|k| {
+                    (device.new_buffer(block.id, k * length, length, Some(0))).expect("a buffer")
+                })
+                .collect();
+            let words = |buffer: &Buffer| {
+                let contents = buffer.contents().expect("a Shared buffer").cast::<u32>();
+                // SAFETY: the buffer is `length` bytes of words, alive, and no work uses it while
+                // the slice is.
+                unsafe { std::slice::from_raw_parts_mut(contents.as_ptr(), length as usize / 4) }
+            };
+            let first = [1_000_000u32, 2_000_000];
+            for (buffer, first) in buffers.iter().zip(first) {
+                words(buffer).fill(first);
+            }
+            for (at, word) in (0..).zip(words(&buffers[2])) {
+                *word = at;
+            }
+            words(&buffers[3]).fill(0);
+            let function = library.function("slots").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let state = device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut least = u64::MAX;
+            for _ in 0..4 {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer
+                    .compute_command_encoder(DispatchType::Concurrent))
+                .expect("an encoder");
+                encoder.set_compute_pipeline_state(&state).expect("a state");
+                let again = |encoder: &mut ComputeCommandEncoder, k: u32| {
+                    let binds = [
+                        (&buffers[(k % 2) as usize], 0),
+                        (&buffers[2], 16 * u64::from(k % 64)),
+                        (&buffers[3], u64::from(k) * APART),
+                    ];
+                    for (slot, (buffer, offset)) in (0..).zip(binds) {
+                        (encoder.set_buffer(Some(buffer), offset, slot)).expect("a buffer");
+                    }
+                    let threads = [threads(k), 1, 1];
+                    (encoder.dispatch_threads(threads, threads))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                };
+                // One first, so the counted ones find their facts made.
+                again(&mut encoder, 0);
+                let before = DISPATCHED_AGAIN.get();
+                let ((), counted) = (counter.measure(|| {
+                    for k in 1..=DISPATCHES {
+                        again(&mut encoder, k);
+                    }
+                }))
+                .expect("a count");
+                assert_eq!(
+                    DISPATCHED_AGAIN.get() - before,
+                    DISPATCHES as usize,
+                    "{name}: the dispatches by the last one's facts"
+                );
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                least = least.min(counted / u64::from(DISPATCHES));
+            }
+            for (k, piece) in (0..).zip(words(&buffers[3]).chunks(PIECE as usize)) {
+                let word = |at: u32| match at < threads(k) {
+                    true => first[(k % 2) as usize] + 4 * (k % 64) + at,
+                    false => 0,
+                };
+                assert_eq!(
+                    piece,
+                    (0..PIECE).map(word).collect::<Vec<_>>(),
+                    "{name}: the words of dispatch {k}"
+                );
+            }
+            let (form, bar) = if device.translator().profile().binds_kernel_buffers() {
+                ("bound", BOUND_AGAIN_INSTRUCTIONS.of(&device))
+            } else {
+                ("address", ADDRESS_AGAIN_INSTRUCTIONS)
+            };
+            println!(
+                "{name}: user-space instructions a dispatch over the last one's state with its \
+                 three buffers bound before it, one another and two moved: {least} in the {form} \
+                 form (the bar {bar})"
+            );
+            crate::tests::budget::measured(name);
+            assert!(
+                least <= bar,
+                "{name}: a dispatch over moved buffers {least} instructions, over the {form} \
+                 form's {bar}"
+            );
+            drop((queue, buffers));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 

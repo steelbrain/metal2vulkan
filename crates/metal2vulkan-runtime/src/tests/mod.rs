@@ -34,6 +34,7 @@ mod buffer_blocks;
 mod buffer_makes;
 mod cache;
 mod capture_replay;
+mod changed_between;
 mod choice;
 mod chosen_handles;
 mod chroma_makes;

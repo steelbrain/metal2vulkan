@@ -1,7 +1,8 @@
 //! A kernel's explicit imageblock, under a device cfg on every device of the cfg's kind: an
 //! encoder that never sets its size runs it 1 by 1, as Metal's does; one encoder runs two sizes
-//! it sets, each dispatch at its own, every one a pipeline of its own made at its first use; the
-//! setter refuses the sizes Metal's validation refuses; and a pre-pass's key follows the size.
+//! it sets, each dispatch at its own, every one a pipeline of its own made at its first use, and
+//! dispatches alike but for that size each run at theirs; the setter refuses the sizes Metal's
+//! validation refuses; and a pre-pass's key follows the size.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -149,6 +150,41 @@ mod on_device {
                 "{name}: each size's pipeline made"
             );
             println!("{name}: one encoder ran its imageblock at 4 by 2 and at 4 by 4");
+        });
+    }
+
+    /// Dispatches alike but for the imageblock's size set between them, at one threadgroup size,
+    /// each run at the size set last: a dispatch keeps no pipeline of the one before it past that
+    /// setter.
+    #[test]
+    fn dispatches_alike_but_for_the_imageblock_s_size_run_at_the_size_set_last() {
+        each_device(|name, _, device| {
+            let state = extent_state(&device);
+            let mut arena = Arena::new(&device);
+            let sizes = [[4, 2], [8, 2], [8, 2], [4, 2], [4, 4]];
+            let outs = sizes.map(|size| (size, arena.buffer()));
+            dispatched(name, &device, &state, |encoder| {
+                for ([width, height], out) in &outs {
+                    encoder.set_buffer(Some(out), 0, 0)?;
+                    encoder.set_imageblock_size(*width, *height)?;
+                    encoder.dispatch_threadgroups([1, 1, 1], [4, 2, 1])?;
+                }
+                Ok(())
+            });
+            for (at, ([width, height], out)) in outs.iter().enumerate() {
+                for (thread, cell) in words(out, 32).chunks(4).enumerate() {
+                    assert_eq!(
+                        cell[2..],
+                        [*width, *height],
+                        "{name}: thread {thread} of dispatch {at}, whose imageblock is {width} by \
+                         {height}"
+                    );
+                }
+            }
+            println!(
+                "{name}: each of {} dispatches ran at its imageblock's size",
+                outs.len()
+            );
         });
     }
 

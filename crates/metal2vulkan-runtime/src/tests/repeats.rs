@@ -4,22 +4,26 @@
 //! dispatches among them, on three kernels (two textures and four buffers, two buffers, and one
 //! buffer read and written, whose push also holds two samplers, a texture, a slot's stride and the
 //! stage-in region), with buffers of their own, two of one heap, one Managed and one under a
-//! texture in an image of its own, bound at offsets, as bytes and to nothing, textures, samplers, resources
-//! declared, memory barriers and stage-in regions, whole and partial grids and indirect
-//! dispatches, in the form of a Managed buffer the device has and in the two-copy one. Each
-//! sequence runs twice: as an encoder runs it, and with everything the encoder
-//! kept forgotten before each dispatch, so that each finds its facts, walks its resources and
-//! fills its parameters anew. Both take the same barriers for the same causes and the same copies
-//! over buffers, hold the same push bytes at each dispatch of the third kernel, count the same
-//! blocks as written ([`crate::CommandBuffer::wrote_block`]) and the host as reached at each
-//! dispatch, and leave the same words. In an unoptimised build each kept state is also checked where it is used, against the
-//! walk or the fill it stands for, in every test that dispatches or draws.
+//! texture in an image of its own, bound at offsets, as bytes and to nothing, textures, samplers,
+//! resources declared, memory barriers and stage-in regions, whole and partial grids at
+//! threadgroups of several sizes and indirect dispatches, in the form of a Managed buffer the
+//! device has and in the two-copy one, and with that texture and its buffer among them and without:
+//! in each, some dispatches go by their last one's facts alone
+//! (`ComputeCommandEncoder::dispatch_again`). Each sequence runs twice: as an encoder runs it, and
+//! with everything the encoder kept forgotten before each dispatch, so that each finds its facts,
+//! walks its resources and fills its parameters anew. Both take the same barriers for the same
+//! causes and the same copies over buffers, write as many descriptor sets, push as often, hold the
+//! same push bytes at each dispatch of the third kernel, count the same blocks as written
+//! ([`crate::CommandBuffer::wrote_block`]) and the host as reached at each dispatch, and leave the
+//! same words. In an unoptimised build each kept state is also checked where it is used, against
+//! the walk or the fill it stands for, in every test that dispatches or draws.
 //!
 //! `llvm-as` assembles two of the kernels.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::buffer::BufferObject;
+    use crate::encoder::DISPATCHED_AGAIN;
     use crate::hazard::Access;
     use crate::pipeline::{Field, FieldValue, Place};
     use crate::tests::command::on_device::{each_device_in_both_forms, ran, Arena};
@@ -87,15 +91,17 @@ mod on_device {
         ComputePipelineState::for_test(device, &kernels::STEP, interface).expect("the step kernel")
     }
 
-    /// What a sequence did: the dispatches' barriers by source, the copies over buffers and the
-    /// push bytes of each dispatch of the third kernel, its stage-in region's address in the ring as
-    /// how many of them came before it, whether a write of each dispatch or of one before it in its
-    /// segment is one the host may read, with which blocks are written by then, and the bytes each
-    /// buffer holds at its end.
+    /// What a sequence did: the dispatches' barriers by source, the copies over buffers, the pushes
+    /// recorded, the descriptor sets written and those bound again as they were, and the push bytes
+    /// of each dispatch of the third kernel, its stage-in region's address in the ring as how many
+    /// of them came before it, whether a write of each dispatch or of one before it in its segment
+    /// is one the host may read, with which blocks are written by then, and the bytes each buffer
+    /// holds at its end.
     #[derive(Debug, PartialEq)]
     struct Did {
         barriers: [u64; 9],
         copies: [u64; 2],
+        bound: [u64; 3],
         pushed: Vec<Vec<u8>>,
         written: Vec<(bool, Vec<bool>)>,
         words: Vec<Vec<u8>>,
@@ -106,13 +112,14 @@ mod on_device {
     }
 
     /// The calls of `seed`'s sequence in one encoder of `kind`, all kept forgotten before each
-    /// dispatch where `forget`, and how many dispatches found something kept.
+    /// dispatch where `forget`, and how many dispatches found something kept, and how many went by
+    /// the last one's facts alone.
     fn sequence(
         name: &str,
         device: &Device,
         objects: &Objects,
         (kind, seed, forget): (DispatchType, u64, bool),
-    ) -> (Did, usize) {
+    ) -> (Did, [usize; 2]) {
         for (k, buffer) in objects.buffers.iter().enumerate() {
             for at in 0..BYTES {
                 // SAFETY: the buffer is alive, at least `BYTES` long, and no work uses it.
@@ -134,6 +141,7 @@ mod on_device {
             .expect("an encoder");
         ok(encoder.set_compute_pipeline_state(&objects.states[0]));
         let (mut kept, mut state, mut pushed) = (0, 0, Vec::new());
+        let again = DISPATCHED_AGAIN.get();
         let mut regions: Vec<[u8; 8]> = Vec::new();
         let mut written = Vec::new();
         // The buffer and offset each slot was last given a stride with.
@@ -209,6 +217,12 @@ mod on_device {
                         12 | 13 if state < 2 => {
                             ok(encoder.dispatch_threads([20, 1, 1], [16, 1, 1]))
                         }
+                        // One group, and several with the last one partial, of none to 64 threads.
+                        14..=19 if state < 2 => {
+                            let threads = random.below(9) as u32 * 8;
+                            let group = [threads.max(1), 16, 5][random.below(3)];
+                            ok(encoder.dispatch_threads([threads, 1, 1], [group, 1, 1]));
+                        }
                         _ => ok(encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])),
                     }
                     let building = encoder.building();
@@ -249,11 +263,16 @@ mod on_device {
                 after.over_copies - before.over_copies,
                 after.over_copy_bytes - before.over_copy_bytes,
             ],
+            bound: [
+                after.pushes - before.pushes,
+                after.buffer_sets_written - before.buffer_sets_written,
+                after.buffer_sets_held - before.buffer_sets_held,
+            ],
             pushed,
             written,
             words,
         };
-        (did, kept)
+        (did, [kept, DISPATCHED_AGAIN.get() - again])
     }
 
     #[test]
@@ -289,8 +308,6 @@ mod on_device {
                         .unwrap_or_else(|error| panic!("{name}: {error}")),
                 );
             }
-            let (cpu, under, over) = copied(name, &device, TextureUsage::SHADER_READ);
-            buffers.push(under);
             let bytes = (device.take_block(MemoryClass::Shared, 4096))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             buffers.push(
@@ -315,23 +332,39 @@ mod on_device {
                 // SAFETY: the buffer is alive, 256 bytes long, and no work uses it.
                 unsafe { contents(&arguments).cast::<u32>().add(at).write(word) };
             }
-            let objects = Objects {
+            let mut objects = Objects {
                 states: [state(&libraries[0]), state(&libraries[1]), stepped(&device)],
                 blocks: buffers.iter().map(|b| b.held().0.memory.id).collect(),
                 buffers,
-                textures: vec![plain, over],
+                textures: vec![plain],
                 samplers: [sampler(1), sampler(2)],
                 arguments,
             };
-            for kind in [DispatchType::Serial, DispatchType::Concurrent] {
+            let mut cpu = None;
+            for (kind, overs) in [
+                (DispatchType::Serial, false),
+                (DispatchType::Concurrent, false),
+                (DispatchType::Serial, true),
+                (DispatchType::Concurrent, true),
+            ] {
+                if overs && cpu.is_none() {
+                    let (block, under, over) = copied(name, &device, TextureUsage::SHADER_READ);
+                    objects.blocks.push(under.held().0.memory.id);
+                    objects.buffers.push(under);
+                    objects.textures.push(over);
+                    cpu = Some(block);
+                }
+                let mut by_facts = 0;
                 for seed in 0..SEEDS {
                     let run = |forget| sequence(name, &device, &objects, (kind, seed, forget));
-                    let ((anew, none), (mut kept, found)) = (run(true), run(false));
+                    let ((anew, none), (mut kept, [found, again])) = (run(true), run(false));
                     assert_eq!(
-                        none, 0,
+                        none,
+                        [0, 0],
                         "{name}, {kind:?}, seed {seed}: kept though forgotten"
                     );
                     assert!(found > 0, "{name}, {kind:?}, seed {seed}: nothing kept");
+                    by_facts += again;
                     if kind == DispatchType::Concurrent {
                         // Its dispatches race where the program asks for no barrier.
                         kept.words.clone_from(&anew.words);
@@ -339,13 +372,17 @@ mod on_device {
                     assert_eq!(kept, anew, "{name}, {kind:?}, seed {seed}");
                     println!(
                         "{name}, {kind:?}, seed {seed}: {found} dispatches after one of the same, \
-                         barriers {:?}, copies {:?}",
-                        kept.barriers, kept.copies
+                         {again} by its facts alone, barriers {:?}, copies {:?}, bound {:?}",
+                        kept.barriers, kept.copies, kept.bound
                     );
                 }
+                assert!(
+                    by_facts > 0,
+                    "{name}, {kind:?}, a texture over a buffer {overs}: none by its last one's facts"
+                );
             }
             drop((objects, arenas));
-            for block in [block, cpu, bytes] {
+            for block in [block, cpu.expect("a texture over a buffer's block"), bytes] {
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
         });

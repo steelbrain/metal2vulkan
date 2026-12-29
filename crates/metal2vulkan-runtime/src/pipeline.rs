@@ -962,6 +962,9 @@ pub(crate) struct Interface {
     /// [`FieldValue::BindOffset`]'s `mask`: no field carries it, since the view starts at the
     /// slot's address, so the dispatch checks the address against it here.
     pub(crate) uniform_masks: Vec<(u32, u64)>,
+    /// Each slot whose address its fields or its uniform view hold to an alignment, with that less
+    /// 1 ([`masks_of`]): what a moved buffer's address is checked against.
+    pub(crate) slot_masks: Vec<(u32, u64)>,
     /// Each texture slot the kernel uses, with its access.
     pub(crate) textures: Vec<(u32, Access)>,
     /// Each texture slot the kernel uses, with the usage Metal asks of the texture bound there
@@ -1066,6 +1069,9 @@ pub(crate) struct Interface {
     /// Those of them a dispatch gives values of its own whatever the encoder has bound
     /// ([`of_each_dispatch`]).
     pub(crate) own_fields: Vec<Field>,
+    /// Those of [`Interface::other_fields`] a buffer that moves gives other values
+    /// ([`of_a_buffer`]).
+    pub(crate) buffer_fields: Vec<Field>,
     /// Whether the encoder's stage-in region is one of them.
     pub(crate) stage_in_region: bool,
     /// Those of them that ask something of a bound texture beside its ID and its format's word
@@ -2285,7 +2291,7 @@ pub(crate) fn interface(
             .find(|&&(slot, _)| slot == index)
             .map_or(0, |&(_, mask)| mask)
     };
-    let uniform_masks = (views.iter())
+    let uniform_masks: Vec<(u32, u64)> = (views.iter())
         .filter(|&&(_, uniform)| uniform)
         .map(|&(slot, _)| (slot, mask_of(slot)))
         .collect();
@@ -2511,6 +2517,7 @@ pub(crate) fn interface(
     Ok(Interface {
         constant_data: stage.constant_data.clone().map(Constants::new),
         buffers,
+        slot_masks: masks_of(&fields, &uniform_masks),
         uniform_masks,
         reaches_textures: !textures.is_empty() || translated.reaches_unbound_handles,
         textures,
@@ -2549,6 +2556,7 @@ pub(crate) fn interface(
             .collect(),
         views,
         own_fields: of_each_dispatch(&fields),
+        buffer_fields: of_a_buffer(&fields),
         stage_in_region: (fields.iter())
             .any(|field| matches!(field.value, FieldValue::StageInRegion)),
         texture_fields: of_textures(&fields),
@@ -2563,6 +2571,34 @@ pub(crate) fn interface(
         required_subgroup_size: stage.required_subgroup_size,
         stage_flags,
     })
+}
+
+/// Those of `fields` that take a bound buffer's address or its bounds.
+pub(crate) fn of_a_buffer(fields: &[Field]) -> Vec<Field> {
+    let of = |field: &&Field| {
+        matches!(
+            field.value,
+            FieldValue::BufferAddress { .. } | FieldValue::BufferBounds(_)
+        )
+    };
+    fields.iter().filter(of).copied().collect()
+}
+
+/// Each slot `fields` or `uniforms`, the uniform views' masks, hold to an alignment, with that less
+/// 1, once each: a slot's mask is one wherever it is named.
+pub(crate) fn masks_of(fields: &[Field], uniforms: &[(u32, u64)]) -> Vec<(u32, u64)> {
+    let named = (fields.iter()).filter_map(|field| match field.value {
+        FieldValue::BufferAddress { slot, mask } | FieldValue::BindOffset { slot, mask } => {
+            Some((slot, mask))
+        }
+        _ => None,
+    });
+    let mut masks: Vec<(u32, u64)> = (named.chain(uniforms.iter().copied()))
+        .filter(|&(_, mask)| mask != 0)
+        .collect();
+    masks.sort_unstable();
+    masks.dedup();
+    masks
 }
 
 /// Those of `fields` a dispatch looks at a bound texture for before it runs: a bicubic sample's
