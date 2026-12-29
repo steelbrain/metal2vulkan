@@ -611,6 +611,77 @@ fn the_five_argument_kernel_reads_back_metals_words() {
     }
 }
 
+/// Over two regions of 64 `int` words, 64 threads: thread `t` stores `t + 100` at word `t` of the
+/// first through a pointer made an integer, moved and made a pointer again, and at word `t` of the
+/// second through one that is null in the even threads, which store `t` there; after a barrier
+/// `out[t]` is word `t` of the first and `out[64 + t]` that of the second.
+const THROUGH_INTEGER: &str = r#"define void @tg_through_integer(ptr addrspace(3) %a, ptr addrspace(3) %b, ptr addrspace(1) %out, i32 %t) {
+entry:
+  %p = getelementptr inbounds i32, ptr addrspace(3) %a, i32 %t
+  %bits = ptrtoint ptr addrspace(3) %p to i64
+  %past = add i64 %bits, 4
+  %made = inttoptr i64 %past to ptr addrspace(3)
+  %q = getelementptr inbounds i32, ptr addrspace(3) %made, i32 -1
+  %v = add i32 %t, 100
+  store i32 %v, ptr addrspace(3) %q, align 4
+  %pb = getelementptr inbounds i32, ptr addrspace(3) %b, i32 %t
+  %odd = and i32 %t, 1
+  %even = icmp eq i32 %odd, 0
+  %n = select i1 %even, ptr addrspace(3) null, ptr addrspace(3) %pb
+  %none = icmp eq ptr addrspace(3) %n, null
+  br i1 %none, label %own, label %given
+
+own:
+  store i32 %t, ptr addrspace(3) %pb, align 4
+  br label %join
+
+given:
+  store i32 %v, ptr addrspace(3) %n, align 4
+  br label %join
+
+join:
+  tail call void @air.wg.barrier(i32 2, i32 1)
+  %r = load i32, ptr addrspace(3) %p, align 4
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %t
+  store i32 %r, ptr addrspace(1) %o, align 4
+  %rb = load i32, ptr addrspace(3) %pb, align 4
+  %t64 = add i32 %t, 64
+  %o1 = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %t64
+  store i32 %rb, ptr addrspace(1) %o1, align 4
+  ret void
+}
+"#;
+
+/// [`THROUGH_INTEGER`] in the interpreter at 32 lanes: a pointer that comes back from an integer is
+/// the one it was, where another pointer into threadgroup memory may be null and every one's value
+/// lies above its offset (`memory::plan::ArenaLayout::null_below`).
+#[test]
+fn a_threadgroup_pointer_comes_back_from_an_integer_beside_a_null_one() {
+    let kernel = format!(
+        "{THROUGH_INTEGER}{}!2 = !{{!3, !4, !5, !6}}\n!3 = {}\n!4 = {}\n!5 = {}\n!6 = {}\n",
+        TAIL.replace("NAME", "tg_through_integer"),
+        region_md(0, 0, "int", "a"),
+        region_md(1, 1, "int", "b"),
+        OUT_MD.replace("IX", "2"),
+        TID_MD.replace("IX", "3"),
+    );
+    let bc = assemble(&kernel);
+    let lengths = [(SpecKey::TgLength(0), 256), (SpecKey::TgLength(1), 256)];
+    let word = |t: u32| if t % 2 == 1 { t + 100 } else { t };
+    let want: Vec<u32> = (0..64).map(|t| t + 100).chain((0..64).map(word)).collect();
+    for stem in PROFILES {
+        let what = format!("tg_through_integer on {stem}");
+        let prof = queried(stem);
+        let (plan, m) = typed_module(&bc, "tg_through_integer", &prof)
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
+        let runs = run_orders(&m, &resources_of(&plan, &lengths, want.len()))
+            .unwrap_or_else(|trap| panic!("{what}: {trap}"));
+        for got in runs {
+            assert_eq!(got, want, "{what}");
+        }
+    }
+}
+
 /// Over a region of `WORDS` `float`s, 64 threads: each thread stores each of its words' indices;
 /// after a barrier thread `t` stores 9 past the region (word `WORDS + t`) and loads past it (word
 /// `WORDS + 100 + t`) into `out[t]`; after a second barrier `out[64 + k]` is word `WORDS - 4 + k`

@@ -6,6 +6,7 @@
 //! | [`ORDER`] | the primitives that covered each pixel, one after another, by the id the mesh function gave them and by `[[primitive_id]]`: under an object function and without one, some culled, and fewer counted than written |
 //! | [`GRIDS`] | how often an object function ran, at which positions, and the grid and the threads it read; and an object function that launches nothing |
 //! | [`MEMORY`] | the payload words an object function's 16 threads made of threadgroup memory whose lengths the encoder sets, beside an array of its own |
+//! | [`MEMORY_OR_NULL`] | the sums of every word 32 threads left in 512 and 1024 such bytes and in an array, some written through a pointer the run may leave null, with optimization and without |
 //! | [`STRUCTS`] | the structs and words of a payload that an object function stored whole and through pointers, read by value and through a pointer a loop moves, with optimization and without |
 //! | [`CONSTANTS`] | a triangle a constant's value scales, in the mesh threadgroups another's counts |
 //!
@@ -33,6 +34,8 @@ use metal2vulkan::metal::{DataType, PixelFormat};
 pub const ORDER: &str = "shader-mesh-primitive-order";
 pub const GRIDS: &str = "shader-object-grids";
 pub const MEMORY: &str = "shader-object-threadgroup-memory";
+// Row: none, core Metal
+pub const MEMORY_OR_NULL: &str = "shader-object-threadgroup-memory-or-null";
 pub const STRUCTS: &str = "shader-mesh-payload-structs";
 pub const CONSTANTS: &str = "shader-mesh-function-constants";
 
@@ -48,6 +51,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(ORDER, order).announcing(&ORDERED)),
         Box::new(Scene::new(GRIDS, grids)),
         Box::new(Scene::new(MEMORY, memory)),
+        Box::new(Scene::new(MEMORY_OR_NULL, memory_or_null)),
         Box::new(Scene::new(STRUCTS, structs)),
         Box::new(Scene::new(CONSTANTS, constants)),
     ]
@@ -240,6 +244,53 @@ fn memory(b: &mut Bench<'_>) {
         b.shows("payload", held, Element::U32, 4);
         Ok(())
     });
+}
+
+fn memory_or_null(b: &mut Bench<'_>) {
+    const FRAGMENT: (&str, &str) = ("mesh_object_grid", "mesh_object_grid_fragment");
+    for (row, library) in [
+        ("optimized", "shader_programs/object_memory_null"),
+        ("unoptimized", "shader_programs/object_memory_null_o0"),
+    ] {
+        b.row(row, |b| {
+            let fragment = StageFunction::of(b.library(FRAGMENT.0)?, FRAGMENT.1);
+            let mesh =
+                StageFunction::of(b.library("forms/mesh_payload_words")?, "mesh_payload_words");
+            let colors = [ColorState::new(PixelFormat::RGBA32Uint)];
+            let spec = MeshPipelineSpec::new(mesh, fragment, &colors)
+                .launched_by(StageFunction::named("object_memory_null"));
+            let pipeline = b.mesh_pipeline_of(library, &spec)?;
+            let input: Vec<u32> = (0..32).map(|thread| 2 + 5 * thread).collect();
+            let input = b.words(&input)?;
+            let words = b.words(&[0; 8])?;
+            let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, [4, 4]))?;
+            let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]);
+            let memory = |length, index| RenderStep::ObjectThreadgroupMemory { length, index };
+            b.render(&[RenderWork::Pass(pass.drawing(vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::ObjectBuffer {
+                    buffer: input,
+                    offset: 0,
+                    index: 0,
+                },
+                memory(512, 0),
+                memory(1024, 1),
+                RenderStep::MeshBuffer {
+                    buffer: words,
+                    offset: 0,
+                    index: 0,
+                },
+                RenderStep::DrawObjectThreadgroups {
+                    groups: [1; 3],
+                    object: [32, 1, 1],
+                    mesh: [8, 1, 1],
+                },
+            ]))])?;
+            let held = b.read(words, 32)?;
+            b.shows("payload", held, Element::U32, 4);
+            Ok(())
+        });
+    }
 }
 
 fn structs(b: &mut Bench<'_>) {
