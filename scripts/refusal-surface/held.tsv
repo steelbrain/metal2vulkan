@@ -48,7 +48,7 @@ feature	InterfaceComponents	lacks eight-colors-one-of-two-planes-drawn
 feature	UnmatchedVarying	none
 feature	VertexStepRate	host ?
 feature	VertexInputLayout	metal
-feature	Tessellation	case tessellation-control-point-steps
+feature	Tessellation	no-oracle	What a program can reach is a post-tessellation attribute that steps per vertex, or a patch's that steps per control point: Metal documents the first step for a vertex function's attributes alone and the second for a control point's, and no page says which element a patch reads there
 feature	MeshShading	lacks draw-facts-mesh-layers
 feature	TileShading	case drawn-cfit-fragment-tile-memory
 feature	Imageblocks	case drawn-fragment-imageblock-views

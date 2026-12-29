@@ -471,8 +471,8 @@ fn a_control_point_attribute_on_a_constant_layout_reads_its_one_element() {
 }
 
 /// A post-tessellation attribute whose step its input has no element for is refused by that
-/// structure: `tess_triangle_points` with its control points' layout stepping per patch, or its
-/// patch's `tint` layout stepping per vertex, is `AttributeStep`.
+/// structure: `tess_triangle_points` with its control points' layout or its patch's `tint` layout
+/// stepping per vertex is `AttributeStep`.
 #[test]
 fn a_patch_attribute_s_step_its_input_does_not_take_names_its_cause() {
     let bc = fixture();
@@ -486,7 +486,7 @@ fn a_patch_attribute_s_step_its_input_does_not_take_names_its_cause() {
     for (layout, step, rate, cause) in [
         (
             0,
-            VertexStepFunction::PerPatch,
+            VertexStepFunction::PerVertex,
             1,
             TessellationCause::AttributeStep,
         ),
@@ -547,6 +547,42 @@ fn a_patch_attribute_steps_by_instance_at_any_rate() {
             instructions(&words, crate::spv::Op::UDiv).len()
         });
         assert_eq!(divisions[1], divisions[0] + 1, "{stem}");
+    }
+}
+
+/// A control point's attribute whose layout steps per patch or per instance reads the element its
+/// patch's own attribute would: `tess_triangle_points` with its control points' layout so stepping
+/// divides at a rate above 1 alone, and passes L3.
+#[test]
+fn a_control_point_attribute_steps_by_patch_and_by_instance() {
+    let bc = fixture();
+    let classes = BTreeMap::from([
+        (0, IoNumeric::Float),
+        (1, IoNumeric::Float),
+        (2, IoNumeric::Uint),
+        (5, IoNumeric::Float),
+    ]);
+    let (with, _) = profiles();
+    for (stem, p) in &with {
+        let divisions = [
+            (VertexStepFunction::PerPatch, 1),
+            (VertexStepFunction::PerInstance, 1),
+            (VertexStepFunction::PerInstance, 3),
+        ]
+        .map(|(step, rate)| {
+            let mut d = descriptor();
+            let l = d.layouts.get_mut(&0).expect("layout");
+            l.step_function = step;
+            l.step_rate = rate;
+            let proj = patch_fetch_projection(Some(&d), &classes).expect("projection");
+            let a = compile(&bc, "tess_triangle_points", p, Some(proj))
+                .unwrap_or_else(|e| panic!("{stem}: {step:?} at {rate}: {e}"));
+            let (_, words) = link_and_validate(&a, p)
+                .unwrap_or_else(|e| panic!("{stem}: {step:?} at {rate}: {e}"));
+            instructions(&words, crate::spv::Op::UDiv).len()
+        });
+        assert_eq!(divisions[0], divisions[1], "{stem}");
+        assert!(divisions[2] > divisions[1], "{stem}: {divisions:?}");
     }
 }
 
