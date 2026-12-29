@@ -24,6 +24,7 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::memory::alloca::gcd;
 
+use super::cells::POINTER_BYTES;
 use super::{index_stride, low_zeros, map_entry_bytes, Cx, OffsetRange, STRIDE_LOG_CAP};
 
 /// The most steps a sum keeps apart.
@@ -307,8 +308,8 @@ const MOST_TYPES: usize = 1024;
 
 impl Folds {
     /// The arrays of an allocation of `count` values of type `ty` (`None`: a number only the run
-    /// knows); `None` where it has none whose elements hold pointers, or too many. One work unit per
-    /// type read.
+    /// knows); `None` where it has none whose elements hold pointers, or too many, or where a place
+    /// of one repeats within a pointer's size ([`least`]). One work unit per type read.
     pub(super) fn of(
         cx: &Cx<'_>,
         ty: TypeId,
@@ -333,7 +334,9 @@ impl Folds {
             }
             _ => None,
         };
-        let some = arrays.filter(|(a, _): &(Vec<Fold>, i64)| !a.is_empty());
+        let some = arrays.filter(|(a, _): &(Vec<Fold>, i64)| {
+            !a.is_empty() && least(a, 0) >= POINTER_BYTES.unsigned_abs()
+        });
         Ok(some.map(|(arrays, size)| Folds { arrays, size }))
     }
 
@@ -421,6 +424,19 @@ impl Folds {
     }
 }
 
+/// The least [`Folds::apart`] of a place in `arrays`, which lie in elements `outer` bytes apart (0:
+/// in none): a copy tries every that many bytes for a slot's pointers
+/// ([`super::cells::End::held`]), which are no more tries than pointers it may hold where that is a
+/// pointer's size or more. An element that holds a pointer is as long, so only arrays in the
+/// elements of others can fall below it.
+fn least(arrays: &[Fold], outer: u64) -> u64 {
+    let of = |f: &Fold| {
+        let apart = gcd(outer, f.period.unsigned_abs());
+        apart.min(least(&f.within, apart))
+    };
+    arrays.iter().map(of).min().unwrap_or(u64::MAX)
+}
+
 /// The places of the bytes `[lo, hi)` of what holds `arrays`, `base` bytes in: the bytes between the
 /// arrays as they are, those of an array as the bytes of one element, in two ranges where they pass
 /// its end and all of it where they are as many.
@@ -506,7 +522,8 @@ impl Reader<'_, '_> {
     }
 
     /// The array of `elem`s at `start` up to `end`, where they hold pointers; `None` where its size
-    /// is not known, its elements do not start at multiples of a pointer's size, or past the bounds.
+    /// is not known, or past the bounds. Elements of a packed structure, and the pointers in them,
+    /// start at any byte.
     fn array(
         &mut self,
         elem: TypeId,
@@ -519,15 +536,11 @@ impl Reader<'_, '_> {
         }
         let size = self.cx.layouts.alloc_size(elem);
         let period = size.and_then(|s| i64::try_from(s).ok());
-        let whole = |s: &i64| *s > 0 && s % super::cells::POINTER_BYTES == 0;
         let (Some(period), Some(end), Some(left)) =
-            (period.filter(whole), end, self.arrays.checked_sub(1))
+            (period.filter(|s| *s > 0), end, self.arrays.checked_sub(1))
         else {
             return Ok(None);
         };
-        if start % super::cells::POINTER_BYTES != 0 {
-            return Ok(None);
-        }
         self.arrays = left;
         let Some(within) = self.of(elem, 0, m)? else {
             return Ok(None);
@@ -634,6 +647,24 @@ mod tests {
             arrays: vec![fold(0, 2, 56, vec![fold(8, 3, 16, Vec::new())])],
             size: 112,
         }
+    }
+
+    /// Elements of 25 bytes behind a word, alone and in elements of 56 bytes.
+    #[test]
+    fn places_of_packed_elements_lie_a_pointer_s_size_apart_in_one_array_alone() {
+        let packed = fold(4, 2, 25, Vec::new());
+        assert_eq!(least(std::slice::from_ref(&packed), 0), 25);
+        assert_eq!(least(&[packed.clone(), fold(56, 3, 16, Vec::new())], 0), 16);
+        assert_eq!(least(&[fold(0, 2, 56, vec![packed])], 0), 1);
+        assert_eq!(least(&nested().arrays, 0), 8);
+        let one = Folds {
+            arrays: vec![fold(4, 2, 25, Vec::new())],
+            size: 54,
+        };
+        let step = Sum::exact(4 + 9).added(25, Some(1));
+        assert_eq!(one.place(step, 8), Some((4 + 9, 0)));
+        assert_eq!(one.byte(4 + 25 + 9), 4 + 9);
+        assert_eq!(one.apart(4 + 9), 25);
     }
 
     fn bytes(f: &Folds, lo: i64, hi: i64) -> Vec<(i64, i64)> {

@@ -72,6 +72,13 @@ impl Numbers for ModuleBuilder {
         e.cap
     }
 
+    fn fixed(e: Extent) -> Option<u64> {
+        match e.most {
+            Word::Plain(v) => Some(v),
+            Word::Spec(_) => None,
+        }
+    }
+
     fn below(e: Extent) -> Option<Extent> {
         match e.most {
             Word::Plain(v) => plain(v.saturating_sub(1)),

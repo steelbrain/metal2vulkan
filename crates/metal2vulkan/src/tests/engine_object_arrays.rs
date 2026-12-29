@@ -13,6 +13,10 @@
 //! pointers are followed at its own offset. Its `cp_` and `ce_` kernels are held likewise, the
 //! case `pointers-at-chosen-places` being the one compared with Metal.
 //!
+//! The owned fixture `shader_programs/packed_objects` puts such pointers behind a byte into the
+//! elements of arrays of packed structures, so none starts at a multiple of its size; the case
+//! `pointers-in-packed-structures` compares its `po_` kernels with Metal.
+//!
 //! The kernels of [`reached`] hold the fold to what it knows: which bytes an access covers, and
 //! which steps are whole elements.
 
@@ -342,6 +346,84 @@ fn a_pointer_at_a_chosen_place_is_its_object_s() {
         ],
     );
     refused(&fixture("chosen_places"), "ce_bytes");
+}
+
+/// The words a packed link's pointers name: its tag, and where in `mine`, `kept` and `given` they
+/// point.
+type Link = (u32, usize, usize, usize);
+
+fn read(t: &Thread<'_>, kept: &[u32; 8], (tag, mine, own, far): Link, from: u32) -> u32 {
+    let mine = t.mine[mine + t.bits(from, 7)].wrapping_mul(3);
+    let own = kept[own + t.bits(from + 3, 3)].wrapping_mul(5);
+    let far = t.given[far + t.bits(from + 5, 3)].wrapping_mul(7);
+    (tag.wrapping_add(mine).wrapping_add(own)).wrapping_add(far)
+}
+
+/// `w`'s bits from `at` on, modulo 3.
+fn third(t: &Thread<'_>, at: u32) -> usize {
+    ((t.w >> at) % 3) as usize
+}
+
+fn links(t: &mut Thread<'_>) {
+    let mut kept: [u32; 8] = std::array::from_fn(|i| t.given[i] ^ t.w);
+    let mut links = [(0, 0, 0, 0); 3];
+    for i in 0..3 {
+        links[(i + t.bits(0, 3)) % 3] = (100 + i as u32, 8 * i, 4 * (i & 1), 4 * i);
+    }
+    for i in 0..3 {
+        let at = third(t, 4 * i);
+        let link: Link = links[at];
+        let value = read(t, &kept, link, 5 * i + 8);
+        t.add(value);
+        let own = &mut kept[link.2 + t.bits(i, 3)];
+        *own = own.wrapping_add(9);
+        let mine = link.1 + t.bits(i + 2, 7);
+        t.mine[mine] = t.mine[mine].wrapping_add(11);
+        links[at].0 += 3;
+    }
+}
+
+fn shelf(t: &mut Thread<'_>) {
+    let kept: [u32; 8] = std::array::from_fn(|i| t.given[i + 8].wrapping_add(t.w));
+    let mut links = [(0, 0, 0, 0); 2];
+    for i in 0..2 {
+        links[i ^ t.bits(0, 1)] = (50 + i as u32, 16 * i, 4 * i, 8 * i);
+    }
+    links[t.bits(1, 1)].0 = 7;
+    links[t.bits(2, 1)].3 = 20;
+    t.sum = t.w >> 9;
+    for i in 0..2 {
+        let value = read(t, &kept, links[t.bits(3 + i, 1)], 7 * i + 5);
+        t.add(value);
+    }
+}
+
+fn moved_links(t: &mut Thread<'_>) {
+    let mut kept: [u32; 8] = std::array::from_fn(|i| t.given[i + 16] ^ t.w);
+    let mut links: [Link; 3] = std::array::from_fn(|i| (10 * i as u32, 8 * i, 2 * i, 9 * i));
+    let held = links[third(t, 2)];
+    links[third(t, 5)] = held;
+    kept[held.2 + 1] = t.w >> 3;
+    let (one, other) = (links[third(t, 8)], held);
+    let (one, other) = (read(t, &kept, one, 11), read(t, &kept, other, 13));
+    t.add(one);
+    t.add(other);
+}
+
+/// No pointer of a packed structure starts at a multiple of its size, and neither do the elements
+/// of an array of them. In an array inside another's elements, places that repeat at every byte are
+/// not told apart, and the store of a pointer is refused.
+#[test]
+fn pointers_in_arrays_of_packed_structures_come_back_from_their_elements() {
+    let kernels: [(&str, Model); 3] = [
+        ("po_links", links),
+        ("po_shelf", shelf),
+        ("po_moved", moved_links),
+    ];
+    for name in ["packed_objects", "packed_objects_o0"] {
+        as_modelled(name, &kernels);
+        refused(&fixture(name), "pe_nested");
+    }
 }
 
 /// A number over the pointer's bytes, elements read as ones of another size, and part of an element

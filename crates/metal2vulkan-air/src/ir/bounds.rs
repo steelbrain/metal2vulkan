@@ -48,6 +48,8 @@ pub trait Numbers: Sized {
     fn plain(v: u64) -> Option<Self::Most>;
     /// The most `e` is, whatever fixes it: a `u32`'s value.
     fn cap(e: Self::Most) -> u64;
+    /// The number `e` is, where nothing fixes it later.
+    fn fixed(e: Self::Most) -> Option<u64>;
     /// The bound of a value below one `e` bounds.
     fn below(e: Self::Most) -> Option<Self::Most>;
     /// The bound of a sum; `None` past a `u32`.
@@ -79,6 +81,10 @@ impl Numbers for Plain {
 
     fn cap(e: u64) -> u64 {
         e
+    }
+
+    fn fixed(e: u64) -> Option<u64> {
+        Some(e)
     }
 
     fn below(e: u64) -> Option<u64> {
@@ -456,9 +462,19 @@ fn binary<N: Numbers>(
     };
     let shift = fixed.filter(|k| *k < u64::from(bits));
     match (op, a) {
-        // `a | b` and `a ^ b` are at most `a + b`.
-        (BinOp::Add | BinOp::Or | BinOp::Xor, Some(a)) => match b {
+        (BinOp::Add, Some(a)) => match b {
             Some(b) => n.add(a, b),
+            None => Ok(None),
+        },
+        // `a | b` and `a ^ b` are at most `a + b`, and set no bit above the highest of either. Of a
+        // bound that is fixed later the sum alone is taken: its highest bit would take
+        // instructions.
+        (BinOp::Or | BinOp::Xor, Some(a)) => match b.map(|b| (b, N::fixed(a), N::fixed(b))) {
+            Some((_, Some(a), Some(b))) => {
+                let ones = u64::MAX.checked_shr((a | b).leading_zeros());
+                Ok(N::plain(a.saturating_add(b).min(ones.unwrap_or(0))))
+            }
+            Some((b, ..)) => n.add(a, b),
             None => Ok(None),
         },
         (BinOp::Mul, Some(a)) => match b {

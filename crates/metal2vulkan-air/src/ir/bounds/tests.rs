@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::ir::build::ModuleBuilder;
-use crate::ir::FastMath;
+use crate::ir::{ArgIdx, FastMath};
 
 /// The loop `do { i } while (LIMIT PRED CAST(TESTED))`.
 #[derive(Clone, Copy, Debug)]
@@ -185,4 +185,37 @@ fn a_counter_that_runs_past_its_width_is_not_bounded() {
     ] {
         assert_eq!(counter.most(), None, "{counter:?}");
     }
+}
+
+/// What the bits of `a | b` and `a ^ b` say beside their sum: a choice between two elements is no
+/// third one.
+#[test]
+fn bits_put_together_are_bounded_by_the_highest_of_either() {
+    let most = |op, masks: [u64; 2]| {
+        let mut m = ModuleBuilder::new();
+        let (void, int) = (m.void(), m.int(32));
+        let fty = m.fn_ty(void, &[int, int]);
+        let masks = masks.map(|k| m.const_int(int, k));
+        let mut f = m.define("k", fty);
+        let [a, b] = [(0, masks[0]), (1, masks[1])]
+            .map(|(p, k)| f.bin(BinOp::And, Value::Arg(ArgIdx::new(p)), k));
+        let of = f.bin(op, a, b);
+        let read = f.bin(BinOp::Add, of, of);
+        f.ret(None);
+        let k = f.finish();
+        let Value::Inst(read) = read else {
+            unreachable!()
+        };
+        let parts = m.finish_parts().unwrap();
+        let body = parts.funcs.get(k).unwrap().body.as_ref().unwrap();
+        Bounds::new(&parts.types, &parts.consts, body).most(of, read)
+    };
+    for op in [BinOp::Or, BinOp::Xor] {
+        assert_eq!(most(op, [1, 1]), Some(1));
+        assert_eq!(most(op, [8, 6]), Some(14), "the sum is the lesser");
+        assert_eq!(most(op, [5, 4]), Some(7));
+        assert_eq!(most(op, [0, 0]), Some(0));
+        assert_eq!(most(op, [0x7fff_ffff, 1]), Some(0x7fff_ffff));
+    }
+    assert_eq!(most(BinOp::Add, [1, 1]), Some(2));
 }

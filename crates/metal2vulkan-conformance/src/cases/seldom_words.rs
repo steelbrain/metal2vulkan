@@ -19,6 +19,9 @@
 //!   memory and a tag beside it, named by the run, chosen whole, listed, written through and null.
 //! - `maths-by-the-compiler-s-names`: the roundings, `exp` and `log` called by the compiler's names
 //!   (`__builtin_floorf`), of `float` and `half`, alone and in the lanes of a vector.
+//! - `pointers-in-packed-structures`: arrays of packed structures whose elements hold a byte and
+//!   pointers into threadgroup memory, to the thread's own words and into a buffer, written, read
+//!   and moved whole at places the run knows; from the compiler with its optimizations and without.
 //!
 //! # Why this family is safe
 //!
@@ -52,6 +55,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("unions-of-pointers", unions).announcing(&[Degradation::ThreadPointerBits]),
         // Row: none, core Metal
         Scene::new("maths-by-the-compiler-s-names", compilers_names),
+        // Row: none, core Metal
+        Scene::new("pointers-in-packed-structures", packed),
     ]
 }
 
@@ -262,25 +267,37 @@ fn in_arrays(b: &mut Bench<'_>) {
         "oa_moved",
         "oa_rows",
     ];
-    own_objects(b, "shader_programs/object_arrays", &kernels);
+    own_objects(b, "shader_programs/object_arrays", &kernels, "");
 }
 
 fn at_chosen_places(b: &mut Bench<'_>) {
     let kernels = ["cp_put", "cp_elements", "cp_walk", "cp_maybe"];
-    own_objects(b, "shader_programs/chosen_places", &kernels);
+    own_objects(b, "shader_programs/chosen_places", &kernels, "");
 }
 
 fn null_alone(b: &mut Bench<'_>) {
     let kernels = ["na_alone", "na_both", "na_hidden", "na_members"];
-    own_objects(b, "shader_programs/null_alone_o0", &kernels);
+    own_objects(b, "shader_programs/null_alone_o0", &kernels, "");
 }
 
-/// A row for each of `kernels`, over 32 words given and 32 of threadgroup memory for each thread.
-fn own_objects(b: &mut Bench<'_>, fixture: &'static str, kernels: &[&'static str]) {
+fn packed(b: &mut Bench<'_>) {
+    let kernels = ["po_links", "po_shelf", "po_moved"];
+    own_objects(b, "shader_programs/packed_objects", &kernels, "");
+    own_objects(
+        b,
+        "shader_programs/packed_objects_o0",
+        &kernels,
+        "-without-optimization",
+    );
+}
+
+/// A row for each of `kernels`, its name and `form`, over 32 words given and 32 of threadgroup
+/// memory for each thread.
+fn own_objects(b: &mut Bench<'_>, fixture: &'static str, kernels: &[&'static str], form: &str) {
     /// The words of threadgroup memory each thread has.
     const OWN: u32 = 32;
     for &name in kernels {
-        b.row(name, |b| {
+        b.row(&format!("{name}{form}"), |b| {
             let given: Vec<u32> = (0..32u32)
                 .map(|i| (i + 1).wrapping_mul(0x9e37_79b1).rotate_left(i))
                 .collect();
