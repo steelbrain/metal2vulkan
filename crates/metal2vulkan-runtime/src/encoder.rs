@@ -3,7 +3,7 @@
 use crate::alias::Placement;
 use crate::arena;
 use crate::away::{self, Away};
-use crate::bound::{null, Descriptor, Size};
+use crate::bound::{null, Descriptor, Likeness, Size};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Again, Building, CommandBuffer, Owed};
 use crate::command_dispatch::{self, CommandRun};
@@ -2538,7 +2538,9 @@ impl ComputeCommandEncoder {
                     accesses.declared,
                 )?;
             }
-            building.again.views &= self.facts.filled;
+            if !self.facts.filled {
+                building.again.views = Likeness::Unknown;
+            }
             let wrote = building.dispatch_hazards(self.serial, waits, interface, &accesses)?;
             building.overs_dispatched(interface, &accesses);
             // Marked after the hazards' barrier, which may have split the recording at a signal:
@@ -3507,8 +3509,12 @@ impl Parameters {
             };
             let (descriptor, word) = buffer_view(buffer, *offset, bases, set0.uniform);
             if replaced || set0.uniform {
-                self.views[set0.place as usize] = descriptor;
-                building.again.views = false;
+                // The same buffer bound again, or another and it again, makes none other.
+                let held = &mut self.views[set0.place as usize];
+                if *held != descriptor {
+                    *held = descriptor;
+                    building.again.views.changed();
+                }
                 #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
                 wrote_slot(1, slot);
             }

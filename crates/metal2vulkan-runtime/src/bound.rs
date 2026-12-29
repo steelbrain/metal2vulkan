@@ -562,6 +562,28 @@ impl Sets {
     }
 }
 
+/// What a dispatch knows of its descriptors beside those of the last bind, which the held set begins
+/// with ([`Held::bind`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Likeness {
+    /// Nothing: a bind compares them.
+    #[default]
+    Unknown,
+    /// They are the same.
+    Same,
+    /// They are the same but for one or more a bind of a buffer made others.
+    Other,
+}
+
+impl Likeness {
+    /// One of the descriptors was made another.
+    pub(crate) fn changed(&mut self) {
+        if *self == Likeness::Same {
+            *self = Likeness::Other;
+        }
+    }
+}
+
 /// What a command buffer bound of set 0 in its current Vulkan command buffer: the set it wrote
 /// last, its size and its descriptors, and whether that Vulkan command buffer has it bound.
 #[derive(Default)]
@@ -583,8 +605,8 @@ impl Held {
     /// descriptors begin with them (bound again where `command` does not hold it), else the next of
     /// `sets`, written in one call, which ends with a null at each binding the set's last write
     /// named a buffer at and this one does not write ([`Pooled::named`]): the set then names a
-    /// buffer only where `descriptors` do. Whether a set was written. Where `same`, the held set
-    /// begins with `descriptors`: they are those of the last bind.
+    /// buffer only where `descriptors` do. Whether a set was written. `like` is what the dispatch
+    /// knows of `descriptors`: they are compared with the held set's only where it knows nothing.
     ///
     /// # Safety
     ///
@@ -594,7 +616,7 @@ impl Held {
         &mut self,
         core: &Core,
         (command, sets): (vk::CommandBuffer, &mut Sets),
-        (descriptors, size, same): (&[Descriptor], Size, bool),
+        (descriptors, size, like): (&[Descriptor], Size, Likeness),
     ) -> Result<bool, Error> {
         debug_assert_eq!(
             size,
@@ -602,16 +624,22 @@ impl Held {
             "the bound pipeline's size"
         );
         debug_assert!(
-            !same || self.descriptors.starts_with(descriptors),
+            like != Likeness::Same || self.descriptors.starts_with(descriptors),
             "the last bind's descriptors, which the held set begins with"
         );
-        if same && self.bound {
+        if like == Likeness::Same && self.bound {
             return Ok(false);
         }
         // A set the kernel's own size binds: the one held may be of another, whose dispatches came
         // between this one and the last of the same arguments.
-        let held = (self.set)
-            .filter(|&(_, of)| of == size && (same || self.descriptors.starts_with(descriptors)));
+        let held = (self.set).filter(|&(_, of)| {
+            of == size
+                && match like {
+                    Likeness::Unknown => self.descriptors.starts_with(descriptors),
+                    Likeness::Same => true,
+                    Likeness::Other => false,
+                }
+        });
         let (set, written) = match held {
             Some(_) if self.bound => return Ok(false),
             Some((set, _)) => (set, false),
