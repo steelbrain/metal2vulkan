@@ -4046,21 +4046,13 @@ same colour with the larger mantissas.
   texture view of its own.
 - On a Radeon (RADV of Mesa 26.3.2) a draw can read some bytes in the wrong order where one draw
   reads a buffer and another a texture over the same bytes of it (`Buffer::new_texture`), though
-  nothing wrote them between: 8-byte parts of one cache line come out exchanged, in the words or in
-  the texels. A plain Vulkan program shows it on every Radeon run, of 2,560 pairs each:
-  - on an RX 550 (Polaris 12), words read by fragments behind texels read by fragments were wrong in
-    2,409 to 2,523, behind texels read by vertices in 320, and ahead of those in 217 to 255;
-  - on a Radeon 780M, a vertex function's texels beside a fragment function's words were wrong in
-    either order, in 106 to 147 pairs, and with the rendering ended between the two draws too;
-    texels and words both read by fragments were right;
-  - on an RX 7900 XTX it was the same functions, in fewer pairs: 31 to 36 with the rendering ended
-    between the draws, and some texels behind the words in one rendering.
-
-  Two dispatches were right on all three, and so was every pair with a barrier from shader reads to
-  shader reads between the draws. Vulkan asks for none between two reads, and lavapipe needs none.
-  More usage of the image, a mutable format or the alias flag changed nothing. No query tells such a
-  card, and nothing stands in: a program that needs both reads there can read the bytes one way in
-  both draws. The conformance case `words-read-behind-their-texels` shows it on the RX 550.
+  nothing wrote them between: 8-byte parts of one cache line come out exchanged. The driver-bug row
+  `floor::DriverBug::WordsBesideTexels` mends what a render encoder is told its draws read (Render
+  encoders). Not mended: words or texels a draw reaches through a resource ID or an address that no
+  `use_resource` declared; the factors and the index buffers of a draw of patches; a draw that reads
+  the same bytes both ways itself, as no barrier stands inside a draw; and a dispatch behind a draw
+  that read the same bytes the other way, which no program here has measured. A program that does one
+  of these there can read some of the bytes in the wrong place.
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
   attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
@@ -9755,6 +9747,23 @@ cache is answered compile-required on both.
   the draw needs both. Such a viewport that covers no pixel of Metal's render area, such as one
   whose origin lies far past it, draws nothing, as Metal's, and needs no twin: the draw records a
   viewport of no extent at the area's origin behind an empty scissor.
+- On a driver of the driver-bug row `floor::DriverBug::WordsBesideTexels` (`src/driver_bugs.rs`:
+  RADV, every version), a draw that reads bytes as words of a buffer that an earlier draw of its
+  command buffer read as texels of a linear image over them, or the other way about, ends its
+  rendering for a barrier and goes on behind it (`Metrics::rendering_interrupts`), once for each
+  turn from one to the other. Vulkan asks for no barrier between two reads, and no other driver
+  takes one here. A plain Vulkan program
+  (`crates/metal2vulkan-devtools/examples/words_beside_texels_repro`) shows the fault on every
+  Radeon run at Mesa 26.3.2, of 2,560 pairs of draws each: on an RX 550 (Polaris 12) words read by
+  fragments behind texels read by fragments were wrong in 2,409 to 2,523, behind texels read by
+  vertices in 320 and ahead of those in 217 to 255; on a Radeon 780M a vertex function's texels
+  beside a fragment function's words in either order, in 106 to 147; on an RX 7900 XTX the same
+  functions, 31 to 36 of them with the rendering ended between the draws. Two dispatches were right
+  on all three, and so was every pair with a barrier from shader reads to shader reads between.
+  What each draw reads is noted only from the first that has such an image bound on, which meets
+  every buffer the command buffer has used so far, as each further image does at its first draw; a
+  command buffer holds 32 images, and one more takes a barrier. A resource counts as read where
+  `use_resource` declares it.
 - A viewport depth range past `[0, 1]` (OpenGL's `[-1, 1]`) is set, as Metal and its API
   validation take it. Metal maps clip space's z through it unclamped into a fragment function's
   `[[position]].z`, a depth attachment stores that, and a `[[depth]]` output, clamped to

@@ -9819,6 +9819,7 @@ variant	metal2vulkan-runtime::floor::DriverBug::PlaneResolve	PlaneResolve
 variant	metal2vulkan-runtime::floor::DriverBug::QuantizeToF16	QuantizeToF16
 variant	metal2vulkan-runtime::floor::DriverBug::RasterOrderWrites	RasterOrderWrites
 variant	metal2vulkan-runtime::floor::DriverBug::ShaderTileImageColorRead	ShaderTileImageColorRead
+variant	metal2vulkan-runtime::floor::DriverBug::WordsBesideTexels	WordsBesideTexels
 variant	metal2vulkan-runtime::floor::DriverBug::WrongPages	WrongPages
 variant	metal2vulkan-runtime::floor::IndirectCommandForm::Draws	Draws { most: u32, tessellation_stages: bool }
 variant	metal2vulkan-runtime::floor::IndirectCommandForm::Generated	Generated(IndirectCommandLimits)

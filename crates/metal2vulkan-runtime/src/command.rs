@@ -3,6 +3,7 @@
 
 use crate::agreed::Late;
 use crate::alias::{Aliased, Marks, Placement, Use};
+use crate::beside::Beside;
 use crate::blit::CopyRun;
 use crate::bound::Size;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
@@ -28,7 +29,7 @@ use crate::kept::{empty, ByKind, Handle, Lent, Uncounted, KEPT_BOUND};
 use crate::later::Later;
 use crate::loops::Loops;
 use crate::memory::{Block, BlockId};
-use crate::over::{self, Outside, Overs, Reached, Through};
+use crate::over::{self, Outside, Overs, Reached, Span, Through};
 use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
@@ -435,6 +436,9 @@ pub(crate) struct Building {
     /// The images its passes left in the feedback layout: none once a command buffer ends
     /// ([`close`](Self::close)).
     loops: Loops,
+    /// What its draws read as words and as texels of the same bytes, on a driver that mixes the two
+    /// up (`crate::beside`).
+    beside: Beside,
     /// The compute pipeline bound in the current segment's command buffer
     /// ([`bind_compute`](Self::bind_compute)).
     pub(crate) bound: Option<vk::Pipeline>,
@@ -1191,6 +1195,7 @@ impl CommandBuffer {
                         owed: None,
                         unordered: Unordered::default(),
                         loops: Loops::default(),
+                        beside: Beside::default(),
                         bound: None,
                         sized: None,
                         arrays: false,
@@ -2650,6 +2655,7 @@ impl Building {
         self.last().command = Some(command);
         // The barrier that ended the command buffer before it ordered every earlier command.
         self.unordered.begin();
+        self.beside.begin();
         self.forget_bindings();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.loop_log.push(LoopEvent::Begin);
@@ -3792,6 +3798,23 @@ impl Building {
         self.order(command, moves, Metric::OtherBarriers);
         self.count_by(Metric::HomeMoves, home_moves(moves));
         Ok(())
+    }
+
+    /// Whether each of its draws says what it reads (`crate::beside`).
+    pub(crate) fn looks_beside(&self) -> bool {
+        self.beside.looks()
+    }
+
+    /// A draw reads `texels` of linear images over buffers and `words` of buffers: whether a
+    /// barrier goes before it (`crate::beside`).
+    pub(crate) fn reads_beside(
+        &mut self,
+        texels: impl Iterator<Item = Span>,
+        words: impl Iterator<Item = Span>,
+    ) -> bool {
+        let kept = &self.gpu.kept.buffers;
+        let over = |lines: Span| kept.iter().any(|buffer| lines.meets(buffer.span()));
+        self.beside.read(texels, words, over)
     }
 
     /// The images its passes left in the feedback layout.

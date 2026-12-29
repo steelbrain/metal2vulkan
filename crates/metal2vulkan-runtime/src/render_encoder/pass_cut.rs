@@ -148,6 +148,7 @@ impl RenderCommandEncoder {
             tables,
             memoryless,
             samples_away,
+            mixes,
             base,
             renders_into,
             set_failed,
@@ -276,6 +277,7 @@ impl RenderCommandEncoder {
         self.memoryless = *memoryless;
         self.undefined = *undefined;
         self.samples_away = *samples_away;
+        self.mixes = *mixes;
         self.factors = (factors.as_ref()).map(|(buffer, offset)| {
             // SAFETY: as above.
             (unsafe { building.lend_buffer_object(buffer) }, *offset)

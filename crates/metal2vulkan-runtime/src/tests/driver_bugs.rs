@@ -66,7 +66,7 @@ const MESA_BOUNDS_26_2: std::ops::Range<u32> =
 const MESA_26_3_0: u32 = vk::make_api_version(0, 26, 3, 0);
 
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
-/// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
+/// open-source (AMDVLK) and proprietary drivers, the linear plane pitch and words beside texels rows on RADV and the
 /// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
 /// every version; the opaque surface compression row on NVIDIA's in [`NVIDIA_COMPRESSED`] and the
 /// alias compression row from [`NVIDIA_580`] on, the quantize row below [`NVIDIA_581_29`], and the
@@ -136,10 +136,12 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
         }
         vk::DriverId::AMD_OPEN_SOURCE => &[DriverBug::PipelineLibraries],
         vk::DriverId::AMD_PROPRIETARY => &[DriverBug::PipelineLibraries, DriverBug::CaptureReplay],
-        vk::DriverId::MESA_RADV if bounds => {
-            &[DriverBug::LinearPlanePitch, DriverBug::IntegerBounds]
-        }
-        vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch],
+        vk::DriverId::MESA_RADV if bounds => &[
+            DriverBug::LinearPlanePitch,
+            DriverBug::IntegerBounds,
+            DriverBug::WordsBesideTexels,
+        ],
+        vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch, DriverBug::WordsBesideTexels],
         vk::DriverId::INTEL_OPEN_SOURCE_MESA if bounds => &[DriverBug::IntegerBounds],
         vk::DriverId::QUALCOMM_PROPRIETARY if version >= QUALCOMM_512_842_3 => &[
             DriverBug::RasterOrderWrites,

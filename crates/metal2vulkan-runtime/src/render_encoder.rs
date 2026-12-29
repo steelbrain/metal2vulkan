@@ -90,6 +90,7 @@ use crate::error::{
     Refusal, RenderPassKind, TwoPlaneGap,
 };
 use crate::fence::Fence;
+use crate::floor::DriverBug;
 use crate::function_table::VisibleFunctionTable;
 use crate::hazard::Access;
 use crate::index_tables::{address, IndexTable};
@@ -1502,6 +1503,10 @@ pub struct RenderCommandEncoder {
     /// Whether any table's texture slot holds a texture whose image a draw that samples it moves
     /// from home first ([`Tables`]'s `samples_away`): a draw tests it alone where none does.
     samples_away: bool,
+    /// Whether each draw says what it reads as words of buffers and as texels of linear images over
+    /// them (`crate::beside`): a driver mixes the two up, and one of those images was bound, or
+    /// declared, or an earlier pass's draw read one.
+    mixes: bool,
     /// The state a draw draws through, borrowed from what the command buffer keeps
     /// (`crate::kept`): `base`, or its content for the buffers and textures bound
     /// ([`RenderPipelineState::for_draws`]).
@@ -1879,6 +1884,7 @@ impl CommandBuffer {
         };
         let early = state.early;
         let looped = !building.loops().is_empty();
+        let mixes = building.looks_beside();
         let tables = Loan::new(building.gpu_kept().tables.take().unwrap_or_default());
         let DrawLists { vertex, push } = building.gpu_kept().draw_lists.take().unwrap_or_default();
         Ok(RenderCommandEncoder {
@@ -1891,6 +1897,7 @@ impl CommandBuffer {
             tables,
             memoryless: false,
             samples_away: false,
+            mixes,
             pipeline: None,
             base: None,
             words: 0,
@@ -3596,11 +3603,67 @@ impl RenderCommandEncoder {
             self.tables[table].replace_plain(index, lent);
             return Ok(());
         }
+        if lent
+            .as_deref()
+            .is_some_and(|texture| self.mixed_up(texture))
+        {
+            self.mix();
+        }
         self.tables[table].set_texture(index, lent, odd);
         self.memoryless = self.tables.iter().any(|t| t.memoryless != 0);
         self.samples_away = self.tables.iter().any(|t| t.samples_away != 0);
         self.changed();
         Ok(())
+    }
+
+    /// Whether the driver mixes up words of a buffer and `texture`'s texels, of a linear image over
+    /// one (`crate::beside`).
+    #[cold]
+    fn mixed_up(&self, texture: &impl TextureObject) -> bool {
+        texture.texels_span().is_some() && self.core.has_bug(DriverBug::WordsBesideTexels)
+    }
+
+    /// Has each draw from here on say what it reads (`crate::beside`).
+    #[cold]
+    fn mix(&mut self) {
+        self.mixes = true;
+        self.settled = Settled::No;
+    }
+
+    /// A draw that reads bytes as words that an earlier one read as texels of a linear image over
+    /// them, or as texels what one read as words, runs behind a barrier, for which the rendering
+    /// ends, on a driver that mixes the two up (`crate::beside`). What it reads is what its state
+    /// reads of its slots, and its vertex buffers.
+    ///
+    /// Err: as [`ordered`](Self::ordered).
+    #[cold]
+    #[inline(never)]
+    fn reads_beside(&mut self) -> Result<(), Error> {
+        let Some(state) = &self.pipeline else {
+            return Err(Error::Refused(Refusal::NoPipeline));
+        };
+        let draws = &state.inner.compiled.draws;
+        let tables = &self.tables;
+        let reads = |&&(.., access): &&(usize, u32, Access)| access.reads();
+        let texels = (draws.textures.iter().filter(reads))
+            .filter_map(|&(table, slot, _)| tables[table].texture(slot)?.texels_span());
+        let bound = (draws.buffers.iter().filter(reads))
+            .filter_map(|&(table, slot, _)| tables[table].buffer(slot));
+        let fetched = (draws.bindings.iter())
+            .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index));
+        let words = bound.chain(fetched).map(BufferObject::span);
+        if recording(&mut self.building).reads_beside(texels, words) {
+            self.order_beside()?;
+        }
+        Ok(())
+    }
+
+    /// The barrier between bytes read as words and as texels of a linear image over them. It orders
+    /// reads alone, which nothing else tells of.
+    #[cold]
+    fn order_beside(&mut self) -> Result<(), Error> {
+        self.building().unordered().memory();
+        self.ordered()
     }
 
     /// Where the push bytes hold the ID of texture slot `slot` of `table`, where a draw takes
@@ -5901,6 +5964,27 @@ impl RenderCommandEncoder {
         if added.changed && (access.writes() || added.managed || names()) {
             self.changed();
         }
+        // What a function may read of it through a handle counts as read here, once.
+        if added.changed && access.reads() {
+            match resource {
+                Resource::Texture(texture) if self.mixed_up(texture) => {
+                    self.mix();
+                    self.changed();
+                    let texels = texture.texels_span().into_iter();
+                    if self.building().reads_beside(texels, std::iter::empty()) {
+                        self.order_beside()?;
+                    }
+                }
+                Resource::Buffer(buffer) if self.mixes => {
+                    self.changed();
+                    let words = std::iter::once(buffer.span());
+                    if self.building().reads_beside(std::iter::empty(), words) {
+                        self.order_beside()?;
+                    }
+                }
+                _ => {}
+            }
+        }
         Ok(())
     }
 
@@ -6648,8 +6732,9 @@ impl RenderCommandEncoder {
         // vertex buffers alone. The facts are of the buffers, whole: a Managed one's device copy,
         // what the commit names of it and of a Shared one, and the copies its textures owe reach
         // every offset, a buffer bound was kept at its bind, and what a draw looks at again it
-        // looks at below. A slot the draw writes finds its again.
-        if self.dirty_offsets != [0; TABLES] && !(PLAIN && self.take_offsets()) {
+        // looks at below. A slot the draw writes finds its again, and so does each draw that says what
+        // it reads (`crate::beside`); one behind another (`draw_again`) is none of those.
+        if self.dirty_offsets != [0; TABLES] && (self.mixes || !(PLAIN && self.take_offsets())) {
             self.changed();
         }
         // A state that may reach a 4:2:2 texture through a handle draws through its content for
@@ -6710,6 +6795,9 @@ impl RenderCommandEncoder {
             // An execution has every stage wait (`early_ordered`) and counts as a write of memory.
             if !commands {
                 self.behind()?;
+            }
+            if self.mixes {
+                self.reads_beside()?;
             }
         }
         let Some(state) = &self.pipeline else {
@@ -8048,6 +8136,8 @@ impl RenderCommandEncoder {
             // draw, and that one refused, or moved, what is bound.
             memoryless: _,
             samples_away: _,
+            // The full draw says what it reads (`reads_beside`), and `facts_again` does not.
+            mixes,
             // The pass's fit and the viewports' (`route`): the next draw looks at `refused`, and a
             // twin's draws find their facts again.
             renders_into: _,
@@ -8126,7 +8216,7 @@ impl RenderCommandEncoder {
             kept || !chroma.any(),
             "a draw of a texture's kind has the next ask all"
         );
-        !took_back && shadowed.is_empty() && !pass.boxes_draws
+        !took_back && !mixes && shadowed.is_empty() && !pass.boxes_draws
     }
 
     /// What a draw behind another looks at before the rest, where the encoder is not settled for a

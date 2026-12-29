@@ -12884,6 +12884,15 @@ pub(crate) trait TextureObject {
         }
     }
 
+    /// Of a texture in place over a buffer, the bytes from its first texel's to its last one's;
+    /// `None` for any other texture.
+    fn texels_span(&self) -> Option<Span> {
+        let (rows, span) = (self.rows_in_place()?, self.in_place_span()?);
+        let start = span.start + rows.start;
+        let end = start + rows.pitch * rows.count.saturating_sub(1) + rows.len;
+        Some(Span { start, end, ..span })
+    }
+
     /// Of a texture in place over a buffer, the memory a command reaches through it, as the copies
     /// over buffers track it (`crate::over`): its buffer's, whole, as for
     /// [`hazard_id`](Self::hazard_id); `None` for any other texture.

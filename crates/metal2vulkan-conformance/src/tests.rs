@@ -4138,10 +4138,9 @@ const RDNA3: [&str; 2] = ["780M", "RX 7900 XTX"];
 /// (`program-*`) 144445 and 144395, and for the cases of `RGB9E5Float` targets, which an RX 550 does
 /// not offer, 146728 and 146727, for the buffer of mesh draw commands, for which it has no mesh
 /// shaders, 160142 and 159858, for the pyramid of depths beside a stencil, whose small levels the
-/// RX 550's driver reads from the wrong place, 192164 and 192538, for the attachments drawn by lot,
-/// which sample such a level, 196680 and 196675, and for the words read behind texels of the same
-/// bytes, which it reads in the wrong order, 196235 and 196092.
-const RX_550_ALONE: [&str; 32] = [
+/// RX 550's driver reads from the wrong place, 192164 and 192538, and for the attachments drawn by
+/// lot, which sample such a level, 196680 and 196675.
+const RX_550_ALONE: [&str; 31] = [
     "attachments-drawn-by-lot",
     "border-swizzles-a8unorm",
     "border-swizzles-bgra8unorm",
@@ -4173,7 +4172,6 @@ const RX_550_ALONE: [&str; 32] = [
     "program-tns-mm-float",
     "program-tns-mm-v2",
     "shader-packed-words",
-    "words-read-behind-their-texels",
 ];
 
 /// Each case that one card of a family of [`ALIKE`] answers as Metal and another of it does not,

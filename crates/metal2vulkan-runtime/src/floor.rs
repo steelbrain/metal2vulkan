@@ -1720,6 +1720,14 @@ pub enum DriverBug {
     /// it. Measured on an Iris Xe at 26.2.6; the range is read in the source. The translator's modules
     /// compute such products there in a form without a bound (`DeviceDescription::integer_bounds_misread`).
     IntegerBounds,
+    /// RADV (`VK_DRIVER_ID_MESA_RADV`), every version: a draw that reads bytes as words of a buffer,
+    /// and another that reads them as texels of a linear image over it, can each get 8-byte parts of
+    /// a cache line in the other's order where no barrier stands between the two, though nothing
+    /// wrote them, for which Vulkan asks for none. Measured at Mesa 26.3.2 on a Radeon RX 550, a
+    /// Radeon 780M and an RX 7900 XTX. There a draw that reads such bytes the other way than an
+    /// earlier draw of its command buffer takes a barrier, for which its rendering ends
+    /// ([`Metrics::rendering_interrupts`](crate::Metrics::rendering_interrupts)).
+    WordsBesideTexels,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.

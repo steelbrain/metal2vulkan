@@ -1,13 +1,14 @@
-//! Words read behind texels of the same bytes, in one pass.
+//! Words read behind texels of the same bytes, and texels behind words, in one pass.
 //!
 //! A texture lies over a buffer. A draw reads some of its texels, and the next draw of the pass
-//! reads words of the buffer, some of them those very bytes. Nothing on the GPU writes them, so both
-//! reads are of what the host wrote, and neither draw waits for the other.
+//! reads words of the buffer, some of them those very bytes, or the other way round. Nothing on the
+//! GPU writes them, so both reads are of what the host wrote, and neither draw waits for the other.
 //!
 //! | row | the two draws |
 //! |---|---|
-//! | `in-one-pass` | in one pass |
-//! | `in-a-pass-each` | in a pass each |
+//! | `in-one-pass` | texels, then words, in one pass |
+//! | `in-a-pass-each` | the same in a pass each |
+//! | `texels-last` | words, then texels, in one pass |
 //!
 //! Each row makes its command buffer [`TIMES`] times, over new objects each time, and shows
 //! `as-written`: whether every one of them left what the case works out.
@@ -15,17 +16,23 @@
 use super::table::{right, Table};
 use super::*;
 
-/// How often a row makes its command buffer. A Radeon RX 550 reads wrong words in three of four of
-/// them, and the row's answer is one of all of them, so that it is the same in every run.
+/// How often a row makes its command buffer. With no barrier between the two draws a Radeon RX 550
+/// reads words behind texels wrong in three of four of them, and the row's answer is one of all of them, so that it
+/// is the same in every run.
 const TIMES: usize = 12;
 
 /// The row of the lot whose objects these are: its buffer under the texture is shared.
 const LIKE: u32 = 24;
 
 pub(super) fn words_behind_texels(b: &mut Bench<'_>) {
-    for (row, apart) in [("in-one-pass", false), ("in-a-pass-each", true)] {
+    let rows = [
+        ("in-one-pass", false, false),
+        ("in-a-pass-each", true, false),
+        ("texels-last", false, true),
+    ];
+    for (row, apart, last) in rows {
         b.row(row, |b| {
-            let turns = turns(apart);
+            let turns = turns(apart, last);
             let held = Held::behind(COLORS, &turns).ok();
             let held = held.expect("the draws read what is known");
             let mut as_written = true;
@@ -40,8 +47,8 @@ pub(super) fn words_behind_texels(b: &mut Bench<'_>) {
 }
 
 /// The two draws, into a target of words: texels of rows 1 to 6 of the texture, and 256 words from
-/// one in its row 2 on.
-fn turns(apart: bool) -> Vec<Turn> {
+/// one in its row 2 on. Where the texels come `last`, all of them.
+fn turns(apart: bool, last: bool) -> Vec<Turn> {
     let draw = |from, area| Command::Draw {
         from,
         salt: 0,
@@ -64,10 +71,11 @@ fn turns(apart: bool) -> Vec<Turn> {
         origin: [1; 2],
         size: [10, 6],
     };
-    let draws = [
-        draw(At::Texels(laid), part),
-        draw(At::Words(UNDER, 2 * PITCH + 40), Area::whole(into)),
-    ];
+    let words = draw(At::Words(UNDER, 2 * PITCH + 40), Area::whole(into));
+    let draws = match last {
+        false => [draw(At::Texels(laid), part), words],
+        true => [words, draw(At::Texels(laid), Area::whole(into))],
+    };
     let target = Target {
         into: Bound {
             image: into,

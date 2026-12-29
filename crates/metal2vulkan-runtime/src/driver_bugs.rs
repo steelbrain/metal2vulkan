@@ -477,6 +477,25 @@ const ROWS: &[Row] = rows! {
         report: "https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16740",
         dies: "each_row_applies_to_its_own_driver_alone",
     },
+    // RADV: a storage buffer and a linear image over one memory, both only read. Where one draw
+    // reads words of the buffer and another fetches texels of the image from the same cache line,
+    // with no barrier from shader reads to shader reads between them, 8-byte parts of the line come
+    // out exchanged, in the words or in the texels. Vulkan asks for no dependency between two reads,
+    // and a buffer and a linear image in the general layout "interpret the contents of the memory in
+    // consistent ways" (vkspec 1.4.366, Memory Aliasing). Of the repro's 2,560 pairs each at Mesa
+    // 26.3.2, a Radeon RX 550 got 2,409 to 2,523 wrong where fragments read both, texels first, and
+    // up to 320 where vertices read the texels; a Radeon 780M 106 to 147 of those of vertices, in
+    // either order, and as many with the rendering ended between the draws; an RX 7900 XTX up to 36
+    // of those. None was wrong with the barrier, nor on lavapipe. That a cache holds the line in the
+    // order of the one that fetched it is inferred; no line of the driver's source was found that
+    // says so, and no other card was run. No fixed driver is known, so the range is open. There a
+    // draw that reads such bytes the other way first takes the barrier (`crate::beside`).
+    DriverBug {
+        bug: DriverBug::WordsBesideTexels,
+        driver: vk::DriverId::MESA_RADV,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/words_beside_texels_repro/main.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

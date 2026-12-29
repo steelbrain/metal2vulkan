@@ -15,6 +15,7 @@ mod alias;
 mod arena;
 mod arrays;
 mod away;
+mod beside;
 mod blit;
 mod block;
 mod bound;

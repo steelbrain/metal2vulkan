@@ -419,6 +419,7 @@ mod wide_lines;
 mod widened_shifts;
 mod word_sums;
 mod word_targets;
+mod words_beside_texels;
 mod write_after_read;
 mod xr_source_color;
 mod xr_srgb_filter;
