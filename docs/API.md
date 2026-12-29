@@ -3124,7 +3124,10 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   lavapipe (LLVM 23.1.7), the RX 7900 XTX (RADV, Mesa 26.3.2) and the RTX 5080 Laptop GPU (NVIDIA
   615.71.09). Elsewhere Metal rounds a value written to a half-float channel toward zero and encodes
   sRGB through its twelve-bit table, and ANV, RADV and lavapipe encode it by their own
-  approximations. The RTX 5080 Laptop GPU's codes were read against an Apple M3 Max's under macOS
+  approximations. A function's write of a `YCBCR8_444_2P` texture held as its planes
+  (`StorageImageClass::Planes`) works its codes by that same rule from the written value and stores
+  them the same way, and one of an `RGB8_444_2P` texture stores the code the device takes each
+  channel to. The RTX 5080 Laptop GPU's codes were read against an Apple M3 Max's under macOS
   27.0.1 over every code's exact value and every tie with two `f32` steps either side, in
   `BGRA8Unorm` and `RGBA8Unorm`, a draw of an indirect command buffer's as a plain draw. A NaN
   stores as its conversion makes it (Metal stores a normalized channel's as 0, a blended snorm

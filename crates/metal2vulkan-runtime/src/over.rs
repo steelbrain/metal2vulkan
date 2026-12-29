@@ -663,10 +663,18 @@ impl Overs {
         attached: bool,
     ) {
         self.changes += 1;
-        for (reached, access) in reached {
-            if !access.writes() {
-                continue;
-            }
+        // A function's write of a texture held as its two planes stores into the chroma plane too.
+        let each = |reached: Reached<'a>| {
+            let plane = match reached {
+                Reached::Texture(texture) | Reached::Whole(texture) | Reached::Part(texture, _) => {
+                    texture.stored_plane().map(Reached::Texture)
+                }
+                Reached::Buffer(_) => None,
+            };
+            [Some(reached), plane].into_iter().flatten()
+        };
+        let written = (reached.into_iter()).filter(|(_, access)| access.writes());
+        for reached in written.flat_map(|(reached, _)| each(reached)) {
             let span = match reached {
                 Reached::Texture(texture) | Reached::Whole(texture) | Reached::Part(texture, _) => {
                     let id = texture.id();

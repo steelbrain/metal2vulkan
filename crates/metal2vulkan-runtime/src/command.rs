@@ -4703,6 +4703,10 @@ impl Building {
     /// Shared type is not host-coherent (`TextureObject::shared_range`, `crate::coherence`). A
     /// texture with no Shared block takes nothing: it has no such range either.
     pub(crate) fn wrote_texture(&mut self, texture: &impl TextureObject) {
+        // The chroma plane a function's write of it stores into lies elsewhere in the same buffer.
+        if let Some(plane) = texture.object().stored_plane() {
+            self.wrote_texture(plane);
+        }
         if let Some(copy) = texture.over_buffer().and_then(|over| over.held().1) {
             copy.note_written();
         }
@@ -5238,8 +5242,12 @@ impl Building {
     /// A command writes `texture`: where it is over a Managed buffer's device copy in an image of
     /// its own, it owes its copy back to the later commands of the command buffer that reach the
     /// buffer before it signals an event, and from the segment's submission, where none of them
-    /// took it, to the readers submitted after (`crate::over::ManagedOvers`).
+    /// took it, to the readers submitted after (`crate::over::ManagedOvers`). So does the chroma
+    /// plane a function's write of it stores into (`TextureInner::stored_plane`).
     pub(crate) fn wrote_texture_managed(&mut self, texture: &impl TextureObject) {
+        if let Some(plane) = texture.object().stored_plane() {
+            self.wrote_texture_managed(plane);
+        }
         let (Some(buffer), Some((_, copy))) = (texture.managed_over(), texture.copied_over())
         else {
             return;

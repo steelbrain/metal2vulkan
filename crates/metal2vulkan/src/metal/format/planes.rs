@@ -10,11 +10,14 @@
 
 use super::{ycbcr_format, ChromaSubsampling, YCbCrReads};
 use crate::metal::PixelFormat;
+use crate::pipeline::lower_inputs::{PlaneStore, StorageImageChoice, StorageImageClass};
+use crate::pipeline::sym::SampledType;
+use crate::vk;
 
 /// The range of a YCbCr surface's codes, which the surface's pixel format names (CoreVideo's
 /// OSType), not the texture's.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum YCbCrRange {
     /// Video range: luma codes 16 to 235 of 8 bits (64 to 940 of 10) span black to white
@@ -27,7 +30,7 @@ pub enum YCbCrRange {
 /// The YCbCr matrix of a surface's conversion: its `IOSurfaceYCbCrMatrix` as Metal reads it when
 /// it makes the texture (none reads as BT.601).
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum YCbCrMatrix {
     /// ITU-R BT.601 (`ITU_R_601_4`, or no matrix).
@@ -65,4 +68,28 @@ pub fn plane_formats(pf: PixelFormat) -> Option<[PixelFormat; 2]> {
         ) => Some([PixelFormat::R8Unorm, PixelFormat::RG8Unorm]),
         _ => None,
     }
+}
+
+/// The storage choice of a slot a function writes a texture of `pf` through, held as its planes
+/// ([`plane_formats`]) over a surface of `range` and `matrix` (`LoweringInputs::storage_images`):
+/// `RGB8_444_2P` and `YCBCR8_444_2P`, whose texels a kernel's write stores into both planes (an
+/// Apple M3 Max, macOS 27.0.1). `None` for a 4:2:0 format, whose texels the write leaves as they
+/// are there, for an `_sRGB` twin, whose write's codes are not recorded, and for every other
+/// format.
+pub fn plane_store_choice(
+    pf: PixelFormat,
+    (range, matrix): (YCbCrRange, YCbCrMatrix),
+) -> Option<StorageImageChoice> {
+    let f = ycbcr_format(pf)?;
+    let store = match (f.bits, f.packed, f.subsampling, f.reads) {
+        (8, false, ChromaSubsampling::Chroma444, YCbCrReads::Codes) => PlaneStore::Codes,
+        (8, false, ChromaSubsampling::Chroma444, YCbCrReads::Converted) => {
+            PlaneStore::Converted(range, matrix)
+        }
+        _ => return None,
+    };
+    let mut choice =
+        StorageImageChoice::new(vk::Format::UNDEFINED, StorageImageClass::Planes(store));
+    choice.numeric = Some(SampledType::Float);
+    Some(choice)
 }

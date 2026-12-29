@@ -1780,6 +1780,8 @@ pub(super) fn half_storage_facts(
 ) -> Result<(), Error> {
     let half = match class {
         StorageImageClass::Identity => may_store_half(cx, image)?,
+        // Two planes' codes, which hold no NaN.
+        StorageImageClass::Planes(_) => return Ok(()),
         _ => false,
     };
     if half {
@@ -1912,6 +1914,7 @@ pub(super) fn norm_storage_facts(cx: &mut SelectCx<'_>, image: ImageRef) -> Resu
                             | StorageImageClass::SwizzleBgra
                             | StorageImageClass::AlphaInRed
                             | StorageImageClass::RotateArgb
+                            | StorageImageClass::Planes(_)
                     );
                     normalized && converted
                 }

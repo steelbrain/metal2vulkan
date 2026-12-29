@@ -10,7 +10,9 @@
 //!
 //! A two-plane surface declaring reads, writes and rendering also has no storage
 //! element. For both the converted and the RGB format the read returns Metal's texel
-//! and the write leaves the planes' bytes as they were, as Metal's does.
+//! and the write leaves the planes' bytes as they were, as Metal's does. A 4:4:4 one, which a
+//! slot's write stores (`tests::ycbcr_converted`), is `Gap::StorageElement` at an
+//! `access::read_write` slot, and after a declared write, reached by its resource ID.
 //!
 //! And a texture an argument buffer reaches by its resource ID, through an owned kernel that writes
 //! an argument buffer's `texture2d<float, write>` and one that reads an argument buffer's
@@ -161,8 +163,8 @@ pub(crate) mod on_device {
     ) {
         use crate::tests::chroma_pairs::on_device::buffer_of;
         let _grant = device
-            .grant_indices(IndexClass::Texture, 2, 4)
-            .expect("four textures");
+            .grant_indices(IndexClass::Texture, 2, 6)
+            .expect("six textures");
         let write = kernel_state(device, library, "rrp_sw_write_f");
         let mut bytes = [83; 192];
         bytes[128..130].copy_from_slice(&[96, 160]);
@@ -202,6 +204,41 @@ pub(crate) mod on_device {
             // SAFETY: the 192-byte Shared buffer is alive and the dispatch finished.
             let held = unsafe { held.cast::<[u8; 192]>().as_ptr().read() };
             assert_eq!(held, bytes, "{name}: {pf:?} of {usage:?} written");
+        }
+        let both = kernel_state(device, library, "rrp_sw_rwread_f");
+        let by_id = kernel_state(device, &argument_kernels(), "argument_write");
+        let argument = buffer_of(name, device, MemoryClass::Shared, &[0; 256]);
+        let surface = buffer_of(name, device, MemoryClass::Shared, &[83; 256]);
+        for (index, pf) in [(6, PixelFormat::YCBCR84442P), (7, PixelFormat::RGB84442P)] {
+            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 2, 2);
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let texture = surface
+                .new_ycbcr_texture(&d, Some(index), [(0, 64), (128, 64)], conversion)
+                .unwrap_or_else(|e| panic!("{name}: {pf:?}: {e}"));
+            let lacking = |answer: &Result<(), Error>, at: Option<u32>, lacks| {
+                matches!(answer, Err(Error::Unsupported(Gap::StorageElement {
+                    slot,
+                    pixel_format,
+                    case,
+                    backing: TextureBacking::Buffer,
+                })) if *slot == at && *pixel_format == pf && *case == lacks)
+            };
+            let answer = dispatch(device, &both, &texture, out);
+            assert!(
+                lacking(&answer, Some(0), StorageElementCase::Absent),
+                "{name}: {pf:?} read as storage: {answer:?}"
+            );
+            place_id(&argument, &texture);
+            let answer = encoded(device, |encoder| {
+                encoder.use_resource(Resource::Texture(&texture), ResourceUsage::WRITE)?;
+                encoder.set_buffer(Some(&argument), 0, 0)?;
+                encoder.set_compute_pipeline_state(&by_id)?;
+                encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1])
+            });
+            assert!(
+                lacking(&answer, None, StorageElementCase::SlotAlias),
+                "{name}: {pf:?} written by its resource ID: {answer:?}"
+            );
         }
     }
 

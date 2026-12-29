@@ -82,8 +82,8 @@ use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGM
 use crate::device::Core;
 use crate::dynamic::{line_width, needed, Several, MAX_VIEWPORTS};
 use crate::encoder::{
-    check_alignment, check_arguments, check_bicubic, check_read_write, check_usage, recording,
-    usage_refused, Resource, ResourceUsage, BUFFER_SLOTS, TEXTURE_SLOTS,
+    check_alignment, check_arguments, check_bicubic, check_read_planes, check_read_write,
+    check_usage, recording, usage_refused, Resource, ResourceUsage, BUFFER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
     AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
@@ -553,9 +553,12 @@ fn check_textures(
     odd: bool,
 ) -> Result<(), Error> {
     for &(table, slot) in &draws.storage_reads {
-        let texture = tables[table].texture(slot);
+        let Some(texture) = tables[table].texture(slot) else {
+            continue;
+        };
+        check_read_planes(slot, texture)?;
         // One whose swizzle the content applies.
-        if let Some(texture) = texture.filter(|_| !aliases.swizzles(table, slot)) {
+        if !aliases.swizzles(table, slot) {
             check_read_write(slot, texture)?;
         }
     }

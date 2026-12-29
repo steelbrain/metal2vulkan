@@ -13,6 +13,7 @@ mod levels;
 mod samples;
 mod visibility;
 
+pub(crate) use converted::plane_texels;
 pub use converted::{ConvertedLayout, ConvertedPlanes, YCbCrStoreBlock};
 pub use dispatches::RangeDispatches;
 pub use levels::{own_level_draw, LevelBlock, LevelSource, LevelTexels};

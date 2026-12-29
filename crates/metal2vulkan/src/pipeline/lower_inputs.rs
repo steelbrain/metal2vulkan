@@ -14,6 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::metal;
+use crate::metal::format::{YCbCrMatrix, YCbCrRange};
 use crate::metal::resource_word::TextureWord;
 use crate::metal::sampler::SamplerWord;
 use crate::metal::VertexStepFunction;
@@ -1383,6 +1384,28 @@ pub enum StorageImageClass {
     /// `m` (0 where all are 0), and each mantissa the clamped channel times `2^(24 - e)` truncated.
     /// The slot is declared `R32ui`; it takes no atomic.
     SharedExponentBits,
+    /// A texture of a 4:4:4 two-plane format held as its planes (`metal::format::plane_formats`),
+    /// at a 2D slot a function writes and never reads: the run of level elements the slot's
+    /// `PushField::TextureLevelBase` names holds the luma plane's storage view and then the chroma
+    /// plane's, and the shader writes each texel's luma code through the first and its Cb and Cr
+    /// codes through the second, the codes [`PlaneStore`] names.
+    Planes(PlaneStore),
+}
+
+/// The codes a write of a texture held as its two planes stores ([`StorageImageClass::Planes`]),
+/// each written as its value over 255, which the device converts into the plane's code
+/// (`PrecisionNote::DeviceColorConversion`). No Metal counterpart: the texture's pixel format and
+/// its IOSurface say them.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum PlaneStore {
+    /// `RGB8_444_2P`: the texel's green is its luma code, its blue its Cb code and its red its Cr
+    /// code.
+    Codes,
+    /// `YCBCR8_444_2P`: the texel's colour converted by the surface's range and matrix as Metal
+    /// stores a pass's texel, in integers (`OwnKernel::YCbCrStore`).
+    Converted(YCbCrRange, YCbCrMatrix),
 }
 
 /// The alias view of a storage image created with `MUTABLE_FORMAT`.

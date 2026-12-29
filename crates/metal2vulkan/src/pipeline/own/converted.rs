@@ -23,6 +23,7 @@ use crate::metal::format::{
     ycbcr_format, ChromaSubsampling, YCbCrFormat, YCbCrMatrix, YCbCrRange, YCbCrReads,
 };
 use crate::metal::PixelFormat;
+use crate::pipeline::lower_inputs::PlaneStore;
 use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot,
     SampledType, Stage, StorageFormatClass,
@@ -224,6 +225,41 @@ struct Arith {
 }
 
 impl Arith {
+    /// The arithmetic of the codes of `bits` bits of a store by `range` and `matrix`, of an
+    /// `_sRGB` twin where `knots` holds the curve's.
+    fn of(
+        fb: &mut FunctionBuilder<'_>,
+        (range, matrix): (YCbCrRange, YCbCrMatrix),
+        bits: u32,
+        knots: Option<Value>,
+    ) -> BResult<Arith> {
+        let i32_ = fb.module().ty(Type::Int {
+            width: 32,
+            signed: true,
+        })?;
+        let f32_ = fb.f32_ty()?;
+        let [luma, cb, cr] = match knots {
+            Some(_) => encoded_rows(range, matrix, bits),
+            None => store_rows(range, matrix, bits),
+        };
+        Ok(Arith {
+            i32_,
+            f32_,
+            ivec2: fb.vec_of(i32_, 2)?,
+            vec4: fb.vec_of(f32_, 4)?,
+            bits,
+            luma: match range {
+                YCbCrRange::Video => Luma::Video(luma),
+                YCbCrRange::Full => Luma::Full {
+                    shift: luma.shift,
+                    weights: luma.weights.map(|w| w / ((1 << bits) - 1)),
+                },
+            },
+            chroma: [cb, cr],
+            knots,
+        })
+    }
+
     /// The `i32` constant `v`.
     fn k(&self, fb: &mut FunctionBuilder<'_>, v: i64) -> BResult<Value> {
         k32s(fb, self.i32_, v as i32)
@@ -440,6 +476,36 @@ impl Arith {
     }
 }
 
+/// The luma and the chroma plane's texels of a function's write of `texel` (a `vec4` of `f32`) to
+/// a texture of 8-bit 4:4:4 codes held as its planes (`StorageImageClass::Planes`): `(Y, 0, 0, 1)`
+/// and `(Cb, Cr, 0, 1)`, each code over 255 as `store` names it.
+pub(crate) fn plane_texels(
+    fb: &mut FunctionBuilder<'_>,
+    store: PlaneStore,
+    texel: Value,
+) -> BResult<[Value; 2]> {
+    let [y, cb, cr] = match store {
+        PlaneStore::Codes => {
+            let mut lane = |c| fb.composite_extract(texel, &[c]);
+            [lane(1)?, lane(2)?, lane(0)?]
+        }
+        PlaneStore::Converted(range, matrix) => {
+            let a = Arith::of(fb, (range, matrix), 8, None)?;
+            let n = a.steps(fb, texel)?;
+            let [cb, cr] = a.chroma;
+            [a.luma_code(fb, n)?, a.code(fb, cb, n)?, a.code(fb, cr, n)?]
+        }
+    };
+    let f32_ = fb.f32_ty()?;
+    let vec4 = fb.vec_of(f32_, 4)?;
+    let zero = f32_value(fb, f32_, 0.0)?;
+    let one = f32_value(fb, f32_, 1.0)?;
+    Ok([
+        fb.composite_construct(vec4, &[y, zero, zero, one])?,
+        fb.composite_construct(vec4, &[cb, cr, zero, one])?,
+    ])
+}
+
 /// [`OwnKernel::YCbCrStore`](super::OwnKernel::YCbCrStore) of `planes`.
 pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
     let bits = planes.layout.bits();
@@ -449,14 +515,6 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
     let uvec3 = mb.ty(Type::Vector {
         elem: t.u32_,
         len: 3,
-    })?;
-    let ivec2 = mb.ty(Type::Vector {
-        elem: t.i32_,
-        len: 2,
-    })?;
-    let vec4 = mb.ty(Type::Vector {
-        elem: t.f32_,
-        len: 4,
     })?;
     let void = mb.ty(Type::Void)?;
     let array = |mb: &mut ModuleBuilder, usage| -> BResult<TypeId> {
@@ -537,26 +595,7 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
         Some(knots) => Some(fb.module().global_value(knots)?),
         None => None,
     };
-    let [luma, cb, cr] = match encoded {
-        true => encoded_rows(planes.range, planes.matrix, bits),
-        false => store_rows(planes.range, planes.matrix, bits),
-    };
-    let a = Arith {
-        i32_: t.i32_,
-        f32_: t.f32_,
-        ivec2,
-        vec4,
-        bits,
-        luma: match planes.range {
-            YCbCrRange::Video => Luma::Video(luma),
-            YCbCrRange::Full => Luma::Full {
-                shift: luma.shift,
-                weights: luma.weights.map(|w| w / ((1 << bits) - 1)),
-            },
-        },
-        chroma: [cb, cr],
-        knots,
-    };
+    let a = Arith::of(&mut fb, (planes.range, planes.matrix), bits, knots)?;
     let arm = Box::new(move |fb: &mut FunctionBuilder<'_>, _: &mut ()| {
         let element = fb.access_chain(floats_heap, &[floats_at])?;
         let floats = fb.load(element, MemAccess::default())?;

@@ -186,6 +186,95 @@ fn an_srgb_storage_write_takes_the_devices_conversion() {
     assert!(ran > 0);
 }
 
+/// A write of a 4:4:4 texture held as its two planes (`StorageImageClass::Planes`), of `float` and
+/// of `half` texels, stores through two elements of the run its `PushField::TextureLevelBase`
+/// names: the codes themselves for `RGB8_444_2P`, and for `YCBCR8_444_2P` the steps' codes, of
+/// either range. Each records `PrecisionNote::DeviceColorConversion`, no NaN's note among them, on
+/// every committed profile the identity domains derive, and validates. A `read_write` slot under
+/// the choice, whose texels no one element holds, and an integer one are not representable.
+#[test]
+fn a_write_of_two_planes_stores_through_both_elements_of_its_run() {
+    use crate::metal::format::{plane_store_choice, YCbCrMatrix, YCbCrRange};
+    use crate::metal::PixelFormat;
+    use crate::pipeline::sym::PushField;
+    use crate::pipeline::PrecisionNote;
+    let writes = |words: &[u32]| {
+        let mut at = 5;
+        let mut writes = 0;
+        while at < words.len() {
+            writes += u32::from(words[at] & 0xffff == crate::spv::Op::ImageWrite as u32);
+            at += (words[at] >> 16) as usize;
+        }
+        writes
+    };
+    let converted = |range| (PixelFormat::YCBCR84442P, (range, YCbCrMatrix::Bt709));
+    let mut ran = 0;
+    for (pf, conversion) in [
+        (
+            PixelFormat::RGB84442P,
+            (YCbCrRange::Full, YCbCrMatrix::Bt601),
+        ),
+        converted(YCbCrRange::Video),
+        converted(YCbCrRange::Full),
+    ] {
+        let choice = plane_store_choice(pf, conversion).expect("a 4:4:4 format's choice");
+        let mut inputs = LowerInputs::new();
+        inputs.storage_images.insert(SLOT, choice);
+        for (texel, access) in [
+            (Texel::Float, "write"),
+            (Texel::Half, "write"),
+            (Texel::Float, "read_write"),
+            (Texel::Uint, "write"),
+        ] {
+            let body = match access {
+                "write" => write_kernel(texel, access),
+                _ => read_kernel(texel, 0),
+            };
+            let bc = assemble(&body);
+            for (stem, p) in super::engine_word_phases::identity_profiles() {
+                let what = format!("{pf:?} {conversion:?} {texel:?} {access} on {stem}");
+                let compiled = crate::pipeline::testing::compile_with(&bc, "k", &p, &inputs);
+                if access != "write" || texel == Texel::Uint {
+                    match compiled {
+                        Err(crate::error::Error::Unsupported(u)) => assert_eq!(
+                            u.needs,
+                            crate::error::Needs::NotRepresentable,
+                            "{what}: {u}"
+                        ),
+                        other => panic!("{what}: {:?}", other.map(|_| ())),
+                    }
+                    continue;
+                }
+                let a = compiled.unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    (a.interface.push.fields.iter())
+                        .any(|f| matches!(f.field, PushField::TextureLevelBase(_))),
+                    "{what}: the run"
+                );
+                assert_eq!(writes(&a.module.words), 2, "{what}: one write a plane");
+                let notes = &a.precision;
+                assert!(
+                    notes.contains(&PrecisionNote::DeviceColorConversion),
+                    "{what}"
+                );
+                assert!(!notes.contains(&PrecisionNote::DeviceNanEncoding), "{what}");
+                ran += 1;
+            }
+        }
+    }
+    assert!(ran > 0);
+    for pf in [
+        PixelFormat::YCBCR84202P,
+        PixelFormat::RGB84202P,
+        PixelFormat::YCBCR84442PSRGB,
+        PixelFormat::R8Unorm,
+    ] {
+        let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+        assert_eq!(plane_store_choice(pf, conversion), None, "{pf:?}");
+    }
+}
+
 /// Under the identity domains, an `access::write` slot of an 8-bit sRGB texture held through its
 /// UNORM twin ([`srgb_twin`]) writes through the twin's view in the run of the storage array its
 /// `PushField::TextureLevelBase` names (`lower::texture::slot::aliased`), encoding each color

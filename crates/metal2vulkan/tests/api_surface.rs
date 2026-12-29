@@ -409,6 +409,7 @@ surface! {
         struct HeldColor N;
         enum KernelVariant N;
         struct LoweringInputs N;
+        enum PlaneStore N;
         struct StorageImageChoice N;
         enum StorageImageClass N;
         enum VertexFetch N;
@@ -585,6 +586,7 @@ surface! {
         enum YCbCrRange N;
         enum YCbCrMatrix N;
         fn plane_formats;
+        fn plane_store_choice;
         fn rotated_channels;
         fn to_rotated_image;
         fn alpha_in_red;

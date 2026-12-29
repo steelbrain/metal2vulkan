@@ -927,6 +927,14 @@ fn storage_format(
     if converting && texel != TexelClass::Float {
         return Err(Unsupported::not_representable(Feature::Format).into());
     }
+    // A texture held as its two planes is written a texel at a time through a 2D slot of its own,
+    // and read through its planes' sampled views alone.
+    let flat = (s.shape).is_some_and(|shape| shape.dim == ImageDim::D2 && !shape.array);
+    if matches!(choice.class, StorageImageClass::Planes(_))
+        && (s.uses.read || s.uses.slice || s.merged.write || !flat)
+    {
+        return Err(Unsupported::not_representable(Feature::Format).into());
+    }
     Ok((format, choice.class))
 }
 

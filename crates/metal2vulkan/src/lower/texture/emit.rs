@@ -5,7 +5,7 @@ use crate::lower::access::imageblock;
 use crate::lower::arith::narrow;
 use crate::lower::emit::EmitCx;
 use crate::lower::sync::barrier::memory_model;
-use crate::pipeline::lower_inputs::StorageImageClass;
+use crate::pipeline::lower_inputs::{PlaneStore, StorageImageClass};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -1154,6 +1154,12 @@ fn converted(
         StorageImageClass::AlphaInRed => alpha_in_red(fb, x, true)?,
         // An `RGB9E5Float` word, through its `R32_UINT` alias, decoded exactly.
         StorageImageClass::SharedExponentBits => return shared_exponent_texel(fb, form, x),
+        // No slot reads one (`slot::storage_format`).
+        StorageImageClass::Planes(_) => {
+            return Err(crate::spirv::error::BuildError::Type(
+                crate::spirv::error::TypeRule::FunctionSignature,
+            ))
+        }
     };
     let x = match decl.x_channel {
         true => x_channel_read(fb, decl, x)?,
@@ -1370,7 +1376,8 @@ pub(crate) fn to_image(
         TexelConv::U64Words => split_words(fb, v)?,
     };
     let x = match decl.class {
-        StorageImageClass::Identity => x,
+        // A texel of two planes, whose write makes each plane's of it ([`planes_write`]).
+        StorageImageClass::Identity | StorageImageClass::Planes(_) => x,
         StorageImageClass::SwizzleBgra => swizzle_bgra(fb, x)?,
         StorageImageClass::SrgbEncode => srgb_codes(fb, form, x)?,
         StorageImageClass::SrgbEncodeBgra => {
@@ -1588,15 +1595,27 @@ pub(crate) fn rgb9e5_word(
 }
 
 /// The estimated words of a write's conversion by storage class `class` on four lanes: an 8-bit
-/// sRGB format's codes ([`srgb_codes`]) or an `RGB9E5Float` word ([`shared_exponent_word`]), none
-/// for the other classes' swizzles, which the write's base estimate covers.
+/// sRGB format's codes ([`srgb_codes`]), an `RGB9E5Float` word ([`shared_exponent_word`]) or two
+/// planes' codes and the second's write ([`planes_write`]), none for the other classes' swizzles,
+/// which the write's base estimate covers.
 pub(crate) fn class_write_words(class: StorageImageClass) -> u32 {
     match class {
         StorageImageClass::SrgbEncode | StorageImageClass::SrgbEncodeBgra => SRGB_WRITE_WORDS,
         StorageImageClass::SharedExponentBits => SHARED_EXPONENT_WORDS,
+        StorageImageClass::Planes(PlaneStore::Codes) => PLANES_WORDS,
+        StorageImageClass::Planes(PlaneStore::Converted(..)) => PLANES_WORDS + CONVERTED_WORDS,
         _ => 0,
     }
 }
+
+/// The words of [`planes_write`] beside its first write, at most: the chroma plane's element, its
+/// load and its write, and the lanes' extracts and the two texels' composites.
+const PLANES_WORDS: u32 = 32 + 3 * 5 + 2 * 7;
+
+/// The words of a converted write's codes (`pipeline::plane_texels`), at most: the three steps
+/// (six instructions each), the luma row split in two (sixteen), the two chroma rows (seven each),
+/// the three codes over 255 (three each), and the constants.
+const CONVERTED_WORDS: u32 = (3 * 6 + 16 + 2 * 7 + 3 * 3) * 6 + 30 * 4;
 
 /// The words of [`shared_exponent_word`], at most: three channels' extract, clamp and mantissa
 /// (about twelve instructions each), the exponent's six, the word's placement, and the constants.
@@ -2257,6 +2276,9 @@ pub(super) fn write_texel(
     // An integer texel's lanes, saturated to the format's channels as Metal stores them.
     let texel = saturated(cx, fb, &decl, (w.saturate, w.texel), texel)?;
     let mem = texel_memory(cx, fb, (&w.image, true), w.coherent)?;
+    if let StorageImageClass::Planes(store) = decl.class {
+        return planes_write(cx, fb, w, store, (img, within), (coord, texel), mem);
+    }
     if let Some((_, stored)) = volume {
         let mut cond = stored;
         if let Some(within) = within {
@@ -2293,6 +2315,59 @@ pub(super) fn write_texel(
         Ok(ArmEnd::FallThrough(Vec::new()))
     });
     fb.if_(&mut (), inb, then, None)?;
+    Ok(())
+}
+
+/// The write of `texel` at `coord` of a slot's texture held as its two planes
+/// (`StorageImageClass::Planes`): its luma code through `luma`, the first of the run of level
+/// elements the slot's `PushField::TextureLevelBase` names, and its chroma codes through the next.
+/// Dropped at a level the texture lacks (`within` false, and so for nil), and outside it where the
+/// shader checks (`Write::guard`).
+fn planes_write(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    w: &Write,
+    store: PlaneStore,
+    (luma, within): (SValue, Option<SValue>),
+    (coord, texel): (SValue, SValue),
+    mem: TexelMemory,
+) -> BResult<()> {
+    let ImageRef::Slot(index) = w.image else {
+        return Err(cx.fail("two planes written through a handle"));
+    };
+    let slot = cx.plan.families.texture.slots.get(&index).map(|s| s.slot);
+    let global = cx.decl.families.texture.images.get(&index).copied();
+    let (Some(slot), Some((array, _))) = (slot, global) else {
+        return Err(cx.fail(format!("texture slot {index} is not declared")));
+    };
+    let array = fb.module().global_value(array)?;
+    let first = cx.push_field(fb, crate::pipeline::sym::PushField::TextureLevelBase(slot))?;
+    let one = u32s(fb, 1, 1)?;
+    let next = fb.binary(BinOp::IAdd, first, one)?;
+    let element = fb.access_chain(array, &[next])?;
+    let chroma = fb.load(element, MemAccess::default())?;
+    let texels = crate::pipeline::plane_texels(fb, store, texel)?;
+    let mut cond = within;
+    if w.guard {
+        let size = fb.query(ImageQuery::Size, luma)?;
+        let lt = fb.binary(BinOp::ULessThan, coord, size)?;
+        let inside = fb.unary(UnOp::All, lt)?;
+        cond = Some(and(fb, cond, inside)?);
+    }
+    let writes = move |fb: &mut FunctionBuilder<'_>| -> BResult<()> {
+        for (plane, texel) in [luma, chroma].into_iter().zip(texels) {
+            fb.write(plane, coord, texel, &ImageOperands::default(), mem)?;
+        }
+        Ok(())
+    };
+    let Some(cond) = cond else {
+        return writes(fb);
+    };
+    let then: ArmFn<'_, ()> = Box::new(move |fb, _| {
+        writes(fb)?;
+        Ok(ArmEnd::FallThrough(Vec::new()))
+    });
+    fb.if_(&mut (), cond, then, None)?;
     Ok(())
 }
 

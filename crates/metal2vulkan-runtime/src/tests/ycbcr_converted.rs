@@ -34,6 +34,13 @@
 //!   reaches its storage view and the store reads none ([`STORE_KEPT`]). Each plane prints
 //!   whether it lies in place, and its linear tiling's losses of the store's features and of a
 //!   shader's read without a format.
+//! - A kernel's write of [`values`] to every texel of a 4:4:4 texture, at a slot, stores both
+//!   planes: of `YCBCR8_444_2P`, under each conversion, [`Rule`]'s codes of the values, and of
+//!   `RGB8_444_2P` the code nearest each channel's (red Cr, green Y, blue Cb); the bytes between
+//!   the rows keep their values. So does a write through a view in the texture's own format, and
+//!   one to a texture that a pass may render too. One of Metal's unknown usage is written where
+//!   the planes' linear tiling keeps the storage usage's features, and is `Gap::StorageElement`
+//!   elsewhere; one to a view in the sRGB twin is that gap on every device.
 //! - Each format's texture of Metal's unknown usage, which a pass may render, takes no plane's
 //!   counted copy for its linear tiling's features, whatever that tiling lacks of the storage
 //!   usage's: where it lacks any, the planes are made without storage, the device counts the
@@ -45,16 +52,17 @@
 pub(crate) mod on_device {
     use crate::counters::OverCause;
     use crate::tests::command::on_device::{each_device, ran};
-    use crate::tests::draw::on_device::{floats, library, state, Buffers};
+    use crate::tests::draw::on_device::{floats, kernel_state, library, state, Buffers};
     use crate::tests::skips::skipped;
     use crate::tests::ycbcr_render::on_device::image_halfs;
     use crate::texture::{kept_features, linear_losses, TextureObject};
     use crate::{
-        Buffer, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device, Error,
-        FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat, PrecisionNote,
-        PrimitiveType, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
-        RenderPipelineState, ScissorRect, StageSource, StoreAction, Texture, TextureDescriptor,
-        TextureType, TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
+        Buffer, ClearColor, ColorAttachmentDescriptor, CommandQueue, ComputePipelineState, Device,
+        DispatchType, Error, FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass,
+        PixelFormat, PrecisionNote, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StageSource,
+        StorageElementCase, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
+        YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -292,15 +300,25 @@ pub(crate) mod on_device {
         }
     }
 
-    /// `rule`'s store of `halfs` (by row, `SIDE` across) over `before`: the luma texels inside
-    /// `[x0, x1) x [y0, y1)`, and the chroma pairs of the box rounded out to whole groups for a
-    /// 4:2:0 plane; every other unit as `before` holds it.
+    /// `rule`'s store of `halfs` ([`stored_steps`] of their steps).
     fn stored(rule: &Rule, halfs: &[[u16; 4]], before: &Planes, area: [[u32; 2]; 2]) -> Planes {
+        let steps: Vec<_> = (halfs.iter())
+            .map(|h| [step(h[0]), step(h[1]), step(h[2])])
+            .collect();
+        stored_steps(rule, &steps, before, area)
+    }
+
+    /// `rule`'s store of texels of `steps` (by row, `SIDE` across) over `before`: the luma texels
+    /// inside `[x0, x1) x [y0, y1)`, and the chroma pairs of the box rounded out to whole groups
+    /// for a 4:2:0 plane; every other unit as `before` holds it.
+    fn stored_steps(
+        rule: &Rule,
+        steps: &[[i64; 3]],
+        before: &Planes,
+        area: [[u32; 2]; 2],
+    ) -> Planes {
         let [[x0, x1], [y0, y1]] = area;
-        let n = |x: u32, y: u32| {
-            let h = halfs[(y * SIDE + x) as usize];
-            [step(h[0]), step(h[1]), step(h[2])]
-        };
+        let n = |x: u32, y: u32| steps[(y * SIDE + x) as usize];
         let mut after = before.clone();
         for y in y0..y1 {
             for x in x0..x1 {
@@ -602,6 +620,153 @@ pub(crate) mod on_device {
                  round-tripped: {}",
                 whole.join(", ")
             );
+        });
+    }
+
+    /// One dispatch of `write` over every texel of `texture`, its values in `fills`, in a command
+    /// buffer of its own, finished: the encoder's answer.
+    fn written(
+        name: &str,
+        queue: &CommandQueue,
+        write: &ComputePipelineState,
+        texture: &Texture,
+        fills: &(Buffer, Buffer),
+    ) -> Result<(), Error> {
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder =
+            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        let answer = (encoder.set_compute_pipeline_state(write))
+            .and_then(|()| encoder.set_texture(Some(texture), 0))
+            .and_then(|()| encoder.set_buffer(Some(&fills.0), 0, 0))
+            .and_then(|()| encoder.set_buffer(Some(&fills.1), 0, 1))
+            .and_then(|()| encoder.dispatch_threadgroups([SIDE / 8, SIDE / 8, 1], [8, 8, 1]));
+        encoder.end_encoding();
+        ran(name, &command_buffer);
+        answer
+    }
+
+    /// A kernel's write of every texel of a 4:4:4 texture held as its planes stores into both (the
+    /// module docs): Metal's kernel writes them (the conformance cases
+    /// `two-plane-usage-ycbcr8-444-*` and `two-plane-usage-rgb8-444-*`, an Apple M3 Max, macOS
+    /// 27.0.1), where it leaves a 4:2:0 one's as they are (`tests::storage_element`).
+    #[test]
+    fn every_device_stores_a_kernel_s_write_into_both_planes_of_a_444_texture() {
+        const YCBCR: PixelFormat = PixelFormat::YCBCR84442P;
+        const RGB: PixelFormat = PixelFormat::RGB84442P;
+        let values = values();
+        let flat: Vec<f32> = values.iter().flatten().copied().collect();
+        let step = |v: f32| match v.is_nan() {
+            true => 0,
+            false => (f64::from(v.clamp(0.0, 1.0)) * 2048.0).round_ties_even() as i64,
+        };
+        let steps: Vec<[i64; 3]> = (values.iter())
+            .map(|v| [step(v[0]), step(v[1]), step(v[2])])
+            .collect();
+        let kernels = library(&engine_dir().join("xr_two_planes.ll"));
+        let read_write = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+        let every = read_write | TextureUsage::RENDER_TARGET;
+        each_device(|name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                skipped(name, "no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 32))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let write = kernel_state(&device, &kernels, "xr2p_write_float");
+            let mut buffers = Buffers::sized(&device, 2 * 16 * u64::from(SIDE * SIDE));
+            let fills = (
+                buffers.of(&device, &floats(&flat)),
+                buffers.of(&device, &SIDE.to_le_bytes()),
+            );
+            let lacks = [vk::Format::R8_UNORM, vk::Format::R8G8_UNORM]
+                .into_iter()
+                .any(|format| lacks_storage(&device, format));
+            let bt601 = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let mut cases: Vec<_> = (CONVERSIONS.into_iter())
+                .map(|conversion| (YCBCR, conversion, read_write, false))
+                .collect();
+            for usage in [TextureUsage::SHADER_WRITE, every, TextureUsage::UNKNOWN] {
+                cases.push((YCBCR, bt601, usage, false));
+            }
+            for usage in [read_write, every, TextureUsage::UNKNOWN] {
+                cases.push((RGB, bt601, usage, false));
+            }
+            for pf in [YCBCR, RGB] {
+                cases.push((pf, bt601, read_write, true));
+            }
+            let mut at = first..first + 32;
+            let mut next = || at.next().expect("an index of the grant");
+            let refused = |answer: &Result<(), Error>, pf| {
+                matches!(answer, Err(Error::Unsupported(Gap::StorageElement {
+                    slot: Some(0),
+                    pixel_format,
+                    case: StorageElementCase::Absent,
+                    ..
+                })) if *pixel_format == pf)
+            };
+            for (pf, conversion, usage, view) in cases {
+                let what = format!("{pf:?} under {conversion:?} of {usage:?}, a view {view}");
+                let surface = surface(name, &device, &vec![0x5A; LEN as usize]);
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
+                d.usage = usage;
+                let layout = [(0, PITCH), (CHROMA, PITCH)];
+                let texture = (surface.new_ycbcr_texture(&d, Some(next()), layout, conversion))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: the texture: {error}"));
+                let viewed = |pf, at| {
+                    (texture.new_texture_view(pf, TextureType::Type2D, 0..1, 0..1, Some(at)))
+                        .unwrap_or_else(|error| panic!("{name}: {what}: a view: {error}"))
+                };
+                let target = match view {
+                    true => viewed(pf, next()),
+                    false => texture.clone(),
+                };
+                let answer = written(name, &queue, &write, &target, &fills);
+                if usage == TextureUsage::UNKNOWN && lacks {
+                    assert!(refused(&answer, pf), "{name}: {what}: {answer:?}");
+                    println!("{name}: {what}: refused, its planes' linear tiling takes no store");
+                    continue;
+                }
+                answer.unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                let rule = Rule::of(YCBCR, conversion);
+                let held = bytes(&surface);
+                let got = planes(&rule, &held);
+                for row in 0..u64::from(SIDE) {
+                    let pad =
+                        (row * PITCH + u64::from(SIDE)) as usize..((row + 1) * PITCH) as usize;
+                    assert!(
+                        held[pad].iter().all(|&b| b == 0x5A),
+                        "{name}: {what}: the bytes past luma row {row}"
+                    );
+                }
+                if pf == YCBCR {
+                    let want = stored_steps(&rule, &steps, &got, [[0, SIDE], [0, SIDE]]);
+                    check(name, &what, &got, &want);
+                } else {
+                    // The device's conversion: either code nearest the value, and a NaN's its own.
+                    for (k, value) in values.iter().enumerate() {
+                        let codes = [got.chroma[k][1], got.luma[k], got.chroma[k][0]];
+                        for (c, code) in codes.into_iter().enumerate() {
+                            let v = value[c].clamp(0.0, 1.0);
+                            let off = f64::from(code) - f64::from(v) * 255.0;
+                            assert!(
+                                v.is_nan() || off.abs() <= 0.501,
+                                "{name}: {what}: texel {k}, channel {c}: {v} stores {code}"
+                            );
+                        }
+                    }
+                }
+                if pf == YCBCR && view {
+                    let twin = viewed(PixelFormat::YCBCR84442PSRGB, next());
+                    let answer = written(name, &queue, &write, &twin, &fills);
+                    assert!(
+                        refused(&answer, PixelFormat::YCBCR84442PSRGB),
+                        "{name}: a view in the sRGB twin: {answer:?}"
+                    );
+                }
+            }
+            println!("{name}: 4:4:4 textures written by a kernel into both planes");
         });
     }
 

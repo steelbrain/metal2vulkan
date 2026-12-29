@@ -41,7 +41,7 @@ mod texel_words;
 mod word;
 pub use footprint::{footprint, Footprint};
 pub(crate) use packed_codes::packed_codes;
-pub use planes::{plane_formats, YCbCrMatrix, YCbCrRange};
+pub use planes::{plane_formats, plane_store_choice, YCbCrMatrix, YCbCrRange};
 pub use texel_words::{
     required_storage_texel_buffer, texel_buffer_form, texel_buffer_read_write, texel_buffer_words,
     texel_words, word_format, FieldKind, TexelBufferForm, TexelField, TexelWords, WordLayout,

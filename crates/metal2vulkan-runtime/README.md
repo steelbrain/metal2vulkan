@@ -2916,7 +2916,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   through its storage alias (Known gaps of textures) takes a run whatever its level count, at the
   first dispatch or draw that binds it to a slot a function writes or reads through
   `access::read_write`, each element a view of the alias, as its variant reaches such a slot through
-  the run alone. The dispatch or draw pushes the texture's level count and the run's first element,
+  the run alone. A 4:4:4 two-plane YCbCr texture a slot writes takes a run of two, its luma plane's
+  view and its chroma plane's, which its variant writes both of; a render pass's store of a
+  converted one writes through the same run. The dispatch or draw pushes the texture's level count and the run's first element,
   and an access at level `l` reads or writes element `first + min(l, count - 1)` only where `l <
   count`: a write past the count is dropped and a read there answers zeros, and no level reaches
   another texture's elements. Any other texture of one level pushes its own index, and nil pushes
@@ -4620,8 +4622,8 @@ same colour with the larger mantissas.
   content that tells such a texture by its resource ID's word and converts the texel as a slot's
   variant does (`LoweringInputs::alias_handles`), and the texture's storage element holds the
   alias's view. `StorageElementCase::SlotAlias` stays for a function the consumer compiled, for a
-  slice of an imageblock written so, and for a padded 10-bit plane the device does not write
-  without a format. The commands of an indirect command buffer run their states' own contents, so
+  slice of an imageblock written so, for a padded 10-bit plane the device does not write
+  without a format, and for a 4:4:4 two-plane YCbCr texture held as its planes. The commands of an indirect command buffer run their states' own contents, so
   their writes of such a texture by resource ID store the texel unconverted, or nothing where no
   encoder declared one before. A write through a resource ID with no such
   declaration is dropped, an 8-bit sRGB texture's among them, and a storage read there answers
@@ -5127,10 +5129,18 @@ same colour with the larger mantissas.
   `YCBCR10_420_2P` over an `xf20` one for shader read and write, an Apple M3 Max, macOS 27.0.1).
   Its planes hold no storage element, so a shader's write of a 4:2:0 one through a slot leaves its
   texels as they were and the command buffer completes, as on plain Metal, whose API validation
-  stops that dispatch ("Non-writeable texture format"). Metal writes the texels of a 4:4:4 one, each
-  plane's codes as a pass's store works them; here that write is `Gap::StorageElement` at its
-  dispatch, as is a slot declared `access::read_write`, and a write declared by `use_resource`, of
-  any of them. An
+  stops that dispatch ("Non-writeable texture format"). A write of an `RGB8_444_2P` or
+  `YCBCR8_444_2P` one, or of a view of one in its own format, at a slot of a function the runtime
+  lowers stores into both planes, as Metal's does: the function's variant
+  (`StorageImageClass::Planes`) writes each texel's luma code through the luma plane's storage view
+  and its Cb and Cr codes through the chroma plane's, the codes a pass's store works
+  (`PrecisionNote::DeviceColorConversion`). Those views lie in a run of two level elements
+  (Set 1 and index grants), never at the texture's index. Both planes of a texture made for shader
+  writes so take the storage usage, and a plane whose linear tiling lacks it is the counted copy;
+  of Metal's unknown usage they go without it there, and a write is `Gap::StorageElement`. So is,
+  of any of these textures, a slot declared `access::read_write`; a write declared by
+  `use_resource`, which reaches the texture by its resource ID; and a write of an `_sRGB` 4:4:4
+  one, whose codes on Metal are not recorded. An
   `RGB8_420_2P` or `RGB10_420_2P` texture of an odd width or height is refused at its making where
   its usage has render target or is Metal's unknown usage (`Refusal::YCbCrTargetExtent`), as Metal
   makes neither and makes it for shader read alone (the conformance cases

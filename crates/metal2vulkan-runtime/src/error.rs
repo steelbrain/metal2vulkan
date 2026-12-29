@@ -3205,7 +3205,9 @@ pub enum StorageElementCase {
     /// A texture written through a view of its format's storage alias, by a function that converts
     /// no write through a resource ID: one the consumer compiled. Or a padded 10-bit plane
     /// (`R10Unorm_X6`, `RG10Unorm_X12`) on a device that does not write its unsigned format
-    /// without a format, which a slot alone reaches.
+    /// without a format, or a 4:4:4 two-plane YCbCr texture held as its planes
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)), either of which a slot
+    /// alone reaches.
     SlotAlias,
     /// A texture at a slot whose `ulong` texels a texture atomic updates, made with `ShaderAtomic`
     /// usage, whose image has no 64-bit view: an `RG32Uint` view of a texture of another format, or

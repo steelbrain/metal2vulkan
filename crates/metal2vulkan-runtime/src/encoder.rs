@@ -154,6 +154,16 @@ pub(crate) fn check_read_write(slot: u32, texture: &Arc<TextureInner>) -> Result
     }
 }
 
+/// [`Gap::StorageElement`] where `texture`, bound at texture slot `slot`, which a function reads as
+/// storage, is held as the two planes a slot's write alone reaches
+/// (`TextureInner::stored_plane`).
+pub(crate) fn check_read_planes(slot: u32, texture: &Arc<TextureInner>) -> Result<(), Error> {
+    match texture.stored_plane().and(texture.storage_gap(false, true)) {
+        None => Ok(()),
+        Some(gap) => Err(gap.refused(Some(slot))),
+    }
+}
+
 /// [`Gap::BicubicTexels`] where `texture`, bound at texture slot `slot`, which a function samples
 /// bicubically, is of a format the filter's treatment is not known for.
 pub(crate) fn check_bicubic(slot: u32, texture: &Arc<TextureInner>) -> Result<(), Error> {
@@ -1941,6 +1951,9 @@ impl ComputeCommandEncoder {
                     continue;
                 };
                 let read = interface.storage_reads.contains(&slot);
+                if read {
+                    check_read_planes(slot, texture)?;
+                }
                 if access != Access::Read || read {
                     let alias = texture.alias();
                     let form = SlotForm {
