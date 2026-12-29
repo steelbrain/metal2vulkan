@@ -2972,16 +2972,22 @@ fn round(
             for &a in &verdict.open {
                 m.charge(map_entry_bytes::<InstId, ()>())?;
                 cx.cells.facts.open.insert(a);
-                if cx.cells.facts.pooled.remove(&a) {
-                    m.release(map_entry_bytes::<InstId, ()>());
+                for pools in [&mut cx.cells.facts.pooled, &mut cx.cells.facts.mixed] {
+                    if pools.remove(&a) {
+                        m.release(map_entry_bytes::<InstId, ()>());
+                    }
                 }
             }
             for a in &verdict.unfolded {
                 cx.cells.unfold(*a, m);
             }
-            for &a in &verdict.pooled {
-                m.charge(map_entry_bytes::<InstId, ()>())?;
-                cx.cells.facts.pooled.insert(a);
+            for &(a, mixed) in &verdict.pooled {
+                let facts = &mut cx.cells.facts;
+                for (pools, holds) in [(&mut facts.pooled, true), (&mut facts.mixed, mixed)] {
+                    if holds && pools.insert(a) {
+                        m.charge(map_entry_bytes::<InstId, ()>())?;
+                    }
+                }
             }
         }
         m.release(verdict.bytes());
@@ -3548,7 +3554,8 @@ impl Walk<'_, '_> {
     }
 
     /// Record `v` as the pointer that instruction `id` stores or loads through `ptr` when `ptr`
-    /// addresses only forwarding cells; whether it does.
+    /// addresses only forwarding cells, which carry it ([`cells::CellFacts::carries`]); whether they
+    /// do.
     fn cell_slot(
         &mut self,
         id: InstId,
@@ -3558,7 +3565,7 @@ impl Walk<'_, '_> {
     ) -> Result<bool, Error> {
         let f = self.cx.get(ptr, m)?;
         let roots = self.cx.sets.get(f.roots);
-        if !self.cx.cells.facts.forwards(roots) {
+        if !self.cx.cells.facts.carries(roots, self.cx.in_thread(v)) {
             return Ok(false);
         }
         m.charge(map_entry_bytes::<InstId, ()>())?;

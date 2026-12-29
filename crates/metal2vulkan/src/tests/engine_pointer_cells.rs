@@ -1793,3 +1793,152 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
         );
     }
 }
+
+/// A ring that keeps its head beside its words: `head - held` takes the ring's own address as an
+/// integer, which reaches no memory, so the ring forwards. The head is one the loop has moved, stored
+/// alone or read back as well.
+#[test]
+fn a_ring_whose_address_is_an_integer_keeps_its_head() {
+    let ring = |name: &str, head: &str| {
+        let body = r#"entry:
+  %r = alloca %R, align 8
+  %h = getelementptr inbounds %R, ptr %r, i64 0, i32 1
+  %i = zext i32 %t to i64
+  %g = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %i
+  %v = load i32, ptr addrspace(1) %g, align 4
+  %n = and i32 %v, 7
+  %k = zext i32 %n to i64
+  %p = getelementptr inbounds %R, ptr %r, i64 0, i32 0, i64 %k
+  store i32 %v, ptr %p, align 4
+  %past = getelementptr inbounds i32, ptr %p, i64 1
+  store ptr %past, ptr %h, align 8
+  %head = HEAD
+  %back = getelementptr inbounds i32, ptr %head, i64 -1
+  %x = load i32, ptr %back, align 4
+  %to = ptrtoint ptr %head to i64
+  %from = ptrtoint ptr %r to i64
+  %bytes = sub i64 %to, %from
+  %low = trunc i64 %bytes to i32
+  %sum = add i32 %x, %low
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %i
+  store i32 %sum, ptr addrspace(1) %o, align 4
+  ret void
+"#;
+        let body = body.replace("HEAD", head);
+        kernel(name, 2, "%R = type { [8 x i32], ptr }", &body)
+    };
+    let inp = input(9);
+    let want: Vec<u32> = (inp.iter())
+        .map(|v| v.wrapping_add(4 * (v & 7) + 4))
+        .collect();
+    let bufs = [vec![0; THREADS as usize], inp];
+    for (name, head, loads) in [
+        ("kept", "getelementptr inbounds i32, ptr %p, i64 1", 0),
+        ("read", "load volatile ptr, ptr %h, align 8", 1),
+    ] {
+        let text = ring(name, head);
+        for (stem, bufs) in run_everywhere(&assemble(&text), name, &bufs, (1, loads)) {
+            assert_eq!(bufs[0], want, "{stem} {name}");
+        }
+    }
+}
+
+/// Numbers read at an index of the run could be any bytes of their structure, the thread pointer's
+/// and the device pointer's beside them too: the structure is a pool, whose device pointer is data.
+#[test]
+fn thread_pointers_are_kept_beside_numbers_read_at_an_index_of_the_run() {
+    let text = kernel(
+        "beside",
+        2,
+        "%S = type { [4 x i32], ptr, ptr addrspace(1), ptr }",
+        r#"entry:
+  %s = alloca %S, align 8
+  %own = alloca i32, align 4
+  %i = zext i32 %t to i64
+  %g = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %i
+  %v = load i32, ptr addrspace(1) %g, align 4
+  store i32 %v, ptr %own, align 4
+  %p0 = getelementptr inbounds %S, ptr %s, i64 0, i32 0, i64 0
+  store i32 5, ptr %p0, align 4
+  %p1 = getelementptr inbounds %S, ptr %s, i64 0, i32 0, i64 1
+  store i32 6, ptr %p1, align 4
+  %q = getelementptr inbounds %S, ptr %s, i64 0, i32 1
+  store ptr %own, ptr %q, align 8
+  %d = getelementptr inbounds %S, ptr %s, i64 0, i32 2
+  store ptr addrspace(1) %b1, ptr %d, align 8
+  %z = getelementptr inbounds %S, ptr %s, i64 0, i32 3
+  store ptr null, ptr %z, align 8
+  %n = and i32 %t, 1
+  %k = zext i32 %n to i64
+  %at = getelementptr inbounds i32, ptr %p0, i64 %k
+  %x = load i32, ptr %at, align 4
+  %y = load i32, ptr %own, align 4
+  %sum = add i32 %x, %y
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %i
+  store i32 %sum, ptr addrspace(1) %o, align 4
+  ret void
+"#,
+    );
+    let inp = input(3);
+    let want: Vec<u32> = (inp.iter().zip(0..))
+        .map(|(v, t)| v.wrapping_add(5 + (t & 1)))
+        .collect();
+    let bufs = [vec![0; THREADS as usize], inp];
+    for (stem, bufs) in run_everywhere(&assemble(&text), "beside", &bufs, (2, 0)) {
+        assert_eq!(bufs[0], want, "{stem}");
+    }
+}
+
+/// An array of structures that hold a threadgroup pointer beside a thread pointer, read at an index of
+/// the run: each member keeps its pointers. The array is no pool, whose threadgroup pointer would be
+/// data, a pointer of which has no address.
+#[test]
+fn an_array_of_threadgroup_and_thread_pointers_keeps_both_at_an_index_of_the_run() {
+    let text = kernel(
+        "kits",
+        2,
+        "%K = type { ptr addrspace(3), ptr, i32 }\n\
+         @g = internal addrspace(3) global [32 x i32] undef, align 4",
+        r#"entry:
+  %kits = alloca [2 x %K], align 8
+  %own = alloca [2 x i32], align 4
+  %i = zext i32 %t to i64
+  %g = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %i
+  %v = load i32, ptr addrspace(1) %g, align 4
+  %mine = getelementptr inbounds [32 x i32], ptr addrspace(3) @g, i64 0, i64 %i
+  store i32 %v, ptr addrspace(3) %mine, align 4
+  %own0 = getelementptr inbounds [2 x i32], ptr %own, i64 0, i64 0
+  store i32 3, ptr %own0, align 4
+  %own1 = getelementptr inbounds [2 x i32], ptr %own, i64 0, i64 1
+  store i32 4, ptr %own1, align 4
+  %m0 = getelementptr inbounds [2 x %K], ptr %kits, i64 0, i64 0, i32 0
+  store ptr addrspace(3) %mine, ptr %m0, align 8
+  %k0 = getelementptr inbounds [2 x %K], ptr %kits, i64 0, i64 0, i32 1
+  store ptr %own0, ptr %k0, align 8
+  %m1 = getelementptr inbounds [2 x %K], ptr %kits, i64 0, i64 1, i32 0
+  store ptr addrspace(3) %mine, ptr %m1, align 8
+  %k1 = getelementptr inbounds [2 x %K], ptr %kits, i64 0, i64 1, i32 1
+  store ptr %own1, ptr %k1, align 8
+  %n = and i32 %t, 1
+  %k = zext i32 %n to i64
+  %mp = getelementptr inbounds [2 x %K], ptr %kits, i64 0, i64 %k, i32 0
+  %m = load ptr addrspace(3), ptr %mp, align 8
+  %x = load i32, ptr addrspace(3) %m, align 4
+  %kp = getelementptr inbounds [2 x %K], ptr %kits, i64 0, i64 %k, i32 1
+  %kept = load ptr, ptr %kp, align 8
+  %y = load i32, ptr %kept, align 4
+  %sum = add i32 %x, %y
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %i
+  store i32 %sum, ptr addrspace(1) %o, align 4
+  ret void
+"#,
+    );
+    let inp = input(5);
+    let want: Vec<u32> = (inp.iter().zip(0..))
+        .map(|(v, t)| v.wrapping_add(3 + (t & 1)))
+        .collect();
+    let bufs = [vec![0; THREADS as usize], inp];
+    for (stem, bufs) in run_everywhere(&assemble(&text), "kits", &bufs, (4, 2)) {
+        assert_eq!(bufs[0], want, "{stem}");
+    }
+}

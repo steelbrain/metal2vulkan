@@ -41,9 +41,9 @@
 //!
 //! **Unread slots**. A store whose slot group holds no load needs no encoding: no load reads the
 //! slot, through any copy of it either, and nothing else reaches a forwarding cell's pointer
-//! bytes. An alloca whose address escapes (into memory, a call, an integer or an aggregate) is
-//! open, as is one whose pointer slot a data access or a copy other than a slot copy meets, unless
-//! it is a pool, which holds arena pointers alone, each of which a cell encodes
+//! bytes. An alloca whose address escapes (into memory, a call or an aggregate) is open, as is one
+//! whose pointer slot a data access or a copy other than a slot copy meets, unless it is a pool, whose
+//! thread pointers are arena pointers, each of which a cell encodes, and whose others are data
 //! (`memory::provenance::cells`). A heap texture or sampler handle, or a pointer no cell encodes
 //! (the constants below), stored there writes nothing.
 //!

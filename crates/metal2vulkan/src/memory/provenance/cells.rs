@@ -15,11 +15,11 @@
 //! verifies each alloca against the final facts ([`verify`]). An alloca is **open** (its pointer
 //! loads stay `Dynamic`) when some instruction reaches it other than through address arithmetic
 //! (`getelementptr`, casts, `phi`, `select`, `freeze`), a plain load or store address, a memory
-//! intrinsic's operand (`memset`, `memcpy`, `memmove`: its bytes are a data access), a compare,
-//! or a pointer stored into a forwarding cell: an atomic, any other call, `ptrtoint`, an
-//! aggregate holding it that leaves SSA, a load or store of an aggregate that holds pointers, or
-//! a store of its pointer into other memory. An aggregate stays a value when its every use, and
-//! every use of each aggregate built on it, is an `extractvalue`, the aggregate operand of an
+//! intrinsic's operand (`memset`, `memcpy`, `memmove`: its bytes are a data access), a compare, a
+//! `ptrtoint` (**Spilled pointers**), or a pointer stored into a forwarding cell: an atomic, any
+//! other call, an aggregate holding it that leaves SSA, a load or store of an aggregate that holds
+//! pointers, or a store of its pointer into other memory. An aggregate stays a value when its every
+//! use, and every use of each aggregate built on it, is an `extractvalue`, the aggregate operand of an
 //! `insertvalue`, or an incoming value of a `phi` of such aggregates (a struct of `array_ref`s
 //! passed by value to an inlined function): a pointer inserted into it reaches only the
 //! extractions of it, which provenance reads as the pointer itself, so its accesses are theirs.
@@ -33,25 +33,29 @@
 //! verification that opens allocas or makes pools reruns the fixpoint with them open or pooled; a
 //! second one opens every alloca, so the analysis runs at most three rounds.
 //!
-//! **Pools**. An alloca reached only through the accesses above whose slots are not disciplined,
-//! every pointer access of which is of a thread-space pointer, and every pointer it holds an arena
+//! **Pools**. An alloca reached only through the accesses above whose slots are not disciplined, some
+//! pointer access of which is of a thread-space pointer, and every such pointer it holds an arena
 //! pointer (null, a stack allocation, or `Dynamic`; not a table parameter's), forwards as a pool
-//! ([`CellFacts::pooled`]): its data may overlap its pointers, and its pointer accesses may be at
-//! any offset (an array of structs indexed at run time, each holding a thread pointer into the
-//! array). Each round verifies its pools again: one reached otherwise, or holding another pointer,
-//! opens. A pointer loaded from a pool is any pointer whose bytes may be there, or bytes no pointer
-//! wrote: the join of the pointers that leak, and null. A pointer leaks when it is stored into a
-//! pool; when it is a pool's (data read from a pool may carry its bytes anywhere); when it is
-//! stored into memory that does not forward it (data read back from there may carry it); and when
-//! an instruction turns it into data or hands it to code no cell sees ([`escapes`]: `ptrtoint`, an
-//! aggregate or vector built of it, a call other than an intrinsic's, an atomic's value, a return).
-//! Every pool holds every leaked pointer, so a pointer moved as data (a byte copy, a `memcpy`, an
-//! integer of its bits) between pools, or out of any memory into a pool, is among its loads'
-//! pointers. A pointer that is `Dynamic` among them makes the loads `Dynamic`, and every access
-//! through them then opens every alloca, as above. The lowered pool holds each thread pointer as
-//! its `u32` arena offset and a zero word (`lower::access::cell`), the bytes its data reads there; a
-//! load of bytes no pointer wrote reads whatever they hold, an arena offset that Metal's pointer of
-//! those bytes would not have, both undefined to dereference.
+//! ([`CellFacts::pooled`]): its data may overlap its pointers, and its pointer accesses may be at any
+//! offset (an array of structs indexed at run time, each holding a thread pointer into the array). A
+//! pointer of another space in it is data, as in an open alloca ([`CellFacts::mixed`]): a device
+//! pointer is stored as its address, and one loaded is `Dynamic` (a union of a thread pointer, a
+//! device pointer and a number). That loses which pointer it is, so an alloca that holds one is a pool
+//! in the second analysis alone, where folding its elements did not keep its slots apart. Each round
+//! verifies its pools again: one reached otherwise, or holding another thread pointer, opens. A
+//! pointer loaded from a pool is any pointer whose bytes may be there, or bytes no pointer wrote: the
+//! join of the pointers that leak, and null. A pointer leaks when it is stored into a pool; when it is
+//! a pool's (data read from a pool may carry its bytes anywhere); when it is stored into memory that
+//! does not forward it (data read back from there may carry it); and when an instruction turns it into
+//! data or hands it to code no cell sees ([`escapes`]: `ptrtoint`, an aggregate or vector built of it,
+//! a call other than an intrinsic's, an atomic's value, a return). Every pool holds every leaked
+//! pointer, so a pointer moved as data (a byte copy, a `memcpy`, an integer of its bits) between
+//! pools, or out of any memory into a pool, is among its loads' pointers. A pointer that is `Dynamic`
+//! among them makes the loads `Dynamic`, and every access through them then opens every alloca, as
+//! above. The lowered pool holds each thread pointer as its `u32` arena offset and a zero word
+//! (`lower::access::cell`), the bytes its data reads there; a load of bytes no pointer wrote reads
+//! whatever they hold, an arena offset that Metal's pointer of those bytes would not have, both
+//! undefined to dereference.
 //!
 //! **Spilled pointers**. A `ptrtoint` of a thread pointer whose integer is observed, or stored where
 //! no cell forwards it, lets the integer go anywhere, computed on as well as copied
@@ -100,8 +104,8 @@
 //! of which is the value of a plain store ([`bit_stores`]), moves the pointer's bits into memory
 //! and nowhere else. When every one of those stores lands in forwarding cells, each is a store of
 //! the pointer: the slot holds the pointer (its lowered representation), and the integer is never
-//! observed ([`CellFacts::bits`]). Otherwise the stores are data and the `ptrtoint` reaches the
-//! pointer's memory, as above. Likewise a plain integer load of a pointer's store size whose every
+//! observed ([`CellFacts::bits`]). Otherwise the stores are data, and the pointer is a spilled one.
+//! Likewise a plain integer load of a pointer's store size whose every
 //! use is an `inttoptr` to a pointer of that size ([`word_loads`]) reads a pointer's bits and only
 //! turns them back into the pointer: through a forwarding cell it is a load of the slot's pointer,
 //! each `inttoptr` that pointer ([`CellFacts::words`]), as the round trip is through a handle
@@ -234,9 +238,12 @@ pub struct CellFacts {
     pub all_open: bool,
     /// Allocas whose pointer loads are `Dynamic`.
     pub open: BTreeSet<InstId>,
-    /// Forwarding allocas whose slots are not disciplined, each holding thread-space pointers only:
-    /// a pointer loaded from one is one of the pool's pointers (module doc, **Pools**).
+    /// Forwarding allocas whose slots are not disciplined, each holding thread-space pointers: one
+    /// loaded from it is one of the pool's pointers (module doc, **Pools**).
     pub pooled: BTreeSet<InstId>,
+    /// The pools that hold pointers of other spaces too, each of which is data there: its address
+    /// (module doc, **Pools**).
+    pub mixed: BTreeSet<InstId>,
     /// The loads and stores of pointers that go through forwarding cells only: each moves the
     /// pointer's lowered representation (`lower::access::cell`).
     pub accesses: BTreeSet<InstId>,
@@ -276,6 +283,14 @@ impl CellFacts {
         any
     }
 
+    /// Whether the pointers a load or store moves through a pointer with `roots` go through forwarding
+    /// cells: any thread pointer where they forward, and one of another space (`thread` false) where
+    /// none is a pool that holds it as data.
+    pub fn carries(&self, roots: &[Root], thread: bool) -> bool {
+        let data = |r: &Root| matches!(r, Root::Alloca(a) if self.mixed.contains(a));
+        self.forwards(roots) && (thread || !roots.iter().any(data))
+    }
+
     /// The slot group of cell access `access` ([`CellFacts::groups`]).
     pub fn group(&self, access: InstId) -> Option<InstId> {
         self.groups.get(&access).copied()
@@ -283,7 +298,7 @@ impl CellFacts {
 
     /// The bytes the verdict holds, as the ledger charges them.
     pub fn retained_bytes(&self) -> usize {
-        (self.open.len() + self.pooled.len() + self.accesses.len())
+        (self.open.len() + self.pooled.len() + self.mixed.len() + self.accesses.len())
             * map_entry_bytes::<InstId, ()>()
             + self.groups.len() * map_entry_bytes::<InstId, InstId>()
             + self.bits.len() * map_entry_bytes::<InstId, Value>()
@@ -543,6 +558,11 @@ impl Cx<'_> {
         matches!(space, Some(AddrSpace::Thread | AddrSpace::Threadgroup))
     }
 
+    /// Whether `v` is a pointer to thread memory.
+    pub(super) fn in_thread(&self, v: Value) -> bool {
+        self.space_of_value(v) == Some(AddrSpace::Thread)
+    }
+
     /// The slot of cell `a` that a pointer with fact `f` addresses ([`Cells::place`]).
     pub(super) fn place(&self, a: InstId, f: PtrFact) -> Slot {
         self.cells.place(a, f.range, self.sum_in(a, f))
@@ -575,7 +595,13 @@ impl Cx<'_> {
                 return Ok(Some(PtrFact::at(s, 0)));
             }
         }
-        if !self.cells.facts.forwards(roots) {
+        let read = self.ptr_values.get(me as usize);
+        let read = read.and_then(|v| self.values.value(*v));
+        if !self
+            .cells
+            .facts
+            .carries(roots, read.is_some_and(|v| self.in_thread(v)))
+        {
             return Ok(None);
         }
         let cells = allocas(roots);
@@ -643,7 +669,7 @@ impl Cx<'_> {
                 continue;
             }
             let roots = self.sets.get(pf.roots);
-            if !self.cells.facts.forwards(roots) {
+            if !self.cells.facts.carries(roots, self.in_thread(val)) {
                 // A thread-space pointer stored where no cell forwards it: data read back from
                 // there may carry it into a pool.
                 if self.cells.reads_leaks() && self.space_of_value(val) == Some(AddrSpace::Thread) {
@@ -738,7 +764,8 @@ impl Cx<'_> {
             return Ok(None);
         }
         let (droots, sroots) = (self.sets.get(df.roots), self.sets.get(sf.roots));
-        if !self.cells.facts.forwards(droots) || !self.cells.facts.forwards(sroots) {
+        // The bytes of a pool that holds other spaces' pointers are data.
+        if !self.cells.facts.carries(droots, false) || !self.cells.facts.carries(sroots, false) {
             return Ok(None);
         }
         let ends = |roots: &[Root], f: PtrFact| {
@@ -983,6 +1010,11 @@ struct Use {
     /// The bytes of each zero fill into the cell at a constant offset, `[lo, hi)`, ordered, each
     /// once: null over the pointer slots they cover (module doc).
     zero: BTreeSet<(i64, i64)>,
+    /// Some pointer access is of a thread pointer, and some of a pointer of another space.
+    thread: bool,
+    other: bool,
+    /// One slot is accessed as two pointer types.
+    retyped: bool,
     /// Reached otherwise than through its disciplined accesses.
     open: bool,
 }
@@ -1057,9 +1089,11 @@ pub(super) fn fold(cx: &mut Cx<'_>, body: &Body, m: &mut Meter) -> Result<bool, 
     }
     cx.cells.fine = true;
     let facts = &mut cx.cells.facts;
-    m.release((facts.open.len() + facts.pooled.len()) * map_entry_bytes::<InstId, ()>());
+    let held = facts.open.len() + facts.pooled.len() + facts.mixed.len();
+    m.release(held * map_entry_bytes::<InstId, ()>());
     facts.open.clear();
     facts.pooled.clear();
+    facts.mixed.clear();
     facts.all_open = false;
     Ok(true)
 }
@@ -1255,16 +1289,15 @@ fn pointer_words(cx: &mut Cx<'_>, m: &mut Meter) -> Result<BTreeMap<InstId, Inst
             .range((Excluded(l), Unbounded))
             .next()
             .map(|(k, _)| *k);
-        let Some((addr, Some(c))) = cx
-            .cells
-            .word_loads
-            .get(&l)
-            .map(|(a, cs)| (*a, cs.first().copied()))
-        else {
+        let entry = cx.cells.word_loads.get(&l).and_then(|(a, cs)| {
+            let thread = cs.iter().all(|c| cx.in_thread(Value::Inst(*c)));
+            Some((*a, *cs.first()?, thread))
+        });
+        let Some((addr, c, thread)) = entry else {
             continue;
         };
         let f = cx.get(addr, m)?;
-        if f != PtrFact::BOTTOM && cx.cells.facts.forwards(cx.sets.get(f.roots)) {
+        if f != PtrFact::BOTTOM && cx.cells.facts.carries(cx.sets.get(f.roots), thread) {
             m.charge(map_entry_bytes::<InstId, InstId>())?;
             out.insert(l, c);
         }
@@ -1286,7 +1319,8 @@ fn pointer_bits(cx: &mut Cx<'_>, m: &mut Meter) -> Result<Bits, Error> {
             break;
         };
         let f = cx.get(addr, m)?;
-        let forwards = f != PtrFact::BOTTOM && cx.cells.facts.forwards(cx.sets.get(f.roots));
+        let thread = cx.in_thread(p);
+        let forwards = f != PtrFact::BOTTOM && cx.cells.facts.carries(cx.sets.get(f.roots), thread);
         m.charge(map_entry_bytes::<InstId, InstId>())?;
         by_store.insert(store, c);
         match by_cast.get_mut(&c) {
@@ -1566,12 +1600,19 @@ impl Round {
                     op: CastOp::PtrToInt,
                     ..
                 } if by_cast.get(&id).is_some_and(|e| e.1) => {}
+                // A thread pointer's integer reaches no memory: a pointer made of one is one of those
+                // that leak, or `Dynamic`, which opens every alloca (module doc, **Spilled
+                // pointers**).
+                InstKind::Cast {
+                    op: CastOp::PtrToInt,
+                    v,
+                } if cx.space_of_value(*v) == Some(AddrSpace::Thread) => {}
                 // A pointer inserted into an aggregate that stays a value reaches only the
                 // extractions of it, which are the pointer itself (module doc).
                 InstKind::InsertValue { .. } if held.contains(&id) => {}
                 other => {
-                    // Any other operand use reaches the memory it points to: an atomic, a call,
-                    // `ptrtoint`, an aggregate.
+                    // Any other operand use reaches the memory it points to: an atomic, a call, an
+                    // aggregate.
                     let operands = &mut self.operands;
                     operands.clear();
                     let mut count = 0usize;
@@ -1620,13 +1661,22 @@ impl Round {
                 continue;
             }
             // A cell reached only through its accesses whose slots are not disciplined forwards
-            // as a pool when every pointer it holds is an arena pointer of the thread space; a
-            // pool that this round's facts show reached otherwise, or holding another pointer,
-            // opens (module doc).
-            let pool = !u.open && thread_only(cx, u, m)? && arena_only(cx, *a, m)?;
-            if pool && !pooled {
+            // as a pool when every thread pointer it holds is an arena pointer and it holds one; a
+            // pool that this round's facts show reached otherwise, or holding another thread
+            // pointer, opens (module doc). One with pointers of other spaces too is a pool in the
+            // second analysis alone, where its elements did not fold. Its slots hold those pointers'
+            // facts until the next round reads them as data, so until then the stores tell.
+            let mixed = u.other && !cx.cells.facts.mixed.contains(a);
+            let pool = !u.open
+                && u.thread
+                && match (u.other && !cx.cells.fine, mixed) {
+                    (true, _) => false,
+                    (_, true) => stores_arena(cx, *a, m)?,
+                    _ => arena_only(cx, *a, m)?,
+                };
+            if pool && (!pooled || mixed) {
                 grow(&mut out.pooled, 1, m)?;
-                out.pooled.push(*a);
+                out.pooled.push((*a, u.other));
             } else if !pool {
                 grow(&mut out.open, 1, m)?;
                 out.open.push(*a);
@@ -1641,8 +1691,9 @@ impl Round {
 pub(super) struct Verdict {
     /// The allocas it opens.
     pub(super) open: Vec<InstId>,
-    /// The allocas that forward as pools from the next round.
-    pub(super) pooled: Vec<InstId>,
+    /// The allocas that forward as pools from the next round, each with whether it holds pointers of
+    /// other spaces too.
+    pub(super) pooled: Vec<(InstId, bool)>,
     /// The cells that fold no more from the next round.
     pub(super) unfolded: Vec<InstId>,
 }
@@ -1655,20 +1706,39 @@ impl Verdict {
 
     /// The ledger bytes the lists hold.
     pub(super) fn bytes(&self) -> usize {
-        (self.open.capacity() + self.pooled.capacity() + self.unfolded.capacity())
+        (self.open.capacity() + self.unfolded.capacity())
             .saturating_mul(std::mem::size_of::<InstId>())
+            .saturating_add(
+                (self.pooled.capacity()).saturating_mul(std::mem::size_of::<(InstId, bool)>()),
+            )
     }
 }
 
-/// Whether every pointer access of `u` is of a thread-space pointer: one work unit per slot.
-fn thread_only(cx: &Cx<'_>, u: &Use, m: &mut Meter) -> Result<bool, Error> {
-    for t in u.wild.iter().chain(u.slots.values()) {
+/// Whether every thread pointer stored into cell `a` is an arena pointer, as [`arena_only`] asks of its
+/// contents. One work unit per store and per root.
+fn stores_arena(cx: &mut Cx<'_>, a: InstId, m: &mut Meter) -> Result<bool, Error> {
+    for i in 0..cx.cells.stores.len() {
         m.tick(1)?;
-        if cx.space_of(*t) != Some(AddrSpace::Thread) {
+        let Some(&(val, ptr)) = cx.cells.stores.get(i) else {
+            break;
+        };
+        let into = cx.get(ptr, m)?;
+        if !cx.in_thread(val) || !cx.sets.get(into.roots).contains(&Root::Alloca(a)) {
+            continue;
+        }
+        let held = cx.get(val, m)?;
+        if !in_arena_only(cx.sets.get(held.roots), m)? {
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+/// Whether `roots` are all of a thread pointer in the arena: null, a stack allocation, or `Dynamic`.
+fn in_arena_only(roots: &[Root], m: &mut Meter) -> Result<bool, Error> {
+    m.tick(u32::try_from(roots.len()).unwrap_or(u32::MAX))?;
+    let arena = |r: &Root| matches!(r, Root::Null | Root::Alloca(_) | Root::Dynamic);
+    Ok(roots.iter().all(arena))
 }
 
 /// Whether every pointer cell `a` holds this round is an arena pointer of the thread space: null,
@@ -1678,11 +1748,8 @@ fn arena_only(cx: &Cx<'_>, a: InstId, m: &mut Meter) -> Result<bool, Error> {
     let all = (a, Slot::At(i64::MIN))..=(a, Slot::Any);
     for (_, x) in cx.cells.contents.range(all) {
         m.tick(1)?;
-        for r in cx.sets.get(x.roots) {
-            m.tick(1)?;
-            if !matches!(r, Root::Null | Root::Alloca(_) | Root::Dynamic) {
-                return Ok(false);
-            }
+        if !in_arena_only(cx.sets.get(x.roots), m)? {
+            return Ok(false);
         }
     }
     Ok(true)
@@ -2169,7 +2236,7 @@ impl Use {
 /// Whether one alloca's accesses keep its pointer slots apart from each other and from its data:
 /// one work unit per slot and per data access it reads.
 fn disciplined(u: &Use, m: &mut Meter) -> Result<bool, Error> {
-    if u.open {
+    if u.open || u.retyped {
         return Ok(false);
     }
     if let Some(w) = u.wild {
@@ -2281,10 +2348,18 @@ fn note_access(
     let pointer = cx.space_of(ty).is_some();
     let size = cx.layouts.store_size(ty);
     // A pointer moved through an address that does not forward is lost to every cell it reaches.
-    let lost = pointer && !cx.cells.facts.forwards(&roots);
+    let thread = cx.space_of(ty) == Some(AddrSpace::Thread);
+    let lost = pointer && !cx.cells.facts.carries(&roots, thread);
     for r in roots {
         let Root::Alloca(a) = r else { continue };
+        let mixed = cx.cells.facts.mixed.contains(&a);
         let u = use_of(cx, uses, a, m)?;
+        u.thread |= thread;
+        u.other |= pointer && !thread;
+        // A pool holds another space's pointer as data.
+        if lost && mixed && !thread {
+            continue;
+        }
         if lost {
             u.open = true;
         } else if pointer {
@@ -2297,14 +2372,10 @@ fn note_access(
                     if !u.slots.contains_key(&o) {
                         m.charge(map_entry_bytes::<i64, TypeId>())?;
                     }
-                    if u.slots.insert(o, ty).is_some_and(|t| t != ty) {
-                        u.open = true;
-                    }
+                    u.retyped |= u.slots.insert(o, ty).is_some_and(|t| t != ty);
                 }
                 Slot::Any => {
-                    if u.wild.replace(ty).is_some_and(|t| t != ty) {
-                        u.open = true;
-                    }
+                    u.retyped |= u.wild.replace(ty).is_some_and(|t| t != ty);
                     u.wild_unaligned |= (1i64 << f.align) < POINTER_BYTES;
                 }
             }
