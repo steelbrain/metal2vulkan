@@ -224,6 +224,7 @@ pub mod indirect_ranges;
 pub mod int_attributes;
 pub mod integer_color_outputs;
 pub mod integer_storage_writes;
+pub mod interpolant_types;
 pub mod kernel_encoded_commands;
 pub mod kernel_encoded_dispatches;
 pub mod kernel_words;
@@ -1029,6 +1030,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(once_set_bindings::all()),
         boxed(forms_some_devices_refuse::all()),
         boxed(updated_texels::all()),
+        boxed(interpolant_types::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];

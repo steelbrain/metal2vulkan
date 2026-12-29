@@ -68,6 +68,17 @@
                   },
                   "children": [
                     {
+                      "name": "status/before-the-commit",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "NotEnqueued",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
                       "name": "status/inside-the-scheduled-handler",
                       "observed": {
                         "value": {

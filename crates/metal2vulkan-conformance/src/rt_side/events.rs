@@ -691,6 +691,7 @@ impl RtSide<'_> {
             let _ = done.send(format!("{:?}", own.status()));
         }))
         .map_err(of_rt)?;
+        let before_the_commit = status(&command_buffer);
         command_buffer.commit().map_err(of_rt)?;
         let inside_the_handler =
             (entering.recv_timeout(ARRIVAL)).map_or(Status::NeverSettled, Status::read);
@@ -715,6 +716,7 @@ impl RtSide<'_> {
         let inside_the_completed_handler =
             (completing.recv_timeout(ARRIVAL)).map_or(Status::NeverSettled, Status::read);
         Ok(ScheduledHandlerOrder {
+            before_the_commit,
             inside_the_handler,
             while_the_handler_ran,
             wait_returned_while_the_handler_ran,

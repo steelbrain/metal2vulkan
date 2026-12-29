@@ -2,9 +2,10 @@
 //!
 //! The order under test: a command buffer's status reads `Scheduled` just before its first
 //! scheduled handler starts, and Metal's wait for the scheduling returns only once every scheduled
-//! handler returned. This case takes it on the oracle, with both sides running, and compares six
+//! handler returned. This case takes it on the oracle, with both sides running, and compares seven
 //! fields:
 //!
+//! - the status before the `commit`, with the work encoded and both handlers added;
 //! - the status the scheduled handler read of its own command buffer, from inside itself;
 //! - the status the probe's thread read while that handler was held inside itself;
 //! - whether a `waitUntilScheduled` on a third thread returned while the handler was held — the
@@ -15,10 +16,11 @@
 //!
 //! # Why holding a handler is the only way to ask
 //!
-//! Every field above is a statement about a moment **inside** a handler. A status read after
-//! `commit` returned would be a race, not a fact: the command buffer may reach `Scheduled` between
-//! the two statements, so a case that recorded it would record whichever run came last. Holding the
-//! scheduled handler is what makes the window real, and so every field deterministic.
+//! Every field above but the first is a statement about a moment **inside** a handler. A status
+//! read after `commit` returned would be a race, not a fact: the command buffer may reach
+//! `Scheduled` between the two statements, so a case that recorded it would record whichever run
+//! came last. Holding the scheduled handler is what makes the window real, and so every field
+//! deterministic.
 //!
 //! # Why it cannot hang and holds no GPU
 //!

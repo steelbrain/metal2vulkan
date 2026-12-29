@@ -67,6 +67,8 @@ impl Returned {
 /// What the scheduled-handler order probe observed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScheduledHandlerOrder {
+    /// The status before `commit`, the work encoded and both handlers added.
+    pub before_the_commit: Status,
     /// The status the scheduled handler read of its own command buffer, from inside itself.
     pub inside_the_handler: Status,
     /// The status the probe's own thread read while that handler was held inside itself.
@@ -87,6 +89,10 @@ impl ScheduledHandlerOrder {
     /// The observations as the sites a case emits under one node, so both sides emit one shape.
     pub fn node(&self, name: impl Into<NodeName>) -> Node {
         Node::branch(name, Vec::new())
+            .with(Node::leaf(
+                "status/before-the-commit",
+                Observed::value(self.before_the_commit.value()),
+            ))
             .with(Node::leaf(
                 "status/inside-the-scheduled-handler",
                 Observed::value(self.inside_the_handler.value()),

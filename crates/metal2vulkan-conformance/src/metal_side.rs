@@ -8582,6 +8582,7 @@ impl Side for MetalSide {
                 command_buffer.addScheduledHandler(block2::RcBlock::as_ptr(&held));
                 command_buffer.addCompletedHandler(block2::RcBlock::as_ptr(&finished));
             }
+            let before_the_commit = Status::read(status_word(command_buffer.status()));
             command_buffer.commit();
             let inside_the_handler = match entering.recv_timeout(ARRIVAL) {
                 Ok(word) => Status::read(word),
@@ -8616,6 +8617,7 @@ impl Side for MetalSide {
             };
             let handler_order = order.lock().map(|order| order.clone()).unwrap_or_default();
             Ok(ScheduledHandlerOrder {
+                before_the_commit,
                 inside_the_handler,
                 while_the_handler_ran,
                 wait_returned_while_the_handler_ran,

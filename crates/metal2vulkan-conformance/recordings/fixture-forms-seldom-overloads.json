@@ -1,0 +1,320 @@
+{
+  "format": 1,
+  "case": "fixture-forms-seldom-overloads",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/seldom_overloads.ll",
+      "entry": "words_of_ones_own",
+      "source_sha256": "dd7a81a12203f99b0f23930d47be40c21ac75f5d6e49182035dbc5cf40565938"
+    },
+    {
+      "fixture": "forms/seldom_overloads.air.ll",
+      "entry": "words_of_ones_own",
+      "source_sha256": "a9bdd5d688ffe8130f1cd4755041af237f5ef791ab77193145500b97e99cdd72"
+    },
+    {
+      "fixture": "forms/seldom_overloads.ll",
+      "entry": "a_texel_of_a_cube_behind_a_fence",
+      "source_sha256": "dd7a81a12203f99b0f23930d47be40c21ac75f5d6e49182035dbc5cf40565938"
+    },
+    {
+      "fixture": "forms/seldom_overloads.air.ll",
+      "entry": "a_texel_of_a_cube_behind_a_fence",
+      "source_sha256": "a9bdd5d688ffe8130f1cd4755041af237f5ef791ab77193145500b97e99cdd72"
+    },
+    {
+      "fixture": "forms/seldom_overloads.ll",
+      "entry": "brain_matrices",
+      "source_sha256": "dd7a81a12203f99b0f23930d47be40c21ac75f5d6e49182035dbc5cf40565938"
+    },
+    {
+      "fixture": "forms/seldom_overloads.air.ll",
+      "entry": "brain_matrices",
+      "source_sha256": "a9bdd5d688ffe8130f1cd4755041af237f5ef791ab77193145500b97e99cdd72"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd7a81a12203f99b0f23930d47be40c21ac75f5d6e49182035dbc5cf40565938"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a9bdd5d688ffe8130f1cd4755041af237f5ef791ab77193145500b97e99cdd72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed bitwise atomics on a thread's own word",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a3161cd8b361d27690d39d8a514f349e8080ec6f6eb3bf841f1532002b958f5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a cube array read behind its fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "110dd477ada9b666735b02298498f45845743bd81ec66b074aeb4cb0e7268eb0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of bfloat in threadgroup memory",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "760357796a659f2e17f89871121abaa1aeb592af38bb0666eb97ef5f1c5ceef1"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "signed bitwise atomics on a thread's own word",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "/////xf8//8Q/P//E/7//+wBAAA5AgAAMAIAADACAIBlV1XVFc1bBy3JWwcgyVsHI8tbB9w0pPgpNaT4IDWkeCA1pPh1YPGtiAIAgKD+/3+g/v9/o/7/f1wBAICpAQCAoAEAAKABAID1VFXVCQMAACH///8g////I////9wAAAApAQAAIAEAACABAIB1VFXV"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 36,
+                            "row_pitch": 144,
+                            "rows": 1,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a cube array read behind its fence",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAGQAAABkAAAAawAAAGUAAABkAAAAZAAAAGsAAABmAAAAZAAAAGQAAABrAAAAZwAAAGQAAABkAAAAawAAAGQAAABlAAAAZAAAAGsAAABlAAAAZQAAAGQAAABrAAAAZgAAAGUAAABkAAAAawAAAGcAAABlAAAAZAAAAGsAAABkAAAAZgAAAGQAAABrAAAAZQAAAGYAAABkAAAAawAAAGYAAABmAAAAZAAAAGsAAABnAAAAZgAAAGQAAABrAAAAZAAAAGcAAABkAAAAawAAAGUAAABnAAAAZAAAAGsAAABmAAAAZwAAAGQAAABrAAAAZwAAAGcAAABkAAAAawAAAGQAAABkAAAAZQAAAGsAAABlAAAAZAAAAGUAAABrAAAAZgAAAGQAAABlAAAAawAAAGcAAABkAAAAZQAAAGsAAABkAAAAZQAAAGUAAABrAAAAZQAAAGUAAABlAAAAawAAAGYAAABlAAAAZQAAAGsAAABnAAAAZQAAAGUAAABrAAAAZAAAAGYAAABlAAAAawAAAGUAAABmAAAAZQAAAGsAAABmAAAAZgAAAGUAAABrAAAAZwAAAGYAAABlAAAAawAAAGQAAABnAAAAZQAAAGsAAABlAAAAZwAAAGUAAABrAAAAZgAAAGcAAABlAAAAawAAAGcAAABnAAAAZQAAAGsAAABkAAAAZAAAAGYAAABrAAAAZQAAAGQAAABmAAAAawAAAGYAAABkAAAAZgAAAGsAAABnAAAAZAAAAGYAAABrAAAAZAAAAGUAAABmAAAAawAAAGUAAABlAAAAZgAAAGsAAABmAAAAZQAAAGYAAABrAAAAZwAAAGUAAABmAAAAawAAAGQAAABmAAAAZgAAAGsAAABlAAAAZgAAAGYAAABrAAAAZgAAAGYAAABmAAAAawAAAGcAAABmAAAAZgAAAGsAAABkAAAAZwAAAGYAAABrAAAAZQAAAGcAAABmAAAAawAAAGYAAABnAAAAZgAAAGsAAABnAAAAZwAAAGYAAABrAAAAZAAAAGQAAABnAAAAawAAAGUAAABkAAAAZwAAAGsAAABmAAAAZAAAAGcAAABrAAAAZwAAAGQAAABnAAAAawAAAGQAAABlAAAAZwAAAGsAAABlAAAAZQAAAGcAAABrAAAAZgAAAGUAAABnAAAAawAAAGcAAABlAAAAZwAAAGsAAABkAAAAZgAAAGcAAABrAAAAZQAAAGYAAABnAAAAawAAAGYAAABmAAAAZwAAAGsAAABnAAAAZgAAAGcAAABrAAAAZAAAAGcAAABnAAAAawAAAGUAAABnAAAAZwAAAGsAAABmAAAAZwAAAGcAAABrAAAAZwAAAGcAAABnAAAAawAAAGQAAABkAAAAaAAAAGsAAABlAAAAZAAAAGgAAABrAAAAZgAAAGQAAABoAAAAawAAAGcAAABkAAAAaAAAAGsAAABkAAAAZQAAAGgAAABrAAAAZQAAAGUAAABoAAAAawAAAGYAAABlAAAAaAAAAGsAAABnAAAAZQAAAGgAAABrAAAAZAAAAGYAAABoAAAAawAAAGUAAABmAAAAaAAAAGsAAABmAAAAZgAAAGgAAABrAAAAZwAAAGYAAABoAAAAawAAAGQAAABnAAAAaAAAAGsAAABlAAAAZwAAAGgAAABrAAAAZgAAAGcAAABoAAAAawAAAGcAAABnAAAAaAAAAGsAAABkAAAAZAAAAGkAAABrAAAAZQAAAGQAAABpAAAAawAAAGYAAABkAAAAaQAAAGsAAABnAAAAZAAAAGkAAABrAAAAZAAAAGUAAABpAAAAawAAAGUAAABlAAAAaQAAAGsAAABmAAAAZQAAAGkAAABrAAAAZwAAAGUAAABpAAAAawAAAGQAAABmAAAAaQAAAGsAAABlAAAAZgAAAGkAAABrAAAAZgAAAGYAAABpAAAAawAAAGcAAABmAAAAaQAAAGsAAABkAAAAZwAAAGkAAABrAAAAZQAAAGcAAABpAAAAawAAAGYAAABnAAAAaQAAAGsAAABnAAAAZwAAAGkAAABrAAAAZAAAAGQAAABqAAAAawAAAGUAAABkAAAAagAAAGsAAABmAAAAZAAAAGoAAABrAAAAZwAAAGQAAABqAAAAawAAAGQAAABlAAAAagAAAGsAAABlAAAAZQAAAGoAAABrAAAAZgAAAGUAAABqAAAAawAAAGcAAABlAAAAagAAAGsAAABkAAAAZgAAAGoAAABrAAAAZQAAAGYAAABqAAAAawAAAGYAAABmAAAAagAAAGsAAABnAAAAZgAAAGoAAABrAAAAZAAAAGcAAABqAAAAawAAAGUAAABnAAAAagAAAGsAAABmAAAAZwAAAGoAAABrAAAAZwAAAGcAAABqAAAAawAAAGQAAABkAAAAawAAAGsAAABlAAAAZAAAAGsAAABrAAAAZgAAAGQAAABrAAAAawAAAGcAAABkAAAAawAAAGsAAABkAAAAZQAAAGsAAABrAAAAZQAAAGUAAABrAAAAawAAAGYAAABlAAAAawAAAGsAAABnAAAAZQAAAGsAAABrAAAAZAAAAGYAAABrAAAAawAAAGUAAABmAAAAawAAAGsAAABmAAAAZgAAAGsAAABrAAAAZwAAAGYAAABrAAAAawAAAGQAAABnAAAAawAAAGsAAABlAAAAZwAAAGsAAABrAAAAZgAAAGcAAABrAAAAawAAAGcAAABnAAAAawAAAGsAAABkAAAAZAAAAGwAAABrAAAAZQAAAGQAAABsAAAAawAAAGYAAABkAAAAbAAAAGsAAABnAAAAZAAAAGwAAABrAAAAZAAAAGUAAABsAAAAawAAAGUAAABlAAAAbAAAAGsAAABmAAAAZQAAAGwAAABrAAAAZwAAAGUAAABsAAAAawAAAGQAAABmAAAAbAAAAGsAAABlAAAAZgAAAGwAAABrAAAAZgAAAGYAAABsAAAAawAAAGcAAABmAAAAbAAAAGsAAABkAAAAZwAAAGwAAABrAAAAZQAAAGcAAABsAAAAawAAAGYAAABnAAAAbAAAAGsAAABnAAAAZwAAAGwAAABrAAAAZAAAAGQAAABtAAAAawAAAGUAAABkAAAAbQAAAGsAAABmAAAAZAAAAG0AAABrAAAAZwAAAGQAAABtAAAAawAAAGQAAABlAAAAbQAAAGsAAABlAAAAZQAAAG0AAABrAAAAZgAAAGUAAABtAAAAawAAAGcAAABlAAAAbQAAAGsAAABkAAAAZgAAAG0AAABrAAAAZQAAAGYAAABtAAAAawAAAGYAAABmAAAAbQAAAGsAAABnAAAAZgAAAG0AAABrAAAAZAAAAGcAAABtAAAAawAAAGUAAABnAAAAbQAAAGsAAABmAAAAZwAAAG0AAABrAAAAZwAAAGcAAABtAAAAawAAAGQAAABkAAAAbgAAAGsAAABlAAAAZAAAAG4AAABrAAAAZgAAAGQAAABuAAAAawAAAGcAAABkAAAAbgAAAGsAAABkAAAAZQAAAG4AAABrAAAAZQAAAGUAAABuAAAAawAAAGYAAABlAAAAbgAAAGsAAABnAAAAZQAAAG4AAABrAAAAZAAAAGYAAABuAAAAawAAAGUAAABmAAAAbgAAAGsAAABmAAAAZgAAAG4AAABrAAAAZwAAAGYAAABuAAAAawAAAGQAAABnAAAAbgAAAGsAAABlAAAAZwAAAG4AAABrAAAAZgAAAGcAAABuAAAAawAAAGcAAABnAAAAbgAAAGsAAABkAAAAZAAAAG8AAABrAAAAZQAAAGQAAABvAAAAawAAAGYAAABkAAAAbwAAAGsAAABnAAAAZAAAAG8AAABrAAAAZAAAAGUAAABvAAAAawAAAGUAAABlAAAAbwAAAGsAAABmAAAAZQAAAG8AAABrAAAAZwAAAGUAAABvAAAAawAAAGQAAABmAAAAbwAAAGsAAABlAAAAZgAAAG8AAABrAAAAZgAAAGYAAABvAAAAawAAAGcAAABmAAAAbwAAAGsAAABkAAAAZwAAAG8AAABrAAAAZQAAAGcAAABvAAAAawAAAGYAAABnAAAAbwAAAGsAAABnAAAAZwAAAG8AAABrAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 768,
+                            "row_pitch": 3072,
+                            "rows": 1,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "LAEAACwBAAAsAQAAQQEAAC8BAAAsAQAALAEAAEEBAAAyAQAALAEAACwBAABBAQAANQEAACwBAAAsAQAAQQEAACwBAAAvAQAALAEAAEEBAAAvAQAALwEAACwBAABBAQAAMgEAAC8BAAAsAQAAQQEAADUBAAAvAQAALAEAAEEBAAAsAQAAMgEAACwBAABBAQAALwEAADIBAAAsAQAAQQEAADIBAAAyAQAALAEAAEEBAAA1AQAAMgEAACwBAABBAQAALAEAADUBAAAsAQAAQQEAAC8BAAA1AQAALAEAAEEBAAAyAQAANQEAACwBAABBAQAANQEAADUBAAAsAQAAQQEAACwBAAAsAQAALwEAAEEBAAAvAQAALAEAAC8BAABBAQAAMgEAACwBAAAvAQAAQQEAADUBAAAsAQAALwEAAEEBAAAsAQAALwEAAC8BAABBAQAALwEAAC8BAAAvAQAAQQEAADIBAAAvAQAALwEAAEEBAAA1AQAALwEAAC8BAABBAQAALAEAADIBAAAvAQAAQQEAAC8BAAAyAQAALwEAAEEBAAAyAQAAMgEAAC8BAABBAQAANQEAADIBAAAvAQAAQQEAACwBAAA1AQAALwEAAEEBAAAvAQAANQEAAC8BAABBAQAAMgEAADUBAAAvAQAAQQEAADUBAAA1AQAALwEAAEEBAAAsAQAALAEAADIBAABBAQAALwEAACwBAAAyAQAAQQEAADIBAAAsAQAAMgEAAEEBAAA1AQAALAEAADIBAABBAQAALAEAAC8BAAAyAQAAQQEAAC8BAAAvAQAAMgEAAEEBAAAyAQAALwEAADIBAABBAQAANQEAAC8BAAAyAQAAQQEAACwBAAAyAQAAMgEAAEEBAAAvAQAAMgEAADIBAABBAQAAMgEAADIBAAAyAQAAQQEAADUBAAAyAQAAMgEAAEEBAAAsAQAANQEAADIBAABBAQAALwEAADUBAAAyAQAAQQEAADIBAAA1AQAAMgEAAEEBAAA1AQAANQEAADIBAABBAQAALAEAACwBAAA1AQAAQQEAAC8BAAAsAQAANQEAAEEBAAAyAQAALAEAADUBAABBAQAANQEAACwBAAA1AQAAQQEAACwBAAAvAQAANQEAAEEBAAAvAQAALwEAADUBAABBAQAAMgEAAC8BAAA1AQAAQQEAADUBAAAvAQAANQEAAEEBAAAsAQAAMgEAADUBAABBAQAALwEAADIBAAA1AQAAQQEAADIBAAAyAQAANQEAAEEBAAA1AQAAMgEAADUBAABBAQAALAEAADUBAAA1AQAAQQEAAC8BAAA1AQAANQEAAEEBAAAyAQAANQEAADUBAABBAQAANQEAADUBAAA1AQAAQQEAACwBAAAsAQAAOAEAAEEBAAAvAQAALAEAADgBAABBAQAAMgEAACwBAAA4AQAAQQEAADUBAAAsAQAAOAEAAEEBAAAsAQAALwEAADgBAABBAQAALwEAAC8BAAA4AQAAQQEAADIBAAAvAQAAOAEAAEEBAAA1AQAALwEAADgBAABBAQAALAEAADIBAAA4AQAAQQEAAC8BAAAyAQAAOAEAAEEBAAAyAQAAMgEAADgBAABBAQAANQEAADIBAAA4AQAAQQEAACwBAAA1AQAAOAEAAEEBAAAvAQAANQEAADgBAABBAQAAMgEAADUBAAA4AQAAQQEAADUBAAA1AQAAOAEAAEEBAAAsAQAALAEAADsBAABBAQAALwEAACwBAAA7AQAAQQEAADIBAAAsAQAAOwEAAEEBAAA1AQAALAEAADsBAABBAQAALAEAAC8BAAA7AQAAQQEAAC8BAAAvAQAAOwEAAEEBAAAyAQAALwEAADsBAABBAQAANQEAAC8BAAA7AQAAQQEAACwBAAAyAQAAOwEAAEEBAAAvAQAAMgEAADsBAABBAQAAMgEAADIBAAA7AQAAQQEAADUBAAAyAQAAOwEAAEEBAAAsAQAANQEAADsBAABBAQAALwEAADUBAAA7AQAAQQEAADIBAAA1AQAAOwEAAEEBAAA1AQAANQEAADsBAABBAQAALAEAACwBAAA+AQAAQQEAAC8BAAAsAQAAPgEAAEEBAAAyAQAALAEAAD4BAABBAQAANQEAACwBAAA+AQAAQQEAACwBAAAvAQAAPgEAAEEBAAAvAQAALwEAAD4BAABBAQAAMgEAAC8BAAA+AQAAQQEAADUBAAAvAQAAPgEAAEEBAAAsAQAAMgEAAD4BAABBAQAALwEAADIBAAA+AQAAQQEAADIBAAAyAQAAPgEAAEEBAAA1AQAAMgEAAD4BAABBAQAALAEAADUBAAA+AQAAQQEAAC8BAAA1AQAAPgEAAEEBAAAyAQAANQEAAD4BAABBAQAANQEAADUBAAA+AQAAQQEAACwBAAAsAQAAQQEAAEEBAAAvAQAALAEAAEEBAABBAQAAMgEAACwBAABBAQAAQQEAADUBAAAsAQAAQQEAAEEBAAAsAQAALwEAAEEBAABBAQAALwEAAC8BAABBAQAAQQEAADIBAAAvAQAAQQEAAEEBAAA1AQAALwEAAEEBAABBAQAALAEAADIBAABBAQAAQQEAAC8BAAAyAQAAQQEAAEEBAAAyAQAAMgEAAEEBAABBAQAANQEAADIBAABBAQAAQQEAACwBAAA1AQAAQQEAAEEBAAAvAQAANQEAAEEBAABBAQAAMgEAADUBAABBAQAAQQEAADUBAAA1AQAAQQEAAEEBAAAsAQAALAEAAEQBAABBAQAALwEAACwBAABEAQAAQQEAADIBAAAsAQAARAEAAEEBAAA1AQAALAEAAEQBAABBAQAALAEAAC8BAABEAQAAQQEAAC8BAAAvAQAARAEAAEEBAAAyAQAALwEAAEQBAABBAQAANQEAAC8BAABEAQAAQQEAACwBAAAyAQAARAEAAEEBAAAvAQAAMgEAAEQBAABBAQAAMgEAADIBAABEAQAAQQEAADUBAAAyAQAARAEAAEEBAAAsAQAANQEAAEQBAABBAQAALwEAADUBAABEAQAAQQEAADIBAAA1AQAARAEAAEEBAAA1AQAANQEAAEQBAABBAQAALAEAACwBAABHAQAAQQEAAC8BAAAsAQAARwEAAEEBAAAyAQAALAEAAEcBAABBAQAANQEAACwBAABHAQAAQQEAACwBAAAvAQAARwEAAEEBAAAvAQAALwEAAEcBAABBAQAAMgEAAC8BAABHAQAAQQEAADUBAAAvAQAARwEAAEEBAAAsAQAAMgEAAEcBAABBAQAALwEAADIBAABHAQAAQQEAADIBAAAyAQAARwEAAEEBAAA1AQAAMgEAAEcBAABBAQAALAEAADUBAABHAQAAQQEAAC8BAAA1AQAARwEAAEEBAAAyAQAANQEAAEcBAABBAQAANQEAADUBAABHAQAAQQEAACwBAAAsAQAASgEAAEEBAAAvAQAALAEAAEoBAABBAQAAMgEAACwBAABKAQAAQQEAADUBAAAsAQAASgEAAEEBAAAsAQAALwEAAEoBAABBAQAALwEAAC8BAABKAQAAQQEAADIBAAAvAQAASgEAAEEBAAA1AQAALwEAAEoBAABBAQAALAEAADIBAABKAQAAQQEAAC8BAAAyAQAASgEAAEEBAAAyAQAAMgEAAEoBAABBAQAANQEAADIBAABKAQAAQQEAACwBAAA1AQAASgEAAEEBAAAvAQAANQEAAEoBAABBAQAAMgEAADUBAABKAQAAQQEAADUBAAA1AQAASgEAAEEBAAAsAQAALAEAAE0BAABBAQAALwEAACwBAABNAQAAQQEAADIBAAAsAQAATQEAAEEBAAA1AQAALAEAAE0BAABBAQAALAEAAC8BAABNAQAAQQEAAC8BAAAvAQAATQEAAEEBAAAyAQAALwEAAE0BAABBAQAANQEAAC8BAABNAQAAQQEAACwBAAAyAQAATQEAAEEBAAAvAQAAMgEAAE0BAABBAQAAMgEAADIBAABNAQAAQQEAADUBAAAyAQAATQEAAEEBAAAsAQAANQEAAE0BAABBAQAALwEAADUBAABNAQAAQQEAADIBAAA1AQAATQEAAEEBAAA1AQAANQEAAE0BAABBAQAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 48,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of bfloat in threadgroup memory",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QEBYQHBAiECgQLhA0EDoQENAW0BzQItAo0C7QNNA60BGQF5AdkCOQKZAvkDWQO5ASUBhQHlAkUCpQMFA2UDxQExAZEB8QJRArEDEQNxA9EBPQGdAf0CXQK9Ax0DfQPdAUkBqQIJAmkCyQMpA4kD6QFVAbUCFQJ1AtUDNQOVA/UCAP4M/hj+JP4w/jz+SP5U/mD+bP54/oT+kP6c/qj+tP7A/sz+2P7k/vD+/P8I/xT/IP8s/zj/RP9Q/1z/aP90/4D/jP+Y/6T/sP+8/8j/1P/g/+z/+PwFABEAHQApADUAQQBNAFkAZQBxAH0AiQCVAKEArQC5AMUA0QDdAOkA9QA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
