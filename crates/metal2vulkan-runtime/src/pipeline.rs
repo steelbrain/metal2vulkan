@@ -971,9 +971,10 @@ pub(crate) struct Interface {
     /// [`FieldValue::BindOffset`]'s `mask`: no field carries it, since the view starts at the
     /// slot's address, so the dispatch checks the address against it here.
     pub(crate) uniform_masks: Vec<(u32, u64)>,
-    /// Each slot whose address its fields or its uniform view hold to an alignment, with that less
-    /// 1 ([`masks_of`]): what a moved buffer's address is checked against.
-    pub(crate) slot_masks: Vec<(u32, u64)>,
+    /// What the kernel takes of each slot of Metal's buffer table, by slot, through the last it
+    /// uses ([`slot_uses`]): all that a bind, and the dispatch behind it, look at where another
+    /// buffer, or the same at another offset, is bound there.
+    pub(crate) slots: Box<[SlotUse]>,
     /// Each texture slot the kernel uses, with its access.
     pub(crate) textures: Vec<(u32, Access)>,
     /// Each texture slot the kernel uses, with the usage Metal asks of the texture bound there
@@ -1083,9 +1084,6 @@ pub(crate) struct Interface {
     /// Those of them a dispatch gives values of its own whatever the encoder has bound
     /// ([`of_each_dispatch`]).
     pub(crate) own_fields: Vec<Field>,
-    /// Those of [`Interface::other_fields`] a buffer that moves gives other values
-    /// ([`of_a_buffer`]).
-    pub(crate) buffer_fields: Vec<Field>,
     /// Whether the encoder's stage-in region is one of them.
     pub(crate) stage_in_region: bool,
     /// Those of them that ask something of a bound texture beside its ID and its format's word
@@ -2555,8 +2553,8 @@ pub(crate) fn interface(
     let metal_max_total_threads = required.unwrap_or(info.metal_max_total_threads_per_threadgroup);
     Ok(Interface {
         constant_data: stage.constant_data.clone().map(Constants::new),
+        slots: slot_uses(&buffers, &fields, &views, &uniform_masks),
         buffers,
-        slot_masks: masks_of(&fields, &uniform_masks),
         uniform_masks,
         reaches_textures: !textures.is_empty() || translated.reaches_unbound_handles,
         textures,
@@ -2596,7 +2594,6 @@ pub(crate) fn interface(
             .collect(),
         views,
         own_fields: of_each_dispatch(&fields),
-        buffer_fields: of_a_buffer(&fields),
         stage_in_region: (fields.iter())
             .any(|field| matches!(field.value, FieldValue::StageInRegion)),
         texture_fields: of_textures(&fields),
@@ -2614,32 +2611,100 @@ pub(crate) fn interface(
     })
 }
 
-/// Those of `fields` that take a bound buffer's address or its bounds.
-pub(crate) fn of_a_buffer(fields: &[Field]) -> Vec<Field> {
-    let of = |field: &&Field| {
-        matches!(
-            field.value,
-            FieldValue::BufferAddress { .. } | FieldValue::BufferBounds(_)
-        )
-    };
-    fields.iter().filter(of).copied().collect()
+/// What a kernel takes of a slot of Metal's buffer table ([`Interface::slots`]): nothing, of one it
+/// does not use.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SlotUse {
+    /// The alignment its fields or its uniform view take the slot's address to have, less 1; 0
+    /// where none does.
+    pub(crate) mask: u64,
+    /// Whether the kernel writes the buffer.
+    pub(crate) writes: bool,
+    /// Where its address goes ([`FieldValue::BufferAddress`]).
+    pub(crate) address: Option<Place>,
+    /// Where its bounds go ([`FieldValue::BufferBounds`]).
+    pub(crate) bounds: Option<Place>,
+    pub(crate) view: Option<SlotView>,
 }
 
-/// Each slot `fields` or `uniforms`, the uniform views' masks, hold to an alignment, with that less
-/// 1, once each: a slot's mask is one wherever it is named.
-pub(crate) fn masks_of(fields: &[Field], uniforms: &[(u32, u64)]) -> Vec<(u32, u64)> {
-    let named = (fields.iter()).filter_map(|field| match field.value {
-        FieldValue::BufferAddress { slot, mask } | FieldValue::BindOffset { slot, mask } => {
-            Some((slot, mask))
+/// The view of set 0 a kernel reaches a slot through ([`Interface::views`]).
+#[derive(Clone, Copy)]
+pub(crate) struct SlotView {
+    /// Its place in set 0.
+    pub(crate) place: u32,
+    /// Whether it is a uniform buffer's, which starts at the slot's address, or a storage one's.
+    pub(crate) uniform: bool,
+    /// Where the slot's bind offset goes ([`Interface::view_words`]).
+    pub(crate) word: Option<Place>,
+}
+
+/// A kernel's [`Interface::slots`], of its `buffers`, `fields` and `views` and the masks of its
+/// uniform ones, `uniforms`: one entry a slot, at most the table's, through the last the kernel
+/// uses.
+pub(crate) fn slot_uses(
+    buffers: &[(u32, Access)],
+    fields: &[Field],
+    views: &[(u32, bool)],
+    uniforms: &[(u32, u64)],
+) -> Box<[SlotUse]> {
+    /// The entry of `slot`; none of one past Metal's table, where nothing moves alone
+    /// (`crate::past`).
+    fn entry(slots: &mut Vec<SlotUse>, slot: u32) -> Option<&mut SlotUse> {
+        if slot >= BUFFER_SLOTS {
+            return None;
         }
-        _ => None,
-    });
-    let mut masks: Vec<(u32, u64)> = (named.chain(uniforms.iter().copied()))
-        .filter(|&(_, mask)| mask != 0)
-        .collect();
-    masks.sort_unstable();
-    masks.dedup();
-    masks
+        let at = slot as usize;
+        if slots.len() <= at {
+            slots.resize(at + 1, SlotUse::default());
+        }
+        slots.get_mut(at)
+    }
+    let mut slots = Vec::new();
+    for &(slot, access) in buffers {
+        if let Some(slot) = entry(&mut slots, slot) {
+            slot.writes |= access.writes();
+        }
+    }
+    for field in fields {
+        let (slot, mask) = match field.value {
+            FieldValue::BufferAddress { slot, mask } | FieldValue::BindOffset { slot, mask } => {
+                (slot, mask)
+            }
+            FieldValue::BufferBounds(slot) => (slot, 0),
+            _ => continue,
+        };
+        let Some(slot) = entry(&mut slots, slot) else {
+            continue;
+        };
+        slot.mask |= mask;
+        let once = match field.value {
+            FieldValue::BufferAddress { .. } => slot.address.replace(field.place),
+            FieldValue::BufferBounds(_) => slot.bounds.replace(field.place),
+            _ => None,
+        };
+        debug_assert!(
+            once.is_none(),
+            "a slot's address and bounds are one field each"
+        );
+    }
+    let words = words_of(views, fields);
+    for ((place, &(slot, uniform)), word) in (0..).zip(views).zip(words) {
+        if let Some(slot) = entry(&mut slots, slot) {
+            let view = SlotView {
+                place,
+                uniform,
+                word,
+            };
+            let once = slot.view.replace(view);
+            debug_assert!(once.is_none(), "a slot has one view");
+        }
+    }
+    for &(slot, mask) in uniforms {
+        if let Some(slot) = entry(&mut slots, slot) {
+            slot.mask |= mask;
+        }
+    }
+    slots.into_boxed_slice()
 }
 
 /// The device's tables whose addresses are among `values`, the values of a function's or a state's
