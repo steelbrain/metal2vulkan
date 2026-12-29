@@ -4,7 +4,10 @@
 //! declaration states no length, and states the size and the members of one element. Only its own
 //! bitcode, whose pointers have types, says the first: the owned fixture
 //! `forms/references_to_arrays` keeps it (`.air`) beside the opaque text (`.ll`) every other fixture
-//! is read from.
+//! is read from. `forms/arrays_of_pointers` does so for arrays of pointers, of which the compiler
+//! states one pointer's size beside the members of the struct it leads to.
+
+use std::path::PathBuf;
 
 use crate::pipeline::interface::Window;
 use crate::pipeline::testing::{
@@ -12,26 +15,47 @@ use crate::pipeline::testing::{
 };
 use crate::spirv::testing::committed_profiles;
 
-/// Every function of the fixture.
-const ENTRIES: [&str; 13] = [
-    "reads_records",
-    "writes_records",
-    "reads_nested",
-    "reads_rows",
-    "reads_numbers",
-    "shares_arrays",
-    "follows_pointers",
-    "reads_members",
-    "places_corners",
-    "shows_cells",
-    "takes_many",
-    "places_many",
-    "shows_many",
-];
+/// A fixture whose bitcode has typed pointers, and its every function.
+type Typed = (&'static str, &'static [&'static str]);
 
-/// The fixture as Apple's compiler wrote it.
-fn typed() -> Vec<u8> {
-    let path = fixtures_dir().join("forms/references_to_arrays.air");
+const REFERENCES: Typed = (
+    "references_to_arrays",
+    &[
+        "reads_records",
+        "writes_records",
+        "reads_nested",
+        "reads_rows",
+        "reads_numbers",
+        "shares_arrays",
+        "follows_pointers",
+        "reads_members",
+        "places_corners",
+        "shows_cells",
+        "takes_many",
+        "places_many",
+        "shows_many",
+    ],
+);
+
+const POINTERS: Typed = (
+    "arrays_of_pointers",
+    &[
+        "follows_wide",
+        "follows_wide_in_device",
+        "follows_holders",
+        "follows_twice",
+        "follows_numbers",
+    ],
+);
+
+/// The file of fixture `name` that ends in `suffix`: `air` as Apple's compiler wrote it.
+fn file((name, _): Typed, suffix: &str) -> PathBuf {
+    fixtures_dir().join(format!("forms/{name}.{suffix}"))
+}
+
+/// The bitcode with typed pointers.
+fn typed(fixture: Typed) -> Vec<u8> {
+    let path = file(fixture, "air");
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -39,17 +63,19 @@ fn typed() -> Vec<u8> {
 /// gives, and one that links and validates.
 #[test]
 fn a_typed_array_pointer_changes_nothing_of_a_function() {
-    let opaque = llvm_assemble(&fixtures_dir().join("forms/references_to_arrays.ll"));
-    let typed = typed();
-    for (stem, p) in committed_profiles().expect("profiles") {
-        for entry in ENTRIES {
+    let fixtures = [REFERENCES, POINTERS].map(|f| (f.1, typed(f), llvm_assemble(&file(f, "ll"))));
+    let profiles = committed_profiles().expect("profiles");
+    for ((entries, typed, opaque), (stem, p)) in
+        (fixtures.iter()).flat_map(|f| profiles.iter().map(move |p| (f, p)))
+    {
+        for entry in *entries {
             let of = |bitcode: &[u8]| {
-                let made = compile(bitcode, entry, &p);
+                let made = compile(bitcode, entry, p);
                 made.unwrap_or_else(|e| panic!("{entry} on {stem}: {e}"))
             };
-            let made = of(&typed);
-            link_and_validate(&made, &p).unwrap_or_else(|e| panic!("{entry} on {stem}: {e}"));
-            let other = of(&opaque);
+            let made = of(typed);
+            link_and_validate(&made, p).unwrap_or_else(|e| panic!("{entry} on {stem}: {e}"));
+            let other = of(opaque);
             assert_eq!(made.module, other.module, "{entry} on {stem}");
             assert_eq!(made.interface, other.interface, "{entry} on {stem}");
         }
@@ -80,8 +106,8 @@ fn an_array_of_no_length_reaches_to_its_buffers_end() {
         ),
     ];
     for (entry, want) in cases {
-        let (plan, _) =
-            typed_module(&typed(), entry, &moltenvk()).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        let (plan, _) = typed_module(&typed(REFERENCES), entry, &moltenvk())
+            .unwrap_or_else(|e| panic!("{entry}: {e}"));
         let mut held: Vec<_> = (plan.slots.iter().flatten())
             .map(|s| (s.slot.index, s.window))
             .collect();

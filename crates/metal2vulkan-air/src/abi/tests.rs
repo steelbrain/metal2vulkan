@@ -3258,6 +3258,9 @@ fn pointee_size_and_layout_checks() {
     let rows = [0, 4].map(|n| b.array(rows, n));
     let numbers = [0, 3, 4, 5].map(|n| b.array(f32t, n));
     let packed = [0, 4].map(|n| b.array(numbers[1], n));
+    let pointer = b.ptr(AddrSpace::Constant);
+    let pointers = [0, 1, 4].map(|n| b.array(pointer, n));
+    let holder = b.struct_ty(&[pointer]);
     let m = b.finish().unwrap();
     let mut me = meter();
     let layouts = TypeLayouts::new(m.data_layout(), m.types(), &mut me).unwrap();
@@ -3463,6 +3466,64 @@ fn pointee_size_and_layout_checks() {
     assert_eq!(
         check(&plain, &shared(Some(48), Some(48)), packed[1]),
         wrong()
+    );
+    // A pointer to pointers, or to an array of them, states one pointer's size and the members of
+    // the struct each pointer leads to, wherever they lie in it.
+    let led = abi(vec![member(0, 16, 0, None), member(16, 16, 4, None)]);
+    let ends = [Some(8), Some(8), Some(32)];
+    for (pointee, whole) in
+        ([pointer].into_iter().zip([Some(8)])).chain(pointers.into_iter().zip(ends))
+    {
+        for of in [ParamRole::Buffer, ParamRole::Threadgroup] {
+            let stated = |size, whole| role(param(size, Some(8), whole, s0), of);
+            assert_eq!(check(&led, &stated(Some(8), whole), pointee), Ok(()));
+            assert_eq!(check(&led, &stated(Some(8), None), pointee), Ok(()));
+            // The size is the pointer's and no other, the struct's included.
+            for size in [0, 4, 16, 32, 80] {
+                assert_eq!(check(&led, &stated(Some(size), None), pointee), wrong());
+            }
+            assert_eq!(check(&led, &stated(Some(8), Some(12)), pointee), wrong());
+            // Unstated, nothing says the members are not the element's own.
+            assert_eq!(
+                check(&led, &stated(None, None), pointee),
+                Err(AbiError::StructInfoMismatch)
+            );
+            // The members stay held to one another: a nested one lies in the one that holds it, and
+            // none past what an address counts.
+            let nested = |leaf| AirAbi {
+                structs: vec![
+                    StructInfo {
+                        members: vec![member(16, 16, 0, Some(StructRef(1)))],
+                    },
+                    StructInfo {
+                        members: vec![leaf],
+                    },
+                ],
+                ..abi(vec![])
+            };
+            let stated = stated(Some(8), None);
+            assert_eq!(
+                check(&nested(member(8, 8, 0, None)), &stated, pointee),
+                Ok(())
+            );
+            for leaf in [member(16, 4, 0, None), member(8, 4, 3, None)] {
+                assert_eq!(
+                    check(&nested(leaf), &stated, pointee),
+                    Err(AbiError::StructInfoMismatch)
+                );
+            }
+        }
+        // An argument buffer's members are its own, so a pointer's eight bytes hold them.
+        let own = role(param(Some(8), Some(8), None, s0), ParamRole::ArgumentBuffer);
+        assert_eq!(
+            check(&led, &own, pointee),
+            Err(AbiError::StructInfoMismatch)
+        );
+    }
+    // A struct of one pointer is no pointer: its members are its own.
+    assert_eq!(
+        check(&led, &param(Some(8), Some(8), None, s0), holder),
+        Err(AbiError::StructInfoMismatch)
     );
 
     // The member walk follows nested layouts with an explicit stack: a chain far past the
