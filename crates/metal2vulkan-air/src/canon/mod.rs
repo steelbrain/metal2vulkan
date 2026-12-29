@@ -112,8 +112,9 @@
 //!    the entry block where nothing on any path before it may write device memory and no other
 //!    root shares the parameter's pointer, marked speculative, as a speculated arm's load is
 //!    (`const_hoist`). **Addresses in constant expressions**: an operand worked out from the
-//!    integer of a program-scope object's address becomes the instructions it stands for
-//!    (`addresses`). **Unions of pointers**: a slot of thread memory that holds pointers into
+//!    integer of a program-scope object's address becomes the instructions it stands for, and a
+//!    buffer pointer made of a number an instruction of the entry block (`addresses`).
+//!    **Unions of pointers**: a slot of thread memory that holds pointers into
 //!    different memories, and a pointer of thread or threadgroup memory that may be another's, is the
 //!    64-bit integer until it is used (`pointer_unions`). **Interpolants chosen at run time**: in a
 //!    fragment function, an interpolation function whose interpolant is a `select` or a PHI of the
@@ -912,6 +913,8 @@ pub fn specialize_dynamic(
     let body = pointer_unions::expand(body, &mut parts, &params, m)?;
     // The address of a program-scope object that a constant expression makes an integer.
     let body = addresses::expand(body, &mut parts, m)?;
+    // The buffer pointers it makes of numbers, a list's end mark among them.
+    let body = addresses::marks(body, &parts, m)?;
     // A kernel's plain loads of its constant references, made in its entry block where nothing
     // before them may write device memory.
     let body = if matches!(ep.stage, Stage::Kernel { .. }) {

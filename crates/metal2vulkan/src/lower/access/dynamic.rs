@@ -629,8 +629,10 @@ pub fn select(
             ) {
                 return Err(refuse(AccessCause::PointerInteger));
             }
+            // A literal too: a mark no buffer has (`air::canon::addresses`).
+            let of = cx.values.id(*v);
             DynStrategy::FromInt {
-                of: operand(cx, *v)?,
+                of: of.ok_or_else(|| cx.invariant("an integer out of the value range"))?,
             }
         }
         InstKind::Load {

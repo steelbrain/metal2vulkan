@@ -22,6 +22,9 @@
 //! - `pointers-in-packed-structures`: arrays of packed structures whose elements hold a byte and
 //!   pointers into threadgroup memory, to the thread's own words and into a buffer, written, read
 //!   and moved whole at places the run knows; from the compiler with its optimizations and without.
+//! - `pointers-made-of-numbers`: lists that end at `(device Node *)~0ul`, places marked by it or by
+//!   the pointer 1, their bits, and such marks in thread memory and in a structure. Nothing is read
+//!   or written through one.
 //!
 //! # Why this family is safe
 //!
@@ -57,6 +60,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("maths-by-the-compiler-s-names", compilers_names),
         // Row: none, core Metal
         Scene::new("pointers-in-packed-structures", packed),
+        // Row: none, core Metal
+        Scene::new("pointers-made-of-numbers", marks),
     ]
 }
 
@@ -394,4 +399,35 @@ fn compilers_names(b: &mut Bench<'_>) {
         b.shows("exp, log, of a half", held, Element::I32, 4);
         Ok(())
     });
+}
+
+fn marks(b: &mut Bench<'_>) {
+    /// The bytes of a kernel's nodes, four of 16 for each thread.
+    const NODES: usize = 16 * 4 * THREADS as usize;
+    let kernels = [
+        ("em_walked", 3),
+        ("em_pushed", 3),
+        ("em_kinds", 3),
+        ("em_bits", 3),
+        // The two without nodes.
+        ("em_listed", 2),
+        ("em_viewed", 2),
+    ];
+    for (name, buffers) in kernels {
+        b.row(name, |b| {
+            let mut given: Vec<u32> = (0..32u32)
+                .map(|i| (i + 1).wrapping_mul(0x9e37_79b1).rotate_left(i))
+                .collect();
+            // One thread's list stays empty.
+            given[6] &= !15;
+            let (out, given) = (b.zeroed(4 * THREADS as usize)?, b.words(&given)?);
+            let nodes = b.zeroed(NODES)?;
+            let kernel = b.kernel("shader_programs/end_marks", name)?;
+            let bound: Vec<Handle> = [out, given, nodes].into_iter().take(buffers).collect();
+            dispatched(b, kernel, &bound, Vec::new())?;
+            let words = b.read(out, 4 * THREADS as usize)?;
+            b.shows("words", words, Element::U32, THREADS);
+            Ok(())
+        });
+    }
 }

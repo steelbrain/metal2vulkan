@@ -63,6 +63,7 @@ mod engine_dispatch;
 mod engine_divergent_barriers;
 mod engine_draw_bases;
 pub(crate) mod engine_dynamic_libraries;
+mod engine_end_marks;
 mod engine_exclusive_calls;
 mod engine_extended_range;
 mod engine_fast_math_order;
