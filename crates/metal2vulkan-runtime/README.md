@@ -4037,6 +4037,15 @@ same colour with the larger mantissas.
   generations and no `Depth24Unorm_Stencil8` was run. No Vulkan query tells such a card, so nothing
   is refused and nothing stands in: a function that needs these levels there can read each through a
   texture view of its own.
+- On a Radeon RX 550 (Polaris 12, GFX8, RADV of Mesa 26.3.2) a draw can read some words of a buffer
+  in the wrong order: those an earlier draw of its pass read as texels of a texture over the buffer
+  (`Buffer::new_texture`). Nothing wrote them between. In a plain Vulkan program, 95 of 200 such
+  pairs exchanged the second 8 bytes of a 32-byte part with the third, in one 64-byte line. No pair
+  did with a barrier or another pass between the draws, as two dispatches, or with the texels read
+  behind the words. A Radeon 780M, an RX 7900 XTX and lavapipe read every word right there; no other
+  card of the RX 550's generation was run. No query tells such a card, and a barrier there would end
+  the pass on every card, so nothing stands in: a program that needs both reads there can make them
+  in two passes. The conformance case `words-read-behind-their-texels` shows it.
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
   attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to

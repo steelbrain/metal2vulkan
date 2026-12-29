@@ -29,6 +29,8 @@
 //! - `mixed-encoders-of-children-drawn-by-lot`: such rows where the draws of half the passes are those
 //!   of up to four children of a parallel render encoder. Metal draws them in the order the children
 //!   were made, whichever is encoded first; the runtime's side joins them.
+//! - `words-read-behind-their-texels`: two draws alone, which read the same bytes of a buffer as a
+//!   texture's texels and as words (`behind`).
 //!
 //! The row shows a hash of each image and each buffer. Beside the device, `Held` works them out.
 //! Where the two part, the row takes commands, encoders and command buffers' ends away one at a
@@ -55,6 +57,7 @@
 //! depths and stencils, at any level, behind a draw that may write them. No two draws of a pass
 //! write one buffer, and no command reads the image or the words it writes.
 
+mod behind;
 mod blocks;
 mod deep;
 mod held;
@@ -114,6 +117,11 @@ pub fn all() -> Vec<Scene> {
             commands(b, CHILDREN)
         })
         .announcing(DECODES),
+        // Row: none, core Metal
+        Scene::new(
+            "words-read-behind-their-texels",
+            behind::words_behind_texels,
+        ),
     ]
 }
 
