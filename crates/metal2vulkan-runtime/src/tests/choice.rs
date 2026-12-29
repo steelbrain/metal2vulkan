@@ -132,6 +132,56 @@ fn an_image_only_kernels_tile_follows_the_threadgroups_depth() {
     }
 }
 
+/// [`image_tile`] gives the first tile in its order over all 45, on grids of small extents and wide,
+/// tall and deep ones, the counts of the largest past 64 bits.
+#[test]
+fn an_image_only_kernels_tile_is_the_rules_over_every_tile() {
+    let rule = |threads: [u32; 3], size: [u32; 3]| {
+        let mut tiles = Vec::new();
+        for c in 0..=8u32 {
+            for b in 0..=8 - c {
+                let k = [8 - c - b, b, c];
+                let count = |of: fn(u32, u32) -> u32| -> u128 {
+                    (0..3).map(|i| u128::from(of(threads[i], k[i]))).product()
+                };
+                let launched = count(|n, k| n.div_ceil(1 << k));
+                let whole = count(|n, k| n >> k);
+                let near = (1u32 << c).abs_diff(size[2].max(1));
+                let key = (launched, launched - whole, near, c, k[0].abs_diff(b), b);
+                tiles.push((key, k.map(|k| 1u32 << k)));
+            }
+        }
+        tiles.into_iter().min().expect("a tile").1
+    };
+    let mut grids: Vec<[u32; 3]> = Vec::new();
+    for x in [1, 2, 3, 5, 7, 8, 13, 16, 24, 33, 40] {
+        for y in [1, 2, 3, 4, 6, 9, 16, 17, 31, 40] {
+            for z in [2, 3, 5, 6, 8, 22, 40, 252] {
+                grids.push([x, y, z]);
+            }
+        }
+    }
+    for n in [255, 257, 1366, 65_535, 1 << 20, u32::MAX] {
+        grids.extend([
+            [n, 1, 2],
+            [1, n, 3],
+            [1, 1, n],
+            [n, 768, 7],
+            [n, n, 3],
+            [n, n, n],
+        ]);
+    }
+    for threads in grids {
+        for size in [[8, 8, 1], [8, 8, 4], [4, 4, 3], [1, 1, 64]] {
+            assert_eq!(
+                image_tile(threads, size),
+                rule(threads, size),
+                "{threads:?} at {size:?}"
+            );
+        }
+    }
+}
+
 /// A kernel that is not image-only runs every grid, one deep or deeper, in the tiles its regions
 /// carry, on its tiles' one pipeline.
 #[test]

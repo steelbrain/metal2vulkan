@@ -650,29 +650,62 @@ fn tiles(threads: [u32; 3]) -> Choice {
 /// grid that 8x8x4 tiles divide run in 8x8x4, and threadgroups one deep in 16x16x1 where 16x16x1
 /// tiles divide the grid. Each tile is one of 45, a `VkPipeline` of the state's each.
 pub(crate) fn image_tile(threads: [u32; 3], size: [u32; 3]) -> [u32; 3] {
+    // A tile count is at most the product of the extents' next powers of two, so nearly every
+    // grid's fits in one word.
+    let bits: u32 = (threads.iter())
+        .map(|n| u32::BITS - n.saturating_sub(1).leading_zeros())
+        .sum();
+    let best = match bits < u64::BITS {
+        true => fewest_launched(threads, size[2], u64::MAX),
+        false => fewest_launched(threads, size[2], u128::MAX),
+    };
+    best.map(|k| 1 << k)
+}
+
+/// The logarithms of the sides of [`image_tile`]'s tile for a grid of `threads` at threadgroups
+/// `depth` deep, every tile's count taken in `N`, whose largest value is `most` and which holds
+/// each. The tiles `2^c` deep launch at least `⌈z / 2^c⌉ · ⌈x·y / 2^(8 - c)⌉` tiles, so the depth
+/// that may launch the fewest is tried first and one whose bound exceeds the fewest yet is passed
+/// over, as is a tile that launches more.
+fn fewest_launched<N>(threads: [u32; 3], depth: u32, most: N) -> [u32; 3]
+where
+    N: Copy + Ord + From<u64> + std::ops::Mul<Output = N> + std::ops::Sub<Output = N>,
+{
     const BITS: u32 = GRID_TILE_THREADS.trailing_zeros();
+    let [x, y, z] = threads.map(u64::from);
     // The tiles of side `2^k` an extent of `n` takes, and those of them it fills.
-    let counts = |n: u32, k: u32| ((u64::from(n) + (1 << k) - 1) >> k, u64::from(n) >> k);
-    let depth = u64::from(size[2].max(1));
-    let mut best = (
-        [0; 3],
-        (u128::MAX, u128::MAX, u64::MAX, u32::MAX, u32::MAX, u32::MAX),
-    );
-    for c in 0..=BITS {
-        let (tz, wz) = counts(threads[2], c);
+    let counts = |n: u64, k: u32| ((n + (1 << k) - 1) >> k, n >> k);
+    // Each depth's bound, the first of the least ahead of the rest.
+    let bounds: [(N, u32); BITS as usize + 1] = std::array::from_fn(|c| {
+        let c = c as u32;
+        let least = N::from(counts(z, c).0) * N::from(counts(x * y, BITS - c).0);
+        (least, c)
+    });
+    let first = bounds.into_iter().min();
+    let depth = u64::from(depth.max(1));
+    let mut best = ([0; 3], (most, most, u64::MAX, u32::MAX, u32::MAX, u32::MAX));
+    let others = bounds.into_iter().filter(|&bound| Some(bound) != first);
+    for (bound, c) in first.into_iter().chain(others) {
+        if bound > best.1 .0 {
+            continue;
+        }
+        let (rest, (tz, wz)) = (BITS - c, counts(z, c));
         let near = (1u64 << c).abs_diff(depth);
-        for b in 0..=BITS - c {
-            let a = BITS - c - b;
-            let ((tx, wx), (ty, wy)) = (counts(threads[0], a), counts(threads[1], b));
-            let tiles = u128::from(tx) * u128::from(ty) * u128::from(tz);
-            let partly = tiles - u128::from(wx) * u128::from(wy) * u128::from(wz);
+        for b in 0..=rest {
+            let a = rest - b;
+            let ((tx, wx), (ty, wy)) = (counts(x, a), counts(y, b));
+            let tiles = N::from(tx * ty) * N::from(tz);
+            if tiles > best.1 .0 {
+                continue;
+            }
+            let partly = tiles - N::from(wx * wy) * N::from(wz);
             let key = (tiles, partly, near, c, a.abs_diff(b), b);
             if key < best.1 {
                 best = ([a, b, c], key);
             }
         }
     }
-    best.0.map(|k| 1 << k)
+    best.0
 }
 
 // A workgroup one deep at most `DEEP_THREADGROUP`, or one row of at most Metal's 1,024

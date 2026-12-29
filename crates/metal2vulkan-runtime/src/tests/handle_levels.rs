@@ -327,10 +327,10 @@ mod on_device {
     /// The most user-space instructions a compute encoder of one dispatch that writes a level of an
     /// argument buffer's texture may retire on the encoding thread, open to end, on a device that
     /// reaches a kernel's buffers at their addresses, as [`crate::tests::compute`]'s bars: lavapipe's
-    /// 6 875 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth,
+    /// 5 744 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth,
     /// rounded up. The cards measured each bind a kernel's buffers, the form
     /// [`BOUND_LEVEL_ENCODER_INSTRUCTIONS`] holds.
-    const ADDRESS_LEVEL_ENCODER_INSTRUCTIONS: u64 = 7_563;
+    const ADDRESS_LEVEL_ENCODER_INSTRUCTIONS: u64 = 6_319;
 
     /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`), a
     /// bar for each driver, as the driver's own calls are most of the count on some: the count

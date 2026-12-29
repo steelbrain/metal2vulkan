@@ -922,8 +922,8 @@ fn grid_tiles_launch_the_fewest_threads_past_the_grid() {
 }
 
 /// [`grid_tile`] gives the tile its rule takes over every tile, on every grid of extents 1 to 40
-/// per axis and on wide, tall and deep ones: its shortcuts, for grids its tile divides and grids
-/// one tile holds, take the tile the rule takes.
+/// per axis and on wide, tall and deep ones: its shortcuts, for grids its tile divides, grids one
+/// tile holds and grids of one row, take the tile the rule takes.
 #[test]
 fn grid_tiles_match_the_rule_over_every_tile() {
     let mut grids: Vec<[u32; 3]> = Vec::new();
@@ -947,6 +947,8 @@ fn grid_tiles_match_the_rule_over_every_tile() {
         u32::MAX,
     ] {
         grids.extend([[n, 1, 1], [1, n, 1], [1, 1, n], [n, 768, 1], [n, 3, 5]]);
+        // The largest of these launch more tiles than 64 bits count.
+        grids.extend([[n, n, 3], [n, n, n]]);
     }
     for threads in grids {
         assert_eq!(grid_tile(threads), every_tile_rule(threads), "{threads:?}");

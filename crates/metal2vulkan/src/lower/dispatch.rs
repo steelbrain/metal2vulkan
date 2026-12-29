@@ -1132,11 +1132,13 @@ pub fn threadgroup_constants(size: [u32; 3]) -> [(SpecKey, u64); 8] {
 /// A side that divides its axis's extent launches nothing past it, so where the powers of two
 /// that divide the extents reach 256 between them, the tile is the first of those that divide the
 /// grid. A grid that one tile holds takes the first tile that holds it, each such tile being one
-/// workgroup partly past the grid. Any other grid tries the 45 tiles in the order, passing over
-/// the depths that cannot launch as few. A zero extent is divided by every power of two; such a
-/// grid runs nothing.
+/// workgroup partly past the grid. A grid of one row takes the widest tile: any other covers no more
+/// of the row. Any other grid tries the 45 tiles in the order, passing over the depths that cannot
+/// launch as few. A zero extent is divided by every power of two; such a grid runs nothing.
 pub fn grid_tile(threads: [u32; 3]) -> [u32; 3] {
-    const BITS: u32 = GRID_TILE_THREADS.trailing_zeros();
+    if threads[1..] == [1, 1] {
+        return [GRID_TILE_THREADS, 1, 1];
+    }
     let rows = threads[1] >= 2;
     // The height nearest 2 of `lo..=hi` where the grid has rows, else the lowest (the widest).
     let height = |lo: u32, hi: u32| if rows { 1.clamp(lo, hi) } else { lo };
@@ -1151,19 +1153,44 @@ pub fn grid_tile(threads: [u32; 3]) -> [u32; 3] {
         let b = height(y, BITS - z - x);
         return [1 << (BITS - z - b), 1 << b, 1 << z];
     }
-    // Every tile in the order: a later tile wins only by launching fewer threads, or as many with
-    // fewer tiles partly past the grid. The tiles `2^c` deep launch at least
-    // `⌈z / 2^c⌉ · ⌈x·y / 2^(8 - c)⌉` tiles, so a depth whose bound exceeds the fewest yet is
-    // passed over.
-    let counts = |n: u32, k: u32| (u64::from(n.div_ceil(1 << k)), u64::from(n >> k));
-    let xy = u64::from(threads[0]) * u64::from(threads[1]);
-    let (mut best, mut fewest) = ([0; 3], (u128::MAX, u128::MAX));
-    for c in 0..=BITS {
-        let (tz, wz) = counts(threads[2], c);
-        let rest = BITS - c;
-        if u128::from(tz) * u128::from(xy.div_ceil(1 << rest)) > fewest.0 {
+    // A tile count is at most the product of the extents' powers of two, so nearly every grid's
+    // fits in one word.
+    let best = match x + y + z < u64::BITS {
+        true => fewest_launched(threads, rows, u64::MAX),
+        false => fewest_launched(threads, rows, u128::MAX),
+    };
+    best.map(|k| 1 << k)
+}
+
+/// The base-2 logarithm of [`GRID_TILE_THREADS`]: what the logarithms of a tile's sides add up to.
+const BITS: u32 = GRID_TILE_THREADS.trailing_zeros();
+
+/// The logarithms of the sides of [`grid_tile`]'s tile for a grid of `threads`, `rows` where it has
+/// two rows or more: the first of every tile in the order, its count taken in `N`, whose largest
+/// value is `most` and which holds every tile's count. The tiles `2^c` deep launch at least
+/// `⌈z / 2^c⌉ · ⌈x·y / 2^(8 - c)⌉` tiles, so the depth that may launch the fewest is tried first and
+/// one whose bound exceeds the fewest yet is passed over.
+fn fewest_launched<N>(threads: [u32; 3], rows: bool, most: N) -> [u32; 3]
+where
+    N: Copy + Ord + From<u64> + std::ops::Mul<Output = N> + std::ops::Sub<Output = N>,
+{
+    let [x, y, z] = threads.map(u64::from);
+    // The tiles of side `2^k` an extent of `n` takes, and those of them it fills.
+    let counts = |n: u64, k: u32| ((n + (1 << k) - 1) >> k, n >> k);
+    // Each depth's bound, the first of the least ahead of the rest.
+    let bounds: [(N, u32); BITS as usize + 1] = std::array::from_fn(|c| {
+        let c = c as u32;
+        let least = N::from(counts(z, c).0) * N::from(counts(x * y, BITS - c).0);
+        (least, c)
+    });
+    let first = bounds.into_iter().min();
+    let (mut best, mut fewest) = ([0; 3], (most, most, u32::MAX));
+    let others = bounds.into_iter().filter(|&bound| Some(bound) != first);
+    for (bound, c) in first.into_iter().chain(others) {
+        if bound > fewest.0 {
             continue;
         }
+        let (rest, (tz, wz)) = (BITS - c, counts(z, c));
         // Heights 1, 0, 2, 3, ... where the grid has rows (nearest 2 first, the wider of two
         // as near), else 0, 1, 2, ... (the widest first).
         for step in 0..=rest {
@@ -1171,18 +1198,18 @@ pub fn grid_tile(threads: [u32; 3]) -> [u32; 3] {
                 0 | 1 if rows && rest > 0 => 1 - step,
                 _ => step,
             };
-            let ((tx, wx), (ty, wy)) = (counts(threads[0], rest - b), counts(threads[1], b));
-            let tiles = u128::from(tx * ty) * u128::from(tz);
+            let ((tx, wx), (ty, wy)) = (counts(x, rest - b), counts(y, b));
+            let tiles = N::from(tx * ty) * N::from(tz);
             if tiles > fewest.0 {
                 continue;
             }
-            let partly = tiles - u128::from(wx * wy) * u128::from(wz);
-            if (tiles, partly) < fewest {
-                (best, fewest) = ([rest - b, b, c], (tiles, partly));
+            let partly = tiles - N::from(wx * wy) * N::from(wz);
+            if (tiles, partly, c) < fewest {
+                (best, fewest) = ([rest - b, b, c], (tiles, partly, c));
             }
         }
     }
-    best.map(|k| 1 << k)
+    best
 }
 
 /// The `DispatchRegion` push field's bytes (two `uvec4`) for a region whose first threadgroup is
