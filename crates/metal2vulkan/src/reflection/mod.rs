@@ -73,9 +73,10 @@
 //!   struct type, [`Binding::is_argument`] false, and [`Binding::is_used`] true exactly when one
 //!   of its attributes is one the function reads: not one it declares and never reads, one a
 //!   constant gates off, one it does not declare, or a post-tessellation function's control-point
-//!   or patch input. An attribute whose buffer has no layout stops Metal at an assertion ("has no
-//!   stride"), read or not and without API validation too: the crate's answer is the descriptor's
-//!   error (`DescriptorError::VertexLayout`, `DescriptorError::StageInputLayout`).
+//!   or patch input. A layout no attribute names is no binding. A set attribute whose buffer has
+//!   no layout stops Metal at an assertion ("has no stride"), read or not and without API
+//!   validation too: the crate's answer is the descriptor's error (`DescriptorError::VertexLayout`,
+//!   `DescriptorError::StageInputLayout`).
 //! - **Compiled stages.** A stage the compile layer already compiled (`StageSource::Compiled`)
 //!   answers what its compile kept of the entry it compiled, the same as its function's stage.
 //!

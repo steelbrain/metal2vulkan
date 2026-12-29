@@ -1298,7 +1298,8 @@ pub enum DescriptorError {
     VertexAttribute { attribute: u32 },
     /// A vertex descriptor's buffer `layout` whose layout and attributes disagree as Metal stops
     /// at: a set attribute names it and it has no layout, or it has a layout of a nonzero or
-    /// dynamic stride and no set attribute names it.
+    /// dynamic stride and no set attribute names it, where the descriptor sets some attribute. One
+    /// that sets none makes the pipeline whatever its layouts state.
     VertexLayout { layout: u32 },
     /// Color attachment `index` and the pipeline's function or blend disagree, and Metal refuses
     /// the pipeline. `metal` is how, as plain Metal answers each case on an Apple M3 Max under
@@ -1370,7 +1371,8 @@ pub enum DescriptorError {
     StageInputAttribute { attribute: u32 },
     /// A stage-input descriptor's buffer `layout` whose layout and attributes disagree, as for
     /// [`DescriptorError::VertexLayout`]: a set attribute names it and the descriptor lacks its
-    /// layout, or its layout has a nonzero or dynamic stride and no set attribute names it.
+    /// layout, or its layout has a nonzero or dynamic stride and no set attribute names it, where
+    /// the descriptor sets some attribute.
     StageInputLayout { layout: u32 },
     /// A stage-input buffer layout that steps by thread position in the grid with a step rate of
     /// 0: no element is every 0th thread; or, but for Metal's unset layout, a constant step at a

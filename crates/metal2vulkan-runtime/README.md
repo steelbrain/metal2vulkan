@@ -8796,6 +8796,10 @@ cache is answered compile-required on both.
   vertex input, with the vertex descriptor's formats, offsets, strides and steps in the
   `VkPipeline`'s vertex input state. The shader fetches an attribute that needs a different
   layout from the buffer's device address. Of Metal's vertex descriptor:
+  - layouts: Metal looks at them where some attribute is set, and so does the runtime: a
+    descriptor that sets none is as no descriptor, whatever buffers it lays out and at whatever
+    stride and step (a kernel's stage input descriptor alike), binds nothing and makes the same
+    pipeline;
   - formats: each maps to the Vulkan format of its layout and conversion, taken where the
     device's format query reports `VERTEX_BUFFER` for it: an 8- or 16-bit integer format read
     into a `float` attribute in its `USCALED` or `SSCALED` form, an unnormalized signed-integer

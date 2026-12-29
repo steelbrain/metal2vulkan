@@ -2465,7 +2465,8 @@ pub(crate) fn stage_in_attributes(spec: &air::Entry) -> BTreeSet<u32> {
 /// keyed under names them and nothing else. It decodes and specializes only (the entry `entries`
 /// holds, or one made there now), as a key before compiling does.
 ///
-/// `inputs` without a stage-input descriptor is its own answer, decoding nothing: a kernel that
+/// `inputs` without a stage-input descriptor, or with one that sets no attribute, which is as none
+/// (`StageInputDescriptor::check_layouts`), is its own answer, decoding nothing: a kernel that
 /// states none, and every other stage, keep the inputs they were given.
 pub(crate) fn kernel_inputs_read(
     fd: &FunctionDescriptor,
@@ -2474,7 +2475,8 @@ pub(crate) fn kernel_inputs_read(
     m: &mut Meter,
 ) -> Result<LowerInputs, Error> {
     guarded(|| {
-        let Some(given) = inputs.stage_input.as_ref() else {
+        let stated = inputs.stage_input.as_ref();
+        let Some(given) = stated.filter(|s| s.sets_an_attribute()) else {
             return Ok(inputs.clone());
         };
         let depth = inputs.max_call_stack_depth.unwrap_or(1);
