@@ -3501,7 +3501,12 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   under edge, border and mirror addressing (an `x420` surface, `ycbcr-plane-samples-x420-codes-*`)
   is up to 0.1424 on the RTX 2080 and 5080, 0.1418 on the RX 7900 XTX, RX 550 and 780M, the Iris
   Xe and KosmicKrisp on the M3, and 0.1408 on lavapipe; its nearest samples, gathers and reads are
-  Metal's on each of them. A linear sample of an `_sRGB` twin (of any of the six converted formats
+  Metal's on each of them. Over odd widths and heights, 3 x 5 to 13 x 7 texels of noise codes under
+  every address mode (`ycbcr-odd-sizes-*`), a linear sample differs by up to 0.3228 for
+  `YCBCR8_420_2P`, 0.3741 for `YCBCR10_420_2P`, 0.3634 for `YCBCR8_422_2P`, 0.3439 for
+  `YCBCR10_422_2P`, 0.1116 for `RGB8_420_2P` and 0.1507 for `RGB10_420_2P` on the RTX 2080, the
+  Radeon 780M and lavapipe; nearest samples and gathers are Metal's there too. A linear sample of an
+  `_sRGB` twin (of any of the six converted formats
   above) samples no plane: the shader mixes the four texels
   Metal reads there, each through the sRGB curve, by the coordinate's fractions in `f32`, where
   Metal mixes the same four by fractions to the nearest 256th and rounds to `1 / 8192`. The bound is
