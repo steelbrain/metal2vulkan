@@ -3464,7 +3464,12 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   `420v` surface differ by up to 0.3131 on the RTX 2080 and 5080, 0.3145 on the AMD cards and the
   Iris Xe and 0.3184 on lavapipe. No other range and matrix is recorded (video range with BT.709,
   full range with BT.709 or BT.2020): the cause is the same, and the size is not known.
-  `YCBCR8_422_2P`'s, `YCBCR10_422_2P`'s and `YCBCR10_444_2P`'s are not recorded either.
+  `YCBCR8_422_2P`'s, `YCBCR10_422_2P`'s and `YCBCR10_444_2P`'s are recorded over surfaces of noise
+  codes of 7 x 5 to 13 x 6 texels, odd widths and heights among them (`ycbcr-layouts-*`: `422v`,
+  `x422`, `xf22`, `x444` and `xf44`, under BT.601, BT.709 and BT.2020), by a kernel and a draw under
+  edge addressing, and three of them past their edges under every other mode: up to 0.3511 on the
+  780M and the Iris Xe, 0.3500 on lavapipe and 0.3497 on the RTX 2080; their nearest samples,
+  gathers and reads are Metal's on each of them.
   `RGB10_420_2P`'s bound over 12 x 6 texels of 10-bit noise codes
   under edge, border and mirror addressing (an `x420` surface, `ycbcr-plane-samples-x420-codes-*`)
   is up to 0.1424 on the RTX 2080 and 5080, 0.1418 on the RX 7900 XTX, RX 550 and 780M, the Iris

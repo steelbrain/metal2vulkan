@@ -523,6 +523,7 @@ pub mod xr10_surface_planes;
 pub mod ycbcr_bytes;
 pub mod ycbcr_converted_targets;
 pub mod ycbcr_gathers;
+pub mod ycbcr_layouts;
 pub mod ycbcr_minify;
 pub mod ycbcr_plane_samples;
 pub mod ycbcr_plane_targets;
@@ -739,6 +740,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(two_plane_usages::all()),
         boxed(ycbcr_minify::all()),
         ycbcr_gathers::all(),
+        ycbcr_layouts::all(),
         ycbcr_plane_samples::all(),
         ycbcr_plane_targets::all(),
         ycbcr_ten_bit_codes::all(),
