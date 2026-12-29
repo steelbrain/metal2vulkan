@@ -1,0 +1,272 @@
+{
+  "format": 1,
+  "case": "mip-chains-and-the-level-of-a-step",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "cover",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "cover",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    },
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "levels_of_steps",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "levels_of_steps",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "levels/0:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "747f44474856d776b63504b219c65a92e5ac224891db446a459b01984691bcdd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/1:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "552927041cb53243714ae1e8fac36fe456b7625398ef9dc95ff2764c9377f4b9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/2:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "76bff883ddf70bdce54813a82921dc3a1c3ca861d667e5497f3ba3e5539f9cf9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/3:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e69c6928dc830faa3994ad863ed2f2cf64747f51380807bd26b2be3499a09e36"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/4:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "60491fc9cba84c6090c4cbc22457e1a73ec560802bf362b103abcae391a75ec9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/5:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "358e3c9a99b0a6b1323d4943ba3ef5d776cfa52f1862fd613213a88cca38f17b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/6:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c8070ed4ef8b624a0e3a04626c8e46805d39c2085235adedcbc4aed60b58391"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/7:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f225e2824781cb7ca4000da76c038c90386b715775447181025348718ac1b9e6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/8:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c79952cddacd31355dfb098178f5008d4d521dbaff38a9890bfec60972389390"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/9:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2d3eec9f43fe43312b6cb9eea5b5fa29944d2150f3ce542566df000d0502e1ea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:forms/mip_chains",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/mip_chains",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/10:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f1ef79a8f0ca981adb780f485ccc9c1e79625cef122cbc5be94e28a3e7073522"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/11:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5a937f99429e9b7bd5f0eca4606e5eeac84699d9796b9145a399899d92b4dba2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels/12:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a40e4a43b91814901fe89365770e890d96c9ca4820af6dee280c86ea6d88d71c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "levels",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "pixels",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAACAQAAAwEAAAAAAAAAAAAAAgEAAAMBAAAAAAAAAAAAAAIBAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3584
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 14,
+                            "image_pitch": 3584,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

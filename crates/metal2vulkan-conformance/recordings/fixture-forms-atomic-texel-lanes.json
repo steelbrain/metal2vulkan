@@ -1,0 +1,645 @@
+{
+  "format": 1,
+  "case": "fixture-forms-atomic-texel-lanes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/atomic_texel_lanes.ll",
+      "entry": "plane_int",
+      "source_sha256": "cabc2eb34a9662b097300802e18cc0ad72a8b4744c4e130512cdd431ce0a66c8"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.air.ll",
+      "entry": "plane_int",
+      "source_sha256": "a2165ad0c11932fd6653b85e9ac0c1e6fbb655ff8f7b959b66b7d4361b89d071"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.ll",
+      "entry": "plane_uint",
+      "source_sha256": "cabc2eb34a9662b097300802e18cc0ad72a8b4744c4e130512cdd431ce0a66c8"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.air.ll",
+      "entry": "plane_uint",
+      "source_sha256": "a2165ad0c11932fd6653b85e9ac0c1e6fbb655ff8f7b959b66b7d4361b89d071"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.ll",
+      "entry": "planes_int",
+      "source_sha256": "cabc2eb34a9662b097300802e18cc0ad72a8b4744c4e130512cdd431ce0a66c8"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.air.ll",
+      "entry": "planes_int",
+      "source_sha256": "a2165ad0c11932fd6653b85e9ac0c1e6fbb655ff8f7b959b66b7d4361b89d071"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.ll",
+      "entry": "planes_uint",
+      "source_sha256": "cabc2eb34a9662b097300802e18cc0ad72a8b4744c4e130512cdd431ce0a66c8"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.air.ll",
+      "entry": "planes_uint",
+      "source_sha256": "a2165ad0c11932fd6653b85e9ac0c1e6fbb655ff8f7b959b66b7d4361b89d071"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.ll",
+      "entry": "row_int",
+      "source_sha256": "cabc2eb34a9662b097300802e18cc0ad72a8b4744c4e130512cdd431ce0a66c8"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.air.ll",
+      "entry": "row_int",
+      "source_sha256": "a2165ad0c11932fd6653b85e9ac0c1e6fbb655ff8f7b959b66b7d4361b89d071"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.ll",
+      "entry": "row_uint",
+      "source_sha256": "cabc2eb34a9662b097300802e18cc0ad72a8b4744c4e130512cdd431ce0a66c8"
+    },
+    {
+      "fixture": "forms/atomic_texel_lanes.air.ll",
+      "entry": "row_uint",
+      "source_sha256": "a2165ad0c11932fd6653b85e9ac0c1e6fbb655ff8f7b959b66b7d4361b89d071"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cabc2eb34a9662b097300802e18cc0ad72a8b4744c4e130512cdd431ce0a66c8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a2165ad0c11932fd6653b85e9ac0c1e6fbb655ff8f7b959b66b7d4361b89d071"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the four lanes of an atomic's int of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "12c3a7486dd20f3cf42358ed28e8206e49ce1eb283f87b7ba6d5aa6acbb7572e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the four lanes of an atomic's uint of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3b1180c829bde45978da326f7ad7eb999cc49658815f8a2a2d707395c7562d49"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the four lanes of an atomic's int of a 2D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5774b3224abc6f0ddc2f043fa4d9e172f0037003446684c49e4cae5c1436c028"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the four lanes of an atomic's uint of a 2D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "34da25000c4a144e1e781cfe2ab935ac9f82ac030d851fc5621e7b8e0c909744"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the four lanes of an atomic's int of a texture buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "901838fc2d47d9978976e5d0ba798254afbae47841ef2b8ab6ac6b1bad82b09f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the four lanes of an atomic's uint of a texture buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8177362af1fd86581af2e5611d75dc1dc6fbcb06384f0dfbc51ec997c70855b9"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the four lanes of an atomic's int of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAAAAAAAAAAAAQAAAGQAAAAAAAAAAAAAAAEAAADIAAAAAAAAAAAAAAABAAAALAEAAAAAAAAAAAAAAQAAAJABAAAAAAAAAAAAAAEAAAD0AQAAAAAAAAAAAAABAAAAWAIAAAAAAAAAAAAAAQAAALwCAAAAAAAAAAAAAAEAAAAgAwAAAAAAAAAAAAABAAAAhAMAAAAAAAAAAAAAAQAAAIQDAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAApAYAAAAAAAAAAAAAAQAAAKQGAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAxAkAAAAAAAAAAAAAAQAAAMQJAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 144,
+                            "row_pitch": 576,
+                            "rows": 1,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAMsAAAApAQAAAAAAAPcBAABbAgAAAwAAACADAAAEAAAA6AMAAEwEAACwBAAAFAUAAHgFAADcBQAAQAYAAAUAAAAIBwAAbAcAANAHAAA0CAAAmAgAAPwIAABgCQAABgAAACgKAACMCgAA8AoAAFQLAAC4CwAAHAwAAIAMAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the four lanes of an atomic's uint of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAAAAAAAAAAAAQAAAGQAAAAAAAAAAAAAAAEAAADIAAAAAAAAAAAAAAABAAAALAEAAAAAAAAAAAAAAQAAAJABAAAAAAAAAAAAAAEAAAD0AQAAAAAAAAAAAAABAAAAWAIAAAAAAAAAAAAAAQAAALwCAAAAAAAAAAAAAAEAAAAgAwAAAAAAAAAAAAABAAAAhAMAAAAAAAAAAAAAAQAAAIQDAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAApAYAAAAAAAAAAAAAAQAAAKQGAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAxAkAAAAAAAAAAAAAAQAAAMQJAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 144,
+                            "row_pitch": 576,
+                            "rows": 1,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAMsAAAApAQAAAAAAAPcBAABbAgAAAwAAACADAAAEAAAA6AMAAEwEAACwBAAAFAUAAHgFAADcBQAAQAYAAAUAAAAIBwAAbAcAANAHAAA0CAAAmAgAAPwIAABgCQAABgAAACgKAACMCgAA8AoAAFQLAAC4CwAAHAwAAIAMAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the four lanes of an atomic's int of a 2D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAAAAAAAAAAAAQAAAGQAAAAAAAAAAAAAAAEAAADIAAAAAAAAAAAAAAABAAAALAEAAAAAAAAAAAAAAQAAAJABAAAAAAAAAAAAAAEAAAD0AQAAAAAAAAAAAAABAAAAWAIAAAAAAAAAAAAAAQAAALwCAAAAAAAAAAAAAAEAAAAgAwAAAAAAAAAAAAABAAAAhAMAAAAAAAAAAAAAAQAAAIQDAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAApAYAAAAAAAAAAAAAAQAAAKQGAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAxAkAAAAAAAAAAAAAAQAAAMQJAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 144,
+                            "row_pitch": 576,
+                            "rows": 1,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAMsAAAApAQAAAAAAAPcBAABbAgAAAwAAACADAAAEAAAA6AMAAEwEAACwBAAAFAUAAHgFAADcBQAAQAYAAAUAAAAIBwAAbAcAANAHAAA0CAAAmAgAAPwIAABgCQAABgAAACgKAACMCgAA8AoAAFQLAAC4CwAAHAwAAIAMAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the four lanes of an atomic's uint of a 2D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAAAAAAAAAAAAQAAAGQAAAAAAAAAAAAAAAEAAADIAAAAAAAAAAAAAAABAAAALAEAAAAAAAAAAAAAAQAAAJABAAAAAAAAAAAAAAEAAAD0AQAAAAAAAAAAAAABAAAAWAIAAAAAAAAAAAAAAQAAALwCAAAAAAAAAAAAAAEAAAAgAwAAAAAAAAAAAAABAAAAhAMAAAAAAAAAAAAAAQAAAIQDAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAApAYAAAAAAAAAAAAAAQAAAKQGAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAxAkAAAAAAAAAAAAAAQAAAMQJAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 144,
+                            "row_pitch": 576,
+                            "rows": 1,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAMsAAAApAQAAAAAAAPcBAABbAgAAAwAAACADAAAEAAAA6AMAAEwEAACwBAAAFAUAAHgFAADcBQAAQAYAAAUAAAAIBwAAbAcAANAHAAA0CAAAmAgAAPwIAABgCQAABgAAACgKAACMCgAA8AoAAFQLAAC4CwAAHAwAAIAMAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the four lanes of an atomic's int of a texture buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAAAAAAAAAAAAQAAAGQAAAAAAAAAAAAAAAEAAADIAAAAAAAAAAAAAAABAAAALAEAAAAAAAAAAAAAAQAAAJABAAAAAAAAAAAAAAEAAAD0AQAAAAAAAAAAAAABAAAAWAIAAAAAAAAAAAAAAQAAALwCAAAAAAAAAAAAAAEAAAAgAwAAAAAAAAAAAAABAAAAhAMAAAAAAAAAAAAAAQAAAIQDAAAAAAAAAAAAAAEAAADoAwAAAAAAAAAAAAABAAAATAQAAAAAAAAAAAAAAQAAALAEAAAAAAAAAAAAAAEAAAAUBQAAAAAAAAAAAAABAAAAeAUAAAAAAAAAAAAAAQAAANwFAAAAAAAAAAAAAAEAAABABgAAAAAAAAAAAAABAAAApAYAAAAAAAAAAAAAAQAAAKQGAAAAAAAAAAAAAAEAAAAIBwAAAAAAAAAAAAABAAAAbAcAAAAAAAAAAAAAAQAAANAHAAAAAAAAAAAAAAEAAAA0CAAAAAAAAAAAAAABAAAAmAgAAAAAAAAAAAAAAQAAAPwIAAAAAAAAAAAAAAEAAABgCQAAAAAAAAAAAAABAAAAxAkAAAAAAAAAAAAAAQAAAMQJAAAAAAAAAAAAAAEAAAAoCgAAAAAAAAAAAAABAAAAjAoAAAAAAAAAAAAAAQAAAPAKAAAAAAAAAAAAAAEAAABUCwAAAAAAAAAAAAABAAAAuAsAAAAAAAAAAAAAAQAAABwMAAAAAAAAAAAAAAEAAACADAAAAAAAAAAAAAABAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 144,
+                            "row_pitch": 576,
+                            "rows": 1,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAMsAAAApAQAAAAAAAPcBAABbAgAAAwAAACADAAAEAAAA7AMAAEgEAAAAAAAAFAUAAHwFAAAEAAAAQAYAAAUAAAANBwAAZwcAAAAAAAA1CAAAnQgAAAUAAABgCQAABgAAAC4KAACGCgAAAAAAAFYLAAC+CwAABgAAAIAMAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the four lanes of an atomic's uint of a texture buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAAAAAAAAAAAAQAAAGQAAAAAAAAAAAAAAAEAAADIAAAAAAAAAAAAAAABAAAALAEAAAAAAAAAAAAAAQAAAJABAAAAAAAAAAAAAAEAAAD0AQAAAAAAAAAAAAABAAAAWAIAAAAAAAAAAAAAAQAAALwCAAAAAAAAAAAAAAEAAAAgAwAAAAAAAAAAAAABAAAAhAMAAAAAAAAAAAAAAQAAAIQDAAAAAAAAAAAAAAEAAADoAwAAAAAAAAAAAAABAAAATAQAAAAAAAAAAAAAAQAAALAEAAAAAAAAAAAAAAEAAAAUBQAAAAAAAAAAAAABAAAAeAUAAAAAAAAAAAAAAQAAANwFAAAAAAAAAAAAAAEAAABABgAAAAAAAAAAAAABAAAApAYAAAAAAAAAAAAAAQAAAKQGAAAAAAAAAAAAAAEAAAAIBwAAAAAAAAAAAAABAAAAbAcAAAAAAAAAAAAAAQAAANAHAAAAAAAAAAAAAAEAAAA0CAAAAAAAAAAAAAABAAAAmAgAAAAAAAAAAAAAAQAAAPwIAAAAAAAAAAAAAAEAAABgCQAAAAAAAAAAAAABAAAAxAkAAAAAAAAAAAAAAQAAAMQJAAAAAAAAAAAAAAEAAAAoCgAAAAAAAAAAAAABAAAAjAoAAAAAAAAAAAAAAQAAAPAKAAAAAAAAAAAAAAEAAABUCwAAAAAAAAAAAAABAAAAuAsAAAAAAAAAAAAAAQAAABwMAAAAAAAAAAAAAAEAAACADAAAAAAAAAAAAAABAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 144,
+                            "row_pitch": 576,
+                            "rows": 1,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAMsAAAApAQAAAAAAAPcBAABbAgAAAwAAACADAAAEAAAA7AMAAEgEAAAAAAAAFAUAAHwFAAAEAAAAQAYAAAUAAAANBwAAZwcAAAAAAAA1CAAAnQgAAAUAAABgCQAABgAAAC4KAACGCgAAAAAAAFYLAAC+CwAABgAAAIAMAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

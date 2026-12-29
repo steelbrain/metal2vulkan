@@ -93,7 +93,11 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     ),
     (
         Degradation::F16FmaDoubleRounding,
-        &["fixture-forms-matrix-numbers", "fixture-simd-matrix"],
+        &[
+            "fixture-forms-matrix-numbers",
+            "fixture-forms-seldom-operands",
+            "fixture-simd-matrix",
+        ],
     ),
     (
         Degradation::PixelSamplerScaling,
@@ -127,7 +131,9 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         Degradation::ReductionOrder,
         &[
             "fixture-forms-group-functions",
+            "fixture-forms-group-numbers",
             "fixture-forms-matrix-numbers",
+            "fixture-forms-seldom-operands",
             "fixture-rows-attend",
             "fixture-simd-matrix",
             "fixture-simd-ops",

@@ -275,6 +275,7 @@ pub mod mesh_simd_groups;
 pub mod meshes_by_lot;
 pub mod metadata_answers;
 pub mod metadata_draws;
+pub mod mip_chains;
 pub mod mixed_encoders_by_lot;
 pub mod multisample_reads;
 pub mod nan_integer_conversions;
@@ -864,6 +865,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(sampled_shapes::all()),
         boxed(level_queries::all()),
         boxed(side_by_side::all()),
+        boxed(mip_chains::all()),
         boxed(less_used_forms::all()),
         boxed(pipeline_reflection::all()),
         boxed(managed_draws::all()),

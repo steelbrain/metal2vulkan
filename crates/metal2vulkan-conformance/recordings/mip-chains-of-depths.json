@@ -1,0 +1,778 @@
+{
+  "format": 1,
+  "case": "mip-chains-of-depths",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "deep_plane_threads",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "deep_plane_threads",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    },
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "cover",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "cover",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    },
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "deep_plane_pixels",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "deep_plane_pixels",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    },
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "deep_planes_threads",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "deep_planes_threads",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    },
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "deep_planes_pixels",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "deep_planes_pixels",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    },
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "deep_cube_threads",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "deep_cube_threads",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    },
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "deep_cube_pixels",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "deep_cube_pixels",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    },
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "deep_cubes_threads",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "deep_cubes_threads",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    },
+    {
+      "fixture": "forms/mip_chains.ll",
+      "entry": "deep_cubes_pixels",
+      "source_sha256": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+    },
+    {
+      "fixture": "forms/mip_chains.air.ll",
+      "entry": "deep_cubes_pixels",
+      "source_sha256": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "deep_plane/0:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "358e3c9a99b0a6b1323d4943ba3ef5d776cfa52f1862fd613213a88cca38f17b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_plane/1:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2d3eec9f43fe43312b6cb9eea5b5fa29944d2150f3ce542566df000d0502e1ea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_plane/2:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d03ce1052241af990f652f5008d5819d4bc4071f3ee4a562e0d12dd8f43ffeeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:forms/mip_chains",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0cec373483ab5a1a53ea051fec48f19c8a8d6bb757f6cd8fc9afb397b59fb8c8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/mip_chains",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "44c246f5c4afcdc855f99bd04e304dcd06dae9c17ee25b6cf6907e6550e0bb42"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_plane/3:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3bc86fbffd7a307f9a8deaf7fb0d055fcb6910d342b433cac623eff416a7f35c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_plane/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "67cdcc8ba2bed4d3164c525594379d8a6dbd535fabd1c6d04f3ab76b65cc52d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_plane/5:compute-pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "503a5fe3eb20ec520031105436b46f51cccdee071c9ec1811a72da5f520a771e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_plane/6:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b176e7a777adcad510ab25082e79438f8a2668d5d8ca3c5d4c5f026b109e2866"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_plane/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_plane/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4daf211d5be1776edc8ae0fef38c1bb3a3120a072421575c4fda1f80938dc034"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_planes/0:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c8070ed4ef8b624a0e3a04626c8e46805d39c2085235adedcbc4aed60b58391"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_planes/1:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2d3eec9f43fe43312b6cb9eea5b5fa29944d2150f3ce542566df000d0502e1ea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_planes/2:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d03ce1052241af990f652f5008d5819d4bc4071f3ee4a562e0d12dd8f43ffeeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_planes/3:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c0d53a88c223d1ca75100858859dee5a609bfde3de36307deef2f67529c99af2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_planes/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "67cdcc8ba2bed4d3164c525594379d8a6dbd535fabd1c6d04f3ab76b65cc52d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_planes/5:compute-pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "503a5fe3eb20ec520031105436b46f51cccdee071c9ec1811a72da5f520a771e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_planes/6:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3023c4f9733ee6b4392e1d8e05861b6b455037b717b420b571ff7896448af9ce"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_planes/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_planes/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4daf211d5be1776edc8ae0fef38c1bb3a3120a072421575c4fda1f80938dc034"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cube/0:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f225e2824781cb7ca4000da76c038c90386b715775447181025348718ac1b9e6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cube/1:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2d3eec9f43fe43312b6cb9eea5b5fa29944d2150f3ce542566df000d0502e1ea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cube/2:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d03ce1052241af990f652f5008d5819d4bc4071f3ee4a562e0d12dd8f43ffeeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cube/3:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a7d131541a2a5d1e5fa91035c6a349ce46c6a41a6e72340f15d6859daff4bc09"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cube/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5a937f99429e9b7bd5f0eca4606e5eeac84699d9796b9145a399899d92b4dba2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cube/5:compute-pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "503a5fe3eb20ec520031105436b46f51cccdee071c9ec1811a72da5f520a771e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cube/6:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bee36191c3a6d2c45dc2f08b2c4e251c66ba4c862b485f6787247ba0c7b60cd6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cube/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fef6a5fbf170b8659765cc48d62fe63675a95dd9a1376bdbaff96fc1f03d8c66"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cube/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4daf211d5be1776edc8ae0fef38c1bb3a3120a072421575c4fda1f80938dc034"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cubes/0:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c79952cddacd31355dfb098178f5008d4d521dbaff38a9890bfec60972389390"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cubes/1:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2d3eec9f43fe43312b6cb9eea5b5fa29944d2150f3ce542566df000d0502e1ea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cubes/2:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d03ce1052241af990f652f5008d5819d4bc4071f3ee4a562e0d12dd8f43ffeeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cubes/3:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c0b5419405c6134a50643a82a090fec903d50ccc6e4f080cf75200fe1955dba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cubes/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5a937f99429e9b7bd5f0eca4606e5eeac84699d9796b9145a399899d92b4dba2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cubes/5:compute-pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "503a5fe3eb20ec520031105436b46f51cccdee071c9ec1811a72da5f520a771e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cubes/6:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62e0a82019799d02d06afae306c26c757b6d7295d3c1385045693c1e8a19e0c5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cubes/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fef6a5fbf170b8659765cc48d62fe63675a95dd9a1376bdbaff96fc1f03d8c66"
+                        }
+                      }
+                    },
+                    {
+                      "name": "deep_cubes/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4daf211d5be1776edc8ae0fef38c1bb3a3120a072421575c4fda1f80938dc034"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "deep_plane",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "threads",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAIOwAACDsAAAg7AAAIOwAAGDsAABg7AAAYOwAAGDsAACg7AAAoOwAAKDsAACg7AAA4OwAAODsAADg7AAA4OwAAxDsAAMQ7AADEOwAAxDsAAMw7AADMOwAAzDsAAMw7AADUOwAA1DsAANQ7AADUOwAA3DsAANw7AADcOwAA3DsAACI8AAAiPAAAIjwAACI8AAAmPAAAJjwAACY8AAAmPAAAKjwAACo8AAAqPAAAKjwAAC48AAAuPAAALjwAAC48AABiPAAAYjwAAGI8AABiPAAAZjwAAGY8AABmPAAAZjwAAGo8AABqPAAAajwAAGo8AABuPAAAbjwAAG48AABuPAAEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAEED8ABBA/AAgQPwAIED8ACBA/AAgQPwAIED8ACBA/AAgQPwAIED8ABBA/AAQQPwAEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAIED8ACBA/AAgQPwAIED8ACBA/AAgQPwAIED8ACBA/AEQQPwBEED8ARBA/AEQQPwBEED8ARBA/AEQQPwBEED8ASBA/AEgQPwBIED8ASBA/AEgQPwBIED8ASBA/AEgQPwBEED8ARBA/AEQQPwBEED8ARBA/AEQQPwBEED8ARBA/AEgQPwBIED8ASBA/AEgQPwBIED8ASBA/AEgQPwBIED8AIEc+ACBHPgAgRz4AIEc+AEBHPgBARz4AQEc+AEBHPgBgRz4AYEc+AGBHPgBgRz4AgEc+AIBHPgCARz4AgEc+ACBBPgAgQT4AIEE+ACBBPgBAQT4AQEE+AEBBPgBAQT4AYEE+AGBBPgBgQT4AYEE+AIBBPgCAQT4AgEE+AIBBPgAgQz4AIEM+ACBDPgAgQz4AQEM+AEBDPgBAQz4AQEM+AGBDPgBgQz4AYEM+AGBDPgCAQz4AgEM+AIBDPgCAQz4AIEU+ACBFPgAgRT4AIEU+AEBFPgBART4AQEU+AEBFPgBgRT4AYEU+AGBFPgBgRT4AgEU+AIBFPgCART4AgEU+AAAIOwAACDsAAAg7AAAIOwAAGDsAABg7AAAYOwAAGDsAACg7AAAoOwAAKDsAACg7AAA4OwAAODsAADg7AAA4OwAAxDsAAMQ7AADEOwAAxDsAAMw7AADMOwAAzDsAAMw7AADUOwAA1DsAANQ7AADUOwAA3DsAANw7AADcOwAA3DsAACI8AAAiPAAAIjwAACI8AAAmPAAAJjwAACY8AAAmPAAAKjwAACo8AAAqPAAAKjwAAC48AAAuPAAALjwAAC48AABiPAAAYjwAAGI8AABiPAAAZjwAAGY8AABmPAAAZjwAAGo8AABqPAAAajwAAGo8AABuPAAAbjwAAG48AABuPAAIED8ACBA/AAgQPwAIED8ACBA/AAgQPwAIED8ACBA/AAQQPwAEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAEED8ACBA/AAgQPwAIED8ACBA/AAgQPwAIED8ACBA/AAgQPwAEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAEED8ABBA/AEgQPwBIED8ASBA/AEgQPwBIED8ASBA/AEgQPwBIED8ARBA/AEQQPwBEED8ARBA/AEQQPwBEED8ARBA/AEQQPwBIED8ASBA/AEgQPwBIED8ASBA/AEgQPwBIED8ASBA/AEQQPwBEED8ARBA/AEQQPwBEED8ARBA/AEQQPwBEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAIED8ACBA/AAgQPwAIED8ACBA/AAgQPwAIED8ACBA/AAQQPwAEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAEED8ACBA/AAgQPwAIED8ACBA/AAgQPwAIED8ACBA/AAgQPwBEED8ARBA/AEQQPwBEED8ARBA/AEQQPwBEED8ARBA/AEgQPwBIED8ASBA/AEgQPwBIED8ASBA/AEgQPwBIED8ARBA/AEQQPwBEED8ARBA/AEQQPwBEED8ARBA/AEQQPwBIED8ASBA/AEgQPwBIED8ASBA/AEgQPwBIED8ASBA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAEOwAACDsAAJA6AACIOgAAFDsAABg7AACwOgAAqDoAACQ7AAAoOwAA0DoAAMg6AAA0OwAAODsAAPA6AADoOgAAwjsAAMQ7AACkOwAAojsAAMo7AADMOwAArDsAAKo7AADSOwAA1DsAALQ7AACyOwAA2jsAANw7AAC8OwAAujsAACE8AAAiPAAAEjwAABE8AAAlPAAAJjwAABY8AAAVPAAAKTwAACo8AAAaPAAAGTwAAC08AAAuPAAAHjwAAB08AABhPAAAYjwAAFI8AABRPAAAZTwAAGY8AABWPAAAVTwAAGk8AABqPAAAWjwAAFk8AABtPAAAbjwAAF48AABdPAAAADkAAEA5AABzPAAAcjwAAMA5AADgOQAAdzwAAHY8AAAgOgAAMDoAAHs8AAB6PAAAYDoAAHA6AAB/PAAAfjwAAIQ7AACGOwAATDsAAEg7AACMOwAAjjsAAFw7AABYOwAAlDsAAJY7AABsOwAAaDsAAJw7AACeOwAAfDsAAHg7AAACPAAAAzwAAOY7AADkOwAABjwAAAc8AADuOwAA7DsAAAo8AAALPAAA9jsAAPQ7AAAOPAAADzwAAP47AAD8OwAAQjwAAEM8AAAzPAAAMjwAAEY8AABHPAAANzwAADY8AABKPAAASzwAADs8AAA6PAAATjwAAE88AAA/PAAAPjwAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAQQD4AEEA+ABBAPgAQQD4AIEA+ACBAPgAgQD4AIEA+ADBAPgAwQD4AMEA+ADBAPgBAQD4AQEA+AEBAPgBAQD4AEEE+ABBBPgAQQT4AEEE+ACBBPgAgQT4AIEE+ACBBPgAwQT4AMEE+ADBBPgAwQT4AQEE+AEBBPgBAQT4AQEE+ABBCPgAQQj4AEEI+ABBCPgAgQj4AIEI+ACBCPgAgQj4AMEI+ADBCPgAwQj4AMEI+AEBCPgBAQj4AQEI+AEBCPgAQQz4AEEM+ABBDPgAQQz4AIEM+ACBDPgAgQz4AIEM+ADBDPgAwQz4AMEM+ADBDPgBAQz4AQEM+AEBDPgBAQz4ACMA+AAjAPgAIwD4ACMA+ABDAPgAQwD4AEMA+ABDAPgAYwD4AGMA+ABjAPgAYwD4AIMA+ACDAPgAgwD4AIMA+AIjAPgCIwD4AiMA+AIjAPgCQwD4AkMA+AJDAPgCQwD4AmMA+AJjAPgCYwD4AmMA+AKDAPgCgwD4AoMA+AKDAPgAIwT4ACME+AAjBPgAIwT4AEME+ABDBPgAQwT4AEME+ABjBPgAYwT4AGME+ABjBPgAgwT4AIME+ACDBPgAgwT4AiME+AIjBPgCIwT4AiME+AJDBPgCQwT4AkME+AJDBPgCYwT4AmME+AJjBPgCYwT4AoME+AKDBPgCgwT4AoME+"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4608
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 18,
+                            "image_pitch": 4608,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "pixels",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAIOwAACDsAAAg7AAAIOwAAGDsAABg7AAAYOwAAGDsAACg7AAAoOwAAKDsAACg7AAA4OwAAODsAADg7AAA4OwAAxDsAAMQ7AADEOwAAxDsAAMw7AADMOwAAzDsAAMw7AADUOwAA1DsAANQ7AADUOwAA3DsAANw7AADcOwAA3DsAACI8AAAiPAAAIjwAACI8AAAmPAAAJjwAACY8AAAmPAAAKjwAACo8AAAqPAAAKjwAAC48AAAuPAAALjwAAC48AABiPAAAYjwAAGI8AABiPAAAZjwAAGY8AABmPAAAZjwAAGo8AABqPAAAajwAAGo8AABuPAAAbjwAAG48AABuPAAEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAEED8ABBA/AAgQPwAIED8ACBA/AAgQPwAIED8ACBA/AAgQPwAIED8ABBA/AAQQPwAEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAIED8ACBA/AAgQPwAIED8ACBA/AAgQPwAIED8ACBA/AEQQPwBEED8ARBA/AEQQPwBEED8ARBA/AEQQPwBEED8ASBA/AEgQPwBIED8ASBA/AEgQPwBIED8ASBA/AEgQPwBEED8ARBA/AEQQPwBEED8ARBA/AEQQPwBEED8ARBA/AEgQPwBIED8ASBA/AEgQPwBIED8ASBA/AEgQPwBIED8AIEc+ACBHPgAgRz4AIEc+AEBHPgBARz4AQEc+AEBHPgBgRz4AYEc+AGBHPgBgRz4AgEc+AIBHPgCARz4AgEc+ACBBPgAgQT4AIEE+ACBBPgBAQT4AQEE+AEBBPgBAQT4AYEE+AGBBPgBgQT4AYEE+AIBBPgCAQT4AgEE+AIBBPgAgQz4AIEM+ACBDPgAgQz4AQEM+AEBDPgBAQz4AQEM+AGBDPgBgQz4AYEM+AGBDPgCAQz4AgEM+AIBDPgCAQz4AIEU+ACBFPgAgRT4AIEU+AEBFPgBART4AQEU+AEBFPgBgRT4AYEU+AGBFPgBgRT4AgEU+AIBFPgCART4AgEU+AAQQPwAEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAEED8ACBA/AAgQPwAIED8ACBA/AAgQPwAIED8ACBA/AAgQPwAEED8ABBA/AAQQPwAEED8ABBA/AAQQPwAEED8ABBA/AAgQPwAIED8ACBA/AAgQPwAIED8ACBA/AAgQPwAIED8ARBA/AEQQPwBEED8ARBA/AEQQPwBEED8ARBA/AEQQPwBIED8ASBA/AEgQPwBIED8ASBA/AEgQPwBIED8ASBA/AEQQPwBEED8ARBA/AEQQPwBEED8ARBA/AEQQPwBEED8ASBA/AEgQPwBIED8ASBA/AEgQPwBIED8ASBA/AEgQPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 8,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "deep_planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "threads",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAIOwAACDsAAAg7AAAIOwAAkzwAAJM8AACTPAAAkzwAgAo9AIAKPQCACj0AgAo9AAA4OwAAODsAADg7AAA4OwAAsTwAALE8AACxPAAAsTwAgBk9AIAZPQCAGT0AgBk9AADUOwAA1DsAANQ7AADUOwAAtzwAALc8AAC3PAAAtzwAgCg9AIAoPQCAKD0AgCg9AAAmPAAAJjwAACY8AAAmPAAA1TwAANU8AADVPAAA1TwAgCs9AIArPQCAKz0AgCs9AABiPAAAYjwAAGI8AABiPAAA8zwAAPM8AADzPAAA8zwAgDo9AIA6PQCAOj0AgDo9AABuPAAAbjwAAG48AABuPAAEED8ABBA/AAQQPwAEED8ABBQ/AAQUPwAEFD8ABBQ/AAgYPwAIGD8ACBg/AAgYPwAIED8ACBA/AAgQPwAIED8ABBQ/AAQUPwAEFD8ABBQ/AAQYPwAEGD8ABBg/AAQYPwAIED8ACBA/AAgQPwAIED8ACBQ/AAgUPwAIFD8ACBQ/AEQYPwBEGD8ARBg/AEQYPwBEED8ARBA/AEQQPwBEED8ASBQ/AEgUPwBIFD8ASBQ/AEgYPwBIGD8ASBg/AEgYPwBEED8ARBA/AEQQPwBEED8ARBQ/AEQUPwBEFD8ARBQ/AEgYPwBIGD8ASBg/AEgYPwBIED8ASBA/AEgQPwBIED8AIEc+ACBHPgAgRz4AIEc+AEBXPgBAVz4AQFc+AEBXPgBgZz4AYGc+AGBnPgBgZz4AgEc+AIBHPgCARz4AgEc+ACBRPgAgUT4AIFE+ACBRPgBAYT4AQGE+AEBhPgBAYT4AYEE+AGBBPgBgQT4AYEE+AIBRPgCAUT4AgFE+AIBRPgAgYz4AIGM+ACBjPgAgYz4AQEM+AEBDPgBAQz4AQEM+AGBTPgBgUz4AYFM+AGBTPgCAYz4AgGM+AIBjPgCAYz4AIEU+ACBFPgAgRT4AIEU+AEBVPgBAVT4AQFU+AEBVPgBgZT4AYGU+AGBlPgBgZT4AgEU+AIBFPgCART4AgEU+AAAIOwAACDsAAAg7AAAIOwAAkzwAAJM8AACTPAAAkzwAgAo9AIAKPQCACj0AgAo9AAA4OwAAODsAADg7AAA4OwAAsTwAALE8AACxPAAAsTwAgBk9AIAZPQCAGT0AgBk9AADUOwAA1DsAANQ7AADUOwAAtzwAALc8AAC3PAAAtzwAgCg9AIAoPQCAKD0AgCg9AAAmPAAAJjwAACY8AAAmPAAA1TwAANU8AADVPAAA1TwAgCs9AIArPQCAKz0AgCs9AABiPAAAYjwAAGI8AABiPAAA8zwAAPM8AADzPAAA8zwAgDo9AIA6PQCAOj0AgDo9AABuPAAAbjwAAG48AABuPAAIED8ACBA/AAgQPwAIED8ACBQ/AAgUPwAIFD8ACBQ/AAQYPwAEGD8ABBg/AAQYPwAEED8ABBA/AAQQPwAEED8ACBQ/AAgUPwAIFD8ACBQ/AAgYPwAIGD8ACBg/AAgYPwAEED8ABBA/AAQQPwAEED8ABBQ/AAQUPwAEFD8ABBQ/AEgYPwBIGD8ASBg/AEgYPwBIED8ASBA/AEgQPwBIED8ARBQ/AEQUPwBEFD8ARBQ/AEQYPwBEGD8ARBg/AEQYPwBIED8ASBA/AEgQPwBIED8ASBQ/AEgUPwBIFD8ASBQ/AEQYPwBEGD8ARBg/AEQYPwBEED8ARBA/AEQQPwBEED8ABBA/AAQQPwAEED8ABBA/AAQUPwAEFD8ABBQ/AAQUPwAIGD8ACBg/AAgYPwAIGD8ACBA/AAgQPwAIED8ACBA/AAQUPwAEFD8ABBQ/AAQUPwAEGD8ABBg/AAQYPwAEGD8ACBA/AAgQPwAIED8ACBA/AAgUPwAIFD8ACBQ/AAgUPwBEGD8ARBg/AEQYPwBEGD8ARBA/AEQQPwBEED8ARBA/AEgUPwBIFD8ASBQ/AEgUPwBIGD8ASBg/AEgYPwBIGD8ARBA/AEQQPwBEED8ARBA/AEQUPwBEFD8ARBQ/AEQUPwBIGD8ASBg/AEgYPwBIGD8ASBA/AEgQPwBIED8ASBA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAEOwAACDsAAJA6AACIOgCAkjwAAJM8AACLPACAijwAQAo9AIAKPQCABj0AQAY9AAA0OwAAODsAAPA6AADoOgCAsDwAALE8AACpPACAqDwAQBk9AIAZPQCAFT0AQBU9AADSOwAA1DsAALQ7AACyOwCAtjwAALc8AACvPACArjwAQCg9AIAoPQCAJD0AQCQ9AAAlPAAAJjwAABY8AAAVPACA1DwAANU8AADNPACAzDwAQCs9AIArPQCAJz0AQCc9AABhPAAAYjwAAFI8AABRPACA8jwAAPM8AADrPACA6jwAQDo9AIA6PQCANj0AQDY9AABtPAAAbjwAAF48AABdPAAAADkAAEA5AABzPAAAcjwAAIM8AICDPACA+zwAAPs8AIACPQDAAj0AwD49AIA+PQAAYDoAAHA6AAB/PAAAfjwAAKE8AIChPACAmTwAAJk8AIARPQDAET0AwA09AIANPQAAlDsAAJY7AABsOwAAaDsAAKc8AICnPACAnzwAAJ88AIAgPQDAID0AwBw9AIAcPQAABjwAAAc8AADuOwAA7DsAAMU8AIDFPACAvTwAAL08AIAjPQDAIz0AwB89AIAfPQAAQjwAAEM8AAAzPAAAMjwAAOM8AIDjPACA2zwAANs8AIAyPQDAMj0AwC49AIAuPQAATjwAAE88AAA/PAAAPjwAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAQQD4AEEA+ABBAPgAQQD4AIFA+ACBQPgAgUD4AIFA+ADBgPgAwYD4AMGA+ADBgPgBAQD4AQEA+AEBAPgBAQD4AEFE+ABBRPgAQUT4AEFE+ACBhPgAgYT4AIGE+ACBhPgAwQT4AMEE+ADBBPgAwQT4AQFE+AEBRPgBAUT4AQFE+ABBiPgAQYj4AEGI+ABBiPgAgQj4AIEI+ACBCPgAgQj4AMFI+ADBSPgAwUj4AMFI+AEBiPgBAYj4AQGI+AEBiPgAQQz4AEEM+ABBDPgAQQz4AIFM+ACBTPgAgUz4AIFM+ADBjPgAwYz4AMGM+ADBjPgBAQz4AQEM+AEBDPgBAQz4ACMA+AAjAPgAIwD4ACMA+ABDIPgAQyD4AEMg+ABDIPgAY0D4AGNA+ABjQPgAY0D4AIMA+ACDAPgAgwD4AIMA+AIjIPgCIyD4AiMg+AIjIPgCQ0D4AkNA+AJDQPgCQ0D4AmMA+AJjAPgCYwD4AmMA+AKDIPgCgyD4AoMg+AKDIPgAI0T4ACNE+AAjRPgAI0T4AEME+ABDBPgAQwT4AEME+ABjJPgAYyT4AGMk+ABjJPgAg0T4AINE+ACDRPgAg0T4AiME+AIjBPgCIwT4AiME+AJDJPgCQyT4AkMk+AJDJPgCY0T4AmNE+AJjRPgCY0T4AoME+AKDBPgCgwT4AoME+"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4608
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 18,
+                            "image_pitch": 4608,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "pixels",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAIOwAACDsAAAg7AAAIOwAAkzwAAJM8AACTPAAAkzwAgAo9AIAKPQCACj0AgAo9AAA4OwAAODsAADg7AAA4OwAAsTwAALE8AACxPAAAsTwAgBk9AIAZPQCAGT0AgBk9AADUOwAA1DsAANQ7AADUOwAAtzwAALc8AAC3PAAAtzwAgCg9AIAoPQCAKD0AgCg9AAAmPAAAJjwAACY8AAAmPAAA1TwAANU8AADVPAAA1TwAgCs9AIArPQCAKz0AgCs9AABiPAAAYjwAAGI8AABiPAAA8zwAAPM8AADzPAAA8zwAgDo9AIA6PQCAOj0AgDo9AABuPAAAbjwAAG48AABuPAAEED8ABBA/AAQQPwAEED8ABBQ/AAQUPwAEFD8ABBQ/AAgYPwAIGD8ACBg/AAgYPwAIED8ACBA/AAgQPwAIED8ABBQ/AAQUPwAEFD8ABBQ/AAQYPwAEGD8ABBg/AAQYPwAIED8ACBA/AAgQPwAIED8ACBQ/AAgUPwAIFD8ACBQ/AEQYPwBEGD8ARBg/AEQYPwBEED8ARBA/AEQQPwBEED8ASBQ/AEgUPwBIFD8ASBQ/AEgYPwBIGD8ASBg/AEgYPwBEED8ARBA/AEQQPwBEED8ARBQ/AEQUPwBEFD8ARBQ/AEgYPwBIGD8ASBg/AEgYPwBIED8ASBA/AEgQPwBIED8AIEc+ACBHPgAgRz4AIEc+AEBXPgBAVz4AQFc+AEBXPgBgZz4AYGc+AGBnPgBgZz4AgEc+AIBHPgCARz4AgEc+ACBRPgAgUT4AIFE+ACBRPgBAYT4AQGE+AEBhPgBAYT4AYEE+AGBBPgBgQT4AYEE+AIBRPgCAUT4AgFE+AIBRPgAgYz4AIGM+ACBjPgAgYz4AQEM+AEBDPgBAQz4AQEM+AGBTPgBgUz4AYFM+AGBTPgCAYz4AgGM+AIBjPgCAYz4AIEU+ACBFPgAgRT4AIEU+AEBVPgBAVT4AQFU+AEBVPgBgZT4AYGU+AGBlPgBgZT4AgEU+AIBFPgCART4AgEU+AAQQPwAEED8ABBA/AAQQPwAEFD8ABBQ/AAQUPwAEFD8ACBg/AAgYPwAIGD8ACBg/AAgQPwAIED8ACBA/AAgQPwAEFD8ABBQ/AAQUPwAEFD8ABBg/AAQYPwAEGD8ABBg/AAgQPwAIED8ACBA/AAgQPwAIFD8ACBQ/AAgUPwAIFD8ARBg/AEQYPwBEGD8ARBg/AEQQPwBEED8ARBA/AEQQPwBIFD8ASBQ/AEgUPwBIFD8ASBg/AEgYPwBIGD8ASBg/AEQQPwBEED8ARBA/AEQQPwBEFD8ARBQ/AEQUPwBEFD8ASBg/AEgYPwBIGD8ASBg/AEgQPwBIED8ASBA/AEgQPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 8,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "deep_cube",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "threads",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAIOwAACDsAAAg7AAAIOwAAkzwAAJM8AACTPAAAkzwAgAo9AIAKPQCACj0AgAo9AIBLPQCASz0AgEs9AIBLPQBAjD0AQIw9AECMPQBAjD0AwKw9AMCsPQDArD0AwKw9AADUOwAA1DsAANQ7AADUOwAAtzwAALc8AAC3PAAAtzwAgCg9AIAoPQCAKD0AgCg9AIBpPQCAaT0AgGk9AIBpPQBAlT0AQJU9AECVPQBAlT0AwLU9AMC1PQDAtT0AwLU9AABiPAAAYjwAAGI8AABiPAAA8zwAAPM8AADzPAAA8zwAgDo9AIA6PQCAOj0AgDo9AIB7PQCAez0AgHs9AIB7PQAEED8ABBA/AAQQPwAEED8ABBQ/AAQUPwAEFD8ABBQ/AAgYPwAIGD8ACBg/AAgYPwAIHD8ACBw/AAgcPwAIHD8ABCA/AAQgPwAEID8ABCA/AAQkPwAEJD8ABCQ/AAQkPwAIED8ACBA/AAgQPwAIED8ACBQ/AAgUPwAIFD8ACBQ/AEQYPwBEGD8ARBg/AEQYPwBEHD8ARBw/AEQcPwBEHD8ASCA/AEggPwBIID8ASCA/AEgkPwBIJD8ASCQ/AEgkPwBEED8ARBA/AEQQPwBEED8ARBQ/AEQUPwBEFD8ARBQ/AEgYPwBIGD8ASBg/AEgYPwBIHD8ASBw/AEgcPwBIHD8AAAg7AAAIOwAACDsAAAg7AACTPAAAkzwAAJM8AACTPACACj0AgAo9AIAKPQCACj0AgEs9AIBLPQCASz0AgEs9AECMPQBAjD0AQIw9AECMPQDArD0AwKw9AMCsPQDArD0AANQ7AADUOwAA1DsAANQ7AAC3PAAAtzwAALc8AAC3PACAKD0AgCg9AIAoPQCAKD0AgGk9AIBpPQCAaT0AgGk9AECVPQBAlT0AQJU9AECVPQDAtT0AwLU9AMC1PQDAtT0AAGI8AABiPAAAYjwAAGI8AADzPAAA8zwAAPM8AADzPACAOj0AgDo9AIA6PQCAOj0AgHs9AIB7PQCAez0AgHs9AAQQPwAEED8ABBA/AAQQPwAEFD8ABBQ/AAQUPwAEFD8ACBg/AAgYPwAIGD8ACBg/AAgcPwAIHD8ACBw/AAgcPwAEID8ABCA/AAQgPwAEID8ABCQ/AAQkPwAEJD8ABCQ/AAgQPwAIED8ACBA/AAgQPwAIFD8ACBQ/AAgUPwAIFD8ARBg/AEQYPwBEGD8ARBg/AEQcPwBEHD8ARBw/AEQcPwBIID8ASCA/AEggPwBIID8ASCQ/AEgkPwBIJD8ASCQ/AEQQPwBEED8ARBA/AEQQPwBEFD8ARBQ/AEQUPwBEFD8ASBg/AEgYPwBIGD8ASBg/AEgcPwBIHD8ASBw/AEgcPwAEED8ABBA/AAQQPwAEED8ABBQ/AAQUPwAEFD8ABBQ/AAgYPwAIGD8ACBg/AAgYPwAIHD8ACBw/AAgcPwAIHD8ABCA/AAQgPwAEID8ABCA/AAQkPwAEJD8ABCQ/AAQkPwAIED8ACBA/AAgQPwAIED8ACBQ/AAgUPwAIFD8ACBQ/AEQYPwBEGD8ARBg/AEQYPwBEHD8ARBw/AEQcPwBEHD8ASCA/AEggPwBIID8ASCA/AEgkPwBIJD8ASCQ/AEgkPwBEED8ARBA/AEQQPwBEED8ARBQ/AEQUPwBEFD8ARBQ/AEgYPwBIGD8ASBg/AEgYPwBIHD8ASBw/AEgcPwBIHD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAABDsAAAg7AACQOgAAiDoAgJI8AACTPAAAizwAgIo8AEAKPQCACj0AgAY9AEAGPQBASz0AgEs9AIBHPQBARz0AIIw9AECMPQBAij0AIIo9AKCsPQDArD0AwKo9AKCqPQAA0jsAANQ7AAC0OwAAsjsAgLY8AAC3PAAArzwAgK48AEAoPQCAKD0AgCQ9AEAkPQBAaT0AgGk9AIBlPQBAZT0AIJU9AECVPQBAkz0AIJM9AKC1PQDAtT0AwLM9AKCzPQAAYTwAAGI8AABSPAAAUTwAgPI8AADzPAAA6zwAgOo8AEA6PQCAOj0AgDY9AEA2PQBAez0AgHs9AIB3PQBAdz0AAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAABBAPgAQQD4AEEA+ABBAPgAgUD4AIFA+ACBQPgAgUD4AMGA+ADBgPgAwYD4AMGA+AEBwPgBAcD4AQHA+AEBwPgCIgD4AiIA+AIiAPgCIgD4AkIg+AJCIPgCQiD4AkIg+ADBBPgAwQT4AMEE+ADBBPgBAUT4AQFE+AEBRPgBAUT4AEGI+ABBiPgAQYj4AEGI+ACByPgAgcj4AIHI+ACByPgAYgT4AGIE+ABiBPgAYgT4AIIk+ACCJPgAgiT4AIIk+ABBDPgAQQz4AEEM+ABBDPgAgUz4AIFM+ACBTPgAgUz4AMGM+ADBjPgAwYz4AMGM+AEBzPgBAcz4AQHM+AEBzPgAIwD4ACMA+AAjAPgAIwD4AEMg+ABDIPgAQyD4AEMg+ABjQPgAY0D4AGNA+ABjQPgAg2D4AINg+ACDYPgAg2D4AiOA+AIjgPgCI4D4AiOA+AJDoPgCQ6D4AkOg+AJDoPgCYwD4AmMA+AJjAPgCYwD4AoMg+AKDIPgCgyD4AoMg+AAjRPgAI0T4ACNE+AAjRPgAQ2T4AENk+ABDZPgAQ2T4AGOE+ABjhPgAY4T4AGOE+ACDpPgAg6T4AIOk+ACDpPgCIwT4AiME+AIjBPgCIwT4AkMk+AJDJPgCQyT4AkMk+AJjRPgCY0T4AmNE+AJjRPgCg2T4AoNk+AKDZPgCg2T4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3584
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 14,
+                            "image_pitch": 3584,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "pixels",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAIOwAACDsAAAg7AAAIOwAAkzwAAJM8AACTPAAAkzwAgAo9AIAKPQCACj0AgAo9AIBLPQCASz0AgEs9AIBLPQBAjD0AQIw9AECMPQBAjD0AwKw9AMCsPQDArD0AwKw9AADUOwAA1DsAANQ7AADUOwAAtzwAALc8AAC3PAAAtzwAgCg9AIAoPQCAKD0AgCg9AIBpPQCAaT0AgGk9AIBpPQBAlT0AQJU9AECVPQBAlT0AwLU9AMC1PQDAtT0AwLU9AABiPAAAYjwAAGI8AABiPAAA8zwAAPM8AADzPAAA8zwAgDo9AIA6PQCAOj0AgDo9AIB7PQCAez0AgHs9AIB7PQAEED8ABBA/AAQQPwAEED8ABBQ/AAQUPwAEFD8ABBQ/AAgYPwAIGD8ACBg/AAgYPwAIHD8ACBw/AAgcPwAIHD8ABCA/AAQgPwAEID8ABCA/AAQkPwAEJD8ABCQ/AAQkPwAIED8ACBA/AAgQPwAIED8ACBQ/AAgUPwAIFD8ACBQ/AEQYPwBEGD8ARBg/AEQYPwBEHD8ARBw/AEQcPwBEHD8ASCA/AEggPwBIID8ASCA/AEgkPwBIJD8ASCQ/AEgkPwBEED8ARBA/AEQQPwBEED8ARBQ/AEQUPwBEFD8ARBQ/AEgYPwBIGD8ASBg/AEgYPwBIHD8ASBw/AEgcPwBIHD8ABBA/AAQQPwAEED8ABBA/AAQUPwAEFD8ABBQ/AAQUPwAIGD8ACBg/AAgYPwAIGD8ACBw/AAgcPwAIHD8ACBw/AAQgPwAEID8ABCA/AAQgPwAEJD8ABCQ/AAQkPwAEJD8ACBA/AAgQPwAIED8ACBA/AAgUPwAIFD8ACBQ/AAgUPwBEGD8ARBg/AEQYPwBEGD8ARBw/AEQcPwBEHD8ARBw/AEggPwBIID8ASCA/AEggPwBIJD8ASCQ/AEgkPwBIJD8ARBA/AEQQPwBEED8ARBA/AEQUPwBEFD8ARBQ/AEQUPwBIGD8ASBg/AEgYPwBIGD8ASBw/AEgcPwBIHD8ASBw/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1536
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 6,
+                            "image_pitch": 1536,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "deep_cubes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "threads",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAIOwAACDsAAAg7AAAIOwAAkzwAAJM8AACTPAAAkzwAgAo9AIAKPQCACj0AgAo9AIBLPQCASz0AgEs9AIBLPQBAjD0AQIw9AECMPQBAjD0AwKw9AMCsPQDArD0AwKw9AEDNPQBAzT0AQM09AEDNPQDA7T0AwO09AMDtPQDA7T0AIAo+ACAKPgAgCj4AIAo+AGAaPgBgGj4AYBo+AGAaPgCgKj4AoCo+AKAqPgCgKj4A4Do+AOA6PgDgOj4A4Do+AABiPAAAYjwAAGI8AABiPAAA8zwAAPM8AADzPAAA8zwAgDo9AIA6PQCAOj0AgDo9AIB7PQCAez0AgHs9AIB7PQAEED8ABBA/AAQQPwAEED8ABBQ/AAQUPwAEFD8ABBQ/AAgYPwAIGD8ACBg/AAgYPwAIHD8ACBw/AAgcPwAIHD8ABCA/AAQgPwAEID8ABCA/AAQkPwAEJD8ABCQ/AAQkPwAIKD8ACCg/AAgoPwAIKD8ACCw/AAgsPwAILD8ACCw/AEQwPwBEMD8ARDA/AEQwPwBEND8ARDQ/AEQ0PwBEND8ASDg/AEg4PwBIOD8ASDg/AEg8PwBIPD8ASDw/AEg8PwBEED8ARBA/AEQQPwBEED8ARBQ/AEQUPwBEFD8ARBQ/AEgYPwBIGD8ASBg/AEgYPwBIHD8ASBw/AEgcPwBIHD8AAAg7AAAIOwAACDsAAAg7AACTPAAAkzwAAJM8AACTPACACj0AgAo9AIAKPQCACj0AgEs9AIBLPQCASz0AgEs9AECMPQBAjD0AQIw9AECMPQDArD0AwKw9AMCsPQDArD0AQM09AEDNPQBAzT0AQM09AMDtPQDA7T0AwO09AMDtPQAgCj4AIAo+ACAKPgAgCj4AYBo+AGAaPgBgGj4AYBo+AKAqPgCgKj4AoCo+AKAqPgDgOj4A4Do+AOA6PgDgOj4AAGI8AABiPAAAYjwAAGI8AADzPAAA8zwAAPM8AADzPACAOj0AgDo9AIA6PQCAOj0AgHs9AIB7PQCAez0AgHs9AAQQPwAEED8ABBA/AAQQPwAEFD8ABBQ/AAQUPwAEFD8ACBg/AAgYPwAIGD8ACBg/AAgcPwAIHD8ACBw/AAgcPwAEID8ABCA/AAQgPwAEID8ABCQ/AAQkPwAEJD8ABCQ/AAgoPwAIKD8ACCg/AAgoPwAILD8ACCw/AAgsPwAILD8ARDA/AEQwPwBEMD8ARDA/AEQ0PwBEND8ARDQ/AEQ0PwBIOD8ASDg/AEg4PwBIOD8ASDw/AEg8PwBIPD8ASDw/AEQQPwBEED8ARBA/AEQQPwBEFD8ARBQ/AEQUPwBEFD8ASBg/AEgYPwBIGD8ASBg/AEgcPwBIHD8ASBw/AEgcPwAEED8ABBA/AAQQPwAEED8ABBQ/AAQUPwAEFD8ABBQ/AAgYPwAIGD8ACBg/AAgYPwAIHD8ACBw/AAgcPwAIHD8ABCA/AAQgPwAEID8ABCA/AAQkPwAEJD8ABCQ/AAQkPwAIKD8ACCg/AAgoPwAIKD8ACCw/AAgsPwAILD8ACCw/AEQwPwBEMD8ARDA/AEQwPwBEND8ARDQ/AEQ0PwBEND8ASDg/AEg4PwBIOD8ASDg/AEg8PwBIPD8ASDw/AEg8PwBEED8ARBA/AEQQPwBEED8ARBQ/AEQUPwBEFD8ARBQ/AEgYPwBIGD8ASBg/AEgYPwBIHD8ASBw/AEgcPwBIHD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAABDsAAAg7AACQOgAAiDoAgJI8AACTPAAAizwAgIo8AEAKPQCACj0AgAY9AEAGPQBASz0AgEs9AIBHPQBARz0AIIw9AECMPQBAij0AIIo9AKCsPQDArD0AwKo9AKCqPQAgzT0AQM09AEDLPQAgyz0AoO09AMDtPQDA6z0AoOs9ABAKPgAgCj4AIAk+ABAJPgBQGj4AYBo+AGAZPgBQGT4AkCo+AKAqPgCgKT4AkCk+ANA6PgDgOj4A4Dk+ANA5PgAAYTwAAGI8AABSPAAAUTwAgPI8AADzPAAA6zwAgOo8AEA6PQCAOj0AgDY9AEA2PQBAez0AgHs9AIB3PQBAdz0AAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAABBAPgAQQD4AEEA+ABBAPgAgUD4AIFA+ACBQPgAgUD4AMGA+ADBgPgAwYD4AMGA+AEBwPgBAcD4AQHA+AEBwPgCIgD4AiIA+AIiAPgCIgD4AkIg+AJCIPgCQiD4AkIg+AJiQPgCYkD4AmJA+AJiQPgCgmD4AoJg+AKCYPgCgmD4ACKE+AAihPgAIoT4ACKE+ABCpPgAQqT4AEKk+ABCpPgAYsT4AGLE+ABixPgAYsT4AILk+ACC5PgAguT4AILk+ABBDPgAQQz4AEEM+ABBDPgAgUz4AIFM+ACBTPgAgUz4AMGM+ADBjPgAwYz4AMGM+AEBzPgBAcz4AQHM+AEBzPgAIwD4ACMA+AAjAPgAIwD4AEMg+ABDIPgAQyD4AEMg+ABjQPgAY0D4AGNA+ABjQPgAg2D4AINg+ACDYPgAg2D4AiOA+AIjgPgCI4D4AiOA+AJDoPgCQ6D4AkOg+AJDoPgCY8D4AmPA+AJjwPgCY8D4AoPg+AKD4PgCg+D4AoPg+AIQAPwCEAD8AhAA/AIQAPwCIBD8AiAQ/AIgEPwCIBD8AjAg/AIwIPwCMCD8AjAg/AJAMPwCQDD8AkAw/AJAMPwCIwT4AiME+AIjBPgCIwT4AkMk+AJDJPgCQyT4AkMk+AJjRPgCY0T4AmNE+AJjRPgCg2T4AoNk+AKDZPgCg2T4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3584
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 14,
+                            "image_pitch": 3584,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "pixels",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAIOwAACDsAAAg7AAAIOwAAkzwAAJM8AACTPAAAkzwAgAo9AIAKPQCACj0AgAo9AIBLPQCASz0AgEs9AIBLPQBAjD0AQIw9AECMPQBAjD0AwKw9AMCsPQDArD0AwKw9AEDNPQBAzT0AQM09AEDNPQDA7T0AwO09AMDtPQDA7T0AIAo+ACAKPgAgCj4AIAo+AGAaPgBgGj4AYBo+AGAaPgCgKj4AoCo+AKAqPgCgKj4A4Do+AOA6PgDgOj4A4Do+AABiPAAAYjwAAGI8AABiPAAA8zwAAPM8AADzPAAA8zwAgDo9AIA6PQCAOj0AgDo9AIB7PQCAez0AgHs9AIB7PQAEED8ABBA/AAQQPwAEED8ABBQ/AAQUPwAEFD8ABBQ/AAgYPwAIGD8ACBg/AAgYPwAIHD8ACBw/AAgcPwAIHD8ABCA/AAQgPwAEID8ABCA/AAQkPwAEJD8ABCQ/AAQkPwAIKD8ACCg/AAgoPwAIKD8ACCw/AAgsPwAILD8ACCw/AEQwPwBEMD8ARDA/AEQwPwBEND8ARDQ/AEQ0PwBEND8ASDg/AEg4PwBIOD8ASDg/AEg8PwBIPD8ASDw/AEg8PwBEED8ARBA/AEQQPwBEED8ARBQ/AEQUPwBEFD8ARBQ/AEgYPwBIGD8ASBg/AEgYPwBIHD8ASBw/AEgcPwBIHD8ABBA/AAQQPwAEED8ABBA/AAQUPwAEFD8ABBQ/AAQUPwAIGD8ACBg/AAgYPwAIGD8ACBw/AAgcPwAIHD8ACBw/AAQgPwAEID8ABCA/AAQgPwAEJD8ABCQ/AAQkPwAEJD8ACCg/AAgoPwAIKD8ACCg/AAgsPwAILD8ACCw/AAgsPwBEMD8ARDA/AEQwPwBEMD8ARDQ/AEQ0PwBEND8ARDQ/AEg4PwBIOD8ASDg/AEg4PwBIPD8ASDw/AEg8PwBIPD8ARBA/AEQQPwBEED8ARBA/AEQUPwBEFD8ARBQ/AEQUPwBIGD8ASBg/AEgYPwBIGD8ASBw/AEgcPwBIHD8ASBw/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1536
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 6,
+                            "image_pitch": 1536,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
