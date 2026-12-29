@@ -568,7 +568,7 @@ impl ByKind {
             self.blocks.list.len(),
             self.read_blocks.list.len(),
             self.managed.len(),
-            self.wrote_blocks.len(),
+            self.wrote_blocks.len,
             self.handed.len(),
         ]
     }
