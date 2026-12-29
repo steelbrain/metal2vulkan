@@ -497,19 +497,6 @@ impl TexelMemory {
         }
     }
 
-    /// These operands with `VolatileTexel` set to `volatile`.
-    pub fn with_volatile(self, volatile: bool) -> Self {
-        match self {
-            Self::Private { .. } => Self::Private { volatile },
-            Self::NonPrivate { .. } => Self::NonPrivate { volatile },
-            Self::Made { scope, id, .. } => Self::Made {
-                scope,
-                id,
-                volatile,
-            },
-        }
-    }
-
     /// Whether the operands need the Vulkan memory model (any of them does).
     pub fn vulkan_memory_model(self) -> bool {
         self != Self::PRIVATE

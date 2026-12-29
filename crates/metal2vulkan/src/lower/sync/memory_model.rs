@@ -38,11 +38,12 @@
 //!   accesses between invocations, so every ordinary word access of shared memory (buffer views,
 //!   device addresses, the threadgroup arena) carries it, keeping the ordering barriers give it
 //!   under `GLSL450`; a coherent access adds `MakePointerAvailable` (a store) or
-//!   `MakePointerVisible` (a load) at `Device` scope, which is why the model also needs the device
-//!   scope. A storage-image read or write (a storage slot's, a staged attachment's, or a heap
-//!   storage class's) takes the texel operands of the same coherence ([`Coherence::texel`]):
-//!   `NonPrivateTexel`, which a barrier orders with other invocations' accesses as under
-//!   `GLSL450`; the runtime's `coherent_texels` test measures one such handoff on each device.
+//!   `MakePointerVisible` and `Volatile` (a load; `memory::leaf::Coherence::Device` says why) at
+//!   `Device` scope, which is why the model also needs the device scope. A storage-image read or
+//!   write (a storage slot's, a staged attachment's, or a heap storage class's) takes the texel
+//!   operands of the same coherence ([`Coherence::texel`]): `NonPrivateTexel`, which a barrier
+//!   orders with other invocations' accesses as under `GLSL450`; the runtime's `coherent_texels`
+//!   test measures one such handoff on each device.
 //! - **An interlocked body**: every access of memory another invocation may write is made available
 //!   and visible at `Device` scope, which is what a fragment-interlock critical section orders
 //!   (`VK_EXT_fragment_shader_interlock`: only coherent accesses inside it are ordered with the

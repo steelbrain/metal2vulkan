@@ -154,7 +154,14 @@ pub enum Coherence {
     /// other invocations' as they do under `GLSL450` (Metal's default for shared memory).
     NonPrivate,
     /// A `*_coherent` access: `NonPrivatePointer` with `MakePointerVisible` (a load) or
-    /// `MakePointerAvailable` (a store) at `Device` scope.
+    /// `MakePointerAvailable` (a store) at `Device` scope. A load is `Volatile` too, on every
+    /// device: "This access cannot be eliminated, duplicated, or combined with other accesses"
+    /// (SPIR-V 3.2.25, "Memory Operands"; 3.2.13 says the same of `VolatileTexel`), an operand
+    /// either section allows beside the visibility and the non-private ones. Without it
+    /// Mesa (its `nir_opt_access`, read in 26.2.6 to 26.3.3) takes a load of memory the module
+    /// never writes for one it may move and combine, `MakePointerVisible` or not: its Radeon
+    /// driver then reads through the cache another threadgroup's store does not reach, and gives
+    /// two loads around an acquire one answer.
     Device,
 }
 
@@ -178,21 +185,28 @@ impl Coherence {
                     make_available: store.then_some(scope),
                     make_visible: (!store).then_some(scope),
                     non_private: true,
+                    volatile: base.volatile || !store,
                     ..base
                 })
             }
         }
     }
 
-    /// This coherence's texel operands for a storage-image read or write: none for
-    /// [`Coherence::Plain`], `NonPrivateTexel` under the Vulkan model, and with it
-    /// `MakeTexelVisible` (a read) or `MakeTexelAvailable` (a write) at `Device` scope for
-    /// [`Coherence::Device`] (the access's opcode decides which).
-    pub fn texel(self, fb: &mut FunctionBuilder<'_>) -> BResult<TexelMemory> {
+    /// This coherence's texel operands for a storage-image read or (`store`) a write, of an image
+    /// that is `volatile` or not: none for [`Coherence::Plain`], `NonPrivateTexel` under the
+    /// Vulkan model, and with it `MakeTexelVisible` (a read) or `MakeTexelAvailable` (a write) at
+    /// `Device` scope for [`Coherence::Device`] (the access's opcode decides which), whose reads
+    /// are `VolatileTexel` as its loads are `Volatile`.
+    pub fn texel(
+        self,
+        fb: &mut FunctionBuilder<'_>,
+        store: bool,
+        volatile: bool,
+    ) -> BResult<TexelMemory> {
         Ok(match self {
-            Coherence::Plain => TexelMemory::PRIVATE,
-            Coherence::NonPrivate => TexelMemory::NonPrivate { volatile: false },
-            Coherence::Device => TexelMemory::made(fb.scope_id(Scope::Device)?, false),
+            Coherence::Plain => TexelMemory::Private { volatile },
+            Coherence::NonPrivate => TexelMemory::NonPrivate { volatile },
+            Coherence::Device => TexelMemory::made(fb.scope_id(Scope::Device)?, volatile || !store),
         })
     }
 }

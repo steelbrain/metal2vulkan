@@ -1529,16 +1529,46 @@ fn a_coherent_access_beside_a_storage_image_orders_its_texels() {
     );
 }
 
+/// A coherent load the source does not call volatile is `Volatile` where it makes memory visible, and
+/// nothing else is: neither the coherent store nor the threadgroup memory's accesses.
+#[test]
+fn a_load_that_makes_memory_visible_is_performed_as_it_stands() {
+    use crate::spirv::ir::Inst;
+    let text = COHERENT.replace("device_coherent.volatile", "device_coherent");
+    let text = text.replace("system_coherent.volatile", "system_coherent");
+    assert!(!text.contains("volatile"), "a plain coherent load");
+    let bc = assemble(&text);
+    let mut visible = 0;
+    for (stem, prof) in &coherence_profiles() {
+        if !vulkan_model(prof) {
+            continue;
+        }
+        let (_, m) = typed_module(&bc, "coherent", prof).expect("module");
+        for n in m.blocks().iter().flat_map(|b| b.insts.iter()) {
+            match &n.inst {
+                Inst::Load { access, .. } => {
+                    let made = access.make_visible.is_some();
+                    assert_eq!(access.volatile, made, "{stem}: {access:?}");
+                    visible += usize::from(made);
+                }
+                Inst::Store { access, .. } => assert!(!access.volatile, "{stem}: {access:?}"),
+                _ => {}
+            }
+        }
+    }
+    assert!(visible > 0);
+}
+
 /// A texture of Metal's `memory_coherence_device` (MSL 3.2) is read and written through the
 /// `.device_coherent` members of the read and write families, as Metal's compiler names them
 /// (`air.read_texture_2d.device_coherent.u.v4i32`; the argument's metadata and type are those of a
 /// texture of the default threadgroup coherence). Each such access is coherent at device scope, as
 /// a buffer's `*_coherent` access is: where the profile has `vulkanMemoryModel` and its device
-/// scope, a read carries `NonPrivateTexel` with `MakeTexelVisible` and a write with
-/// `MakeTexelAvailable`, at `Device`; on a device without it that binds the kernel's buffer, the
-/// function keeps `GLSL450` and its storage image is `Coherent`; on one that reaches the buffer at
-/// its device address, which no decoration covers, it is refused ([`refused_coherence`]). The
-/// kernel passes L3 wherever it compiles.
+/// scope, a read carries `NonPrivateTexel` with `MakeTexelVisible` and `VolatileTexel`, and a write
+/// `NonPrivateTexel` with `MakeTexelAvailable`, at `Device`; on a device without it that binds the
+/// kernel's buffer, the function keeps `GLSL450` and its storage image is `Coherent`; on one that
+/// reaches the buffer at its device address, which no decoration covers, it is refused
+/// ([`refused_coherence`]). The kernel passes L3 wherever it compiles.
 #[test]
 fn a_device_coherent_textures_texels_are_made_available_and_visible_at_device_scope() {
     use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
@@ -1599,6 +1629,7 @@ fn a_device_coherent_textures_texels_are_made_available_and_visible_at_device_sc
                 reads.iter().chain(&writes).all(device),
                 "{stem}: {reads:?} {writes:?}"
             );
+            assert!(reads.iter().all(|m| m.volatile()), "{stem}: {reads:?}");
         } else {
             assert!(
                 reads.iter().chain(&writes).all(|m| !m.non_private()),

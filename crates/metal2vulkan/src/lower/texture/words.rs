@@ -835,7 +835,7 @@ fn define_read(
     let word = fb.param(u)?;
     let x = fb.param(u)?;
     let p = prologue(&mut fb, array, (element, word, x))?;
-    let mem = coherence.texel(&mut fb)?.with_volatile(volatile);
+    let mem = coherence.texel(&mut fb, false, volatile)?;
     // The texel's words, each index clamped into the view so the access stays inside it (a nil
     // element is the null descriptor, which reads zero).
     let size = fb.query(ImageQuery::Size, p.img)?;
@@ -914,7 +914,7 @@ fn define_write(
     let x = fb.param(u)?;
     let v = fb.param(value)?;
     let p = prologue(&mut fb, array, (element, word, x))?;
-    let mem = coherence.texel(&mut fb)?.with_volatile(volatile);
+    let mem = coherence.texel(&mut fb, true, volatile)?;
     let mut cases: Vec<(Vec<u32>, ArmFn<'_, ()>)> = Vec::new();
     for w in held(codes) {
         if layout_class(w.layout) != Some(class) {

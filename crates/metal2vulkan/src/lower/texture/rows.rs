@@ -322,7 +322,7 @@ pub(super) fn emit(
                 let img = element_image(cx, fb, (class, storage), element)?;
                 let texel = match storage {
                     true => {
-                        let mem = memory(cx, fb, read.coherent)?;
+                        let mem = memory(cx, fb, read.coherent, false)?;
                         fb.read(img, index, &ImageOperands::default(), mem)?
                     }
                     false => fb.fetch(img, index, &ImageOperands::default())?,
@@ -340,7 +340,7 @@ pub(super) fn emit(
                 let v = cx.operand(fb, w.value)?;
                 let texel = to_image(fb, &decl, (w.texel, w.half_up), v)?;
                 let texel = saturated(cx, fb, &decl, (w.saturate, w.texel), texel)?;
-                let mem = memory(cx, fb, w.coherent)?;
+                let mem = memory(cx, fb, w.coherent, true)?;
                 let img = element_image(cx, fb, (class, true), element)?;
                 let then: ArmFn<'_, ()> = Box::new(move |fb, _| {
                     fb.write(img, index, texel, &ImageOperands::default(), mem)?;
@@ -399,18 +399,18 @@ fn element_image(
     fb.load(p, MemAccess::default())
 }
 
-/// The texel operands of a rows storage access: the access's own coherence where it has one
-/// (`coherent`, a device-coherent texture's), else the function's, and `VolatileTexel` where the
-/// rows arrays' storage accesses are volatile and the module does not decorate them `Volatile`
+/// The texel operands of a rows storage read or (`store`) write: the access's own coherence where it
+/// has one (`coherent`, a device-coherent texture's), else the function's, and `VolatileTexel` where
+/// the rows arrays' storage accesses are volatile and the module does not decorate them `Volatile`
 /// (`super::volatile_decorated`, [`RowsDecl::volatile`]).
 fn memory(
     cx: &EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     coherent: Option<Coherence>,
+    store: bool,
 ) -> BResult<TexelMemory> {
     let coherence =
         coherent.unwrap_or_else(|| crate::lower::sync::memory_model::coherence(cx.plan));
-    let mem = coherence.texel(fb)?;
     let volatile = cx.decl.families.texture.rows.volatile && !super::volatile_decorated(cx.plan);
-    Ok(mem.with_volatile(volatile))
+    coherence.texel(fb, store, volatile)
 }

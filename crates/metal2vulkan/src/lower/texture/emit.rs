@@ -1929,7 +1929,7 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
     let mem = if sampled {
         TexelMemory::PRIVATE
     } else {
-        texel_memory(cx, fb, &r.image, r.coherent)?
+        texel_memory(cx, fb, (&r.image, false), r.coherent)?
     };
     // An own-pixel slot's fetch reads the pass's input attachment where its word says so
     // (`fragment::input`), the element's texel elsewhere.
@@ -2090,7 +2090,7 @@ pub(super) fn write_texel(
     };
     // An integer texel's lanes, saturated to the format's channels as Metal stores them.
     let texel = saturated(cx, fb, &decl, (w.saturate, w.texel), texel)?;
-    let mem = texel_memory(cx, fb, &w.image, w.coherent)?;
+    let mem = texel_memory(cx, fb, (&w.image, true), w.coherent)?;
     if let Some((_, stored)) = volume {
         let mut cond = stored;
         if let Some(within) = within {
@@ -2156,20 +2156,19 @@ fn volume_write(
     Ok((at, stored))
 }
 
-/// The texel operands of a storage-image read or write of `image`: the access's own coherence
-/// where it has one (`coherent`, a device-coherent texture's: [`super::Read::coherent`]), else the
-/// function's (`sync::memory_model`), and, for a volatile image under the Vulkan model,
+/// The texel operands of a storage-image read or (`store`) a write of `image`: the access's own
+/// coherence where it has one (`coherent`, a device-coherent texture's: [`super::Read::coherent`]),
+/// else the function's (`sync::memory_model`), and, for a volatile image under the Vulkan model,
 /// `VolatileTexel` ([`super::volatile_texel`]).
 fn texel_memory(
     cx: &EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    image: &ImageRef,
+    (image, store): (&ImageRef, bool),
     coherent: Option<Coherence>,
 ) -> BResult<TexelMemory> {
     let coherence =
         coherent.unwrap_or_else(|| crate::lower::sync::memory_model::coherence(cx.plan));
-    let mem = coherence.texel(fb)?;
-    Ok(mem.with_volatile(super::volatile_texel(cx.plan, image)))
+    coherence.texel(fb, store, super::volatile_texel(cx.plan, image))
 }
 
 /// `min(a, b)` of two `u32`s.
@@ -2271,7 +2270,7 @@ fn slice_cells<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice)
     };
     let dims = coord_len(&decl);
     let s = *s;
-    let mem = texel_memory(cx, fb, &s.image, None)?;
+    let mem = texel_memory(cx, fb, (&s.image, true), None)?;
     fb.strided(cx, (first, step), n, move |fb, cx, k| {
         let x = fb.binary(BinOp::UMod, k, bw)?;
         let y = fb.binary(BinOp::UDiv, k, bw)?;
