@@ -6,11 +6,13 @@
 //! (`PrecisionNote::DeviceColorConversion`): these rules serve the writes whose value the
 //! translation computes, Metal's `textureWriteRoundingMode` 2 (a half-float channel rounded to
 //! nearest even), a two-plane YCbCr attachment's image of `half`s (rounded to nearest even at
-//! either mode, `metal::format::ycbcr_renders`), and the private alpha test's 8-bit code
+//! either mode, or into 10-bit codes toward zero at the default one,
+//! `metal::format::ycbcr_renders`), and the private alpha test's 8-bit code
 //! ([`unorm8_code`]):
 //!
 //! - a small float ([`ChannelWrite::FloatTowardZero`]: a half, or an unsigned 11- or 10-bit
-//!   float): the value rounded toward zero, by integer operations on the bits, to the `f32` that
+//!   float; [`ChannelWrite::HalfTowardZero`], a half): the value rounded toward zero, by integer
+//!   operations on the bits, to the `f32` that
 //!   holds it exactly: a finite value past the largest is the largest, an infinity stays, a NaN
 //!   is the quiet NaN (written as the `f32` NaN `0x7FC00000`), and where unsigned a negative
 //!   value is 0;
@@ -66,6 +68,7 @@ pub fn round(
             None | Some(ChannelWrite::Device | ChannelWrite::BlendedNearestEven { .. }) => v,
             Some(
                 rule @ (ChannelWrite::FloatTowardZero { .. }
+                | ChannelWrite::HalfTowardZero
                 | ChannelWrite::FloatNearestEven { .. }),
             ) => small_float(fb, s, v, rule)?,
             Some(_) => return Err(malformed()),
@@ -139,7 +142,8 @@ pub(crate) fn clamped(fb: &mut FunctionBuilder<'_>, s: Form, v: Value) -> BResul
 }
 
 /// `x` (`f32` lanes of form `f`) each rounded by the small-float rule `rule`
-/// ([`ChannelWrite::FloatTowardZero`] or [`ChannelWrite::FloatNearestEven`]), every lane by the
+/// ([`ChannelWrite::FloatTowardZero`], [`ChannelWrite::HalfTowardZero`] or
+/// [`ChannelWrite::FloatNearestEven`]), every lane by the
 /// same instructions on the whole vector; another rule is malformed.
 pub fn small_float(
     fb: &mut FunctionBuilder<'_>,
@@ -154,6 +158,7 @@ pub fn small_float(
         ChannelWrite::FloatTowardZero { mantissa, signed } => {
             float_rounded(fb, f, x, (mantissa, signed), Dropped::TowardZero)
         }
+        ChannelWrite::HalfTowardZero => float_rounded(fb, f, x, (10, true), Dropped::TowardZero),
         ChannelWrite::FloatNearestEven { mantissa, signed } => {
             float_rounded(fb, f, x, (mantissa, signed), Dropped::NearestEven)
         }

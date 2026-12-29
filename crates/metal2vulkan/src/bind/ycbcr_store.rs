@@ -6,7 +6,8 @@
 //! `444f`, `x420` and `xf20` surfaces under BT.601, BT.709 and BT.2020). A pass into a texture of
 //! `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` renders into a tile that holds each red,
 //! green and blue written there as the `half` nearest to it, ties to even, as the two-plane RGB
-//! formats' does (`metal::format::ycbcr_renders`), and its store writes each texel's codes:
+//! formats' does, or of 10-bit codes as the nearest toward zero where a fragment function wrote a
+//! `float` (`metal::format::ycbcr_renders`), and its store writes each texel's codes:
 //!
 //! - **Steps**: each channel's `half` is clamped to `[0, 1]`, a NaN 0, and taken to its step
 //!   `n = RoundEven(2048 h)`, an integer from 0 to 2048.

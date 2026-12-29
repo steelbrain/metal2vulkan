@@ -23,6 +23,10 @@
 //!   under BT.601, so the planes of those three pairs hold every code and every word a store
 //!   writes, each through the device's conversion
 //!   of its value into the plane's unsigned normalized texel.
+//! - A draw of the `float`s our probe drew on an Apple M4 (macOS 27.0.1), most beside a tie of the
+//!   `half`s or of the codes, stores the codes Metal stored, by their digest, over `x420`, `xf20`,
+//!   `x444`, `xf44` and `444v` ([`PROBED`]): a 10-bit format's `float` goes to its `half` toward
+//!   zero, an 8-bit one's to the nearest.
 //! - A loaded pass stores the box its draws' scissors cover, one box grown at each draw, cut to
 //!   the render area; a 4:2:0 chroma plane its 2 x 2 groups the box touches, the box rounded out
 //!   to even. Every byte of the surface past what the box stores keeps its value, a 10-bit word's
@@ -637,6 +641,115 @@ pub(crate) mod on_device {
                  round-tripped: {}",
                 whole.join(", ")
             );
+        });
+    }
+
+    /// A draw of our probe: the texture's format, its surface's range and matrix, the bytes the
+    /// generator filled first, its seed, and the FNV-1a digest of the codes Metal stored, as
+    /// little-endian 16-bit words: the luma codes by row, then the chroma pairs by row.
+    type Probed = (PixelFormat, (YCbCrRange, YCbCrMatrix), u32, u64, u32);
+
+    /// Our probe's draws of random `float`s on an Apple M4 under macOS 27.0.1, `SIDE` square.
+    const PROBED: [Probed; 5] = {
+        const VIDEO_601: (YCbCrRange, YCbCrMatrix) = (YCbCrRange::Video, YCbCrMatrix::Bt601);
+        const FULL_709: (YCbCrRange, YCbCrMatrix) = (YCbCrRange::Full, YCbCrMatrix::Bt709);
+        use PixelFormat as P;
+        [
+            (P::YCBCR104202P, VIDEO_601, 49152, 9421, 0x97e7_9cdd),
+            (P::YCBCR104202P, FULL_709, 49152, 9424, 0x4163_03cc),
+            (P::YCBCR104442P, VIDEO_601, 98304, 9409, 0x936a_163e),
+            (P::YCBCR104442P, FULL_709, 98304, 9417, 0xb234_96ee),
+            (P::YCBCR84442P, VIDEO_601, 49152, 9431, 0xee71_6133),
+        ]
+    };
+
+    /// The values of the probe's draw of `seed`, by its own generator, which filled `filled` bytes
+    /// first: each channel in `[-0.25, 1.25]`, most within three `f32` steps of a tie of a grid.
+    fn probed_values(seed: u64, filled: u32) -> Vec<[f32; 4]> {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            state >> 33
+        };
+        for _ in 0..filled {
+            next();
+        }
+        let mut channel = || {
+            let ulps = (next() % 7) as i32 - 3;
+            let (kind, k) = (next() % 8, next());
+            let tie = |count: u64, over: f32| {
+                let tie = ((k % count) as f32 + 0.5) / over;
+                f32::from_bits(tie.to_bits().wrapping_add_signed(ulps))
+            };
+            match kind {
+                0 => tie(1024, 2048.0),
+                1 => tie(2048, 2048.0),
+                2 => tie(4096, 4096.0),
+                3 => tie(8192, 8192.0),
+                4 => tie(1023, 1023.0),
+                5 => half_value((k % 0x3c01) as u16),
+                6 => (k % (1 << 24)) as f32 / (1 << 24) as f32,
+                _ => (k % 6145) as f32 / 4096.0 - 0.25,
+            }
+        };
+        (0..SIDE * SIDE)
+            .map(|_| [channel(), channel(), channel(), 1.0])
+            .collect()
+    }
+
+    /// The value of the finite, positive `half` of bits `h`.
+    fn half_value(h: u16) -> f32 {
+        let (e, f) = (i32::from(h >> 10), f32::from(h & 0x3FF));
+        match e {
+            0 => f * 2f32.powi(-24),
+            _ => (1.0 + f / 1024.0) * 2f32.powi(e - 15),
+        }
+    }
+
+    /// Each of our probe's draws ([`PROBED`]) stores the codes Metal stored of it.
+    #[test]
+    fn every_device_stores_the_codes_metal_stored_of_drawn_floats() {
+        each_device(|name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                skipped(name, "no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, PROBED.len() as u32))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (at, (pf, conversion, filled, seed, metal)) in (first..).zip(PROBED) {
+                let flat: Vec<f32> = (probed_values(seed, filled).into_iter().flatten()).collect();
+                let mut buffers = Buffers::sized(&device, 2 * 16 * u64::from(SIDE * SIDE));
+                let fills = (buffers.of(&device, &floats(&flat)), {
+                    let shape = [SIDE.to_le_bytes(), 1u32.to_le_bytes()].concat();
+                    buffers.of(&device, &shape)
+                });
+                let state = fill(&device, name, pf);
+                let rule = Rule::of(pf, conversion);
+                let surface = surface(name, &device, &vec![0x5A; LEN as usize]);
+                let texture = target(name, &surface, pf, conversion, at);
+                run(
+                    name,
+                    &queue,
+                    &pass(&texture, LoadAction::Clear),
+                    |encoder| drawn(name, encoder, &state, (&fills.0, &fills.1), None),
+                );
+                let got = planes(&rule, &bytes(&surface));
+                let units = got.luma.iter().chain(got.chroma.iter().flatten());
+                let digest = units
+                    .flat_map(|&unit| (rule.code_of(unit) as u16).to_le_bytes())
+                    .fold(2_166_136_261u32, |h, byte| {
+                        (h ^ u32::from(byte)).wrapping_mul(16_777_619)
+                    });
+                assert_eq!(
+                    digest, metal,
+                    "{name}: {pf:?} under {conversion:?}, seed {seed}"
+                );
+            }
+            println!("{name}: {} probed draws stored Metal's codes", PROBED.len());
         });
     }
 

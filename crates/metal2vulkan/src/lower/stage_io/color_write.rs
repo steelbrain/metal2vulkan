@@ -7,8 +7,9 @@
 //! computed, the device's conversion storing it, but for a half-float channel under
 //! `TextureWriteRoundingMode::NearestEven` (`color_writes::HALF_NEAREST`), which no device's
 //! conversion of Metal's default does, and a two-plane YCbCr attachment's red, green and blue,
-//! whose image of `half`s Metal's tile rounds so at either mode (`metal::format::ycbcr_renders`):
-//! the function rounds it to nearest even on every profile, and the device's conversion of the
+//! whose image of `half`s Metal's tile rounds so at either mode, or of 10-bit codes toward zero at
+//! the default one (`metal::format::ycbcr_renders`):
+//! the function rounds it so on every profile, and the device's conversion of the
 //! rounded half is exact. A `half` output (held widened) to a half-float channel is already a
 //! half, and rounds nowhere. A `bfloat` output never arrives: Metal's compiler rejects one, and
 //! the stage's outputs refuse it before (`legal::refuse_bfloat_color`). An integer output to a
@@ -154,9 +155,9 @@ pub(crate) fn plan(
     Ok(())
 }
 
-/// Output `x` (form `f`) to color attachment `color`, each lane the plan rounds rounded to nearest
-/// even (`color_writes::HALF_NEAREST`), or blended in 32-bit float over its ordered in-place
-/// input. Other lanes keep the function's result.
+/// Output `x` (form `f`) to color attachment `color`, each lane the plan rounds rounded by its rule
+/// (`color_writes::HALF_NEAREST`, `ChannelWrite::HalfTowardZero`), or blended in 32-bit float over
+/// its ordered in-place input. Other lanes keep the function's result.
 pub(crate) fn round(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,

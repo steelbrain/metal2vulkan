@@ -5229,12 +5229,14 @@ same colour with the larger mantissas.
   (`YCbCrPlanesGap::Displaced`).
 - A texture of `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` or `YCBCR10_444_2P` held as its
   planes, of render-target usage or Metal's unknown usage, renders through an image of floats as a
-  two-plane RGB texture does (above), its planes made for shader read and write, never as
-  attachments. A pass that loads it draws each texel's colour into the image as a read of the
-  texture gives it: the planes' codes converted by the texture's range and matrix to a step of
-  1/2048, which a `half` holds exactly, a 4:2:0 texel's chroma by the 9, 3, 3 and 1 filter
-  (`Metrics::ycbcr_load_draws`). A pass that stores it, by an action other than `DontCare`, and
-  begins its rendering ends with one dispatch of the runtime's store kernel
+  two-plane RGB texture does (above), but that a `float` a fragment function writes into one of the
+  two 10-bit formats goes to its `half` toward zero, as Metal's tile takes it (an Apple M4, macOS
+  27.0.1; into their `_sRGB` twins, not measured, to the nearest-even `half`), its planes made for
+  shader read and write, never as attachments. A pass that loads it draws each texel's colour into
+  the image as a read of the texture gives it: the planes' codes converted by the texture's range
+  and matrix to a step of 1/2048, which a `half` holds exactly, a 4:2:0 texel's chroma by the 9, 3,
+  3 and 1 filter (`Metrics::ycbcr_load_draws`). A pass that stores it, by an action other than
+  `DontCare`, and begins its rendering ends with one dispatch of the runtime's store kernel
   (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes through
   storage views of their own, out of every resource ID's reach, each plane at home in the general
   layout. A plane already in the counted copy for another cause is at home in the general layout

@@ -502,7 +502,8 @@ impl RenderPassDescriptor {
     /// transfer in `f64`. An Apple M3 Max's codes stand in docs/API.md (section 9). Also where a color attachment's texture
     /// is `RGB8_444_2P` or `RGB8_420_2P` and its store action is not `DontCare`, whatever its
     /// load: the pass holds the texture's values in its image of floats as `half`s, as Metal's
-    /// tile holds them, each the nearest-even `half` of the `float` written there (the clear
+    /// tile holds them, each the nearest-even `half` of the `float` written there (a converted
+    /// 10-bit format's drawn `float` the `half` toward zero; the clear
     /// colour's, the function's output and a loaded texel), but a blend's result, which the
     /// device's fixed-function blending rounds into the `half` by its own rounding, which Vulkan
     /// leaves to the device, where Metal rounds to nearest even; and its end

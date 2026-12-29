@@ -5,8 +5,10 @@
 use super::{encoded_rows, encoded_step, mean_bits, store_rows, StoreRow};
 use crate::bind::ycbcr_convert::{srgb_knots, YCbCrMatrix, YCbCrRange};
 use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
-use crate::metal::format::ycbcr_format;
+use crate::metal::format::{write_conversion, ycbcr_format, WriteConversion};
 use crate::metal::PixelFormat;
+use crate::pipeline::color_writes::HALF_NEAREST;
+use crate::pipeline::lower_inputs::ChannelWrite;
 
 /// The sum of `row` over steps `n`, before its rounding term.
 fn sum(row: &StoreRow, n: [i64; 3]) -> i64 {
@@ -321,12 +323,11 @@ fn half_toward_zero(v: f32) -> f32 {
 /// What a probe's passes wrote.
 #[derive(Clone, Copy, Debug)]
 enum Written {
-    /// A draw of random `float`s in `[-0.25, 1.25]`, most beside the ties of four grids, each a
-    /// tile's `half` as `half` takes it.
-    Floats { half: fn(f32) -> f32 },
+    /// A draw of random `float`s in `[-0.25, 1.25]`, most beside the ties of four grids.
+    Floats,
     /// The same draw's values as `half`s, nearest to even, which a fragment function returned.
     Halves,
-    /// Gray `i / 16384` of texel `i`, a `float`, toward zero.
+    /// Gray `i / 16384` of texel `i`, a `float`.
     Gray,
     /// 64 clears, each to one random colour, its `half`s nearest to even.
     Clears,
@@ -348,9 +349,9 @@ type Case = (
     u32,
 );
 
-/// The probe's draws and clears over 4:4:4 and 4:2:0 surfaces: a 10-bit format's tile takes a
-/// `float` a fragment function returns to its `half` toward zero, an 8-bit one's to the nearest,
-/// and a clear's colour goes to the nearest at both.
+/// The probe's draws and clears over 4:4:4 and 4:2:0 surfaces: a pass's tile takes a `float` a
+/// fragment function returns to a `half` by the format's rule ([`tile_half`]), and a clear's colour
+/// to the nearest.
 #[rustfmt::skip]
 const TEN_CASES: [Case; 9] = {
     use PixelFormat::{
@@ -358,31 +359,45 @@ const TEN_CASES: [Case; 9] = {
     };
     use YCbCrMatrix::{Bt601 as B601, Bt709 as B709};
     use YCbCrRange::{Full as F, Video as V};
-    const DOWN: Written = Written::Floats { half: half_toward_zero };
-    const NEAR: Written = Written::Floats { half: nearest_half };
+    use Written::{Clears, Floats, Gray, Halves};
     let (large, small) = ([128, 128], [16, 8]);
     [
-        ("x444", TEN_444, (V, B601), large, 98304, 9409, DOWN, 0x936a_163e),
-        ("xf44", TEN_444, (F, B709), large, 98304, 9417, DOWN, 0xb234_96ee),
-        ("x444", TEN_444, (V, B601), large, 98304, 9402, Written::Gray, 0xbb89_8db5),
-        ("x444", TEN_444, (V, B601), large, 98304, 9412, Written::Halves, 0x2e0f_dcc1),
-        ("xf44", TEN_444, (F, B709), small, 1024, 9433, Written::Clears, 0x466b_1cc5),
-        ("x420", TEN_420, (V, B601), large, 49152, 9421, DOWN, 0x97e7_9cdd),
-        ("xf20", TEN_420, (F, B709), large, 49152, 9424, DOWN, 0x4163_03cc),
-        ("x420", TEN_420, (V, B601), small, 768, 9434, Written::Clears, 0x4452_7945),
-        ("444v", EIGHT_444, (V, B601), large, 49152, 9431, NEAR, 0xee71_6133),
+        ("x444", TEN_444, (V, B601), large, 98304, 9409, Floats, 0x936a_163e),
+        ("xf44", TEN_444, (F, B709), large, 98304, 9417, Floats, 0xb234_96ee),
+        ("x444", TEN_444, (V, B601), large, 98304, 9402, Gray, 0xbb89_8db5),
+        ("x444", TEN_444, (V, B601), large, 98304, 9412, Halves, 0x2e0f_dcc1),
+        ("xf44", TEN_444, (F, B709), small, 1024, 9433, Clears, 0x466b_1cc5),
+        ("x420", TEN_420, (V, B601), large, 49152, 9421, Floats, 0x97e7_9cdd),
+        ("xf20", TEN_420, (F, B709), large, 49152, 9424, Floats, 0x4163_03cc),
+        ("x420", TEN_420, (V, B601), small, 768, 9434, Clears, 0x4452_7945),
+        ("444v", EIGHT_444, (V, B601), large, 49152, 9431, Floats, 0xee71_6133),
     ]
 };
 
-/// Each pass's texels of a case, as the tile holds them, by row.
-fn passes(seed: u64, filled: usize, texels: usize, written: Written) -> Vec<Vec<[f32; 3]>> {
+/// The `half` the function rounds a `float` to that it writes to an attachment of `pf`, by the
+/// rule its red takes (`metal::format::write_conversion`).
+fn tile_half(pf: PixelFormat) -> fn(f32) -> f32 {
+    match write_conversion(pf) {
+        Some(WriteConversion::Rules([Some(HALF_NEAREST), ..])) => nearest_half,
+        Some(WriteConversion::Rules([Some(ChannelWrite::HalfTowardZero), ..])) => half_toward_zero,
+        rule => panic!("{pf:?}: {rule:?}"),
+    }
+}
+
+/// Each pass's texels of a case, as the tile holds them, by row, a drawn `float` by `drawn_half`.
+fn passes(
+    seed: u64,
+    filled: usize,
+    texels: usize,
+    written: Written,
+    drawn_half: fn(f32) -> f32,
+) -> Vec<Vec<[f32; 3]>> {
     let mut g = Gen(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     for _ in 0..filled {
         g.next();
     }
     let half = match written {
-        Written::Floats { half } => half,
-        Written::Gray => half_toward_zero,
+        Written::Floats | Written::Gray => drawn_half,
         Written::Halves | Written::Clears => nearest_half,
     };
     let mut drawn = || {
@@ -426,7 +441,7 @@ fn the_rule_stores_every_code_of_our_probes_passes() {
         let (bits, halved) = (format.bits, format.subsampling.halved());
         let rows = store_rows(range, matrix, bits);
         let mut codes: Vec<i64> = Vec::new();
-        for texels in passes(seed, filled, w * h, written) {
+        for texels in passes(seed, filled, w * h, written, tile_half(pf)) {
             let steps: Vec<[i64; 3]> = (texels.iter())
                 .map(|t| {
                     t.map(|c| (f64::from(c.clamp(0.0, 1.0)) * 2048.0).round_ties_even() as i64)

@@ -843,7 +843,8 @@ pub struct LoweringInputs {
 pub struct HeldColor {
     /// The rule of each channel of a float output (red, green, blue, alpha) the function rounds or
     /// blends itself: a half-float channel's under `TextureWriteRoundingMode::NearestEven`
-    /// ([`ChannelWrite::FloatNearestEven`]), and a 32-bit float shader-blended channel's
+    /// ([`ChannelWrite::FloatNearestEven`]), a two-plane YCbCr attachment's red, green and blue
+    /// (the same, or [`ChannelWrite::HalfTowardZero`]), and a 32-bit float shader-blended channel's
     /// ([`ChannelWrite::FloatBlend`]), which reads the destination through its ordered input
     /// attachment. `None` for every other channel, which the function writes as computed. The notes
     /// of a pipeline's own conversions (`PrecisionNote::DeviceColorConversion`,
@@ -1140,8 +1141,9 @@ impl ExtendedRangeColor {
 
 /// Metal's conversion of a fragment function's float output into one channel of a color
 /// attachment (probes on an Apple M3 Max and an M4, every code's exact value and every tie with two
-/// `f32` steps either side). [`HeldColor::rules`] holds the two the function computes itself,
-/// [`ChannelWrite::FloatNearestEven`] and [`ChannelWrite::FloatBlend`]. A channel of any other
+/// `f32` steps either side). [`HeldColor::rules`] holds the three the function computes itself,
+/// [`ChannelWrite::FloatNearestEven`], [`ChannelWrite::HalfTowardZero`] and
+/// [`ChannelWrite::FloatBlend`]. A channel of any other
 /// rule is the device's to convert, and has none there.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1184,8 +1186,8 @@ pub enum ChannelWrite {
     /// a finite value from the midpoint past the largest up to infinity, an infinity kept, a NaN
     /// to the quiet NaN; where unsigned, a negative value to 0. A render pipeline's half-float
     /// channel under `TextureWriteRoundingMode::NearestEven`, and the red, green and blue of a
-    /// two-plane YCbCr attachment a pass renders through its image of `half`s at either mode
-    /// (`metal::format::ycbcr_renders`).
+    /// two-plane YCbCr attachment of 8-bit codes, or of an `_sRGB` twin, a pass renders through its
+    /// image of `half`s at either mode (`metal::format::ycbcr_renders`).
     FloatNearestEven {
         /// The channel's fraction bits.
         mantissa: u8,
@@ -1225,6 +1227,11 @@ pub enum ChannelWrite {
         /// The channel's bits.
         bits: u8,
     },
+    /// A half-float channel the function rounds toward zero itself, as
+    /// [`ChannelWrite::FloatTowardZero`] states: the red, green and blue of a two-plane YCbCr
+    /// attachment of 10-bit codes under Metal's default rounding mode, whose image of `half`s
+    /// Metal's tile rounds so (`metal::format::ycbcr_renders`).
+    HalfTowardZero,
 }
 
 impl ChannelWrite {
