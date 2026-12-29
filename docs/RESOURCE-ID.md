@@ -60,7 +60,7 @@ displaced form is for that window.
 ## The arrays
 
 Under the identity domains set 1 has one layout for every pipeline: binding 0 is the sampled-image
-array of 65,536 elements, binding 1 the storage-image array of 65,536, bindings 2, 3 and 4 the
+array of 65,536 elements, binding 1 the storage-image array of 65,536, bindings 2, 3, 4 and 7 the
 sampler arrays of 4,000 elements each, and bindings 5 and 6 the uniform and the storage
 texel-buffer arrays of 65,536 elements each, every one partially bound, updated after binding and
 while unused elements are pending, and seen by every stage. Shaders declare the arrays unsized, so
@@ -127,13 +127,14 @@ the program writes an argument buffer's, so the shader masks its index to its lo
 ID reads the element at `index & 0xFFFF`, never one outside the arrays.
 
 Element `i` of each sampler array is a device sampler made of the sampler whose ID holds index `i`,
-one per use, which the shader picks by the instruction and the texture's numeric type: binding 2
-for a plain sample, 3 for a depth comparison, and 4 for a texture of an integer format, every
-filter nearest. The consumer makes each from the descriptor (its reduction mode and anisotropy
-included); a min or mag filter of `Cubic`, Metal's undeclared raw value 2, is made as nearest
-(`docs/API.md`, accepted differences). A shader takes a runtime sampler slot's ID from the slot's
-push field, samples through the element its low word indexes, and reads the word's fields where a
-sample depends on them (pixel coordinates, a nearest pixel sampler).
+one per use, which the shader picks by the instruction and the texture's numeric type: binding 2 for
+a plain sample, 3 for a depth comparison, 4 for a texture of an integer format, every filter
+nearest, and 7 beside 2 for a sample of an extended-range texture that reads a border, the plain
+one's sampler with another border color. The consumer makes each from the descriptor (its reduction
+mode and anisotropy included); a min or mag filter of `Cubic`, Metal's undeclared raw value 2, is
+made as nearest (`docs/API.md`, accepted differences). A shader takes a runtime sampler slot's ID
+from the slot's push field, samples through the element its low word indexes, and reads the word's
+fields where a sample depends on them (pixel coordinates, a nearest pixel sampler).
 
 A sampled cube's or cube array's element, a depth cube's or depth cube array's included, is its cube
 view, whose texels no fetch addresses, so a `read` of it by face (`read(coord, face, lod)`, and with

@@ -181,6 +181,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         handle_float_images: false,
         handle_float_writes: false,
         handle_texel_reads: false,
+        handle_samplers: false,
         texel_swizzles: [false; crate::render::TABLES],
         planes: false,
         inputs: false,

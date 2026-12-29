@@ -96,6 +96,7 @@ assoc-const	metal2vulkan::metal::sampler::SamplerWord::MIN_LINEAR	pub const MIN_
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::MIP_FILTER	pub const MIP_FILTER: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::MIP_FILTER_SHIFT	pub const MIP_FILTER_SHIFT: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::PIXEL_COORDINATES	pub const PIXEL_COORDINATES: u32
+assoc-const	metal2vulkan::metal::sampler::SamplerWord::READS_BORDER	pub const READS_BORDER: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::REDUCTION	pub const REDUCTION: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::REDUCTION_SHIFT	pub const REDUCTION_SHIFT: u32
 assoc-const	metal2vulkan::pipeline::AccessSet::READ	pub const READ: AccessSet
@@ -266,6 +267,7 @@ assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::MIN_LINEAR	1 <<1
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::MIP_FILTER	0b11 <<Self::MIP_FILTER_SHIFT
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::MIP_FILTER_SHIFT	3
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::PIXEL_COORDINATES	1 <<0
+assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::READS_BORDER	0b100 <<Self::ADDRESS_SHIFT[0] | 0b100 <<Self::ADDRESS_SHIFT[1] | 0b100 <<Self::ADDRESS_SHIFT[2]
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::REDUCTION	0b11 <<Self::REDUCTION_SHIFT
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::REDUCTION_SHIFT	19
 assoc-const-value	metal2vulkan::pipeline::AccessSet::READ	AccessSet
@@ -2201,6 +2203,7 @@ field	metal2vulkan::metal::format::YCbCrFormat.subsampling	pub subsampling: Chro
 field	metal2vulkan::metal::sampler::SamplerUse.compare	pub compare: bool
 field	metal2vulkan::metal::sampler::SamplerUse.integer_texture	pub integer_texture: bool
 field	metal2vulkan::metal::sampler::SamplerUse.lod_bias	pub lod_bias: bool
+field	metal2vulkan::metal::sampler::SamplerUse.other_border	pub other_border: bool
 field	metal2vulkan::metal::state::DepthStencilDescriptor.back_face_stencil	pub back_face_stencil: StencilDescriptor
 field	metal2vulkan::metal::state::DepthStencilDescriptor.depth_compare_function	pub depth_compare_function: CompareFunction
 field	metal2vulkan::metal::state::DepthStencilDescriptor.depth_write_enabled	pub depth_write_enabled: bool
@@ -2374,6 +2377,7 @@ field	metal2vulkan::pipeline::LoweringInputs.command_strides	pub command_strides
 field	metal2vulkan::pipeline::LoweringInputs.depth_compare_clamp_mask	pub depth_compare_clamp_mask: u32
 field	metal2vulkan::pipeline::LoweringInputs.depth_range_fold	pub depth_range_fold: bool
 field	metal2vulkan::pipeline::LoweringInputs.emulated_simdgroups	pub emulated_simdgroups: bool
+field	metal2vulkan::pipeline::LoweringInputs.extended_borders	pub extended_borders: bool
 field	metal2vulkan::pipeline::LoweringInputs.extended_range	pub extended_range: BTreeMap<SlotRef, metal::format::ExtendedRange>
 field	metal2vulkan::pipeline::LoweringInputs.held_colors	pub held_colors: BTreeMap<u32, HeldColor>
 field	metal2vulkan::pipeline::LoweringInputs.indirect_range	pub indirect_range: bool
@@ -2457,6 +2461,7 @@ field	metal2vulkan::pipeline::OwnDrawModules.fragment	pub fragment: Vec<u32>
 field	metal2vulkan::pipeline::OwnDrawModules.vertex	pub vertex: Vec<u32>
 field	metal2vulkan::pipeline::PipelineInterface.handle_float_images	pub handle_float_images: bool
 field	metal2vulkan::pipeline::PipelineInterface.handle_float_writes	pub handle_float_writes: bool
+field	metal2vulkan::pipeline::PipelineInterface.handle_samplers	pub handle_samplers: bool
 field	metal2vulkan::pipeline::PipelineInterface.handle_texel_reads	pub handle_texel_reads: bool
 field	metal2vulkan::pipeline::PipelineInterface.numbered_samplers	pub numbered_samplers: Vec<(Stage, Vec<NumberedSampler>)>
 field	metal2vulkan::pipeline::PipelineInterface.push	pub push: Vec<PushPlacement>
@@ -7039,6 +7044,7 @@ method	metal2vulkan::metal::resource_word::TextureWord::ycbcr_conversion	pub fn 
 method	metal2vulkan::metal::sampler::DeviceLodBias::bias	pub fn bias(self) -> f32
 method	metal2vulkan::metal::sampler::DeviceLodBias::note	pub fn note(self) -> Option<PrecisionNote>
 method	metal2vulkan::metal::sampler::SamplerUse::new	pub fn new(compare: bool, integer_texture: bool) -> SamplerUse
+method	metal2vulkan::metal::sampler::SamplerUse::with_other_border	pub fn with_other_border() -> SamplerUse
 method	metal2vulkan::metal::sampler::SamplerWord::nearest_pixel	pub fn nearest_pixel(integer: bool) -> u32
 method	metal2vulkan::metal::sampler::SamplerWord::of	pub fn of(desc: &SamplerDescriptor) -> SamplerWord
 method	metal2vulkan::pipeline::AliasView::new	pub fn new(image_format: vk::Format) -> AliasView
@@ -7046,6 +7052,7 @@ method	metal2vulkan::pipeline::BlendState::reads_second_output	pub fn reads_seco
 method	metal2vulkan::pipeline::ColorAttachmentDescriptor::new	pub fn new(pixel_format: metal::PixelFormat) -> ColorAttachmentDescriptor
 method	metal2vulkan::pipeline::ColorAttachmentDescriptor::specialized	#[must_use] pub fn specialized(&self) -> ColorAttachmentDescriptor
 method	metal2vulkan::pipeline::ColorAttachmentState::new	pub fn new(format: vk::Format, write_mask: vk::ColorComponentFlags, blend: Option<BlendState>) -> ColorAttachmentState
+method	metal2vulkan::pipeline::CombinedSampler::constexpr_border_sampler	pub fn constexpr_border_sampler(&self, profile: &crate::device::DeviceProfile) -> Result<Option<vk::SamplerDesc>, crate::error::Error>
 method	metal2vulkan::pipeline::CombinedSampler::constexpr_sampler	pub fn constexpr_sampler(&self, profile: &crate::device::DeviceProfile) -> Result<Option<vk::SamplerDesc>, crate::error::Error>
 method	metal2vulkan::pipeline::CombinedSampler::new	pub fn new(sampler: SamplerRef, compare: bool, integer: bool) -> CombinedSampler
 method	metal2vulkan::pipeline::CombinedSampler::sampler_use	pub fn sampler_use(&self) -> crate::metal::sampler::SamplerUse
@@ -10783,6 +10790,7 @@ variant	metal2vulkan::pipeline::EntryRef::Name	Name(&'a str)
 variant	metal2vulkan::pipeline::FactorLane::One	One
 variant	metal2vulkan::pipeline::FactorLane::Output	Output(u8)
 variant	metal2vulkan::pipeline::FactorLane::Zero	Zero
+variant	metal2vulkan::pipeline::HandleClass::BorderSampler	BorderSampler
 variant	metal2vulkan::pipeline::HandleClass::FunctionTable	FunctionTable
 variant	metal2vulkan::pipeline::HandleClass::Image	Image(ImageHandleClass)
 variant	metal2vulkan::pipeline::HandleClass::Sampler	Sampler { compare: bool, integer: bool }

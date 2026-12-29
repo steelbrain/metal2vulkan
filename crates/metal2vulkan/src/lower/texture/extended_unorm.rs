@@ -57,6 +57,15 @@
 //!   5080 and KosmicKrisp otherwise fused into it, so a nearest sample's `n` was a fraction off
 //!   the code.
 //!
+//! **The border.** A sampler of a border address mode blends its border colour in as a code, where
+//! a function lowered for it (`LoweringInputs::extended_borders`) hands the decode the border's
+//! weight in each lane, `b` (`lower::sampler::border`): positive where the border is 1, negative
+//! where it is 0. The device's code space holds `b · m` of a border of 1 and nothing of one of 0,
+//! where Metal's 1 is code 894 and its 0 code 384, so `w` loses `b · (m - 894)` or `b · 384`: at a
+//! whole weight the codes 894 and 384 exactly, and at none nothing. An opaque black border's alpha
+//! is 1 in both samplers, so its lane holds no weight; it is the negated weight of the color
+//! lanes, which are 0 in the first alone.
+//!
 //! **A color attachment's read.** A fragment function's `[[color(n)]]` read of a color
 //! attachment held so (`lower::fragment::color`) knows the attachment's format when it is
 //! compiled (`ColorForm::Unorm`), so [`fetched`] decodes its texel by
@@ -160,6 +169,23 @@ const fn texel_nudge(ten: bool) -> f32 {
     match ten {
         true => 0.5,
         false => 1.0 / 128.0,
+    }
+}
+
+/// A site's device value.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Coded {
+    /// The value, a scalar or vector of `f32`.
+    pub(crate) x: SValue,
+    /// What it is more than the same sample through the sampler of another border colour, where the
+    /// function maps the border (`lower::sampler::border`; module docs, **The border**).
+    pub(crate) border: Option<SValue>,
+}
+
+impl From<SValue> for Coded {
+    /// A value no border is in.
+    fn from(x: SValue) -> Self {
+        Self { x, border: None }
     }
 }
 
@@ -494,7 +520,7 @@ pub(crate) fn decoded(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     word: Word,
-    x: SValue,
+    Coded { x, border }: Coded,
     (lanes, source): (Lanes, Source),
     half: bool,
     in_range: Option<InRange<'_>>,
@@ -525,7 +551,11 @@ pub(crate) fn decoded(
             decode(fb, tested, (lanes, source), n)?
         }
     };
-    let v = mapped(fb, &k, x)?;
+    let border = match border {
+        Some(b) => Some(border_codes(fb, &k, b, lanes)?),
+        None => None,
+    };
+    let v = mapped(fb, &k, x, border)?;
     let v = match k.srgb {
         Some((srgb, alpha)) => {
             let linear = transfer(cx, fb, (n, half), srgb, v)?;
@@ -558,7 +588,7 @@ pub(crate) fn texels_decoded(
     let k = decode(fb, tested, (Lanes::Texel, Source::Texel), 4)?;
     let mut out = Vec::with_capacity(texels.len());
     for x in texels {
-        let v = mapped(fb, &k, x)?;
+        let v = mapped(fb, &k, x, None)?;
         let v = match k.srgb {
             Some((srgb, alpha)) => {
                 let linear = transfer(cx, fb, (4, false), srgb, v)?;
@@ -569,6 +599,73 @@ pub(crate) fn texels_decoded(
         out.push(fb.select(k.mapped, v, x)?);
     }
     Ok(out)
+}
+
+/// Whether the texture of `word` is of a format held as UNORM codes (a `bool`): a slot's, one test
+/// for each binding in the function's first block. None where the function maps none there, as
+/// [`decoded`] says.
+pub(crate) fn named_at(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    word: Word,
+) -> BResult<Option<SValue>> {
+    let index = match word {
+        Word::Slot(index) => index,
+        Word::Heap(_) if cx.plan.families.access.heap_uncoded => return Ok(None),
+        Word::Heap(h) => {
+            let bit = fb.u32_value(HANDLE_EXTENDED)?;
+            let set = fb.binary(BinOp::BitwiseAnd, h, bit)?;
+            let zero = fb.u32_value(0)?;
+            return Ok(Some(fb.binary(BinOp::INotEqual, set, zero)?));
+        }
+    };
+    let Some(slot) = (cx.plan.families.texture.slots.get(&index)).filter(|s| s.coded) else {
+        return Ok(None);
+    };
+    let srgb = slot.xr_srgb;
+    let parts = cx.extended_decode(fb, (index, NAMED, 1, 1), |cx, fb| {
+        let w = super::identity_word(cx, fb, index)?;
+        Ok(vec![slot_test(fb, w, srgb)?.named])
+    })?;
+    match parts[..] {
+        [named] => Ok(Some(named)),
+        _ => Err(cx.fail("a format's test without its value")),
+    }
+}
+
+/// The codes the device's border holds past Metal's in each lane of a site whose border weighs
+/// `b` (module docs, **The border**).
+fn border_codes(
+    fb: &mut FunctionBuilder<'_>,
+    k: &Decode,
+    b: SValue,
+    lanes: Lanes,
+) -> BResult<SValue> {
+    let n = width(fb, b)?;
+    let zero = splat_f32(fb, n, 0.0)?;
+    let b = match lanes {
+        Lanes::Gather(_) => b,
+        Lanes::Texel => {
+            let mut least = fb.composite_extract(b, &[0])?;
+            for lane in 1..u32::from(n) {
+                let lane = fb.composite_extract(b, &[lane])?;
+                least = fb.glsl(GlslOp::FMin, &[least, lane])?;
+            }
+            let weight = fb.unary(UnOp::FNegate, least)?;
+            let weight = spread_f32(fb, weight, n)?;
+            // Alpha's lanes are those of its code's bounds.
+            let alpha = fb.binary(BinOp::FOrdEqual, k.low, zero)?;
+            let same = fb.binary(BinOp::FOrdEqual, b, zero)?;
+            let alpha = fb.binary(BinOp::LogicalAnd, alpha, same)?;
+            fb.select(alpha, weight, b)?
+        }
+    };
+    let white = fb.binary(BinOp::FOrdGreaterThan, b, zero)?;
+    let one = splat_f32(fb, n, 894.0)?;
+    let past = fb.binary(BinOp::FSub, k.scale, one)?;
+    let black = splat_f32(fb, n, 384.0)?;
+    let codes = fb.select(white, past, black)?;
+    fb.binary(BinOp::FMul, b, codes)
 }
 
 /// The key of [`names_srgb`]'s one part among a binding's decodes, past every [`Lanes::key`].
@@ -597,6 +694,9 @@ pub(crate) fn names_srgb(
 /// The key of a slot's base level's size among a binding's decodes
 /// (`lower::sampler::xr_srgb::base_size`).
 pub(crate) const BASE_SIZE: u32 = NAMES_SRGB - 1;
+
+/// The key of [`named_at`]'s one part among a binding's decodes.
+const NAMED: u32 = NAMES_SRGB - 2;
 
 /// Whether a texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` of word `w` holds a 10-bit field's code
 /// in each color lane and 1 in alpha, as an unswizzled `BGR10_XR_sRGB` one does.
@@ -941,9 +1041,19 @@ fn decode(
 /// decorated `NoContraction`, so no device fuses the code space's product into the difference, or
 /// a product into the sum, or factors `n` out of it. The clamp of `n` is the clamp of the code:
 /// `w - 384` is exact for `w` in `[384, 894]`, and rounds to below 0 and above 510 outside.
-fn mapped(fb: &mut FunctionBuilder<'_>, k: &Decode, x: SValue) -> BResult<SValue> {
+fn mapped(
+    fb: &mut FunctionBuilder<'_>,
+    k: &Decode,
+    x: SValue,
+    border: Option<SValue>,
+) -> BResult<SValue> {
     let n = width(fb, x)?;
     let w = fb.binary(BinOp::FMul, x, k.scale)?;
+    // Decorated as the difference below is: `w` is rounded first.
+    let w = match border {
+        Some(codes) => fb.binary_no_contraction(BinOp::FSub, w, codes)?,
+        None => w,
+    };
     let d = match k.nudge {
         None => {
             // Decorated `NoContraction`: its operand is the product `w`, which a device would

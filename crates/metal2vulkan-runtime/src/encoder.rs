@@ -472,6 +472,13 @@ struct DispatchFacts {
     /// it may reach one through a handle while one lives on the device, which each dispatch looks
     /// at again.
     chroma: Chroma,
+    /// An extended-range texture is at a slot the kernel samples or reads, and the variant maps no
+    /// border (`Kinds::has_borders`): a sampler bound that reads one asks another. Found with the
+    /// alignments.
+    borderless: bool,
+    /// No sampler the kernel samples through at a slot, and no constexpr one, reads a border
+    /// (`Handles::borders`, false until it is looked at), found with the alignments.
+    edgeless: bool,
     /// The texture slots that take the rows of their textures (`crate::texture::TexelRows`), found
     /// with the alignments ([`ComputeCommandEncoder::rows_slots`]): the content that runs is
     /// lowered for them, and each pushes its texture's word.
@@ -1260,7 +1267,34 @@ impl ComputeCommandEncoder {
         if self.facts.chroma.kinds.samples() {
             self.resample();
         }
+        if (self.facts.borderless || self.facts.edgeless) && self.samples_a_border(index) {
+            self.facts.edgeless = false;
+            if self.facts.borderless {
+                self.facts.aligned = false;
+                self.facts.moved = 0;
+            }
+        }
         Ok(())
+    }
+
+    /// Whether the sampler bound at slot `index` reads a border.
+    fn samples_a_border(&self, index: u32) -> bool {
+        (self.tables[0].samplers.get(index as usize))
+            .and_then(Option::as_ref)
+            .is_some_and(|sampler| sampler.reads_border())
+    }
+
+    /// Whether the kernel of `interface` may sample a border: a sampler bound at a slot it samples
+    /// through reads one, or a constexpr sampler of its own does.
+    fn reads_a_border(&self, table: &Tables, interface: &Interface) -> bool {
+        let bound = interface.fields.iter().any(|field| match field.value {
+            FieldValue::SamplerId(slot) => (table.samplers.get(slot as usize))
+                .and_then(Option::as_ref)
+                .is_some_and(|sampler| sampler.reads_border()),
+            _ => false,
+        });
+        let profile = self.core.translator.profile();
+        bound || crate::sampler::constexprs_read_a_border(profile, &interface.constexprs)
     }
 
     /// Decides the content again where the samplers bound ask another filter of the
@@ -1863,7 +1897,7 @@ impl ComputeCommandEncoder {
         let interface = &inner.whole.interface;
         // One that may read a texture buffer through a handle looks its swizzle up while one that has
         // one lives.
-        let handles = interface.through_handles();
+        let handles = (interface.through_handles()).at_border(!self.facts.edgeless);
         let mut kinds = Kinds::default();
         if handles.any() {
             let aliased = self.declared.alias_write.is_some();
@@ -1946,6 +1980,9 @@ impl ComputeCommandEncoder {
             let mut swizzled = None;
             // - whether one held in two planes is of an `_sRGB` format;
             let mut srgb_planes = false;
+            // - whether one the kernel samples or reads is of an extended-range format, whose
+            //   border the content maps where a sampler reads one;
+            let mut codes = false;
             // - and the slots whose textures have rows and lie over a Managed buffer's device copy.
             let mut managed_rows = 0u128;
             for (slot, access) in asked(table, interface, &interface.textures) {
@@ -1999,11 +2036,16 @@ impl ComputeCommandEncoder {
                 planes |= u128::from(srgb || texture.two_plane()) << slot;
                 srgb_planes |= texture.srgb_planes();
                 extended |= interface.extended_slots >> slot & 1 == 1 && texture.codes();
+                codes |= interface.extended_slots >> slot & 1 == 1 && texture.blends_codes();
                 extended_view |= access.writes() && texture.extended_view();
                 let managed = texture.texel_rows().is_some() && texture.managed_over().is_some();
                 managed_rows |= u128::from(managed) << slot;
             }
-            let kinds = kinds.srgb_planes(srgb_planes).texels(swizzled.is_some());
+            let reads = || self.reads_a_border(table, interface);
+            let (borders, border) = handles.borders(&self.core.counters, codes, reads);
+            let kinds = (kinds.srgb_planes(srgb_planes))
+                .texels(swizzled.is_some())
+                .borders(borders);
             let chroma = Chroma {
                 slots: [slots, 0],
                 planes: [planes, 0],
@@ -2017,6 +2059,8 @@ impl ComputeCommandEncoder {
                 },
             };
             self.facts.chroma = chroma;
+            self.facts.borderless = codes && !borders;
+            self.facts.edgeless = !border;
             // The variant of those slots and of the buffers bound at a multiple of 4 below their
             // argument's alignment, which holds each to what its accesses need, as it checks. A
             // kernel the consumer compiled has none: its own module refuses such a buffer, and a

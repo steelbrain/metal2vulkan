@@ -3827,9 +3827,9 @@ fn sampler_classes(a: &FunctionArtifact) -> Vec<(bool, bool)> {
 
 /// A kernel reading a texture and its sampler from an argument buffer reads the sampler through
 /// the identity domains' set-1 sampler arrays: on every committed profile that compiles it, the
-/// three arrays of the plain, comparison and integer uses, `IDENTITY_SAMPLERS` elements each. The
-/// M3's profile without `descriptorBindingPartiallyBound` or
-/// `shaderSampledImageArrayNonUniformIndexing` refuses it.
+/// four arrays of the plain, comparison and integer uses and of the plain one's samplers with
+/// another border colour, `IDENTITY_SAMPLERS` elements each. The M3's profile without
+/// `descriptorBindingPartiallyBound` or `shaderSampledImageArrayNonUniformIndexing` refuses it.
 #[test]
 fn an_argument_sampler_is_read_through_the_identity_sampler_arrays() {
     let bc = argument_samplers_fixture();
@@ -3853,7 +3853,7 @@ fn an_argument_sampler_is_read_through_the_identity_sampler_arrays() {
     let mut compiled = Vec::new();
     for (stem, desc) in committed_descriptions().expect("descriptions") {
         if let Ok(got) = arrays(desc.clone()) {
-            assert_eq!(got, [(2, n), (3, n), (4, n)], "{stem}");
+            assert_eq!(got, [(2, n), (3, n), (4, n), (7, n)], "{stem}");
             compiled.push(stem);
         }
     }

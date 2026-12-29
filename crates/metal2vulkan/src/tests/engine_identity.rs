@@ -1032,6 +1032,7 @@ fn identity_arrays() -> Vec<(u32, vk::DescriptorType, u32)> {
         (4, vk::DescriptorType::SAMPLER, 4_000),
         (5, vk::DescriptorType::UNIFORM_TEXEL_BUFFER, 65_536),
         (6, vk::DescriptorType::STORAGE_TEXEL_BUFFER, 65_536),
+        (7, vk::DescriptorType::SAMPLER, 4_000),
     ]
 }
 

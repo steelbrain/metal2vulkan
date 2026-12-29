@@ -191,10 +191,10 @@ pub(super) fn at_the_floor() -> Queried {
             .max_descriptor_set_update_after_bind_sampled_images(3 * 65_536)
             .max_per_stage_descriptor_update_after_bind_storage_images(3 * 65_536)
             .max_descriptor_set_update_after_bind_storage_images(3 * 65_536)
-            .max_per_stage_descriptor_update_after_bind_samplers(3 * 8000)
-            .max_descriptor_set_update_after_bind_samplers(3 * 8000)
+            .max_per_stage_descriptor_update_after_bind_samplers(4 * 8000)
+            .max_descriptor_set_update_after_bind_samplers(4 * 8000)
             .max_per_stage_update_after_bind_resources(6 * 65_536 + 8)
-            .max_update_after_bind_descriptors_in_all_pools(6 * 65_536 + 3 * 8000),
+            .max_update_after_bind_descriptors_in_all_pools(6 * 65_536 + 4 * 8000),
         features,
         extensions: DEVICE_EXTENSIONS
             .iter()
@@ -945,15 +945,15 @@ fn each_low_limit_is_named() {
         (
             |d| {
                 d.vulkan12
-                    .max_per_stage_descriptor_update_after_bind_samplers = 23_999
+                    .max_per_stage_descriptor_update_after_bind_samplers = 31_999
             },
             "maxPerStageDescriptorUpdateAfterBindSamplers",
-            24_000,
+            32_000,
         ),
         (
-            |d| d.vulkan12.max_descriptor_set_update_after_bind_samplers = 23_999,
+            |d| d.vulkan12.max_descriptor_set_update_after_bind_samplers = 31_999,
             "maxDescriptorSetUpdateAfterBindSamplers",
-            24_000,
+            32_000,
         ),
         (
             |d| d.properties.limits.max_sampler_allocation_count = 3999,
@@ -966,9 +966,9 @@ fn each_low_limit_is_named() {
             6 * 65_536 + 8,
         ),
         (
-            |d| d.vulkan12.max_update_after_bind_descriptors_in_all_pools = 6 * 65_536 + 23_999,
+            |d| d.vulkan12.max_update_after_bind_descriptors_in_all_pools = 6 * 65_536 + 31_999,
             "maxUpdateAfterBindDescriptorsInAllPools",
-            6 * 65_536 + 24_000,
+            6 * 65_536 + 32_000,
         ),
         (
             |d| d.properties.limits.max_compute_work_group_invocations = 1023,

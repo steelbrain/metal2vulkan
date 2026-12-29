@@ -272,14 +272,21 @@ the runtime's, the command line's, the compile worker's and every validation too
   product: Metal's correctly rounded value at every code. A slot's word test, lane flags and
   constants are made once per binding in the function's first block. A read the device's
   robustness bounds tests its operands, at every such read, and reads a code lane outside as 0,
-  Metal's out-of-bounds texel. A sample is the
-  device's filter of the codes, which the map keeps. Not built yet: a sample past the edge
-  through a border address mode reads the device's border in code space (opaque white `1.2529`,
-  `BGRA10_XR`'s `1.2549`; black `-0.7529`) where Metal's is 0 or 1, and a sample of a
-  `BGRA10_XR` texel whose fields' low 6 bits are not zero filters them in (within `63/64` of a
-  code step); both are the runtime's known gaps.
-  Where no slot of a function is bound to a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` texture,
-  set `LoweringInputs::no_extended_slots`: its slots' samples, gathers and reads are then the device's
+  Metal's out-of-bounds texel. A sample is the device's filter of the codes, which the map keeps. A
+  sample of a `BGRA10_XR` texel whose fields' low 6 bits are not zero filters them in (within
+  `63/64` of a code step), the runtime's known gap. A sample or gather past the edge through a
+  border address mode reads the device's border in code space (opaque white `1.2529`, `BGRA10_XR`'s
+  `1.2549`; black `-0.7529`) where Metal's is 0 or 1, but in a function lowered under
+  `LoweringInputs::extended_borders`. It takes such a sample a second time through the sampler of
+  another border colour at the same index of set 1's binding 7
+  (`metal::sampler::SamplerUse::with_other_border` makes it, and
+  `CombinedSampler::constexpr_border_sampler` a constexpr sampler's), whose difference is the
+  border's weight, and takes the border's code out by it. Set the input where a texture of these
+  formats and a sampler that reads a border (`SamplerWord::READS_BORDER`) may meet in one sample;
+  `StageInterface::handle_samplers` says whether the function may sample through a sampler no slot
+  names. It enters the compile key only where set, with an input that maps such textures. Where no
+  slot of a function is bound to a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` texture, set
+  `LoweringInputs::no_extended_slots`: its slots' samples, gathers and reads are then the device's
   texel with no such arithmetic, but at the slots `two_plane_slots` and `xr_srgb_slots` name, and a
   texture of those formats bound at one of the others would read as its raw UNORM fields. Where a
   function reaches none of them through a handle, `LoweringInputs::no_extended_handles` says the same

@@ -40,6 +40,7 @@ use crate::tests::identity_harness;
 
 mod bicubic;
 mod blended_pipelines;
+mod borders;
 mod heap;
 mod levels;
 mod samples;

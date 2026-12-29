@@ -946,8 +946,13 @@ impl AccessPlan {
         self.heap_two_plane = inputs.two_plane_handles;
         self.heap_srgb_planes = inputs.two_plane_handles && inputs.two_plane_srgb;
         self.heap_xr_srgb = inputs.xr_srgb_handles;
-        self.heap_uncoded =
-            inputs.no_extended_handles && !self.heap_two_plane && !self.heap_xr_srgb;
+        self.heap_uncoded = AccessPlan::uncoded_handles(inputs);
+    }
+
+    /// No handle names a texture whose codes a function lowered under `inputs` maps
+    /// (`lower::texture::extended_unorm`).
+    pub fn uncoded_handles(inputs: &crate::pipeline::LoweringInputs) -> bool {
+        inputs.no_extended_handles && !inputs.two_plane_handles && !inputs.xr_srgb_handles
     }
 
     /// The form of the function's heap texture handles: flagged where they carry the

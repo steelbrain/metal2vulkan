@@ -815,9 +815,9 @@ pub(crate) const SECOND_PLANE_SAMPLED_IMAGES: u32 = 4 * IDENTITY_TEXTURES + 256;
 /// the storage texel buffers, which count as storage images, [`IDENTITY_TEXTURES`] each.
 pub(crate) const IDENTITY_STORAGE_IMAGES: u32 = 3 * IDENTITY_TEXTURES;
 
-/// Set 1's sampler descriptors: each of the three sampler arrays' indices
+/// Set 1's sampler descriptors: each of the four sampler arrays' indices
 /// ([`IDENTITY_SAMPLERS`]) and the variants past them, as many.
-pub(crate) const IDENTITY_SAMPLER_DESCRIPTORS: u32 = 3 * 2 * IDENTITY_SAMPLERS;
+pub(crate) const IDENTITY_SAMPLER_DESCRIPTORS: u32 = 4 * 2 * IDENTITY_SAMPLERS;
 
 /// The set of the second-plane array, its binding 0, where the device holds it
 /// ([`DeviceProfile::second_planes`](crate::device::DeviceProfile::second_planes)): element `i`
@@ -890,7 +890,7 @@ fn input_attachment_set(
     })
 }
 
-/// Each sampler array of the identity domains' set 1: bindings 2, 3 and 4, one element per index a
+/// Each sampler array of the identity domains' set 1: bindings 2, 3, 4 and 7, one element per index a
 /// sampler's resource ID may hold (`docs/RESOURCE-ID.md`). An argument buffer's sampler index not
 /// below it reads element 0 (`lower::access::handle`).
 pub(crate) const IDENTITY_SAMPLERS: u32 = 4_000;
@@ -901,9 +901,10 @@ pub(crate) const IDENTITY_SAMPLERS: u32 = 4_000;
 /// uniform and storage texel-buffer arrays, each element the texture buffer whose resource ID
 /// holds its index. Every heap class the pipeline's stages declare is a variable of its descriptor
 /// type's binding, as the variables of one set and binding may be (Vulkan's "DescriptorSet and
-/// Binding Assignment"). Bindings 2, 3 and 4 are the sampler arrays of the three uses, each element
-/// the device's sampler of that use made of the sampler whose resource ID holds its index: plain
-/// (2), with depth comparison (3), and for an integer texture (4), every filter nearest. Every
+/// Binding Assignment"). Bindings 2, 3, 4 and 7 are the sampler arrays of the four uses, each
+/// element the device's sampler of that use made of the sampler whose resource ID holds its index:
+/// plain (2), with depth comparison (3), for an integer texture (4), every filter nearest, and
+/// plain with another border colour (7, `SamplerUse::with_other_border`). Every
 /// stage sees every array, partially bound, updated after binding and while unused elements are
 /// pending: the floor's features. A second-plane class is set 2's ([`second_plane_set`]).
 fn identity_set(
@@ -938,6 +939,7 @@ fn identity_set(
                     integer: true,
                 },
             ) => 4,
+            (vk::DescriptorType::SAMPLER, HandleClass::BorderSampler) => 7,
             _ => return Err(Unsupported::identity(IdentityCause::HeapResource).into()),
         };
         for slot in &h.slots {
@@ -973,6 +975,7 @@ fn identity_set(
                 vk::DescriptorType::STORAGE_TEXEL_BUFFER,
                 IDENTITY_TEXTURES,
             ),
+            array(7, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
         ],
         flags: vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL,
     })
@@ -1163,6 +1166,7 @@ fn pipeline_interface(ifaces: &[&StageInterface]) -> PipelineInterface {
         out.handle_float_images |= i.handle_float_images;
         out.handle_float_writes |= i.handle_float_writes;
         out.handle_texel_reads |= i.handle_texel_reads;
+        out.handle_samplers |= i.handle_samplers;
     }
     out
 }

@@ -1872,7 +1872,7 @@ fn extended_texel(
         cx,
         fb,
         word,
-        texel,
+        texel.into(),
         (Lanes::Texel, xr::Source::Texel),
         r.texel.is_half(),
         in_range,

@@ -4742,6 +4742,16 @@ counted! {
     /// crate alone: while any lives, a draw or dispatch of a stage that reaches a `float`
     /// colour texture through a handle runs such a content (`Kinds::maps`).
     () => CodedTextures,
+    /// The textures and views of `RGB10A8_2P_XR10` held in two planes that shaders may read through
+    /// an index of their own, read inside the crate alone: they, [`CodedTextures`](Self::CodedTextures)
+    /// and [`XrSrgbTextures`](Self::XrSrgbTextures) are those past whose edge the device blends a
+    /// border in as a code.
+    () => ExtendedPlaneTextures,
+    /// The sampler states with an address mode that reads the border, read inside the crate alone:
+    /// while one lives beside a texture of the three kinds above, a draw or dispatch of a stage
+    /// that may sample through a handle's sampler (`PipelineInterface::handle_samplers`) runs the
+    /// content lowered under `LoweringInputs::extended_borders`.
+    () => BorderSamplers,
     /// The textures over Managed buffers' device copies in images of their own, live or
     /// released with a copy back owed (`crate::over::ManagedOvers`'s entries), read inside the
     /// crate alone: while there are none, a draw that reaches a Managed buffer looks at no

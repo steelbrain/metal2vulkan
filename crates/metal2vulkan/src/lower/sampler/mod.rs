@@ -145,6 +145,7 @@
 //! Not lowered yet: the binding-array rule, and the bicubic forms [`bicubic`] refuses.
 
 pub mod bicubic;
+mod border;
 mod chroma;
 mod constexpr;
 mod emit;
@@ -656,6 +657,9 @@ pub struct Sampling {
     pub position: PixelPosition,
     /// It reads a cube by a direction, handed to the device as given: its face is the device's.
     pub cube: bool,
+    /// The function maps the border the sampler may read past the edge of its extended-range texture
+    /// (`border`), by a second value of the site.
+    pub border: bool,
     /// A fragment function's depth comparison whose reference the pipeline's private
     /// `fragmentDepthCompareClampMask` clamps (`LoweringInputs::depth_compare_clamp_mask`): the
     /// reference is clamped to `[0, 1]`, a NaN taken as 0, before every comparison
@@ -942,6 +946,7 @@ impl Sampling {
             + slopes
             + heap
             + coded
+            + u32::from(self.border) * border::SITE_WORDS
             + match self.padded {
                 Some(_) => routine::CALL_WORDS + extended::PADDED_SITE_WORDS,
                 None => 0,
@@ -1012,6 +1017,12 @@ pub struct SamplerPlan {
     /// function has any, no more than `xr_srgb::MOST_SITES`, and its module stays under the stage
     /// bound with them (`pipeline::compile`'s stage bound).
     pub decoded_filter: Option<xr_srgb::DecodedFilter>,
+    /// The function maps the border of an extended-range texture at some sample or gather
+    /// (`border`), and reads the sampler array of another border colour there.
+    pub borders: bool,
+    /// The function may sample or gather a `float` colour texture, no cube, through a sampler it
+    /// reaches through a handle (`StageInterface::handle_samplers`).
+    pub handle_samplers: bool,
     /// A sample, gather or comparison goes to the device's sampler: the module requires
     /// `VkProperty::DeviceSampling` and records `PrecisionNote::DeviceSampling`.
     pub device_sampling: bool,
@@ -1326,7 +1337,8 @@ pub fn declare(
         .chain(sampling.sampled_slots().map(|(_, i)| i.use_))
         .chain(named.chain(chosen).filter_map(heap_use))
         .chain(face_uses);
-    for use_ in uses {
+    let border = sampling.borders.then(SamplerUse::with_other_border);
+    for use_ in uses.chain(border) {
         if d.arrays.contains_key(&use_) {
             continue;
         }

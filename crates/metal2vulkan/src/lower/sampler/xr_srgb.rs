@@ -343,13 +343,16 @@ pub(super) fn chosen<'c: 'd, 'd>(
         )?]))
     });
     let raw: ArmFn<'d, EmitCx<'c>> = Box::new(move |fb, cx| match device(fb, cx)? {
-        ArmEnd::FallThrough(v) => match v[..] {
-            [x] => {
-                let x = super::emit::extended_value(cx, fb, s, site.image, x)?;
-                Ok(ArmEnd::FallThrough(vec![x]))
-            }
-            _ => Err(cx.fail("a sample without its texel")),
-        },
+        ArmEnd::FallThrough(v) => {
+            // The texel, and the border's weight in it (`super::border`).
+            let texel = match v[..] {
+                [x] => (x, None),
+                [x, border] => (x, Some(border)),
+                _ => return Err(cx.fail("a sample without its texel")),
+            };
+            let x = super::emit::extended_value(cx, fb, s, site.image, texel)?;
+            Ok(ArmEnd::FallThrough(vec![x]))
+        }
         ArmEnd::Exits => Err(cx.fail("a device sample that ends its block")),
     });
     let Merged(m) = fb.if_(cx, site.filters, filtered, Some(raw))?;

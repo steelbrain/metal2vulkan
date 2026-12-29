@@ -9,6 +9,7 @@ use crate::device::requirements::{SubgroupOp, VkFeature, VkLimit, VkProperty};
 use crate::device::subgroup::OpBits;
 use crate::error::{Capability, Error, Feature, FormatCause, LowerFamily, Unsupported};
 use crate::lower::access::handle::{heap_target, static_target, HandleTarget};
+use crate::lower::access::AccessPlan;
 use crate::lower::select::SelectCx;
 use crate::lower::texture::chroma::Bound;
 use crate::lower::texture::{
@@ -2020,6 +2021,31 @@ fn select_one(
         }
         _ => {}
     }
+    // The border a sampler may read past the edge of an extended-range texture the function maps
+    // (`border`): a sample's or gather's of a `float` colour texture, no cube.
+    let samples = matches!(
+        op,
+        SampleOp::Sample { dref: None, .. } | SampleOp::Gather { dref: None, .. }
+    );
+    let colour = samples && !cube && !integer && !shape.depth;
+    cx.families.sampler.handle_samplers |= colour && matches!(sampler, SamplerArg::Heap(_));
+    let mut border = false;
+    if cx.inputs.extended_borders && colour {
+        let coded = match image {
+            ImageRef::Slot(index) => {
+                (cx.families.texture.slots.get(&index)).is_some_and(|s| s.coded)
+            }
+            ImageRef::Heap { .. } => !AccessPlan::uncoded_handles(cx.inputs),
+        };
+        let reads = match sampler {
+            SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
+                super::border::reads_border(super::constexpr::word(words)?.0, lanes)
+            }
+            SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => true,
+        };
+        border = coded && reads;
+        cx.families.sampler.borders |= border;
+    }
     // A texture of a format Metal holds in two planes, where the function reads its texture so: a
     // `float` 2D colour texture at a slot `LoweringInputs::two_plane_slots` names or reached
     // through a handle under `LoweringInputs::two_plane_handles`. A nearest sample reads Metal's
@@ -2283,6 +2309,7 @@ fn select_one(
         pixel,
         position,
         cube,
+        border,
         clamp_reference,
         mixed: Mixed::No,
     };

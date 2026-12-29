@@ -914,7 +914,7 @@ impl Texels<'_> {
                 for site in sites {
                     let (at, inside) = fp.site(fb, site.as_ref())?;
                     let v = fp.read(fb, img, at)?;
-                    let v = decoded(cx, fb, word, v, CODED, false, None)?;
+                    let v = decoded(cx, fb, word, v.into(), CODED, false, None)?;
                     let v = fp.border(fb, v, inside)?;
                     out.push(post(cx, fb, v)?);
                 }

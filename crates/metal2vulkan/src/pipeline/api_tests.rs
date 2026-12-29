@@ -298,6 +298,7 @@ mod serde_round_trips {
             padded_handles: true,
             no_extended_slots: true,
             no_extended_handles: true,
+            extended_borders: true,
             input_attachments: BTreeMap::from([(0, SampledType::Float), (2, SampledType::Uint)]),
             tile_image_attachments: true,
             texture_rows: true,
@@ -470,6 +471,7 @@ mod serde_round_trips {
             handle_float_images: true,
             handle_float_writes: true,
             handle_texel_reads: true,
+            handle_samplers: true,
         });
         round_trip(&RuntimeDependency {
             fact: RuntimeFact::StorageTextureNumericType {

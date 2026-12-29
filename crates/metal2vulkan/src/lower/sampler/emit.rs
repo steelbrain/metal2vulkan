@@ -653,6 +653,35 @@ pub(super) fn sampled_parts(
     }
 }
 
+/// The sampler of another border colour beside the one a sampling of `source` reads
+/// ([`sampled_parts`]), at its index of the array of its own use
+/// (`SamplerUse::with_other_border`).
+fn border_sampler(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    source: Source,
+) -> BResult<SValue> {
+    let use_ = SamplerUse::with_other_border();
+    match source {
+        Source::Combined(super::BindingKey { sampler, .. })
+        | Source::Heap {
+            key: super::HeapKey { sampler, .. },
+            ..
+        } => identity_sampler(cx, fb, sampler, use_),
+        Source::SlotSampler { sampler, .. } | Source::HeapSampler { sampler, .. } => {
+            let g = sampler_array(cx, use_)?;
+            heap_sampler(cx, fb, sampler, g)
+        }
+        Source::HeapArray { sampler, key, .. } => {
+            let g = sampler_array(cx, use_)?;
+            let index = identity_element(cx, fb, sampler, key, use_)?;
+            let base = fb.module().global_value(g)?;
+            let p = fb.access_chain_non_uniform(base, index)?;
+            fb.load(p, MemAccess::default())
+        }
+    }
+}
+
 /// The element of constexpr sampler array `key` that sampler handle `sampler` names (its distance
 /// from the array's first candidate's handle), 0 where it names none, and whether it names one (a
 /// `bool`): a handle outside the array is a switch over the candidates' null arm.
@@ -843,7 +872,7 @@ fn sampled_native(
         let x = super::chroma::sampled(cx, fb, s, image, x)?;
         // A texture held as its planes: the texel converted from both (`super::planes`).
         let x = super::planes::fetched(cx, fb, s, image, at, x)?;
-        return texel_value(cx, fb, s, image, x);
+        return texel_value(cx, fb, s, image, (x, None));
     }
     if let SampleOp::Bicubic(b) = &s.op {
         // The routines return the held texel, a `half` result already rounded; the word is 0.
@@ -883,6 +912,9 @@ fn sampled_native(
     // A sample's or gather's coordinate and operands, which a texture held as its planes samples
     // its chroma plane with or gathers its texels at (`super::planes`).
     let mut sampled = None;
+    // The border's weight in it, where the function maps an extended-range texture's
+    // (`super::border`).
+    let mut border = None;
     let texel = match &s.op {
         SampleOp::Sample {
             lod,
@@ -902,17 +934,23 @@ fn sampled_native(
             if let Some(site) = super::xr_srgb::site(cx, fb, s, image, (plane, &ops))? {
                 let device: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
                     let (si, _) = sampled_image(cx, fb, s.source)?;
-                    let x = device_sample(cx, fb, s, si, (coord, ops, dref, beyond))?;
+                    let operands = (coord, ops, dref, beyond);
+                    let x = device_sample(cx, fb, s, (si, Border::Own), operands)?;
+                    let border = bordered(cx, fb, (s, image), x, operands)?;
                     let x = super::chroma::sampled(cx, fb, s, image, x)?;
                     let x = super::planes::sampled(cx, fb, s, (image, parts), (coord, ops), x)?;
-                    Ok(ArmEnd::FallThrough(vec![x]))
+                    let mut values = vec![x];
+                    values.extend(border);
+                    Ok(ArmEnd::FallThrough(values))
                 });
                 let texel = super::xr_srgb::chosen(cx, fb, s, (site, coord), device)?;
                 let held = held_form(cx, fb, s, image, texel)?;
                 return with_word(cx, fb, &s.result, held);
             }
             sampled = Some((coord, ops));
-            let x = device_sample(cx, fb, s, si, (coord, ops, dref, beyond))?;
+            let operands = (coord, ops, dref, beyond);
+            let x = device_sample(cx, fb, s, (si, Border::Own), operands)?;
+            border = bordered(cx, fb, (s, image), x, operands)?;
             // A depth sample without comparison reads the first component.
             if s.depth && dref.is_none() {
                 fb.composite_extract(x, &[0])?
@@ -936,7 +974,13 @@ fn sampled_native(
                 Some(r) => fb.dref_gather(si, coord, r, &ops)?,
                 None => {
                     sampled = Some((coord, ops));
-                    fb.gather(si, coord, component, &ops)?
+                    let x = fb.gather(si, coord, component, &ops)?;
+                    border =
+                        super::border::weight(cx, fb, (s, image), (x, false), move |cx, fb| {
+                            let si = other_border_image(cx, fb, s)?;
+                            fb.gather(si, coord, component, &ops)
+                        })?;
+                    x
                 }
             }
         }
@@ -963,7 +1007,41 @@ fn sampled_native(
         Some(sampled) => super::planes::sampled(cx, fb, s, (image, parts), sampled, texel)?,
         None => texel,
     };
-    texel_value(cx, fb, s, image, texel)
+    texel_value(cx, fb, s, image, (texel, border))
+}
+
+/// Which sampler a sample goes through: its own, or the one of another border colour.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Border {
+    Own,
+    Other,
+}
+
+/// The sampled image sampling `s` reads, in the open block, through the sampler of another border
+/// colour.
+fn other_border_image(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Sampling,
+) -> BResult<SValue> {
+    let (parts, _) = sampled_parts(cx, fb, s.source, s.padded.is_some())?;
+    let sampler = border_sampler(cx, fb, s.source)?;
+    fb.sampled_image(parts.img, sampler)
+}
+
+/// The border's weight in the device's sample `x` of `s` with `operands` (`super::border`).
+fn bordered(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    (s, image): (&Sampling, CombinedImage),
+    x: SValue,
+    operands: DeviceSample,
+) -> BResult<Option<SValue>> {
+    let implicit = operands.1.lod.is_none() && operands.1.grad.is_none();
+    super::border::weight(cx, fb, (s, image), (x, implicit), move |cx, fb| {
+        let si = other_border_image(cx, fb, s)?;
+        device_sample(cx, fb, s, (si, Border::Other), operands)
+    })
 }
 
 /// `level`, by arithmetic that takes the level of the whole quad where it stands (`super::query`).
@@ -978,13 +1056,14 @@ fn tied_to_quad(fb: &mut FunctionBuilder<'_>, level: SValue) -> BResult<SValue> 
 /// test and the scaled derivatives that take its place.
 type DeviceSample = (SValue, ImageOperands, Option<SValue>, Beyond);
 
-/// The device's sample `s` of the sampled image `si`: past the device's bias limit the sample with
-/// the scaled derivatives replaces the implicit one, which stays unconditional.
+/// The device's sample `s` of the sampled image `si`, which goes through the sampler `border`
+/// names: past the device's bias limit the sample with the scaled derivatives replaces the implicit
+/// one, which stays unconditional.
 fn device_sample(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     s: &Sampling,
-    si: SValue,
+    (si, border): (SValue, Border),
     (coord, ops, dref, beyond): DeviceSample,
 ) -> BResult<SValue> {
     let x = fb.sample(si, coord, dref, false, &ops)?;
@@ -996,7 +1075,10 @@ fn device_sample(
     grad_ops.grad = Some(grads);
     let past: ArmFn<'_, EmitCx<'_>> = Box::new(|fb, cx| {
         // A sampled image is consumed in the block that makes it.
-        let (si, _) = sampled_image(cx, fb, s.source)?;
+        let si = match border {
+            Border::Own => sampled_image(cx, fb, s.source)?.0,
+            Border::Other => other_border_image(cx, fb, s)?,
+        };
         let x = fb.sample(si, coord, dref, false, &grad_ops)?;
         Ok(ArmEnd::FallThrough(vec![x]))
     });
@@ -2070,14 +2152,15 @@ fn pixel_fetch(
     Ok((x, at))
 }
 
-/// The sampling result of image texel `texel`: the held texel ([`held_value`]), as `{T, i8}`
+/// The sampling result of image texel `texel`, with the border's weight in it where the function
+/// maps one (`super::border`): the held texel ([`held_value`]), as `{T, i8}`
 /// where the result is one, with status word 0, Metal's for a resident access.
 pub(super) fn texel_value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     s: &Sampling,
     image: super::CombinedImage,
-    texel: SValue,
+    texel: (SValue, Option<SValue>),
 ) -> BResult<SValue> {
     let held = held_value(cx, fb, s, image, texel)?;
     with_word(cx, fb, &s.result, held)
@@ -2090,7 +2173,7 @@ pub(super) fn held_value(
     fb: &mut FunctionBuilder<'_>,
     s: &Sampling,
     image: super::CombinedImage,
-    texel: SValue,
+    texel: (SValue, Option<SValue>),
 ) -> BResult<SValue> {
     let texel = extended_value(cx, fb, s, image, texel)?;
     held_form(cx, fb, s, image, texel)
@@ -2113,13 +2196,14 @@ fn held_form(
 /// The device's value `texel` of sampling `s` of a `float` colour texture, as Metal reads it where
 /// the texture's word names an extended-range format held as UNORM codes
 /// (`lower::texture::extended_unorm`): a sample's filter, and a fetch's texel and a gather's
-/// texels by their codes. A depth texture's, a comparison's and another class's are `texel`.
+/// texels by their codes, `border` the border's weight in it (`super::border`). A depth texture's,
+/// a comparison's and another class's are `texel`.
 pub(super) fn extended_value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     s: &Sampling,
     image: super::CombinedImage,
-    texel: SValue,
+    (texel, border): (SValue, Option<SValue>),
 ) -> BResult<SValue> {
     use crate::lower::texture::extended_unorm::{self as xr, Lanes, Word};
     if image.texel != TexelClass::Float || s.depth {
@@ -2144,7 +2228,8 @@ pub(super) fn extended_value(
             Word::Heap(crate::lower::access::handle::heap_value(cx, fb, handle)?)
         }
     };
-    xr::decoded(cx, fb, word, texel, (lanes, source), s.half(), None)
+    let x = xr::Coded { x: texel, border };
+    xr::decoded(cx, fb, word, x, (lanes, source), s.half(), None)
 }
 
 #[cfg(test)]

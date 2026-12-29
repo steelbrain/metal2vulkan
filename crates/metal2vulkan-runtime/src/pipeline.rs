@@ -81,7 +81,7 @@ use crate::last_used::{take_idle, LastUsed};
 use crate::made::Made;
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
-use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr};
+use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr, Uses};
 use crate::stage::{Create, Heavy};
 use crate::state_ids::{self, PipelineStateId, PipelineStateIdRefused, StateId};
 use crate::times::host_time;
@@ -361,6 +361,9 @@ pub(crate) fn writes_no_more<S: PartialEq>(
         })
 }
 
+/// The border sampler array, of a plain use's samplers with another border colour.
+const BORDER_ARRAY: usize = 3;
+
 /// The sampler array of a constexpr sampler's use: 0 plain, 1 comparison, 2 integer texture.
 fn sampler_array(sampler: &CombinedSampler) -> usize {
     match (sampler.compare, sampler.integer) {
@@ -436,14 +439,19 @@ fn constexpr_uses(
     uses: &[(usize, CombinedSampler)],
     at: usize,
     gap: fn() -> Error,
-) -> Result<[Option<metal2vulkan::vk::SamplerDesc>; 3], Error> {
-    let mut held = [None; 3];
+) -> Result<Uses<metal2vulkan::vk::SamplerDesc>, Error> {
+    let mut held = Uses::default();
     for (_, sampler) in uses.iter().filter(|(place, _)| *place == at) {
         let desc = sampler
             .constexpr_sampler(profile)
             .map_err(Error::translation)?
             .ok_or_else(gap)?;
         held[sampler_array(sampler)] = Some(canonical(desc));
+        // Beside a plain use's, the sampler of another border colour at the same index.
+        let border = (sampler.constexpr_border_sampler(profile)).map_err(Error::translation)?;
+        if let Some(border) = border {
+            held[BORDER_ARRAY] = Some(canonical(border));
+        }
     }
     Ok(held)
 }
@@ -1028,6 +1036,11 @@ pub(crate) struct Interface {
     /// (`PipelineInterface::handle_texel_reads`): while one that reads through a swizzle lives on
     /// the device, a dispatch runs the content lowered under `LoweringInputs::texel_swizzles`.
     pub(crate) handle_texel_reads: bool,
+    /// Whether the kernel may sample a colour texture through a sampler it reaches through a handle
+    /// (`PipelineInterface::handle_samplers`): while a sampler state that reads a border lives
+    /// beside an extended-range texture, a dispatch runs the content lowered under
+    /// `LoweringInputs::extended_borders`.
+    pub(crate) handle_samplers: bool,
     /// Whether the kernel reads set 1, the texture and sampler arrays ([`reads_arrays`]): its
     /// pipeline's bind binds set 1 first where its command buffer has not.
     pub(crate) arrays: bool,
@@ -1124,6 +1137,8 @@ impl Interface {
             reads: self.handle_float_images,
             writes: self.handle_float_writes,
             texels: self.handle_texel_reads,
+            samplers: self.handle_samplers,
+            border: true,
         }
     }
 }
@@ -2562,6 +2577,7 @@ pub(crate) fn interface(
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
         handle_texel_reads: translated.handle_texel_reads,
+        handle_samplers: translated.handle_samplers,
         arrays: reads_arrays(&pipeline.layout.sets),
         planes: reads_second_planes(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources || writes_records,

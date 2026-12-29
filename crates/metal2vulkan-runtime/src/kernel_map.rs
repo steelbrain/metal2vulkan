@@ -274,12 +274,50 @@ pub(crate) struct Handles {
     pub(crate) writes: bool,
     /// Read a texture buffer, applying no swizzle (`PipelineInterface::handle_texel_reads`).
     pub(crate) texels: bool,
+    /// Sample a colour texture through a sampler there (`PipelineInterface::handle_samplers`).
+    pub(crate) samplers: bool,
+    /// Whether a sampler they sample through at a slot, or a constexpr one, may read a border: what
+    /// the encoder last found ([`Handles::borders`]), true until it looks.
+    pub(crate) border: bool,
 }
 
 impl Handles {
     pub(crate) fn any(self) -> bool {
-        self.reads || self.writes || self.texels
+        self.reads || self.writes || self.texels || self.samplers
     }
+
+    /// These, with `border` as the encoder last found it.
+    pub(crate) fn at_border(self, border: bool) -> Handles {
+        Handles { border, ..self }
+    }
+
+    /// Whether the functions map the border a sampler reads past the edge of an extended-range
+    /// texture (`LoweringInputs::extended_borders`), as such a sampler and such a texture may meet in
+    /// one of their samples: a texture at a slot (`codes`) or one that lives, where they read one
+    /// through a handle, with a sampler at a slot or a constexpr one, of which `reads` answers
+    /// whether one reads a border; or any with a sampler state that lives and reads one, where they
+    /// sample through a handle's. And whether such a sampler, bound later or beside a texture made
+    /// later, may still ask it, for [`at_border`](Self::at_border): `reads` is not asked where no
+    /// such texture is reached now.
+    pub(crate) fn borders(
+        self,
+        counters: &Counters,
+        codes: bool,
+        reads: impl FnOnce() -> bool,
+    ) -> (bool, bool) {
+        // Looked at only where a handle may reach such a texture.
+        let live = (self.reads && !codes || self.samplers) && codes_live(counters);
+        let reached = codes || live && self.reads;
+        let border = !reached || reads();
+        let stated = self.samplers && live && counters.live(Gauge::BorderSamplers) > 0;
+        (reached && border || stated, border)
+    }
+}
+
+/// Whether an extended-range texture shaders may read lives on the device.
+fn codes_live(counters: &Counters) -> bool {
+    let live = |gauge| counters.live(gauge) > 0;
+    live(Gauge::CodedTextures) || live(Gauge::XrSrgbTextures) || live(Gauge::ExtendedPlaneTextures)
 }
 
 /// The kinds of texture a content's functions may reach through a handle while one lives on the
@@ -322,6 +360,9 @@ impl Kinds {
     /// (`LoweringInputs::texel_swizzles`), as one that reads through a swizzle is bound at a slot
     /// they read, or lives where they may read one through a handle.
     const TEXELS: u32 = 1 << 16;
+    /// The functions map the border a sampler reads past the edge of an extended-range texture
+    /// ([`Handles::borders`]).
+    const BORDERS: u32 = 1 << 17;
 
     /// The kinds reached through a handle, of no slot.
     pub(crate) fn of(pairs: bool, planes: bool, srgb: bool, padded: bool) -> Kinds {
@@ -342,32 +383,39 @@ impl Kinds {
             return Kinds::default();
         }
         let swizzled = through.texels && counters.live(Gauge::SwizzledTextureBuffers) > 0;
-        let kinds = Kinds::default().texels(swizzled);
         let Handles { reads, writes, .. } = through;
+        let live = |gauge| (reads || through.samplers) && counters.live(gauge) > 0;
+        let (coded, xr_srgb) = (live(Gauge::CodedTextures), live(Gauge::XrSrgbTextures));
+        // `Handles::borders`, of no texture at a slot.
+        let borders = (coded || xr_srgb || live(Gauge::ExtendedPlaneTextures))
+            && (reads && through.border
+                || through.samplers && counters.live(Gauge::BorderSamplers) > 0);
         if !(reads || writes) {
-            return kinds;
+            return Kinds::default().texels(swizzled).borders(borders);
         }
         let live = |gauge| reads && counters.live(gauge) > 0;
         let padded = crate::texture::live_padded_plane(counters).is_some();
         let of = Kinds::of(
             live(Gauge::ChromaTextures),
             live(Gauge::TwoPlaneTextures),
-            live(Gauge::XrSrgbTextures),
+            reads && xr_srgb,
             padded,
         );
-        of.extended(live(Gauge::CodedTextures))
+        of.extended(reads && coded)
             .srgb_planes(live(Gauge::SrgbPlaneTextures))
             .stored(writes && aliased)
             .texels(swizzled)
+            .borders(borders)
     }
 
     /// Whether a content of kinds `held` reads the textures of these kinds, reached now, as Metal
     /// does and is made for no other its functions reach through a handle; the map, the `_sRGB`
-    /// planes' curve, the storage aliases' forms and the texture buffers' swizzles it may hold for
-    /// none, as it reads and writes every texture right.
+    /// planes' curve, the storage aliases' forms, the texture buffers' swizzles and the borders'
+    /// map it may hold for none, as it reads and writes every texture right.
     #[inline]
     pub(crate) fn reads_under(self, held: Kinds) -> bool {
-        const SPARE: u32 = Kinds::EXTENDED | Kinds::SRGB_PLANES | Kinds::ALIASED | Kinds::TEXELS;
+        const SPARE: u32 =
+            Kinds::EXTENDED | Kinds::SRGB_PLANES | Kinds::ALIASED | Kinds::TEXELS | Kinds::BORDERS;
         self.handles() == held.handles() && self.0 & !held.0 & SPARE == 0
     }
 
@@ -448,6 +496,16 @@ impl Kinds {
     /// Whether the functions look up the swizzle of each texture buffer they read.
     pub(crate) fn has_texels(self) -> bool {
         self.0 & Kinds::TEXELS != 0
+    }
+
+    /// Its kinds, with the map of an extended-range texture's border where `held`.
+    pub(crate) fn borders(self, held: bool) -> Kinds {
+        Kinds(self.0 & !Kinds::BORDERS | u32::from(held) << Kinds::BORDERS.trailing_zeros())
+    }
+
+    /// Whether the functions map the border read past the edge of an extended-range texture.
+    pub(crate) fn has_borders(self) -> bool {
+        self.0 & Kinds::BORDERS != 0
     }
 
     /// Whether a texture held as its planes may be of an `_sRGB` format.
@@ -570,6 +628,7 @@ pub(crate) fn under_bindings(inputs: &mut LoweringInputs, stage: Stage, made_for
     inputs.texel_swizzles = kinds.has_texels();
     inputs.no_extended_slots = !kinds.maps();
     inputs.no_extended_handles = !kinds.maps();
+    inputs.extended_borders = kinds.has_borders();
 }
 
 /// The state the `BGR10_XR_sRGB` textures at the texture slots `slots` of a function are sampled

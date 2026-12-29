@@ -143,6 +143,10 @@ pub enum HandleClass {
         compare: bool,
         integer: bool,
     },
+    /// The samplers of another border colour
+    /// ([`SamplerUse::with_other_border`](crate::metal::sampler::SamplerUse::with_other_border)),
+    /// each at its plain sampler's index.
+    BorderSampler,
     /// The visible-function tables an argument buffer names, whose resource IDs are their words'
     /// device addresses: the class of a pointer to one, which no array holds.
     FunctionTable,
@@ -151,9 +155,12 @@ pub enum HandleClass {
 impl HandleClass {
     /// The sampler heap class of use `use_`.
     pub fn sampler(use_: crate::metal::sampler::SamplerUse) -> HandleClass {
-        HandleClass::Sampler {
-            compare: use_.compare,
-            integer: use_.integer_texture,
+        match use_.other_border {
+            true => HandleClass::BorderSampler,
+            false => HandleClass::Sampler {
+                compare: use_.compare,
+                integer: use_.integer_texture,
+            },
         }
     }
 
@@ -162,6 +169,9 @@ impl HandleClass {
         match self {
             HandleClass::Sampler { compare, integer } => {
                 Some(crate::metal::sampler::SamplerUse::new(compare, integer))
+            }
+            HandleClass::BorderSampler => {
+                Some(crate::metal::sampler::SamplerUse::with_other_border())
             }
             HandleClass::Image(_) | HandleClass::SecondPlane(_) | HandleClass::FunctionTable => {
                 None
@@ -257,6 +267,23 @@ impl CombinedSampler {
                 crate::lower::sampler::constexpr_desc(words, self.sampler_use(), profile).map(Some)
             }
             SamplerRef::Slot(_) => Ok(None),
+        }
+    }
+
+    /// The device's sampler of another border colour a constexpr sampler in this use has beside
+    /// its own, at the same index (`HandleClass::BorderSampler`): of a plain use alone, `None` for
+    /// any other and for a runtime sampler's slot. Refusals are
+    /// [`constexpr_sampler`](Self::constexpr_sampler)'s.
+    pub fn constexpr_border_sampler(
+        &self,
+        profile: &crate::device::DeviceProfile,
+    ) -> Result<Option<vk::SamplerDesc>, crate::error::Error> {
+        match self.sampler {
+            SamplerRef::Constexpr(words) if !self.compare && !self.integer => {
+                let use_ = crate::metal::sampler::SamplerUse::with_other_border();
+                crate::lower::sampler::constexpr_desc(words, use_, profile).map(Some)
+            }
+            SamplerRef::Constexpr(_) | SamplerRef::Slot(_) => Ok(None),
         }
     }
 }

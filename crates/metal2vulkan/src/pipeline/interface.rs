@@ -89,6 +89,11 @@ pub struct PipelineInterface {
     /// pipeline.
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_texel_reads: bool,
+    /// Some stage's function may sample a colour texture through a sampler it reaches through a
+    /// handle (`StageInterface::handle_samplers`); `false` is proven of every function of the
+    /// pipeline.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub handle_samplers: bool,
 }
 
 /// The value of a reach fact an interface does not state: unproven, so it reaches.
@@ -477,6 +482,13 @@ pub struct StageInterface {
     /// has every such read look its texture buffer's up.
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_texel_reads: bool,
+    /// The function may sample or gather a `float` colour texture, no cube, through a sampler it
+    /// reaches through a handle (an argument buffer's sampler, a resource ID); `false` only where
+    /// it provably does not. Where such a sampler reads a border and the texture is of an
+    /// extended-range format, the function reads that border as Metal does only lowered under
+    /// [`LoweringInputs::extended_borders`](crate::pipeline::LoweringInputs::extended_borders).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub handle_samplers: bool,
 }
 
 /// What a tessellation evaluation module (a post-tessellation vertex function) needs of the

@@ -1548,6 +1548,12 @@ pub struct RenderCommandEncoder {
     /// The 4:2:2 textures `pipeline`'s content decodes, as [`RenderPipelineState::for_draws`]
     /// takes them; none where it is `base`.
     chroma: Chroma,
+    /// An extended-range texture is at a slot a function samples or reads, and `pipeline`'s content
+    /// maps no border (`Kinds::has_borders`): a sampler bound that reads one asks another content.
+    borderless: bool,
+    /// Whether a sampler a function samples through at a slot, or a constexpr one, may read a border
+    /// (`Handles::borders`), true until it is looked at.
+    border: bool,
     /// The twin whose state `pipeline` is ([`RenderPipelineState::folded`]), none where it folds
     /// nothing.
     folded: Fold,
@@ -1926,6 +1932,8 @@ impl CommandBuffer {
             words: 0,
             aliases: Aliases::default(),
             chroma: Chroma::default(),
+            borderless: false,
+            border: true,
             folded: Fold::default(),
             object_lengths: Vec::new(),
             unsized_memory: false,
@@ -2883,6 +2891,8 @@ impl RenderCommandEncoder {
         self.words = 0;
         self.aliases = Aliases::default();
         self.chroma = Chroma::own(extended);
+        self.borderless = false;
+        self.border = true;
         self.folded = Fold::default();
         self.route_draws();
         self.changed();
@@ -3013,6 +3023,24 @@ impl RenderCommandEncoder {
         })
     }
 
+    /// Whether the sampler bound at slot `index` of stage `table` reads a border.
+    fn samples_a_border(&self, table: usize, index: u32) -> bool {
+        (self.tables[table].samplers.get(index as usize))
+            .and_then(Option::as_ref)
+            .is_some_and(|sampler| sampler.reads_border())
+    }
+
+    /// Whether a function of `state` may sample a border: a sampler bound at a slot it samples
+    /// through reads one, or a constexpr sampler of its own does.
+    fn reads_a_border(&self, state: &RenderPipelineState) -> bool {
+        let compiled = &state.inner.compiled;
+        let bound = compiled.draws.fields.iter().any(|&(_, at, value)| {
+            matches!(value, FieldValue::SamplerId(slot) if self.samples_a_border(at, slot))
+        });
+        let profile = self.core.translator.profile();
+        bound || crate::sampler::constexprs_read_a_border(profile, &compiled.constexprs)
+    }
+
     /// Where the buffers and textures bound change what a draw draws through: `base`, or the
     /// state's content for them ([`RenderPipelineState::for_draws`]), one of the last two the
     /// state took, else found in the device's map of contents or made now: where a buffer argument of a function the state lowers whose
@@ -3059,6 +3087,9 @@ impl RenderCommandEncoder {
         let mut extended = base.extended();
         let mut chroma = Chroma::default();
         let (mut srgb, mut srgb_planes) = (false, false);
+        // And whether one a function samples or reads is of an extended-range format, whose border
+        // the content maps where a sampler reads one.
+        let mut codes = false;
         let odd = odd_slots(draws, &self.tables);
         for (table, slot, _) in odd.clone() {
             let Some(t) = self.tables[table].texture(slot) else {
@@ -3077,7 +3108,9 @@ impl RenderCommandEncoder {
                     _ => return Err(unplaned()),
                 }
             }
-            extended |= lowered[table] && draws.extended_slots[table] >> slot & 1 == 1 && t.codes();
+            let reads = lowered[table] && draws.extended_slots[table] >> slot & 1 == 1;
+            extended |= reads && t.codes();
+            codes |= reads && t.blends_codes();
             if t.xr_srgb() {
                 let slots = (chroma.slots.get_mut(table)).zip(chroma.planes.get_mut(table));
                 match (lowered[table], slots) {
@@ -3095,13 +3128,18 @@ impl RenderCommandEncoder {
             }
         }
         let aliased = self.declared.all.alias_write.is_some();
-        let reached = Kinds::reached(&self.core.counters, draws.through_handles(), aliased);
+        let through = draws.through_handles().at_border(self.border);
+        let reached = Kinds::reached(&self.core.counters, through, aliased);
         chroma.kinds = match srgb {
             true => reached.sampled(self.xr_srgb_states(chroma)),
             false => reached,
         };
         extended |= reached.maps();
-        chroma.kinds = chroma.kinds.extended(extended).srgb_planes(srgb_planes);
+        let reads = || self.reads_a_border(&base);
+        let (borders, border) = through.borders(&self.core.counters, codes, reads);
+        chroma.kinds = (chroma.kinds.extended(extended))
+            .srgb_planes(srgb_planes)
+            .borders(borders);
         if reached != Kinds::default() && !base.lowers_every_stage() {
             if reached.pairs() {
                 return Err(compiled_function());
@@ -3193,6 +3231,8 @@ impl RenderCommandEncoder {
         let fold = Fold::new(self.fold.depth(), self.fold.viewport(), pulled);
         // Nearly every content is made for no alias, and their lists cost more to compare.
         let aliased = aliases.any() || self.aliases.any();
+        self.borderless = codes && !borders;
+        self.border = border;
         if (words, chroma, fold) == (self.words, self.chroma, self.folded)
             && (!aliased || aliases == self.aliases)
             && !self.unsized_memory
@@ -4130,6 +4170,15 @@ impl RenderCommandEncoder {
         let Some(id) = self.tables[table].bind_sampler(building, index, sampler, clamps)? else {
             return Ok(());
         };
+        // The first that reads a border beside an extended-range texture asks the content that
+        // maps it.
+        if (self.borderless || !self.border) && self.samples_a_border(table, index) {
+            self.border = true;
+            if self.borderless {
+                self.changed();
+                return Ok(());
+            }
+        }
         // The slot's ID alone, but where a content depends on the samplers' filters
         // (`xr_srgb_states`).
         let at = (self.pipeline.as_ref())
@@ -6847,7 +6896,7 @@ impl RenderCommandEncoder {
         // storage alias. A draw whose content is bound again anyway asks it there.
         if let (true, Some(base)) = (self.facts.held, &self.base) {
             let draws = &base.inner.compiled.draws;
-            let through = draws.through_handles();
+            let through = draws.through_handles().at_border(self.border);
             let aliased = self.declared.all.alias_write.is_some();
             if through.any()
                 && !Kinds::reached(&self.core.counters, through, aliased)
@@ -8230,6 +8279,9 @@ impl RenderCommandEncoder {
             words: _,
             aliases: _,
             chroma,
+            // A sampler bound that reads a border has the full draw find the facts again.
+            borderless: _,
+            border: _,
             folded: _,
             // A texture such a draw refuses or moves is odd, which `facts_again` leaves to the full
             // draw, and that one refused, or moved, what is bound.
@@ -8350,8 +8402,9 @@ impl RenderCommandEncoder {
     /// facts ([`use_resource`](Self::use_resource)), and none is taken back.
     fn handles_stand(&self) -> bool {
         let heaps = !self.declared.heaps.is_empty();
-        (self.pipeline.as_ref())
-            .is_some_and(|state| (state.inner.compiled).stands(self.chroma.kinds, heaps))
+        (self.pipeline.as_ref()).is_some_and(|state| {
+            (state.inner.compiled).stands(self.chroma.kinds, self.border, heaps)
+        })
     }
 
     /// Takes the offsets moved and the buffers replaced since the last draw into the push bytes and

@@ -26,6 +26,7 @@ use crate::arrays::{Owner, ResourceId};
 use crate::counters::Gauge;
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Limit};
+use crate::floor::SAMPLER_ARRAYS;
 use crate::last_used::take_idle;
 use crate::reaper::Free;
 use ash::vk;
@@ -59,24 +60,25 @@ impl<K: Clone + Eq + Hash> SamplerTable<K> {
         }
     }
 
-    /// One more holder of `desc`'s sampler, which `make` makes where the table has none.
+    /// `more` holders more of `desc`'s sampler, which `make` makes where the table has none.
     ///
     /// Err: [`Limit::DeviceSamplers`] where the table holds `cap` samplers already; what `make`
     /// answers.
     pub(crate) fn take(
         &mut self,
         desc: &K,
+        more: u32,
         make: impl FnOnce() -> Result<vk::Sampler, Error>,
     ) -> Result<vk::Sampler, Error> {
         if let Some((sampler, holders)) = self.entries.get_mut(desc) {
-            *holders += 1;
+            *holders += more;
             return Ok(*sampler);
         }
         if self.entries.len() as u64 >= u64::from(self.cap) {
             return Err(Error::Limit(Limit::DeviceSamplers { max: self.cap }));
         }
         let sampler = make()?;
-        self.entries.insert(desc.clone(), (sampler, 1));
+        self.entries.insert(desc.clone(), (sampler, more));
         Ok(sampler)
     }
 
@@ -124,6 +126,25 @@ pub(crate) fn canonical(mut desc: SamplerDesc) -> SamplerDesc {
         desc.border_color = BorderColor::FLOAT_TRANSPARENT_BLACK;
     }
     desc
+}
+
+/// Whether one of the constexpr samplers of `uses` samples through an address mode that reads the
+/// border. One the translator cannot state reads none: every state that numbers it is refused.
+pub(crate) fn constexprs_read_a_border(
+    profile: &DeviceProfile,
+    uses: &[(usize, CombinedSampler)],
+) -> bool {
+    uses.iter().any(|(_, sampler)| {
+        let desc = sampler.constexpr_sampler(profile).ok().flatten();
+        desc.is_some_and(|desc| {
+            let modes = [
+                desc.address_mode_u,
+                desc.address_mode_v,
+                desc.address_mode_w,
+            ];
+            modes.contains(&SamplerAddressMode::CLAMP_TO_BORDER)
+        })
+    })
 }
 
 /// The notes of the constexpr samplers of `uses`, each decided by the sampler's own constants:
@@ -174,7 +195,7 @@ pub(crate) struct SamplerInner {
     word: u32,
     /// The create info of each array's element at the index, plain, comparison and integer
     /// texture; `None` where the array keeps its default.
-    uses: [Option<SamplerDesc>; 3],
+    uses: Uses<SamplerDesc>,
     kind: Kind,
 }
 
@@ -200,6 +221,11 @@ impl SamplerInner {
             word: self.word,
         }
     }
+
+    /// Whether an address mode of it reads the border.
+    pub(crate) fn reads_border(&self) -> bool {
+        self.word & SamplerWord::READS_BORDER != 0
+    }
 }
 
 impl Drop for SamplerInner {
@@ -212,6 +238,9 @@ impl Drop for SamplerInner {
                 let object = Free::SamplerIndex(self.index, owner, Box::new(self.uses));
                 (core.pool).release(core, object);
                 core.counters.fall(Gauge::Samplers);
+                if self.reads_border() {
+                    core.counters.fall(Gauge::BorderSamplers);
+                }
             }
             Kind::Variant => {
                 // SAFETY: no work in flight reads the variant's elements: each command buffer
@@ -256,26 +285,31 @@ impl SamplerInner {
     }
 }
 
+/// One of each sampler array's element at an index: the plain, the comparison, the integer-texture
+/// and the border one, `None` where it keeps the array's default.
+pub(crate) type Uses<T> = [Option<T>; SAMPLER_ARRAYS as usize];
+
 /// The translator's create info of each use a state of `descriptor` can be used in, plain,
-/// comparison and integer texture (`metal::sampler::vk_sampler`): the comparison one where its
-/// compare function is not `Never`, `None` otherwise.
+/// comparison, integer texture and border (`metal::sampler::vk_sampler`): the comparison one where
+/// its compare function is not `Never`, `None` otherwise.
 ///
 /// Err: [`Error::Translation`] where the translator makes no device sampler of the descriptor.
-fn uses_of(core: &Core, descriptor: &SamplerDescriptor) -> Result<[Option<SamplerDesc>; 3], Error> {
+fn uses_of(core: &Core, descriptor: &SamplerDescriptor) -> Result<Uses<SamplerDesc>, Error> {
     let profile = core.translator.profile();
-    let desc = |compare, integer| {
-        vk_sampler(descriptor, SamplerUse::new(compare, integer), profile)
+    let desc = |use_| {
+        vk_sampler(descriptor, use_, profile)
             .map(canonical)
             .map_err(Error::translation)
     };
     let compare = descriptor.compare_function != CompareFunction::Never;
     Ok([
-        Some(desc(false, false)?),
+        Some(desc(SamplerUse::new(false, false))?),
         match compare {
-            true => Some(desc(true, false)?),
+            true => Some(desc(SamplerUse::new(true, false))?),
             false => None,
         },
-        Some(desc(false, true)?),
+        Some(desc(SamplerUse::new(false, true))?),
+        Some(desc(SamplerUse::with_other_border())?),
     ])
 }
 
@@ -284,21 +318,22 @@ fn uses_of(core: &Core, descriptor: &SamplerDescriptor) -> Result<[Option<Sample
 ///
 /// Err: [`Limit::DeviceSamplers`]; [`Error::Vulkan`] where `vkCreateSampler` fails. Nothing is
 /// held then.
-fn take_samplers(
-    core: &Core,
-    uses: &[Option<SamplerDesc>; 3],
-) -> Result<[Option<vk::Sampler>; 3], Error> {
-    let mut taken = Vec::with_capacity(3);
-    let mut samplers = [None; 3];
+fn take_samplers(core: &Core, uses: &Uses<SamplerDesc>) -> Result<Uses<vk::Sampler>, Error> {
+    let mut samplers = [None; SAMPLER_ARRAYS as usize];
     for (slot, use_) in uses.iter().enumerate() {
         let Some(use_) = use_ else { continue };
-        let sampler = lock(&core.samplers).take(use_, || make(core, use_));
+        if samplers[slot].is_some() {
+            continue;
+        }
+        // Most states' uses are one sampler: it is looked up once, for each of its elements.
+        let alike = |other: usize| uses[other].as_ref() == Some(use_);
+        let elements = (slot..uses.len()).filter(|&other| alike(other));
+        let more = elements.clone().count() as u32;
+        let sampler = lock(&core.samplers).take(use_, more, || make(core, use_));
         match sampler {
-            Ok(sampler) => {
-                taken.push(Some(*use_));
-                samplers[slot] = Some(sampler);
-            }
+            Ok(sampler) => elements.for_each(|element| samplers[element] = Some(sampler)),
             Err(error) => {
+                let taken = [0, 1, 2, 3].map(|at| samplers[at].and(uses[at]));
                 give_back(core, &taken);
                 return Err(error);
             }
@@ -307,17 +342,16 @@ fn take_samplers(
     Ok(samplers)
 }
 
-/// Each sampler array's element at an index, plain, comparison and integer texture, from
-/// `samplers`.
-fn every(samplers: [Option<vk::Sampler>; 3]) -> [(usize, Option<vk::Sampler>); 3] {
-    [0, 1, 2].map(|array| (array, samplers[array]))
+/// Each sampler array's element at an index, by its array, from `samplers`.
+fn every(samplers: Uses<vk::Sampler>) -> [(usize, Option<vk::Sampler>); SAMPLER_ARRAYS as usize] {
+    [0, 1, 2, 3].map(|array| (array, samplers[array]))
 }
 
 /// A constexpr sampler at an index of the sampler arrays, by its index and state words: the
-/// create info and sampler of each array's element it holds there (plain, comparison, integer
-/// texture), how many pipeline states number it there, and its owner word at the index.
+/// create info and sampler of each array's element it holds there, how many pipeline states number
+/// it there, and its owner word at the index.
 pub(crate) struct Constexpr {
-    uses: [Option<(SamplerDesc, vk::Sampler)>; 3],
+    uses: Uses<(SamplerDesc, vk::Sampler)>,
     holders: u32,
     owner: Owner,
 }
@@ -339,7 +373,7 @@ pub(crate) fn hold_constexpr(
     core: &Core,
     index: u32,
     words: [u64; 2],
-    uses: [Option<SamplerDesc>; 3],
+    uses: Uses<SamplerDesc>,
 ) -> Result<(), Error> {
     let mut held = lock(&core.constexprs);
     let present = held
@@ -353,7 +387,7 @@ pub(crate) fn hold_constexpr(
         }
         // Taken in a statement of its own, so the table's lock is let go before the arms: the
         // refusal's `give_back` takes it again.
-        let taken = lock(&core.samplers).take(desc, || make(core, desc));
+        let taken = lock(&core.samplers).take(desc, 1, || make(core, desc));
         match taken {
             Ok(sampler) => added.push((array, *desc, sampler)),
             Err(error) => {
@@ -404,7 +438,7 @@ pub(crate) fn hold_constexpr(
         }
     };
     let entry = held.entry((index, words)).or_insert(Constexpr {
-        uses: [None; 3],
+        uses: [None; SAMPLER_ARRAYS as usize],
         holders: 0,
         owner,
     });
@@ -459,7 +493,7 @@ impl Device {
     /// `newSamplerStateWithDescriptor:`, at `index` of a live
     /// [`IndexClass::Sampler`](crate::IndexClass::Sampler) grant: the translator's device sampler
     /// of each use the state can be used in (`metal::sampler::vk_sampler`), taken from the
-    /// device's samplers, which share one `VkSampler` per create info, and written into the three
+    /// device's samplers, which share one `VkSampler` per create info, and written into the four
     /// sampler arrays at `index` before the call returns. The comparison array takes the state's
     /// sampler where its compare function is not `Never`, and keeps its default otherwise. An
     /// index another state or a constexpr sampler holds, live or released and held by a command
@@ -495,7 +529,7 @@ impl Device {
             }
         };
         core.counters.rise(Gauge::Samplers);
-        Ok(SamplerState {
+        let state = SamplerState {
             inner: Arc::new(SamplerInner {
                 kept_by: crate::kept::KeptBy::default(),
                 core: Arc::clone(core),
@@ -509,7 +543,11 @@ impl Device {
                 },
             }),
             _device: self.clone(),
-        })
+        };
+        if state.inner.reads_border() {
+            core.counters.rise(Gauge::BorderSamplers);
+        }
+        Ok(state)
     }
 }
 

@@ -9426,41 +9426,51 @@ impl TextureInner {
                 .is_some_and(ConvertedLayout::encoded)
     }
 
+    /// Whether it is held in two planes of which the first is an extended-range format's UNORM
+    /// codes (`RGB10A8_2P_XR10`), read by shaders.
+    fn holds_extended_planes(&self) -> bool {
+        self.two_plane && self.emulation == FormatEmulation::ExtendedRangeUnorm
+    }
+
     /// The gauges that count it live as a texture a handle may name whose texels only a content
     /// lowered for them reads as Metal's: held in two planes ([`Gauge::TwoPlaneTextures`]), and
-    /// there of an `_sRGB` format ([`Gauge::SrgbPlaneTextures`]), of
-    /// `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` ([`Gauge::XrSrgbTextures`]) or of codes that need the map
-    /// ([`Gauge::CodedTextures`]). One shaders are made to read counts from its making. A render
-    /// target they are not made to read counts from the first read an encoder declares of it
+    /// there of an `_sRGB` format ([`Gauge::SrgbPlaneTextures`]) or of extended-range codes
+    /// ([`Gauge::ExtendedPlaneTextures`]), of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`
+    /// ([`Gauge::XrSrgbTextures`]) or of codes that need the map ([`Gauge::CodedTextures`]). One
+    /// shaders are made to read counts from its making. A render target they are not made to read
+    /// counts from the first read an encoder declares of it
     /// ([`note_declared_read`](Self::note_declared_read)), so that while nothing reads one no
     /// other work runs, or waits for, a content lowered for it. Each until its drop.
     fn counted_kinds(&self) -> impl Iterator<Item = Gauge> {
-        let declared = (self.declared.load(Ordering::Relaxed))
-            .then(|| self.unasked_kind())
-            .flatten();
+        let declared = (self.declared.load(Ordering::Relaxed)).then(|| self.unasked_kinds());
         let asked = self.unasked.is_none();
         let made = [
             (asked && self.two_plane).then_some(Gauge::TwoPlaneTextures),
             (asked && self.holds_srgb_planes()).then_some(Gauge::SrgbPlaneTextures),
             (asked && self.holds_xr_srgb()).then_some(Gauge::XrSrgbTextures),
             (asked && self.holds_codes()).then_some(Gauge::CodedTextures),
+            (asked && self.holds_extended_planes()).then_some(Gauge::ExtendedPlaneTextures),
         ];
-        made.into_iter().chain([declared]).flatten()
+        (made.into_iter())
+            .chain(declared.into_iter().flatten())
+            .flatten()
     }
 
-    /// The gauge that counts it once a read of it is declared, where it is an extended-range render
+    /// The gauges that count it once a read of it is declared, where it is an extended-range render
     /// target shaders are not made to read but do ([`unasked`]), or one made for the views that
-    /// are so.
-    fn unasked_kind(&self) -> Option<Gauge> {
-        self.unasked?;
-        if self.emulation != FormatEmulation::ExtendedRangeUnorm {
-            return None;
+    /// are so; none for any other.
+    fn unasked_kinds(&self) -> [Option<Gauge>; 2] {
+        if self.unasked.is_none() || self.emulation != FormatEmulation::ExtendedRangeUnorm {
+            return [None; 2];
         }
-        Some(match self.descriptor.pixel_format {
-            format if srgb_codes(format) => Gauge::XrSrgbTextures,
-            format if formats::second_plane(format).is_some() => Gauge::TwoPlaneTextures,
-            _ => Gauge::CodedTextures,
-        })
+        match self.descriptor.pixel_format {
+            format if srgb_codes(format) => [Some(Gauge::XrSrgbTextures), None],
+            format if formats::second_plane(format).is_some() => [
+                Some(Gauge::TwoPlaneTextures),
+                Some(Gauge::ExtendedPlaneTextures),
+            ],
+            _ => [Some(Gauge::CodedTextures), None],
+        }
     }
 
     /// Notes at its making, whichever call makes it, that shaders may read it as an extended-range
@@ -9484,8 +9494,9 @@ impl TextureInner {
     /// Notes that an encoder declares a read of it, which a handle makes: a render target shaders
     /// are not made to read counts live from here ([`counted_kinds`](Self::counted_kinds)).
     fn note_declared_read(&self) {
-        if let Some(gauge) = self.unasked_kind() {
-            if !self.declared.swap(true, Ordering::Relaxed) {
+        let kinds = self.unasked_kinds();
+        if kinds[0].is_some() && !self.declared.swap(true, Ordering::Relaxed) {
+            for gauge in kinds.into_iter().flatten() {
                 self.core.counters.rise(gauge);
             }
         }
@@ -13244,6 +13255,14 @@ pub(crate) trait TextureObject {
     /// ([`TextureInner::holds_codes`]).
     fn codes(&self) -> bool {
         self.object().holds_codes()
+    }
+
+    /// Whether it is an extended-range texture of any form, past whose edge the device blends a
+    /// border in as a code, which only a function lowered for it reads as Metal's border
+    /// (`LoweringInputs::extended_borders`).
+    fn blends_codes(&self) -> bool {
+        let object = self.object();
+        object.holds_codes() || object.holds_xr_srgb() || object.holds_extended_planes()
     }
 
     /// Whether it is a texture of a format Metal holds in two planes whose second plane is its

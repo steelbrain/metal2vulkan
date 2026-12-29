@@ -33,6 +33,9 @@ pub struct SamplerUse {
     /// function: the consumer states it per bind, from the Mac it presents, and a plan's uses
     /// leave it unset.
     pub lod_bias: bool,
+    /// The sampler with another border colour in the descriptor's place
+    /// ([`with_other_border`](Self::with_other_border)).
+    pub other_border: bool,
 }
 
 impl SamplerUse {
@@ -42,6 +45,19 @@ impl SamplerUse {
             compare,
             integer_texture,
             lod_bias: false,
+            other_border: false,
+        }
+    }
+
+    /// The use of the sampler beside the plain one that a sample of a `BGR10_XR` or `BGRA10_XR`
+    /// texture takes a second value through (`LoweringInputs::extended_borders`): the plain use's
+    /// sampler with opaque white for a black border and transparent black for a white one, so the
+    /// two values differ by the border's weight in the filter alone. A descriptor that reads no
+    /// border makes the plain use's sampler.
+    pub fn with_other_border() -> SamplerUse {
+        SamplerUse {
+            other_border: true,
+            ..SamplerUse::default()
         }
     }
 }
@@ -344,10 +360,12 @@ pub fn vk_sampler(
             vk::SamplerAddressMode::CLAMP_TO_BORDER
         }
     });
-    let border_color = border_color(
-        border_used(desc).unwrap_or(SamplerBorderColor::TransparentBlack),
-        use_.integer_texture,
-    );
+    let border = match (border_used(desc), use_.other_border) {
+        (Some(color), true) => other_border(color),
+        (Some(color), false) => color,
+        (None, _) => SamplerBorderColor::TransparentBlack,
+    };
+    let border_color = border_color(border, use_.integer_texture);
 
     // Metal filters a `maxAnisotropy` rounded up to a power of two (3 as 4, 5 to 7 as 8, 9 to 15
     // as 16, a runtime and a constexpr sampler alike), so the device is handed that degree where
@@ -439,6 +457,17 @@ fn border_used(desc: &SamplerDescriptor) -> Option<SamplerBorderColor> {
         )
     })
     .then_some(desc.border_color)
+}
+
+/// The border colour of a sampler's [`SamplerUse::with_other_border`] use beside `color`: each
+/// channel of a color's own the other of 0 and 1, and an opaque black's alpha the same.
+fn other_border(color: SamplerBorderColor) -> SamplerBorderColor {
+    match color {
+        SamplerBorderColor::TransparentBlack | SamplerBorderColor::OpaqueBlack => {
+            SamplerBorderColor::OpaqueWhite
+        }
+        SamplerBorderColor::OpaqueWhite => SamplerBorderColor::TransparentBlack,
+    }
 }
 
 /// The built-in border colors as `[r, g, b, a]`, each channel 0 or 1, in the order of their bits
@@ -612,6 +641,11 @@ impl SamplerWord {
         0b111 << Self::ADDRESS_SHIFT[1],
         0b111 << Self::ADDRESS_SHIFT[2],
     ];
+    /// The bits of the address modes that read the border: of each, the one `ClampToZero` (4) and
+    /// `ClampToBorderColor` (5) alone set.
+    pub const READS_BORDER: u32 = 0b100 << Self::ADDRESS_SHIFT[0]
+        | 0b100 << Self::ADDRESS_SHIFT[1]
+        | 0b100 << Self::ADDRESS_SHIFT[2];
     /// The lowest bit of the border color.
     pub const BORDER_SHIFT: u32 = 14;
     /// The border color's bits.

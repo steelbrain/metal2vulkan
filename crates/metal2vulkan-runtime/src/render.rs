@@ -680,6 +680,11 @@ pub(crate) struct Draws {
     /// (`PipelineInterface::handle_texel_reads`): while one that reads through a swizzle lives on
     /// the device, a draw runs the content lowered under `LoweringInputs::texel_swizzles`.
     pub(crate) handle_texel_reads: bool,
+    /// Whether a function may sample a colour texture through a sampler it reaches through a handle
+    /// (`PipelineInterface::handle_samplers`): while a sampler state that reads a border lives
+    /// beside an extended-range texture, a draw runs the content lowered under
+    /// `LoweringInputs::extended_borders`.
+    pub(crate) handle_samplers: bool,
     /// Whether each table's function looks up the swizzle of a texture buffer it reads
     /// (`PushField::TexelSwizzles`).
     pub(crate) texel_swizzles: [bool; TABLES],
@@ -806,6 +811,7 @@ impl Draws {
             handle_float_images,
             handle_float_writes,
             handle_texel_reads,
+            handle_samplers,
             // What a draw reads of buffers: a write of one orders itself (`crate::unordered`).
             constant_data: _,
             buffers: _,
@@ -862,7 +868,8 @@ impl Draws {
             && encodes.is_empty()
             && !(*reads_unbound || *writes_unbound || *unbound_storage || *reaches_unbound)
             && !(*writes_memory || *copies_commands)
-            && !(*handle_float_images || *handle_float_writes || *handle_texel_reads)
+            && !(*handle_float_images || *handle_float_writes)
+            && !(*handle_texel_reads || *handle_samplers)
     }
 
     /// What its functions may reach through a handle that only a content lowered for it reads or
@@ -872,6 +879,8 @@ impl Draws {
             reads: self.handle_float_images,
             writes: self.handle_float_writes,
             texels: self.handle_texel_reads,
+            samplers: self.handle_samplers,
+            border: true,
         }
     }
 }
@@ -2802,6 +2811,7 @@ fn draws(
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
         handle_texel_reads: translated.handle_texel_reads,
+        handle_samplers: translated.handle_samplers,
         texel_swizzles,
         planes: reads_second_planes(&pipeline.layout.sets),
         inputs: reads_input_attachments(&pipeline.layout.sets),
@@ -3964,9 +3974,10 @@ impl RenderCompiled {
     }
 
     /// Whether a draw through handles still runs this content, of the kinds `held`, and its plain
-    /// `VkPipeline`: what lives on the device now and a heap declared (`heaps`) ask nothing else.
-    pub(crate) fn stands(&self, held: Kinds, heaps: bool) -> bool {
-        let through = self.draws.through_handles();
+    /// `VkPipeline`: what lives on the device now and a heap declared (`heaps`) ask nothing else,
+    /// with `border` as the encoder last found it ([`Handles::borders`]).
+    pub(crate) fn stands(&self, held: Kinds, border: bool, heaps: bool) -> bool {
+        let through = self.draws.through_handles().at_border(border);
         let words = self.word_handles && self.own.words.is_some();
         Kinds::reached(&self.core.counters, through, false).reads_under(held)
             && WordsRun::of(&self.core, false, words, heaps) == WordsRun::Plain

@@ -840,7 +840,7 @@ codec_enum! {
     SampledType { Float, Sint, Uint, Uint64 }
     ImageAccess { Sampled, Storage }
     StorageFormatClass { NotStorage, Unknown, Format(f0) }
-    HandleClass { Image(f0), SecondPlane(f0), Sampler { compare, integer }, FunctionTable }
+    HandleClass { Image(f0), SecondPlane(f0), Sampler { compare, integer }, FunctionTable, BorderSampler }
     ResourceKind {
         Buffer, Heap(f0), AccelerationStructure(f0), InputAttachment(f0),
     }
@@ -1046,7 +1046,7 @@ codec_struct! {
         stage, slots, push, descriptors, spec, io, tessellation, writes_memory, payload, reaches_command_buffers, writes_textures,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, numbered_samplers, own_pixel_textures,
-        private_bytes, handle_float_images, handle_float_writes, handle_texel_reads, in_place_colors,
+        private_bytes, handle_float_images, handle_float_writes, handle_texel_reads, handle_samplers, in_place_colors,
         in_place_textures, mesh_outputs,
     }
     MeshOutputShape { vertices, primitives, vertex_builtins, primitive_builtins }
@@ -1230,7 +1230,7 @@ codec_struct! {
         reads_unbound_resources, unbound_reading_stages, writes_unbound_resources,
         unbound_storage_textures,
         reaches_unbound_handles, writes_memory, numbered_samplers, stage_in, handle_float_images,
-        handle_float_writes, handle_texel_reads,
+        handle_float_writes, handle_texel_reads, handle_samplers,
     }
     PipelineLayout { sets, push_constants }
     DescriptorSetLayout { set, bindings, flags }

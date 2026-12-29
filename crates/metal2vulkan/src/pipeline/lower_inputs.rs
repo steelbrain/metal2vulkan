@@ -769,6 +769,18 @@ pub struct LoweringInputs {
     /// it changes nothing: such a function maps every one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub no_extended_handles: bool,
+    /// Whether the function's samples and gathers map the border a sampler reads past the edge of a
+    /// texture whose fields it maps ([`no_extended_slots`](Self::no_extended_slots),
+    /// [`xr_srgb_slots`](Self::xr_srgb_slots), [`no_extended_handles`](Self::no_extended_handles)
+    /// and [`xr_srgb_handles`](Self::xr_srgb_handles) say which): the device blends its border
+    /// colour's 0 or 1 in as a code, where Metal blends the colour's value. Under it such a sample
+    /// takes a second value through the sampler of another border colour
+    /// (`SamplerUse::with_other_border`), whose difference is the border's weight
+    /// (`lower::sampler::border`). A consumer sets it for a function whose texture of such a format
+    /// a sampler that reads its border may sample; without it that border reads as the device's
+    /// code.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub extended_borders: bool,
     /// The colour attachments a fragment function's render pass object takes as input attachments
     /// of their own index (`VariantKey::input_attachments`), each with the numeric class its image
     /// reads as: those below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) whose image is

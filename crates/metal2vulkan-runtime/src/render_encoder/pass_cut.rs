@@ -200,6 +200,8 @@ impl RenderCommandEncoder {
             words: _,
             aliases: _,
             chroma: _,
+            borderless: _,
+            border: _,
             folded: _,
             unsized_memory: _,
             refused: _,

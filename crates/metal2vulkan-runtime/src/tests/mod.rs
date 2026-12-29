@@ -103,6 +103,7 @@ mod event_values;
 mod execution_width;
 mod export;
 pub(crate) mod exported_overs;
+mod extended_borders;
 mod extended_contents;
 mod extended_range;
 mod failed_draws;

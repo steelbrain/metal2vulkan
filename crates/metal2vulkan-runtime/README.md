@@ -2844,7 +2844,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 ## Set 1 and index grants
 
 Shaders reach textures and samplers by index (`docs/RESOURCE-ID.md`). Every pipeline takes set 1,
-one descriptor set the device makes at creation, of seven arrays whose element `i` is the object
+one descriptor set the device makes at creation, of eight arrays whose element `i` is the object
 whose `gpuResourceID` holds index `i`: 65,536 sampled textures and then 65,536 second elements
 (binding 0, plus an optional 4,096-element fetch tail past `2 * 65,536` when the device's
 update-after-bind limits fit it beside set 1, set 2, set 3 input attachments, colour attachments
@@ -2852,17 +2852,17 @@ and set 0, for unswizzled `[[color(n)]]` fetches of swizzled attachments on feed
 shadow paths, a texture's view in the general layout for draws that sample its image beside what
 their pass renders (Render encoders) and unswizzled blit readback of swizzled multisample
 depth/stencil textures and of multisample colours as their bytes), 65,536 storage textures and then
-65,536 level elements (binding 1), 8,000 samplers of
-each use, plain, depth comparison and integer texture (bindings 2, 3 and 4), and 65,536 uniform and
-65,536 storage texel buffers, the texture buffers (bindings 5 and 6). A texture's index is the same element of both
-texture arrays: one with a storage view takes both, any other the sampled one alone, and its storage
-element stays null. A texture buffer's index is the same element of both texel-buffer arrays: the
-uniform one where shaders read it, the storage one where they write it, the other null; its texture
-elements stay null, as a texture's texel-buffer elements do. Every binding is partially bound,
-updated after bind and updated while unused elements are pending, so an object's element is written
-once, as it is made, with no lock, and never rewritten for layouts. A command buffer binds the set
-for compute before its first kernel that reads one of its arrays, and a render pass before its
-first draw.
+65,536 level elements (binding 1), 8,000 samplers of each use, plain, depth comparison, integer
+texture and plain with another border colour (bindings 2, 3, 4 and 7), and 65,536 uniform and 65,536
+storage texel buffers, the texture buffers (bindings 5 and 6). A texture's index is the same element
+of both texture arrays: one with a storage view takes both, any other the sampled one alone, and its
+storage element stays null. A texture buffer's index is the same element of both texel-buffer
+arrays: the uniform one where shaders read it, the storage one where they write it, the other null;
+its texture elements stay null, as a texture's texel-buffer elements do. Every binding is partially
+bound, updated after bind and updated while unused elements are pending, so an object's element is
+written once, as it is made, with no lock, and never rewritten for layouts. A command buffer binds
+the set for compute before its first kernel that reads one of its arrays, and a render pass before
+its first draw.
 
 Set 2 is the second-plane array, on a device whose update-after-bind limits hold it beside set 1
 (`DeviceProfile::second_planes`: 262,400 sampled images a stage and a set, with the per-stage
@@ -4205,15 +4205,31 @@ same colour with the larger mantissas.
   only a draw that comes before its state's is made waits, for that make. A state made while one
   lives is made once, with the map, and keeps it, and its cost at each sample, when none lives any
   more.
-- A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
-  `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
-  as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
-  sample across the edge blends toward it; a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture's sample
-  that takes the device's filter of the codes (below) reads the sRGB decode of the linear format's
-  two values, `BGR10_XR_sRGB`'s `1.6749` and `-0.5271`. A sample of a `BGRA10_XR` texel, or so of
-  a `BGRA10_XR_sRGB` one, whose fields'
-  low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
-  filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
+- A sample or gather of an extended-range texture (`BGR10_XR`, `BGRA10_XR`, their sRGB forms and
+  `RGB10A8_2P_XR10`) past its edge through a sampler's `ClampToBorderColor` or `ClampToZero` reads
+  the border Metal reads, 0 or 1 a channel, and a linear one across the edge blends toward it. The
+  device blends its border colour in as a code, so the functions' content for such a sample
+  (`LoweringInputs::extended_borders`) takes each a second time through the sampler of another
+  border colour and takes the border's code out by the difference. A state makes that content, and
+  waits for it, at its first draw or dispatch that may sample a border of such a texture; Metal
+  makes none. For a texture and a sampler at slots, and for a constexpr sampler, what is bound says
+  so: a draw with no sampler that reads a border, or with no such texture, keeps the content it has.
+  No draw can say what an argument buffer holds: a function that reads a `float` texture through a
+  handle runs that content while such a texture lives and a sampler it is bound reads a border, and
+  one that samples through a handle's sampler while both such a texture and a sampler state that
+  reads a border live. There the function itself tests the texture's and the sampler's words, and a
+  sample at the fragment's own level is taken twice whatever they say, since a branch would leave
+  its level undefined. Left open: alpha is told from an opaque black border by the color lanes
+  beside it, so a linear sample across that border of a view whose swizzle reads no color blends
+  alpha toward the device's code, past Metal's 1, and clamps the sum to 1; and a function compiled
+  outside the runtime and a mesh state's have no such content, and read the device's code (opaque
+  white as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`; through the sRGB curve in the sRGB
+  forms).
+- A sample of a `BGRA10_XR` texel, or, through the device's filter of the codes (below), of a
+  `BGRA10_XR_sRGB` one, whose fields' low 6 bits, which Metal neither reads nor writes, hold ones
+  (bytes a CPU copy or a blit wrote) filters them in, within `63/64` of a code step (`1 / 510`) of
+  Metal's. A linear sample filters such bytes' alphas beyond 0 and 1 as they are and clamps the sum,
+  where Metal clamps each texel's alpha first; a pass and a function's write store none.
 - A function compiled outside the runtime, and a mesh state's, has no content lowered for
   `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`: a draw or dispatch that binds a texture of one that shaders may read at a slot of
   such a function, or, while one lives on the device, that runs a state with such a function whose
@@ -5322,14 +5338,24 @@ same colour with the larger mantissas.
   device sampler: `metal::sampler::vk_sampler` of the use, its create info
   `ash_interop::sampler_create_info`'s. A state takes a device sampler for each array it can be
   read through: the plain array always, the comparison array where its compare function is not
-  `Never` (else that element keeps the array's default), and the integer-texture array, nearest
-  with the integer border colour. All three are written at `index` before the call returns.
+  `Never` (else that element keeps the array's default), the integer-texture array, nearest with the
+  integer border colour, and the border array, the plain sampler with another border colour
+  (`SamplerUse::with_other_border`: opaque white for a black one, transparent black for a white
+  one), through which a sample of an extended-range texture past its edge takes the border's weight
+  (Known gaps of textures). A state that reads no border has its plain sampler there. All are
+  written at `index` before the call returns.
 - Device samplers are shared: equal create infos, across uses and states, are one `VkSampler`,
   and a border colour no address mode reads is left out of a create info, so a nearest state
   clamped to the edge takes one sampler for its plain and integer-texture uses. They count
   against the device's `maxSamplerAllocationCount`, the arrays' two defaults among them; past it
   a state is `Limit::DeviceSamplers`. None is made at bind time. `Gauges::device_samplers` counts
   them, `Gauges::samplers` the states.
+  A state that reads a border holds one device sampler more than one that reads none, its border
+  array's, unless another use or state holds that create info: a black-bordered state's is the plain
+  sampler of the same state with the opaque white border. So on a device of 4,000, Vulkan's least
+  and what NVIDIA's driver answers, of which the defaults leave 3,998, 1,332 linear states that read
+  a border can live at once where no two share a create info, and 999 with a compare function; of
+  states that read none, 1,999 and 1,332.
 - `SamplerState::gpu_resource_id` is its index and the translator's `SamplerWord` of its
   descriptor (`docs/RESOURCE-ID.md`).
 - A state whose descriptor reads the border (an address mode of `ClampToZero` or
@@ -7099,17 +7125,17 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   for each, which the consumer numbers as Metal does, from its sampler grants
   (`Refusal::SamplerIds` for another count; an error it answers is the call's). A constexpr
   sampler the kernel samples through takes, before the call returns, the device sampler of each
-  use the kernel has (`CombinedSampler::constexpr_sampler`, normalized; a pixel sampler's
-  coordinate is scaled in the shader) at its index of the three sampler arrays, shared by create
-  info with the sampler states'. States that number one constexpr sampler at one index share its
-  elements; a constexpr sampler of other state words, or a sampler state, made at that index takes
-  it, as any object made at a held index does (above), and a later state that numbers the
-  constexpr sampler there takes it back, with every element the constexpr sampler holds. The last
-  of its states to go writes the arrays' defaults back and frees the index, where the constexpr
-  sampler still owns it. The consumer keeps a constexpr sampler's index from the program's sampler
-  states while a state numbering it there lives; rt does not check it. The read and write samplers
-  take nothing at their indices. Once `sampler_ids` has answered, a call that fails holds none of
-  the indices.
+  use the kernel has (`CombinedSampler::constexpr_sampler`, normalized; a pixel sampler's coordinate
+  is scaled in the shader) at its index of the sampler arrays, a plain use's beside it in the border
+  array, shared by create info with the sampler states'. States that number one constexpr sampler at
+  one index share its elements; a constexpr sampler of other state words, or a sampler state, made
+  at that index takes it, as any object made at a held index does (above), and a later state that
+  numbers the constexpr sampler there takes it back, with every element the constexpr sampler holds.
+  The last of its states to go writes the arrays' defaults back and frees the index, where the
+  constexpr sampler still owns it. The consumer keeps a constexpr sampler's index from the program's
+  sampler states while a state numbering it there lives; rt does not check it. The read and write
+  samplers take nothing at their indices. Once `sampler_ids` has answered, a call that fails holds
+  none of the indices.
 - Every kernel is lowered at creation, and each of its variants at its first need (below). The translator answers, lowering nothing
   (`Device::kernel_observes_partition`), whether it observes its threadgroup partition (it holds
   threadgroup memory, a barrier, fence or atomic of threadgroup or SIMD-group scope, a SIMD-group
@@ -12440,12 +12466,12 @@ pipeline states). So `Device::extensions` names the extension only with its feat
 
 The descriptor limits are what the runtime's fixed arrays need: 65,536 sampled textures with their
 65,536 second elements, 65,536 storage textures and 65,536 level elements, 65,536 read and 65,536
-written texture buffers, and three arrays of 8,000 samplers, one per use (plain, depth comparison,
-integer texture): 4,000 indices and 4,000 variant elements each (Set 1 and index grants). A read
-texture buffer (a uniform texel buffer) counts against the sampled-image limits and a written one (a
-storage texel buffer) against the storage-image limits. Vulkan requires at least 500,000 of each
-texture and sampler limit and of the two resource totals on a device that supports
-`descriptorIndexing`, as every lab device does. 4,000 is Vulkan's minimum
+written texture buffers, and four arrays of 8,000 samplers, one per use (plain, depth comparison,
+integer texture, plain with another border colour): 4,000 indices and 4,000 variant elements each
+(Set 1 and index grants). A read texture buffer (a uniform texel buffer) counts against the
+sampled-image limits and a written one (a storage texel buffer) against the storage-image limits.
+Vulkan requires at least 500,000 of each texture and sampler limit and of the two resource totals on
+a device that supports `descriptorIndexing`, as every lab device does. 4,000 is Vulkan's minimum
 `maxSamplerAllocationCount`. Of the lab's devices, the least
 `maxUpdateAfterBindDescriptorsInAllPools` is 1,048,576 (Intel UHD Graphics 630 on Windows). The
 compute limits let a threadgroup take Metal's 1,024 threads in any shape up to 1,024 by 1,024 by 64.
@@ -12469,11 +12495,11 @@ function's fields past it go to a parameter block whose address the window holds
 | `maxDescriptorSetUpdateAfterBindSampledImages` | `196608` | the sampled-texture array with its second elements, and the read texture-buffer array |
 | `maxPerStageDescriptorUpdateAfterBindStorageImages` | `196608` | the storage-texture array with its level elements, and the written texture-buffer array |
 | `maxDescriptorSetUpdateAfterBindStorageImages` | `196608` | the storage-texture array with its level elements, and the written texture-buffer array |
-| `maxPerStageDescriptorUpdateAfterBindSamplers` | `24000` | the three sampler arrays; the lab's least is 500,000 |
-| `maxDescriptorSetUpdateAfterBindSamplers` | `24000` | the three sampler arrays; the lab's least is 500,000 |
+| `maxPerStageDescriptorUpdateAfterBindSamplers` | `32000` | the four sampler arrays; the lab's least is 500,000 |
+| `maxDescriptorSetUpdateAfterBindSamplers` | `32000` | the four sampler arrays; the lab's least is 500,000 |
 | `maxSamplerAllocationCount` | `4000` | Vulkan's minimum: live samplers |
 | `maxPerStageUpdateAfterBindResources` | `393216` | the four texture and texture-buffer arrays, the second and level elements among them, in one stage; a fragment stage needs its `maxColorAttachments` more |
-| `maxUpdateAfterBindDescriptorsInAllPools` | `417216` | all seven arrays; the lab's least is 1,048,576 |
+| `maxUpdateAfterBindDescriptorsInAllPools` | `425216` | all eight arrays; the lab's least is 1,048,576 |
 | `maxComputeWorkGroupInvocations` | `1024` | Metal's most threads per threadgroup |
 | `maxComputeWorkGroupSize[0]` | `1024` | a threadgroup's width |
 | `maxComputeWorkGroupSize[1]` | `1024` | a threadgroup's height |

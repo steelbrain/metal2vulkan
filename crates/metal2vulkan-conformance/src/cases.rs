@@ -152,6 +152,7 @@ pub mod enqueued_orders;
 pub mod etc_textures;
 pub mod event_orders;
 pub mod extended_range_blends;
+pub mod extended_range_borders;
 pub mod extended_range_depths;
 pub mod extended_range_fetch;
 pub mod extended_range_gamut;
@@ -656,6 +657,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         extended_range_targets::all(),
         boxed(extended_range_blends::all()),
         boxed(extended_range_blends::raw_masked()),
+        boxed(extended_range_borders::all()),
         boxed(extended_range_multiply::all()),
         boxed(extended_range_plane_pair::all()),
         boxed(extended_range_gamut::draws()),

@@ -36,17 +36,23 @@ fn a_device_sampler_is_shared_by_create_info_up_to_the_cap() {
         Ok(sampler) => sampler.as_raw(),
         Err(error) => panic!("{error}"),
     };
-    assert_eq!(raw(table.take(&1, make)), 1);
-    assert_eq!(raw(table.take(&1, make)), 1, "an equal create info shares");
-    assert_eq!(raw(table.take(&2, make)), 2);
-    match table.take(&3, make) {
+    assert_eq!(raw(table.take(&1, 1, make)), 1);
+    assert_eq!(
+        raw(table.take(&1, 1, make)),
+        1,
+        "an equal create info shares"
+    );
+    assert_eq!(raw(table.take(&2, 1, make)), 2);
+    match table.take(&3, 1, make) {
         Err(Error::Limit(limit)) => assert_eq!(limit, Limit::DeviceSamplers { max: 2 }),
         other => panic!("past the cap: {:?}", other.map(|s| s.as_raw())),
     }
     assert_eq!(made.get(), 2, "nothing is made past the cap");
     assert_eq!(table.give(&1), None, "a holder is left");
     assert_eq!(table.give(&1).map(|s| s.as_raw()), Some(1));
-    assert_eq!(raw(table.take(&3, make)), 3, "the room is free again");
+    assert_eq!(raw(table.take(&3, 2, make)), 3, "the room is free again");
+    assert_eq!(table.give(&3), None, "one of two holders is left");
+    assert_eq!(table.give(&3).map(|s| s.as_raw()), Some(3));
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]

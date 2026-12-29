@@ -519,8 +519,9 @@ pub(crate) const SAMPLER_VARIANTS: u32 = 4000;
 /// The elements of each sampler array: the indices resource IDs reach, then the variants'.
 pub(crate) const SAMPLER_ELEMENTS: u32 = SAMPLERS + SAMPLER_VARIANTS;
 
-/// Sampler arrays: one per use of a sampler (plain, depth comparison, integer texture).
-pub(crate) const SAMPLER_ARRAYS: u32 = 3;
+/// Sampler arrays: one per use of a sampler (plain, depth comparison, integer texture, plain with
+/// another border colour).
+pub(crate) const SAMPLER_ARRAYS: u32 = 4;
 
 /// The sampler descriptors of set 1: each array's [`SAMPLER_ELEMENTS`] (`crate::arrays`).
 pub(crate) const SAMPLER_DESCRIPTORS: u32 = SAMPLER_ARRAYS * SAMPLER_ELEMENTS;

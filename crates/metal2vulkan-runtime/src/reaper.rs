@@ -13,6 +13,7 @@ use crate::arrays::Owner;
 use crate::counters::{Counters, Gauge};
 use crate::device::{lock, Core};
 use crate::memory::Loose;
+use crate::sampler::Uses;
 use crate::submit::Held;
 use crate::texture::{Backing, Image};
 use crate::times::host_time;
@@ -147,7 +148,7 @@ pub(crate) enum Free {
     /// A released sampler state's index and owner word (`Arrays::vacate_samplers`), and the device
     /// samplers it holds: one hold of each given up with the index, and each sampler whose last
     /// it was destroyed (`crate::sampler::let_go`).
-    SamplerIndex(u32, Owner, Box<[Option<SamplerDesc>; 3]>),
+    SamplerIndex(u32, Owner, Box<Uses<SamplerDesc>>),
 }
 
 impl Reaper {

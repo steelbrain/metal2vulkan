@@ -159,6 +159,7 @@ pub(super) fn iface(
         handle_float_images: false,
         handle_float_writes: false,
         handle_texel_reads: false,
+        handle_samplers: false,
     }
 }
 
@@ -1250,6 +1251,7 @@ fn heap_arrays_are_set_one_s_identity_arrays() {
         (T::SAMPLER, samplers),
         (T::UNIFORM_TEXEL_BUFFER, textures),
         (T::STORAGE_TEXEL_BUFFER, textures),
+        (T::SAMPLER, samplers),
     ];
     let got: Vec<_> = (set1.bindings.iter())
         .map(|b| (b.binding, b.ty, b.count, b.stages, b.source, b.flags))
@@ -1350,7 +1352,7 @@ fn a_second_plane_class_is_set_two_s_array() {
         flags,
     );
     assert_eq!(got, [want]);
-    assert_eq!(l.layout.sets[1].bindings.len(), 7);
+    assert_eq!(l.layout.sets[1].bindings.len(), 8);
     assert_eq!(
         l.table.bindings[&res(fr, ResourceKind::Heap(plane), 0)],
         (SECOND_PLANE_SET, 0)
