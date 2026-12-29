@@ -22,13 +22,15 @@ mod on_device {
         blue, copy, done, first, pipeline, read_last, texel, FORMAT, GREEN8, LONG,
     };
     use crate::tests::indirect::on_device::{commands, descriptor};
-    use crate::tests::layouts::{feedback_moves, left_in_feedback, Recording};
+    use crate::tests::layouts::{feedback_moves, left_in_feedback, named, Recording};
     use crate::tests::passes_apart::on_device::{Kit, BLUE8, TRIANGLE};
+    use crate::texture::TextureObject;
     use crate::{
         ClearColor, CommandBuffer, DispatchType, Gauges, IndirectCommandType, LoadAction,
         RenderCommandEncoder, Resource, ResourceUsage, StorageMode, StoreAction, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
+    use ash::vk;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
     use std::sync::atomic::Ordering::Relaxed;
     use std::time::Instant;
@@ -136,16 +138,25 @@ mod on_device {
         });
     }
 
+    /// How many renderings named `texture`'s image as an attachment in the feedback layout so far.
+    fn looped_renderings(kit: &Kit<'_>, texture: &Texture) -> usize {
+        let named = named(kit.device.core().device.handle(), texture.image());
+        let there = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+        (named.iter())
+            .filter(|named| named.what == "an attachment" && named.layout == there)
+            .count()
+    }
+
     /// The cases on each device.
     fn each(body: impl Fn(&Kit<'_>)) {
         let _recording = Recording::start();
         each_device(|name, _, device| body(&Kit::new(name, &device)));
     }
 
-    /// Passes that read their target find it where the last left it; one that draws into it and
-    /// reads none of it takes it home at its end, for the ones after it; one that clears it alone
-    /// leaves it. A pass's first read of what it cleared, or of what it drew before a barrier, sees
-    /// that, though no move orders the two.
+    /// Passes that load their target find it where the last one left it, and one that clears it and
+    /// reads it first does; one that clears it and draws into it, or draws nothing, finds it at
+    /// home. A pass's first read of what it cleared, or of what it drew before a barrier, sees
+    /// that.
     #[test]
     fn every_device_leaves_an_image_its_pass_read_in_the_feedback_layout() {
         each(|kit| {
@@ -165,7 +176,7 @@ mod on_device {
                 halved(kit, cb, &x, GREEN);
                 kit.clear(cb, &x);
             });
-            case(kit, "cleared between", [2, 1], &[(&x, BLUE8)], |cb| {
+            case(kit, "cleared between", [4, 0], &[(&x, BLUE8)], |cb| {
                 halved(kit, cb, &x, GREEN);
                 spread(kit, cb, &x);
                 kit.clear(cb, &x);
@@ -201,6 +212,196 @@ mod on_device {
                 if looped {
                     assert_eq!(interrupts() - before, 1, "{}: for the draw", kit.name);
                 }
+            }
+        });
+    }
+
+    /// Three passes over one image in every order of a pass that loads and reads it, one that loads
+    /// it and draws into it, and one that clears it and draws: the image moves to the feedback
+    /// layout and home once for each run of passes that read it. No pass that clears it renders it
+    /// there, where a driver may leave it uncompressed, and of the others only the first after such
+    /// a run, which may have read it in a later draw.
+    #[test]
+    fn every_device_renders_no_pass_that_clears_an_image_in_the_feedback_layout() {
+        each(|kit| {
+            let x = kit.target(8);
+            for order in 0..27u32 {
+                let passes = [order / 9, order / 3 % 3, order % 3];
+                let reads = passes.map(|pass| pass == 0);
+                let runs = (0..3).filter(|&at| reads[at] && (at == 0 || !reads[at - 1]));
+                let runs = runs.count() as u64;
+                let found = reads.iter().filter(|&&reads| reads).count() as u64 - runs;
+                let last = match passes.iter().rfind(|&&pass| pass != 0) {
+                    Some(1) => GREEN8,
+                    _ => BLUE8,
+                };
+                kit.blue(&x);
+                let before = looped_renderings(kit, &x);
+                let names = passes.map(|pass| ["reads", "draws", "clears"][pass as usize]);
+                case(
+                    kit,
+                    &names.join(", "),
+                    [2 * runs, found],
+                    &[(&x, last)],
+                    |cb| {
+                        for pass in passes {
+                            match pass {
+                                0 => spread(kit, cb, &x),
+                                1 => {
+                                    let mut encoder = loads(kit, cb, &x);
+                                    kit.fill(&mut encoder, GREEN);
+                                    encoder.end_encoding();
+                                }
+                                _ => {
+                                    let mut encoder = kit.open(cb, &x);
+                                    kit.fill(&mut encoder, BLUE);
+                                    encoder.end_encoding();
+                                }
+                            }
+                        }
+                    },
+                );
+                let there = |at: usize| reads[at] || passes[at] == 1 && at > 0 && reads[at - 1];
+                let there = match kit.device.core().capabilities.feedback_loop {
+                    true => (0..3).filter(|&at| there(at)).count(),
+                    false => 0,
+                };
+                assert_eq!(
+                    looped_renderings(kit, &x) - before,
+                    there,
+                    "{}: {names:?}: renderings of the image in the feedback layout",
+                    kit.name
+                );
+            }
+        });
+    }
+
+    /// What a pass of [`every_device_draws_the_same_in_every_order_of_passes`] does.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Pass {
+        /// Loads the image and reads it in its first draw.
+        Reads,
+        /// Loads it and draws into it.
+        Draws,
+        /// Loads it, draws into it, then reads it.
+        ReadsLater,
+        /// Clears it and draws nothing.
+        Clears,
+        /// Clears it and draws into it.
+        ClearsDraws,
+        /// Clears it and reads it in its first draw.
+        ClearsReads,
+        /// Clears it, draws into it, then reads it.
+        ClearsReadsLater,
+    }
+
+    /// Three passes over one image in every order: the image holds what the passes drew, whichever
+    /// layout each found it in, and moves home before a pass that clears it and doesn't read it in
+    /// its first draw, or at the end of one that reads none of it, and no other time.
+    #[test]
+    fn every_device_draws_the_same_in_every_order_of_passes() {
+        use Pass::{Clears, ClearsDraws, ClearsReads, ClearsReadsLater, Draws, Reads, ReadsLater};
+        const PASSES: [Pass; 7] = [
+            Reads,
+            Draws,
+            ReadsLater,
+            Clears,
+            ClearsDraws,
+            ClearsReads,
+            ClearsReadsLater,
+        ];
+        each(|kit| {
+            let x = kit.target(8);
+            for order in 0..343 {
+                let passes = [order / 49, order / 7 % 7, order % 7].map(|pass| PASSES[pass]);
+                // The first texel, which the reads spread, and the last.
+                let mut holds = [BLUE8; 2];
+                let (mut moves, mut found, mut there) = (0, 0, false);
+                for (at, pass) in passes.into_iter().enumerate() {
+                    let color = [GREEN8, BLUE8][at % 2];
+                    let reads = !matches!(pass, Draws | Clears | ClearsDraws);
+                    let kept = there && reads && pass != ClearsReadsLater;
+                    // Home, before the pass or at its end.
+                    moves += u64::from(there && !kept);
+                    found += u64::from(kept);
+                    moves += u64::from(reads && !kept);
+                    there = reads;
+                    holds = match pass {
+                        Reads => [holds[0]; 2],
+                        Draws => [color, holds[1]],
+                        ReadsLater | ClearsReadsLater => [color; 2],
+                        Clears | ClearsReads => [BLUE8; 2],
+                        ClearsDraws => [color, BLUE8],
+                    };
+                }
+                moves += u64::from(there);
+                kit.blue(&x);
+                let what = format!("{passes:?}");
+                case(kit, &what, [moves, found], &[(&x, holds[1])], |cb| {
+                    for (at, pass) in passes.into_iter().enumerate() {
+                        let mut encoder = match pass {
+                            Reads | Draws | ReadsLater => loads(kit, cb, &x),
+                            _ => kit.open(cb, &x),
+                        };
+                        if matches!(pass, Draws | ReadsLater | ClearsDraws | ClearsReadsLater) {
+                            left(kit, &mut encoder, [GREEN, BLUE][at % 2]);
+                        }
+                        if !matches!(pass, Draws | Clears | ClearsDraws) {
+                            kit.sample(&mut encoder, &x, 1);
+                        }
+                        encoder.end_encoding();
+                    }
+                });
+                // What only the first texel holds.
+                case(kit, "the first texel", [2, 0], &[(&x, holds[0])], |cb| {
+                    spread(kit, cb, &x);
+                });
+            }
+        });
+    }
+
+    /// Of two images left in the feedback layout, a pass that clears one and loads the other finds
+    /// the one it clears at home and the other where it is, whether its first draw reads the loaded
+    /// one or it draws nothing.
+    #[test]
+    fn every_device_takes_home_the_image_a_pass_clears_alone() {
+        each(|kit| {
+            let name = kit.name;
+            let [x, y] = [8; 2].map(|side| kit.target(side));
+            let names = ["colored_vertex", "first_texel_fragment"];
+            let reading = pipeline(&examples(), names, (2, 1), false);
+            let reading = state(name, kit.device, &reading);
+            let looped = usize::from(kit.device.core().capabilities.feedback_loop);
+            for draws in [true, false] {
+                let before = [&x, &y].map(|of| looped_renderings(kit, of));
+                let counts = [4, u64::from(draws)];
+                case(
+                    kit,
+                    "one cleared, one loaded",
+                    counts,
+                    &[(&x, BLUE8), (&y, BLUE8)],
+                    |cb| {
+                        spread(kit, cb, &x);
+                        spread(kit, cb, &y);
+                        let mut d = blue(&[x.clone(), y.clone()]);
+                        d.color_attachments[0].load_action = LoadAction::Load;
+                        let mut encoder = done(name, cb.render_command_encoder(&d));
+                        if draws {
+                            done(name, encoder.set_render_pipeline_state(&reading));
+                            done(name, encoder.set_vertex_buffer(Some(&kit.corners), 0, 0));
+                            done(name, encoder.set_vertex_buffer(Some(&kit.nothing), 0, 1));
+                            done(name, encoder.set_fragment_texture(Some(&x), 0));
+                            done(name, encoder.draw_primitives(TRIANGLE, 0, 6, 1, 0));
+                        }
+                        encoder.end_encoding();
+                    },
+                );
+                let after = [&x, &y].map(|of| looped_renderings(kit, of));
+                assert_eq!(
+                    [after[0] - before[0], after[1] - before[1]],
+                    [2 * looped, looped],
+                    "{name}: renderings of each in the feedback layout, the pass drawing {draws}"
+                );
             }
         });
     }
@@ -525,8 +726,9 @@ mod on_device {
         });
     }
 
-    /// The whole image is in one layout: a pass that renders another level of it renders it there
-    /// and takes it home, and one that samples another level reads it there.
+    /// The whole image is in one layout: a pass that loads another level of it renders it there and
+    /// takes it home, one that clears another level finds it at home, and one that samples another
+    /// level reads it there.
     #[test]
     fn every_device_holds_every_level_of_an_image_left_in_the_feedback_layout() {
         each(|kit| {
@@ -557,6 +759,15 @@ mod on_device {
                 spread(kit, cb, &whole);
                 let mut encoder = loads(kit, cb, &half);
                 kit.fill(&mut encoder, BLUE);
+                encoder.end_encoding();
+                spread(kit, cb, &whole);
+            });
+            // The level cleared and the other go home by a move each.
+            case(kit, "another level cleared", [7, 0], &read, |cb| {
+                spread(kit, cb, &whole);
+                let pass = blue(std::slice::from_ref(&half));
+                let mut encoder = done(name, cb.render_command_encoder(&pass));
+                left(kit, &mut encoder, BLUE);
                 encoder.end_encoding();
                 spread(kit, cb, &whole);
             });
@@ -714,8 +925,9 @@ mod on_device {
             if beside {
                 // The last pass alone: the first begins its command buffer, and one that reads what
                 // the long one drew goes on in its rendering.
+                // The image's move home orders the one that clears it.
                 let waited = [1, 2, 3].map(|at| waited[at] - waited[at - 1]);
-                assert_eq!(waited, [1, 1, 1], "{}: barriers they waited at", kit.name);
+                assert_eq!(waited, [1, 1, 0], "{}: barriers they waited at", kit.name);
             }
             let read = [(&x, BLUE8), (&long, GREEN8), (&z, GREEN8)];
             case(kit, "beside another", [2, 1], &read, |cb| {

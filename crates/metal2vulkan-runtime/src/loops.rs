@@ -3,12 +3,17 @@
 //!
 //! A draw that reads an attachment of its own pass takes the attachment's image to the feedback
 //! layout, and a driver may write the whole image again for that. So the pass's end does not take
-//! it home: the next pass that renders it renders it where it is, and one that samples it through
-//! its functions' slots reads it through its texture's second element, as a draw of its own pass
-//! does. An image goes home at the end of the first later pass that draws into it and reads none of
-//! it through the loop, for its driver to render it the fast way again; before a command that may
-//! reach it in its home layout; and always at its `VkCommandBuffer`'s end, so no other command
-//! buffer finds an image anywhere but at home.
+//! it home: a later pass renders it where it is, and moves nothing where it reads it so too, and
+//! one that samples it through its functions' slots reads it through its texture's second element,
+//! as a draw of its own pass does.
+//!
+//! One a pass clears goes home before the pass's rendering, for the driver to clear it and draw
+//! into it the fast way, where the pass's first draw reads none of it: a clear and a draw the slow
+//! way cost more than the moves. One a pass loads stays, as a later draw may read it, and goes home
+//! at the pass's end where the pass drew and none did.
+//!
+//! An image goes home too before a command that may reach it in its home layout, and always at its
+//! `VkCommandBuffer`'s end, so no other command buffer finds an image anywhere but at home.
 //!
 //! Only images whose memory nothing else reaches are left, those of no buffer's texture, at most
 //! [`LOOPS`] at a time; one more goes home at its pass's end.
@@ -106,6 +111,11 @@ impl Loops {
     /// Takes out those the pass being encoded did not read through the loop, for it to move home.
     pub(crate) fn take_unread(&mut self) -> Vec<Loop> {
         self.take_where(|l| !l.read)
+    }
+
+    /// Takes out those the pass being encoded renders that `goes` says, for it to move home.
+    pub(crate) fn take_rendered(&mut self, goes: impl Fn(vk::Image) -> bool) -> Vec<Loop> {
+        self.take_where(|l| l.rendered && goes(l.image))
     }
 
     fn take_where(&mut self, goes: impl Fn(&Loop) -> bool) -> Vec<Loop> {

@@ -9806,10 +9806,11 @@ cache is answered compile-required on both.
   surface's plane, no import or export) and the pass rendered it as a colour attachment of its own.
   A later pass of the command buffer renders it there, and moves nothing where a draw reads it
   through the loop again (`Metrics::feedback_layouts_found`); one that samples it through its
-  functions' slots reads its second element. It goes home at the end of the first pass that drew
-  into it and read none of it through the loop, before a draw that may reach a texture past its
-  slots or writes it, before a pass that resolves, before the first command of any other encoder, and
-  always at its `VkCommandBuffer`'s end, so another command buffer finds it at home. A
+  functions' slots reads its second element. It goes home before the rendering of a pass that clears
+  it, or doesn't care what it held, and whose first draw reads none of it; at the end of the first
+  pass that drew into it and read none of it through the loop; before a draw that may reach a texture
+  past its slots or writes it; before a pass that resolves; before the first command of any other
+  encoder; and always at its `VkCommandBuffer`'s end, so another command buffer finds it at home. A
   command buffer leaves 16 images there at a time, and one more goes home at its pass's end: a safety
   limit on what each draw compares, not a measured crossover.
 - Beside what the pass renders, on a device without the feedback loop: a draw samples the image
@@ -10901,12 +10902,14 @@ cache is answered compile-required on both.
   not read, so whether it lists the extension, and how it renders an attachment at home in the
   general layout, are unknown. On every device, a pass that reads it through a texture moves the
   whole image to the feedback layout at its first reading draw, where no earlier pass left it there.
-  A pass that draws into it and reads none of it draws in that layout once, without the image's
-  compression on RADV, before it goes home. The moves' cost, measured in the harness (release;
-  Mesa 26.2.6, NVIDIA 620.70.06): a pass that clears a `BGRA8Unorm` target of shader-read and
-  render-target usage and draws over it once, the fragment function reading its own pixel of the
-  target, against the same pass reading another texture of the same size; GPU time a pass, the
-  median over four rounds of each round's median.
+  A pass that loads it, draws into it and reads none of it draws in that layout once, without the
+  image's compression on RADV, before it goes home: orders of passes made for it, each drawing over
+  the whole target, took up to 17 % more GPU time at one sample and 51 % at four on an RX 7900 XTX,
+  and 1 % on an RTX 2080, than with the image moved home at each pass's end. The moves' cost,
+  measured in the harness (release; Mesa 26.2.6, NVIDIA 620.70.06): a pass that clears a
+  `BGRA8Unorm` target of shader-read and render-target usage and draws over it once, the fragment
+  function reading its own pixel of the target, against the same pass reading another texture of the
+  same size; GPU time a pass, the median over four rounds of each round's median.
   The moves are timed alone by timestamps around their barriers: the move in, and how much more
   the pass's last barrier takes moving the image home from the feedback layout than from the
   attachment layout.

@@ -100,7 +100,7 @@ use crate::indirect::{
 use crate::joined::{OpenPass, PassState, Ranges, Uses};
 use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds, Layered, SlotForm};
-use crate::loops::Loops;
+use crate::loops::{Loop, Loops};
 use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Outside, Reached, Through};
@@ -5386,9 +5386,62 @@ impl RenderCommandEncoder {
     #[cold]
     #[inline(never)]
     fn loops_home(&mut self) -> Result<(), Error> {
+        let homes = recording(&mut self.building).loops().take_unread();
+        self.loops_moved(homes)
+    }
+
+    /// Takes out the images earlier passes left in the feedback layout that this one clears, or
+    /// doesn't care what they held, but those its first draw reads, whose `moves` to that layout
+    /// name them: they go home ahead of the rendering, which then clears them and draws into them
+    /// the driver's fast way. One the pass loads stays, as a later draw may read it.
+    #[cold]
+    #[inline(never)]
+    fn loops_cleared(&mut self, moves: &[Moved]) -> Vec<Loop> {
+        let pass = &self.pass;
+        recording(&mut self.building)
+            .loops()
+            .take_rendered(|image| {
+                let of = |t: &Target| t.attachment.image == image;
+                !moves.iter().any(|m| m.image == image)
+                    && (pass.targets()).any(|t| of(t) && t.load != vk::AttachmentLoadOp::LOAD)
+            })
+    }
+
+    /// Moves `homes`, images earlier passes left in the feedback layout, home.
+    ///
+    /// Err: as [`ordered`](Self::ordered).
+    fn loops_moved(&mut self, homes: Vec<Loop>) -> Result<(), Error> {
+        let images = self.loops_moves(homes);
+        self.earlier.looped = !self.building().loops().is_empty();
+        if images.is_empty() {
+            return Ok(());
+        }
+        let held = (self.pass.held()).any(|attachment| self.declared.reads(attachment));
+        self.declared.held = held;
+        self.push_filled = false;
+        self.ordered_by(&images, |_| {})
+    }
+
+    /// Before the rendering of a pass that has no draw: moves home the images earlier passes left
+    /// in the feedback layout that it clears ([`loops_cleared`](Self::loops_cleared)).
+    #[cold]
+    #[inline(never)]
+    fn loops_undrawn(&mut self) {
+        let homes = self.loops_cleared(&[]);
+        let images = self.loops_moves(homes);
+        if !images.is_empty() {
+            let command = self.command;
+            let building = self.building();
+            building.order_rendering(command, &images, Metric::OtherBarriers, false);
+        }
+    }
+
+    /// The moves home of `homes`, images earlier passes left in the feedback layout, which the
+    /// caller records: an attachment of the pass to the layout it renders it in from here on.
+    fn loops_moves(&mut self, homes: Vec<Loop>) -> Vec<vk::ImageMemoryBarrier2<'static>> {
         let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
         let mut images = Vec::new();
-        for l in recording(&mut self.building).loops().take_unread() {
+        for l in homes {
             let mut rest = vec![l.whole];
             for t in (self.pass.each_target_mut()).filter(|t| t.attachment.image == l.image) {
                 t.layout = crate::pass::rendered_in(l.home);
@@ -5402,14 +5455,7 @@ impl RenderCommandEncoder {
                 images.push(layout_barrier(l.image, range, looped, l.home));
             }
         }
-        self.earlier.looped = !self.building().loops().is_empty();
-        if images.is_empty() {
-            return Ok(());
-        }
-        let held = (self.pass.held()).any(|attachment| self.declared.reads(attachment));
-        self.declared.held = held;
-        self.push_filled = false;
-        self.ordered_by(&images, |_| {})
+        images
     }
 
     /// The aspects of the pass's depth and stencil attachment the next draw may write.
@@ -6721,6 +6767,14 @@ impl RenderCommandEncoder {
         // enable to the colour aspect, and every other draw to none.
         let looped = reads.as_ref().is_some_and(|reads| reads.looped);
         if !self.facts.held {
+            // The first draw says whether the pass reads what an earlier one left in the feedback
+            // layout and this one clears.
+            if !self.begun && self.earlier.looped {
+                let homes = self.loops_cleared(reads.as_ref().map_or(&[], |reads| &reads.moves));
+                if !homes.is_empty() {
+                    self.loops_moved(homes)?;
+                }
+            }
             let holds = !executes;
             self.check_facts(binds)?;
             self.facts.held = holds;
@@ -10756,6 +10810,9 @@ impl RenderCommandEncoder {
             let counts = self.results.open() && !self.results.paused();
             let owes = self.pass.clears_any() || self.pass.resolving || counts;
             if owes && !self.resolve_loaded() {
+                if self.earlier.looped {
+                    self.loops_undrawn();
+                }
                 self.rendering();
             }
         }
