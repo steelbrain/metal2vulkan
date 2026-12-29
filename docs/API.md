@@ -2929,16 +2929,16 @@ category, and says what makes an operation carry the note and what may differ. E
   magnitudes, where Metal's is `x` over `y` over `z` (measured on an Apple M4): at a tie the face is
   the device's (`PrecisionNote::DeviceSampling`).
 - `metal2vulkan-degrade-half-texel-conversion` (precision). `PrecisionNote::HalfTexelConversion`:
-  The module reads, gathers, or samples a texture with a `half` result, the device's `float` texel
-  rounded to nearest even on every device: within one `half` ulp of Metal's, but a 32-bit float
-  texel past `±65504`, which Metal saturates in a sample and takes to the infinity in a read: the
-  infinity of its sign in both, and `±65504` in both on a driver that converts a 2D image's fetched
-  texel against the 16-bit float controls (AMD's open Linux driver, AMDVLK 2025.Q2.1, on a Radeon
-  780M). Recorded outright for every such access, a heap element's and a depth texture's included:
-  the device's `float` texel is its own. What a filtered sample converts is the filter's value.
-  Metal rounds a 32-bit float sample toward zero, a half-float linear sum with ties away from zero,
-  and a normalized value onto its grid first. A NaN is the device's decode
-  (`PrecisionNote::DeviceNanEncoding`).
+  The module reads, gathers, or samples a texture with a `half` result, or reads an attachment for a
+  `half` color input: the device's `float` texel rounded to nearest even on every device: within one
+  `half` ulp of Metal's, but a 32-bit float texel past `±65504`, which Metal saturates in a sample
+  and takes to the infinity in a read: the infinity of its sign in both, and `±65504` in both on a
+  driver that converts a 2D image's fetched texel against the 16-bit float controls (AMD's open
+  Linux driver, AMDVLK 2025.Q2.1, on a Radeon 780M). Recorded outright for every such access, a heap
+  element's and a depth texture's included: the device's `float` texel is its own. What a filtered
+  sample converts is the filter's value. Metal rounds a 32-bit float sample toward zero, a
+  half-float linear sum with ties away from zero, and a normalized value onto its grid first. A NaN
+  is the device's decode (`PrecisionNote::DeviceNanEncoding`).
 - `metal2vulkan-degrade-srgb-texel-decode` (precision). `PrecisionNote::SrgbTexelDecode`: The module
   reads, samples, or gathers a texture with a `half` or `float` result through the device's sRGB
   decode, or decodes the device's filter of its codes, where the texture may be bound in an 8-bit
@@ -3730,28 +3730,29 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   the infinity of the other sign.
 - `metal2vulkan-degrade-device-texel-conversion` (precision).
   `PrecisionNote::DeviceTexelConversion`: Native device sampling (a texel conversion): the module
-  hands a read, sample or gather with a `float` result the device's own conversion of the texel's
-  codes, on every device. Recorded bound, of a texel read from one texel of one level: an 8-, 10- or
-  16-bit normalized code within one `f32` ulp of Metal's `c / (2^b - 1)` where measured (lavapipe
-  multiplies by the reciprocal: some 8-bit codes one ulp high; some 10-bit `BGR10A2Unorm`, a 16-bit
-  and 512 `Depth16Unorm` codes one ulp low), and a 10-bit code within 0.015 of a code where the
-  device widens it by replicating its bits to 16, `(c << 6 | c >> 4) / 65535` (NVIDIA's RTX 5080
-  Laptop GPU); a 4-, 5- or 6-bit channel of a packed format within one `f32` ulp where the device
-  converts it by the reciprocal (lavapipe: some `ABGR4Unorm` codes one ulp high), and within 0.18 of
-  a code where it widens a 5- or 6-bit channel by replicating its bits (ANV, NVIDIA; a 4-bit
-  channel's replication is exact); a half-float or small-float texel's NaN in the device's encoding,
-  where Metal answers `0x7fc00000`; a 32-bit float texel's NaN in a gather in the device's encoding,
-  and its denormal in a gather a zero of its sign, where Metal hands back the texel's bits (NVIDIA's
-  615.71.09 on the RTX 5080 Laptop GPU gathers every NaN as `0x7fffffff` and every denormal as a
-  zero); a 32-bit float texel's NaN in a nearest sample in the device's encoding, and its denormal
-  there a zero of its sign on a device that flushes it there (ANV's Mesa 26.2.6 on the Iris Xe
-  samples every NaN as `0xffc00000` and every denormal as a zero of its sign, and reads and gathers
-  both as stored; RADV's Mesa 26.2.6 on the RX 7900 XTX and the Radeon 780M samples a denormal as a
-  zero and gathers it as stored); every other class Metal's value. The 10-bit codes were read of a
-  two-plane YCbCr texture's `A2B10G10R10_UNORM_PACK32`; lavapipe reads some codes of `A1BGR5Unorm`,
-  `B5G6R5Unorm` and `BGR5A1Unorm` one ulp apart too; the RTX 5080 Laptop GPU reads and samples both
-  a NaN and a denormal as stored. A heap's texture buffer records `PrecisionNote::DeviceNanEncoding`
-  instead. A filtered sample's value is the filter's.
+  hands a read, sample or gather with a `float` result, and a fragment function's `float` color
+  input, the device's own conversion of the texel's codes, on every device. Recorded bound, of a
+  texel read from one texel of one level: an 8-, 10- or 16-bit normalized code within one `f32` ulp
+  of Metal's `c / (2^b - 1)` where measured (lavapipe multiplies by the reciprocal: some 8-bit codes
+  one ulp high; some 10-bit `BGR10A2Unorm`, a 16-bit and 512 `Depth16Unorm` codes one ulp low), and
+  a 10-bit code within 0.015 of a code where the device widens it by replicating its bits to 16,
+  `(c << 6 | c >> 4) / 65535` (NVIDIA's RTX 5080 Laptop GPU); a 4-, 5- or 6-bit channel of a packed
+  format within one `f32` ulp where the device converts it by the reciprocal (lavapipe: some
+  `ABGR4Unorm` codes one ulp high), and within 0.18 of a code where it widens a 5- or 6-bit channel
+  by replicating its bits (ANV, NVIDIA; a 4-bit channel's replication is exact); a half-float or
+  small-float texel's NaN in the device's encoding, where Metal answers `0x7fc00000`; a 32-bit float
+  texel's NaN in a gather in the device's encoding, and its denormal in a gather a zero of its sign,
+  where Metal hands back the texel's bits (NVIDIA's 615.71.09 on the RTX 5080 Laptop GPU gathers
+  every NaN as `0x7fffffff` and every denormal as a zero); a 32-bit float texel's NaN in a nearest
+  sample in the device's encoding, and its denormal there a zero of its sign on a device that
+  flushes it there (ANV's Mesa 26.2.6 on the Iris Xe samples every NaN as `0xffc00000` and every
+  denormal as a zero of its sign, and reads and gathers both as stored; RADV's Mesa 26.2.6 on the RX
+  7900 XTX and the Radeon 780M samples a denormal as a zero and gathers it as stored); every other
+  class Metal's value. The 10-bit codes were read of a two-plane YCbCr texture's
+  `A2B10G10R10_UNORM_PACK32`; lavapipe reads some codes of `A1BGR5Unorm`, `B5G6R5Unorm` and
+  `BGR5A1Unorm` one ulp apart too; the RTX 5080 Laptop GPU reads and samples both a NaN and a
+  denormal as stored. A heap's texture buffer records `PrecisionNote::DeviceNanEncoding` instead. A
+  filtered sample's value is the filter's.
 - `metal2vulkan-degrade-device-vertex-conversion` (precision).
   `PrecisionNote::DeviceVertexConversion`: Native vertex input (a conversion): a render pipeline's
   vertex descriptor gives a normalized format (`UCharNormalized` through `Short4Normalized` of

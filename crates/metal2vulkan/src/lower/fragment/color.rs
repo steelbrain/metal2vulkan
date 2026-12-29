@@ -19,6 +19,12 @@
 //! `fragment::input`) is coherent, ordered as Metal's, and records
 //! `PrecisionNote::UndefinedFetchInHelpers` instead, where a color input reads it.
 //!
+//! **Conversion**. The device converts the texel's codes, as in a texture's read: a `float` color
+//! input records `PrecisionNote::DeviceTexelConversion`, a `half` one
+//! `PrecisionNote::HalfTexelConversion` and `PrecisionNote::DeviceNanEncoding`
+//! ([`note_conversion`]), whatever the attachment's format, but one whose codes the read decodes
+//! itself (below).
+//!
 //! **Per sample**. Metal runs a function that reads a color attachment of a multisampled pass once
 //! per covered sample, reading its own sample (measured). Compiled for such a pipeline
 //! (`LoweringInputs::multisampled`), each element is a multisampled image, read at the invocation's
@@ -249,7 +255,27 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         return Err(not_lowered());
     }
     plan_fetch(cx, color, form, plane)?;
+    // The device converts the texel's codes, but of a form whose codes the read decodes itself.
+    if codes.is_none() && extended.is_none() {
+        note_conversion(cx, form);
+    }
     Ok(input)
+}
+
+/// Records what a color input of `form` is of its attachment's texel, as a texture's read does: a
+/// `float` one the device's conversion of the texel's codes, a `half` one that `float` rounded to
+/// nearest even, its NaN the device's. An integer one is exact.
+fn note_conversion(cx: &mut SelectCx<'_>, form: Form) {
+    match form.held {
+        Held::Float(FloatFmt::F32) => {
+            cx.precision.insert(PrecisionNote::DeviceTexelConversion);
+        }
+        Held::Float(_) => {
+            cx.precision.insert(PrecisionNote::HalfTexelConversion);
+            cx.precision.insert(PrecisionNote::DeviceNanEncoding);
+        }
+        Held::Int { .. } | Held::Bool => {}
+    }
 }
 
 /// Plan the attachment read shared by a color input and a shader blend. Either can

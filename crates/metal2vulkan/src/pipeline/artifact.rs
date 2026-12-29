@@ -506,10 +506,10 @@ pub enum PrecisionNote {
     /// rule reads. The level is the device's logarithm of the footprint and, if anisotropic, the
     /// taps are the device's, so a level or blend near a boundary can differ from Metal's.
     CubeGradientFootprint,
-    /// A texture access with a `half` result is the device's `float` texel rounded to nearest even,
-    /// where Metal converts the texel by the bound format: within one `half` ulp of Metal's, but a
-    /// 32-bit float texel past `±65504`, which Metal saturates in a sample, is the infinity of its
-    /// sign.
+    /// A texture access or a color input with a `half` result is the device's `float` texel rounded
+    /// to nearest even, where Metal converts the texel by the bound format: within one `half` ulp
+    /// of Metal's, but a 32-bit float texel past `±65504`, which Metal saturates in a sample, is
+    /// the infinity of its sign.
     HalfTexelConversion,
     /// A `half` or `float` texel of an sRGB format is the device's decode, or the module's decode
     /// of the codes (a storage alias, a texture buffer held as words, `BGR10_XR_sRGB`) by the
@@ -621,11 +621,11 @@ pub enum PrecisionNote {
     /// product plus half a unit of the result, in its own format, but where the unfused product
     /// overflows and Metal's fused result is finite.
     NativeFma,
-    /// A read, sample or gather with a `float` result takes the device's own conversion of the
-    /// texel's codes: a normalized code within one `f32` ulp of Metal's correctly rounded quotient,
-    /// or within 0.18 of a code where the device widens a 5- or 6-bit channel, or 0.015 a 10-bit
-    /// one, by replicating its bits. A float texel's NaN is the device's encoding, and a gathered
-    /// or sampled denormal may be a zero.
+    /// A read, sample or gather with a `float` result, or a `float` color input, takes the device's
+    /// own conversion of the texel's codes: a normalized code within one `f32` ulp of Metal's
+    /// correctly rounded quotient, or within 0.18 of a code where the device widens a 5- or 6-bit
+    /// channel, or 0.015 a 10-bit one, by replicating its bits. A float texel's NaN is the device's
+    /// encoding, and a gathered or sampled denormal may be a zero.
     DeviceTexelConversion,
     /// A vertex attribute of a normalized format, by fixed-function vertex input or by the shader's
     /// product of the code and its maximum's reciprocal: within one `f32` ulp of Metal's correctly
