@@ -1675,10 +1675,10 @@ impl BlitCommandEncoder {
     /// [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::StateAfterExecution`](crate::IndirectCommandsKind::StateAfterExecution)
     /// for a copy of another pipeline state, primitive type or barrier over a command that another
-    /// command buffer not yet committed executes or copies, and for one of commands that functions
-    /// may have given what they gave none of `destination`'s, a primitive type or a threadgroup
-    /// size among it, while such a command buffer, or one of another queue not yet complete,
-    /// executes or copies some of `destination`'s; [`Limit::OverlappingCopy`] for commands of one
+    /// command buffer that may run after the copy executes or copies, and for one of commands that
+    /// functions may have given what they gave none of `destination`'s, a primitive type or a
+    /// threadgroup size among it, while such a command buffer executes or copies some of
+    /// `destination`'s; [`Limit::OverlappingCopy`] for commands of one
     /// buffer copied so few places on that it takes more than 65,536 copies; [`Error::Vulkan`]
     /// where the command buffer cannot record.
     pub fn copy_indirect_command_buffer(

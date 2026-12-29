@@ -189,24 +189,20 @@ fn a_size_an_execution_was_encoded_without_waits_for_it() {
     assert_eq!(kind(held.join(&other, &of(8))), after);
     held.join(&by, &of(8)).expect("its own");
     held.join(&other, &of(8)).expect("the same");
-    // One committed and running: the queue's order puts the function behind it, another's does not.
+    // One committed that runs with what is committed, whether the GPU has or not: it runs before
+    // the function of any queue.
     let held = states();
     let by = Uncommitted::of(1);
     held.runs(&by, 0..4);
     let running = Arc::clone(&by.running);
     drop(by);
-    assert_eq!(kind(held.join(&Uncommitted::of(2), &of(8))), after);
-    held.join(&Uncommitted::of(1), &of(8))
-        .expect("the queue's own");
-    let held = states();
-    let by = Uncommitted::of(1);
-    held.runs(&by, 0..4);
-    drop((by, running));
     held.join(&Uncommitted::of(2), &of(8)).expect("behind it");
+    drop(running);
+    held.join(&Uncommitted::of(2), &of(2)).expect("behind it");
 }
 
 #[test]
-fn the_list_of_command_buffers_that_run_is_swept() {
+fn the_list_of_command_buffers_that_write_is_swept() {
     let states = CommandStates::of_dispatches(1, 1, true);
     let live = Uncommitted::of(0);
     states.runs(&live, 0..1);
@@ -217,7 +213,7 @@ fn the_list_of_command_buffers_that_run_is_swept() {
             states.runs(&by, 0..1);
             states.join(&by, &Encoded::default()).expect("nothing");
         }
-        most = most.max(states.running());
+        most = most.max(states.writing());
     }
     assert!(most <= 32, "{most}");
 }
@@ -233,7 +229,7 @@ mod on_device {
         Buffer, CommandBuffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
         Device, DispatchType, Error, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
         IndirectCommandType, IndirectCommandsKind, Library, Metrics, RecordedDispatch, Resource,
-        ResourceUsage,
+        ResourceUsage, SharedEvent,
     };
     use metal2vulkan::pipeline::IndirectDispatchLayout;
     use metal2vulkan_devtools::engine_dir;
@@ -441,6 +437,237 @@ mod on_device {
             let want = small.map(|plan| row(plan, side(plan))).concat();
             assert_eq!(scene.take(), want, "{name}: a state of 4 threads");
             println!("{name}: each command ran at its own size");
+        });
+    }
+
+    /// A command buffer of `queue` that runs every command of `scene` behind each value of `event`
+    /// among `waits` and, for one that signals, before `signal`.
+    fn executing(
+        scene: &Scene,
+        queue: &CommandQueue,
+        event: &SharedEvent,
+        (waits, signal): (&[u64], u64),
+    ) -> CommandBuffer {
+        let name = "an execution";
+        let state = scene.state("isd_sizes");
+        let command_buffer = ok(name, queue.command_buffer());
+        for &value in waits {
+            let waited = command_buffer.encode_wait_for_event(event.as_event(), value);
+            ok(name, waited);
+        }
+        let mut e = ok(
+            name,
+            command_buffer.compute_command_encoder(DispatchType::Serial),
+        );
+        ok(name, e.set_compute_pipeline_state(&state));
+        let out = Resource::Buffer(&scene.out);
+        ok(
+            name,
+            e.use_resource(out, ResourceUsage::READ | ResourceUsage::WRITE),
+        );
+        let commands = &scene.commands;
+        ok(
+            name,
+            e.execute_commands_in_buffer(commands, 0..commands.size()),
+        );
+        e.end_encoding();
+        ok(
+            name,
+            command_buffer.encode_signal_event(event.as_event(), signal),
+        );
+        command_buffer
+    }
+
+    /// `command_buffer` runs `isd_encode`, which gives each command another size than 4.
+    fn resizes(scene: &mut Scene, command_buffer: &CommandBuffer) -> Result<(), Error> {
+        let plan = scene.buffers.of(&scene.device, &words(&[8, 1, THREADS, 0]));
+        let state = scene.state("isd_encode");
+        let mut e = ok(
+            "a function",
+            command_buffer.compute_command_encoder(DispatchType::Serial),
+        );
+        e.set_compute_pipeline_state(&state)?;
+        let commands = Resource::IndirectCommandBuffer(&scene.commands);
+        e.use_resource(commands, ResourceUsage::WRITE)?;
+        e.set_buffer(Some(&scene.argument), 0, 0)?;
+        e.set_buffer(Some(&plan), 0, 1)?;
+        e.set_buffer(Some(&scene.out), 0, 2)?;
+        e.dispatch_threads([1, 1, 1], [1, 1, 1])
+    }
+
+    /// A function gives a command a size it never had, behind an execution on another queue that it
+    /// waits for: taken where the program's calls so far let the execution run, however far the GPU
+    /// is, and each execution runs at its own size.
+    #[test]
+    fn every_device_takes_a_new_size_behind_what_runs_with_what_is_committed() {
+        each_device(|name, _, device| {
+            for finished in [false, true] {
+                let Some(mut scene) = Scene::new(name, &device, 1) else {
+                    return;
+                };
+                let queues = [(); 3].map(|()| ok(name, device.new_command_queue(4)));
+                let event = ok(name, device.new_shared_event());
+                scene.encode(name, &queues[0], "isd_encode_one", &[[8, 0, THREADS]]);
+                let work = &device.core().work;
+                if !finished {
+                    work.pause();
+                }
+                let signals = ok(name, queues[2].command_buffer());
+                ok(name, signals.encode_signal_event(event.as_event(), 1));
+                let first = executing(&scene, &queues[0], &event, (&[1], 2));
+                ok(name, first.commit());
+                ok(name, signals.commit());
+                if finished {
+                    ok(name, first.wait_until_completed());
+                    assert_eq!(scene.take(), row([8, 0, THREADS], 4), "{name}");
+                }
+                let second = ok(name, queues[1].command_buffer());
+                ok(name, second.encode_wait_for_event(event.as_event(), 2));
+                let taken = resizes(&mut scene, &second);
+                if !finished {
+                    work.resume();
+                }
+                ok(name, taken);
+                ran(name, &second);
+                if !finished {
+                    assert_eq!(scene.take(), row([8, 0, THREADS], 4), "{name}");
+                }
+                scene.execute(name, "isd_sizes", None);
+                assert_eq!(scene.take(), row([8, 1, THREADS], 8), "{name}");
+            }
+            println!("{name}: a size behind an execution of another queue is taken");
+        });
+    }
+
+    /// A commit asks whether its commands are held by the head of each queue's list, not by a walk
+    /// of all that waits there, whether it joins the list or goes on another queue.
+    #[test]
+    fn every_device_commits_beside_many_held_executions_without_a_walk_of_them() {
+        const HELD: u64 = 60;
+        each_device(|name, _, device| {
+            let Some(mut scene) = Scene::new(name, &device, 1) else {
+                return;
+            };
+            let queues = [(); 2].map(|()| ok(name, device.new_command_queue(HELD as u32 + 4)));
+            let events = [(); 2].map(|()| ok(name, device.new_shared_event()));
+            scene.encode(name, &queues[1], "isd_encode_one", &[[8, 0, THREADS]]);
+            // What a commit of `first` looks at.
+            let looks = |first: &CommandBuffer| {
+                device.core().work.lock().walked.set(0);
+                ok(name, first.commit());
+                device.core().work.lock().walked.get()
+            };
+            let held: Vec<CommandBuffer> = (0..HELD)
+                .map(|at| {
+                    let first = executing(&scene, &queues[0], &events[0], (&[1], at + 2));
+                    let looked = looks(&first);
+                    // Itself, at the list's end, and the head's segments.
+                    assert!(
+                        (1..=4).contains(&looked),
+                        "{name}: {looked} behind {at} held"
+                    );
+                    first
+                })
+                .collect();
+            let beside = executing(&scene, &queues[1], &events[1], (&[], 1));
+            let looked = looks(&beside);
+            // Itself, the held list's head, its own segments and its end.
+            assert!(
+                (1..=6).contains(&looked),
+                "{name}: {looked} beside {HELD} held"
+            );
+            ok(name, beside.wait_until_completed());
+            events[0].set_signaled_value(1);
+            for first in &held {
+                ok(name, first.wait_until_completed());
+            }
+            assert_eq!(scene.take(), row([8, 0, THREADS], 4), "{name}");
+            println!("{name}: a commit beside {HELD} held executions looks at the lists' heads");
+        });
+    }
+
+    /// An execution committed that still waits for what the program has not committed or set may run
+    /// behind what comes: a size a function gives that it was encoded without is refused.
+    #[test]
+    fn every_device_refuses_a_new_size_an_execution_that_waits_may_run_behind() {
+        each_device(|name, _, device| {
+            let Some(mut scene) = Scene::new(name, &device, 1) else {
+                return;
+            };
+            let after = IndirectCommandsKind::StateAfterExecution;
+            let queues = [(); 3].map(|()| ok(name, device.new_command_queue(4)));
+            let fresh = |scene: &mut Scene| {
+                scene.commands.reset(0..1).expect("a reset");
+                scene.encode(name, &queues[0], "isd_encode_one", &[[8, 0, THREADS]]);
+                ok(name, device.new_shared_event())
+            };
+            // A function that comes on `queue`.
+            let takes = |scene: &mut Scene, queue: &CommandQueue| {
+                resizes(scene, &ok(name, queue.command_buffer()))
+            };
+            let ends = |scene: &Scene, first: &CommandBuffer| {
+                ok(name, first.wait_until_completed());
+                assert_eq!(scene.take(), row([8, 0, THREADS], 4), "{name}");
+            };
+
+            // A value the host sets later.
+            let event = fresh(&mut scene);
+            let first = executing(&scene, &queues[0], &event, (&[1], 2));
+            ok(name, first.commit());
+            assert_eq!(
+                kind(takes(&mut scene, &queues[1])),
+                after,
+                "{name}: the host's"
+            );
+            // In its own queue the function runs behind it, whatever it waits for.
+            ok(name, takes(&mut scene, &queues[0]));
+            event.set_signaled_value(1);
+            ends(&scene, &first);
+
+            // A signal committed, of a command buffer that itself waits for one that is not.
+            let event = fresh(&mut scene);
+            let other = ok(name, device.new_shared_event());
+            let signals = ok(name, queues[2].command_buffer());
+            ok(name, signals.encode_wait_for_event(other.as_event(), 1));
+            ok(name, signals.encode_signal_event(event.as_event(), 1));
+            ok(name, signals.commit());
+            let first = executing(&scene, &queues[0], &event, (&[1], 2));
+            ok(name, first.commit());
+            assert_eq!(
+                kind(takes(&mut scene, &queues[1])),
+                after,
+                "{name}: a signal's"
+            );
+            other.set_signaled_value(1);
+            ok(name, takes(&mut scene, &queues[1]));
+            ends(&scene, &first);
+
+            // A wait behind the execution holds it nowhere.
+            let event = fresh(&mut scene);
+            let first = executing(&scene, &queues[0], &event, (&[], 1));
+            ok(name, first.encode_wait_for_event(event.as_event(), 2));
+            ok(name, first.commit());
+            ok(name, takes(&mut scene, &queues[1]));
+            event.set_signaled_value(2);
+            ends(&scene, &first);
+
+            // One of its own queue that took its place there before the execution's.
+            let event = fresh(&mut scene);
+            let before = ok(name, queues[0].command_buffer());
+            ok(name, before.enqueue());
+            let first = executing(&scene, &queues[0], &event, (&[], 1));
+            ok(name, first.commit());
+            let resized = resizes(&mut scene, &before);
+            assert_eq!(kind(resized), after, "{name}: its place");
+            assert_eq!(
+                kind(takes(&mut scene, &queues[1])),
+                after,
+                "{name}: behind a place not committed"
+            );
+            ok(name, before.commit());
+            ok(name, takes(&mut scene, &queues[1]));
+            ends(&scene, &first);
+            println!("{name}: a size an execution may run behind is refused");
         });
     }
 

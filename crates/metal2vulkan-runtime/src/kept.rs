@@ -509,8 +509,8 @@ pub(crate) struct ByKind {
     /// (`crate::command`). Past [`KEPT_BOUND`] it is freed at the command buffer's retirement, as
     /// a list past the bound is.
     pub(crate) handed: Vec<(Noted, usize)>,
-    /// From its first execution, copy or function's encoding of indirect commands on: what tells a
-    /// buffer of dispatches that the recording has not retired (`crate::command_states`).
+    /// From its first execution, copy or function's encoding of indirect commands on: what tells
+    /// their buffer that the recording has not retired (`crate::command_states`).
     pub(crate) running: Option<Arc<Running>>,
     /// The bytes of buffers the current segment's commands reach (`crate::joined`).
     pub(crate) ranges: Ranges,

@@ -2372,12 +2372,17 @@ pub enum IndirectCommandsKind {
     /// imageblock size or stride of a kernel buffer (`MTLIndirectComputeCommand`), or any of them
     /// by a blit's copy over it, while a command buffer not yet committed executes or copies it; or
     /// by a function what it may give a command that none before it could, a primitive type or a
-    /// threadgroup size among it, while such a command buffer, or one of another queue not yet
-    /// complete, does: the execution was recorded with what the command had when it was encoded,
-    /// where Metal draws with what it has when the GPU reaches it. An execution of dispatches over
-    /// a range with a command that held none is recorded at the commit, and its commands take any
+    /// threadgroup size among it, while such a command buffer does. A function's change and a
+    /// copy's are refused behind one committed too that still waits, itself or behind another in
+    /// its queue, for an event's value that neither the host has set nor a command buffer that can
+    /// run signals, or for one enqueued and not yet committed. The execution was recorded with what
+    /// the command had when it was encoded, where Metal draws with what it has when the GPU reaches
+    /// it. An execution of dispatches over a range with a command that held none is recorded at the
+    /// commit, and its commands take any
     /// ([`Metrics::indirect_deferred_executions`](crate::Metrics::indirect_deferred_executions)).
-    /// The same set again is no change, and once every such command buffer is committed the command takes any.
+    /// The same set again is no change, and once every such command buffer is committed the command
+    /// takes any of the CPU's; and of a function or a copy once each can run, however far the GPU
+    /// is.
     StateAfterExecution,
     /// An execution of render commands a function may have copied
     /// (`render_command::copy_command`), or their copy out

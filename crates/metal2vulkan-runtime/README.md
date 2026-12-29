@@ -11371,8 +11371,13 @@ of the record's address, on every device: no extension, and no kernel beside the
   once and with no range kernel. The commands wait for each other where a function that was given
   the buffer sets a barrier, each command for those before it, and nowhere else.
 - A dispatch that would give a buffer a new size is refused (`StateAfterExecution`) where an
-  execution of the buffer encoded without that size may still run behind the dispatch: one of
-  another queue, or of a command buffer not yet committed. `IndirectCommandBuffer::reset` of every command
+  execution of the buffer encoded without that size may run behind the dispatch: one of another
+  command buffer not yet committed; one committed that waits for an event's value which neither the
+  host has set nor any command buffer that can run signals, or that lies behind such a one, or behind
+  an enqueued one not yet committed, in its queue; and one of the dispatch's own queue whose command
+  buffer took its place there behind the dispatch's. How far the GPU is makes no difference: an
+  execution that can run with what is committed runs first, on whichever queue.
+  `IndirectCommandBuffer::reset` of every command
   takes the sizes back once no command buffer that lets a function write the buffer runs.
 - Over a range a buffer holds (`execute_commands_in_buffer_with_range`), the device's range kernel
   (`OwnKernel::RangeDispatches`), one workgroup a command of the buffer, reads the range and each
@@ -11583,10 +11588,11 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   change instead, so that no command runs as it was: a command that a command buffer not yet
   committed executes, copies or copies over takes no other of these until that command buffer is
   committed or dropped (`IndirectCommandsKind::StateAfterExecution`). The state it has, set again, is
-  taken. A changed count, buffer, offset or attribute stride, and a reset, are read as the
-  GPU reaches them. Two command
-  buffers of which one copies commands and the other executes the copies are taken to run in the
-  order they were encoded in.
+  taken. Behind the commit the CPU may give a command others, though the command buffer still waits for
+  an event's value the host sets later: its executions draw with what the command had at their call. A
+  changed count, buffer, offset or attribute stride, and a reset, are read as the GPU reaches them. Two
+  command buffers of which one copies commands and the other executes the copies are taken to run in
+  the order they were encoded in.
 - A function that copies render commands (`render_command::copy_command`) leaves out what no record
   holds of them: the pipeline state itself, the primitive type and the barrier the CPU set. The runtime
   takes those from the buffers the function's encoder declares (`useResource:usage:`): the ones it
@@ -11603,10 +11609,10 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   `vkCmdBindIndexBuffer` (above), and which buffer and index type a function's command has only the GPU
   knows, so there is nothing right to bind. The CPU's indexed strips draw.
 - A function that gives a command a primitive type no function before it could, while another command
-  buffer not yet committed, or one of another queue not yet complete, executes or copies the buffer's
-  commands, is refused where its encoder declares or calls it (`StateAfterExecution`): that execution
-  was encoded without the type and may run after the function. A type the buffer was given before is
-  taken.
+  buffer that may run after it executes or copies the buffer's commands (one not yet committed, or
+  held as a dispatch's new size says, below), is refused where its encoder declares or calls it
+  (`StateAfterExecution`): that execution was encoded without the type. A type the buffer was given
+  before is taken.
 - A function whose draws name another type than triangles must have its buffer declared
   (`UndeclaredCommands`), as a kernel that encodes dispatches must, below. Where the encoder declares one buffer and the function
   writes another, which Metal does not allow, a command of a type that other was never given draws as

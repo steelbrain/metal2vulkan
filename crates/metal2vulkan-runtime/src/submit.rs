@@ -63,7 +63,8 @@ use crate::alias;
 use crate::buffer::{BufferInner, BufferObject, DeviceCopy};
 use crate::capture::{self, Captured, Changes, CopyIn, Modified};
 use crate::coherence::{self, Point, Range, Ranges};
-use crate::command::{CbInner, CommandBufferError, DeviceLoss, Pending, Segment};
+use crate::command::{self, CbInner, CommandBufferError, DeviceLoss, Pending, Segment};
+use crate::command_states::Uncommitted;
 use crate::complete::{self, Told};
 use crate::counters::{home_moves, Counters, Gauge, Metric};
 use crate::device::{lock, Core};
@@ -312,6 +313,10 @@ pub(crate) struct WorkState {
     next_seq: u64,
     /// The next FIFO entry's place in its queue's order.
     next_place: u64,
+    /// For the device tests: the entries and segments looked at to tell whether commands are held
+    /// ([`held`](Self::held)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) walked: std::cell::Cell<usize>,
     /// The progress value of the last submission.
     progress: u64,
     /// The progress value at which the uploads the last submission to take any took complete:
@@ -1284,6 +1289,8 @@ impl Work {
                 queues_made: 0,
                 next_seq: 0,
                 next_place: 0,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                walked: std::cell::Cell::new(0),
                 progress: 0,
                 uploaded: 0,
                 upload: None,
@@ -2881,7 +2888,117 @@ impl WorkState {
             }
             None => self.push(&cb.queue, Weak::new()),
         };
+        let uncommitted = pending.uncommitted.clone();
         entry.committed = Some((Arc::clone(cb), pending));
+        // One that runs with what is committed runs before all that comes: the commands it reads may
+        // change from here on.
+        if let Some(uncommitted) = uncommitted {
+            uncommitted.commits();
+            if !self.held(&uncommitted, uncommitted.waits()) {
+                let entries = self.fifo(&cb.queue).entries.iter_mut().rev();
+                let mut committed = entries.filter_map(|entry| entry.committed.as_mut());
+                if let Some((_, own)) = committed.find(|(own, _)| Arc::ptr_eq(own, cb)) {
+                    own.uncommitted = None;
+                }
+            }
+        }
+    }
+
+    /// Whether the GPU may still reach the commands of `of`, a committed command buffer's, behind
+    /// its first `waits` events' values after what `by`, a command buffer not yet committed, records
+    /// now: in one queue, where `by` took its place there first; else where the program's calls so
+    /// far do not let `of` run that far ([`held`](Self::held)).
+    pub(crate) fn may_follow(&self, of: &Uncommitted, waits: u32, by: &Uncommitted) -> bool {
+        if by.queue != of.queue {
+            return self.held(of, waits);
+        }
+        self.place(of).is_some_and(|(queue, at)| {
+            let before = self.fifos[queue].entries.iter().take(at);
+            before
+                .filter(|entry| entry.committed.is_none())
+                .any(|entry| entry.enqueued.as_ptr() as usize == by.owner)
+        })
+    }
+
+    /// Whether the commands of `of`, a committed command buffer's, behind its first `waits` events'
+    /// values do not run yet with what is committed and what the host set ([`reached`](Self::reached)).
+    ///
+    /// The calls alone answer: what the submit thread staged and what the GPU completed since are
+    /// steps of the same way.
+    fn held(&self, of: &Uncommitted, waits: u32) -> bool {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        let Some((queue, at)) = self.place(of) else {
+            return false;
+        };
+        let (entries, segments) = self.reached()[queue];
+        match at.cmp(&entries) {
+            Less => false,
+            Greater => true,
+            Equal => (self.fifos[queue].entries[at].pending())
+                .is_some_and(|own| command::waits(&own.gpu.segments[..segments]) < waits),
+        }
+    }
+
+    /// The queue whose list holds `of`'s command buffer, committed and not yet staged whole, and its
+    /// place there. Looked for from the list's end, where a commit puts it.
+    fn place(&self, of: &Uncommitted) -> Option<(usize, usize)> {
+        let number = |fifo: &Fifo| Arc::as_ptr(&fifo.queue) as usize;
+        let queue = (self.fifos.iter()).position(|fifo| number(fifo) == of.queue)?;
+        let at = (self.fifos[queue].entries.iter()).rposition(|entry| {
+            self.walks();
+            let own = (entry.pending()).and_then(|pending| pending.uncommitted.as_deref());
+            own.is_some_and(|own| std::ptr::eq(own, of))
+        })?;
+        Some((queue, at))
+    }
+
+    /// One more entry or segment looked at, which a test counts (`walked`).
+    fn walks(&self) {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.walked.set(self.walked.get() + 1);
+    }
+
+    /// How far each queue runs with what is committed and what the host set of events, whatever
+    /// comes: the command buffers of its list that end, and the segments of the next one that do. A
+    /// segment runs once those before it do and each event's value it waits for is the host's, or
+    /// that of a signal that runs.
+    fn reached(&self) -> Vec<(usize, usize)> {
+        let mut signals: Vec<(&Arc<EventInner>, u64)> = Vec::new();
+        let first = |fifo: &Fifo| (0, fifo.head().map_or(0, |head| head.next));
+        let mut reached: Vec<(usize, usize)> = self.fifos.iter().map(first).collect();
+        loop {
+            let mut went = false;
+            for (fifo, (entry, at)) in self.fifos.iter().zip(&mut reached) {
+                while let Some(pending) = fifo.entries.get(*entry).and_then(Entry::pending) {
+                    self.walks();
+                    // One that ended signals nothing more.
+                    let segment = match pending.error {
+                        None => pending.gpu.segments.get(*at),
+                        Some(_) => None,
+                    };
+                    match segment {
+                        None => (*entry, *at) = (*entry + 1, 0),
+                        Some(segment) => {
+                            let met = |(event, value): &(Arc<EventInner>, u64)| {
+                                let raised = |&(of, to): &(&Arc<EventInner>, u64)| {
+                                    Arc::ptr_eq(of, event) && to >= *value
+                                };
+                                signals.iter().any(raised) || is_met(event, *value)
+                            };
+                            if !segment.waits.iter().all(met) {
+                                break;
+                            }
+                            signals.extend(segment.signals.iter().map(|(of, to)| (of, *to)));
+                            *at += 1;
+                        }
+                    }
+                    went = true;
+                }
+            }
+            if !went {
+                return reached;
+            }
+        }
     }
 
     /// Notes the command buffers committed and not yet scheduled, each in its queue's list
@@ -3524,6 +3641,7 @@ impl WorkState {
         else {
             return Step::Staged;
         };
+        pending.uncommitted = None;
         if pending.held.is_none() && !pending.gpu.presents() {
             let spent = (&fifo.spent, &self.spent);
             joined.extend(schedules(&cb, &mut pending, now, spent));
@@ -4104,10 +4222,13 @@ fn expects(captured: &Captured, fifo: &Fifo, pending: &Pending) -> Option<u64> {
 
 /// The first wait of `segment` met by neither the host's value nor a submitted signal.
 fn unmet(segment: &Segment) -> Option<usize> {
-    segment.waits.iter().position(|(event, value)| {
-        let state = lock(&event.state);
-        state.floor < *value && state.submitted < *value
-    })
+    (segment.waits.iter()).position(|(event, value)| !is_met(event, *value))
+}
+
+/// Whether the host set `event`'s value to `value` or above, or a submitted signal does.
+fn is_met(event: &EventInner, value: u64) -> bool {
+    let state = lock(&event.state);
+    state.floor >= value || state.submitted >= value
 }
 
 /// A ready segment's submit info. Its waits for events' values submit nothing: a ready segment's

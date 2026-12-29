@@ -10,6 +10,7 @@
 //! | [`SIZED`] | commands of several threadgroup sizes in one buffer, in threadgroups and in threads: read again by a later command buffer, encoded again between two executions, and beside one the host encoded |
 //! | [`GIVEN`] | commands whose threadgroup memory's length the kernel chooses, commands it orders with barriers, and commands whose threadgroup size it reads from memory |
 //! | [`CHOSEN`] | commands of the buffer the kernel chooses as it runs, among those one argument buffer names: by a condition, by an index, from an array of its own, exchanged in a loop, and by the buffer's own size |
+//! | [`BEHIND`] | commands of sizes they never had, encoded behind an execution of them that may still run, on another queue and on both in turns: an event alone orders the two |
 //!
 //! # Why this family is safe
 //!
@@ -17,8 +18,9 @@
 //! command's own 32 words. No fixture loops.
 
 use crate::case::{Abort, ArgumentSlot, Handle};
+use crate::compute_pass::{ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE};
 use crate::indirect_commands::{ComputeCommandStep, EncodedCommand, IcbDescriptor};
-use crate::render::{Dispatch, RenderWork};
+use crate::render::{Dispatch, Queued, RenderWork};
 use crate::scene::{Bench, Scene};
 use crate::transcript::Element;
 use metal2vulkan::metal::IndirectCommandType;
@@ -27,6 +29,7 @@ use metal2vulkan::metal::IndirectCommandType;
 pub const SIZED: &str = "kernel-dispatches-of-several-sizes";
 pub const GIVEN: &str = "kernel-dispatches-of-given-states";
 pub const CHOSEN: &str = "kernel-dispatches-into-chosen-commands";
+pub const BEHIND: &str = "kernel-dispatches-behind-another-queue";
 
 const FIXTURE: &str = "icb_sized_dispatches";
 const CHOICES: &str = "icb_chosen_commands";
@@ -39,6 +42,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new(SIZED, sized),
         Scene::new(GIVEN, given),
         Scene::new(CHOSEN, chosen),
+        Scene::new(BEHIND, behind),
     ]
 }
 
@@ -121,6 +125,26 @@ impl Held {
             commands: self.commands,
             first: 0,
             count: u64::from(self.count),
+        })
+    }
+
+    /// The same through an encoder that makes the commands' words resident and binds nothing, for the
+    /// commands take no buffer of it.
+    fn executing_resident(&self, b: &mut Bench<'_>, entry: &str) -> Result<RenderWork, Abort> {
+        Ok(RenderWork::Compute {
+            dispatching: Dispatching::Serial,
+            steps: vec![
+                ComputeStep::Pipeline(b.kernel_for_commands(FIXTURE, entry)?),
+                ComputeStep::UseResource {
+                    resource: PassResource::Buffer(self.out),
+                    usage: USAGE_READ | USAGE_WRITE,
+                },
+                ComputeStep::ExecuteCommands {
+                    commands: self.commands,
+                    first: 0,
+                    count: u64::from(self.count),
+                },
+            ],
         })
     }
 
@@ -224,6 +248,48 @@ fn given(b: &mut Bench<'_>) {
             let encoding = held.encoding(b, encode, plans)?;
             let executing = held.executing(b, entry)?;
             b.render(&[encoding, executing])?;
+            held.shown(b)
+        });
+    }
+}
+
+/// Turns of the two queues over one buffer's commands: in each a kernel encodes them at sizes no turn
+/// before named and an execution runs them, behind the turn before by the event alone. Each turn is
+/// committed as soon as it is encoded, and executes a hundred times over, so the one before still
+/// runs as the next is encoded.
+fn behind(b: &mut Bench<'_>) {
+    const TURNS: [(&str, [Plan; 4]); 3] = [
+        ("isd_encode_one", [[24, 0, THREADS]; 4]),
+        ("isd_encode", [PLANS[0], PLANS[1], PLANS[2], PLANS[4]]),
+        (
+            "isd_encode_many",
+            [
+                [2, 0, GROUPS],
+                [1, 3, GROUPS],
+                [1, 2, GROUPS],
+                [2, 1, GROUPS],
+            ],
+        ),
+    ];
+    for (name, turns) in [("two-turns", 2), ("three-turns", 3)] {
+        b.row(name, |b| {
+            let held = held(b, 4, None)?;
+            let mut queued = Vec::new();
+            for (turn, (entry, plans)) in (1..).zip(&TURNS[..turns]) {
+                let mut work = Vec::new();
+                if turn > 1 {
+                    work.push(RenderWork::WaitForEvent(turn - 1));
+                }
+                work.push(held.encoding(b, entry, plans)?);
+                let executing = held.executing_resident(b, "isd_sizes")?;
+                work.extend(vec![executing; 100]);
+                work.push(RenderWork::SignalEvent(turn));
+                queued.push(Queued {
+                    other: turn % 2 == 0,
+                    work,
+                });
+            }
+            b.render_as_encoded(&queued)?;
             held.shown(b)
         });
     }
