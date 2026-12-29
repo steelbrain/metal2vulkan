@@ -11682,9 +11682,10 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   index (`VkIndirectExecutionSetEXT`) is one that, of the drivers here, NVIDIA's and lavapipe alone
   offer.
 - Such an execution is refused at its call (`ChosenStates`), with why its pass cannot be parted there: a
-  draw of the pass read an attachment through a texture, from a copy that lies in the part before
-  (`AttachmentRead`); or an attachment is a texture of two planes, drawn through targets that stand in
-  for them until the pass ends (`Planes`). Metal takes both.
+  draw of the pass read an attachment through a texture, in a layout the pass moved it to or from a copy
+  that lies in the part before (`AttachmentRead`); or an attachment is a texture of two planes, drawn
+  through targets that stand in for them until the pass ends (`Planes`). Metal takes both. A depth or
+  stencil attachment that no draw of the pass writes is read where it lies: such a pass is parted.
 - A command of such an execution to which the function gave a state the pass does not take, of other
   attachment formats or another sample count, has the whole execution refused as it is recorded, which
   `CommandBuffer::take_refused_executions` answers; the rest of the pass draws. Metal leaves such a
