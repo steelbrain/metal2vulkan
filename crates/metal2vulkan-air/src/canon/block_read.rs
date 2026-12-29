@@ -198,6 +198,7 @@ fn function(
         match texel.ty.elem {
             Elem::F32 => Type::Float,
             Elem::F16 => Type::Half,
+            Elem::I64 => Type::Int(64),
             Elem::I32 => Type::Int(32),
             Elem::I16 => Type::Int(16),
             _ => return Err(invariant("a block read's texel")),
@@ -217,7 +218,7 @@ fn function(
         m,
     )?;
     // Each texel's bytes, and the alignment of the block's texels (a power of two).
-    let bytes = u64::from(texel.ty.lanes) * if texel.ty.elem.bits() == 16 { 2 } else { 4 };
+    let bytes = u64::from(texel.ty.lanes) * u64::from(texel.ty.elem.bits() / 8);
     let (tex, tex_ty) = at(TexRole::Texture)?;
     let (smp, smp_ty) = at(TexRole::Sampler)?;
     let (coord, coord_ty) = at(TexRole::Coord)?;

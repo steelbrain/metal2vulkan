@@ -4045,10 +4045,23 @@ fn block_reads_decode_for_the_shapes_metal_has() {
         "depth_2d_array.f32",
         "depth_cube.f32",
         "depth_cube_array.f32",
+        "texture_1d.u.v4i64",
+        "texture_1d_array.u.v4i64",
+        "texture_buffer_1d.u.v4i64",
+        "texture_2d.u.v4i64",
+        "texture_2d_array.u.v4i64",
+        "texture_cube.u.v4i64",
+        "texture_cube_array.u.v4i64",
     ] {
         assert!(decodes(name), "{name}");
     }
-    for name in ["texture_3d.v4f32", "texture_2d_ms.v4f32", "depth_2d_ms.f32"] {
+    for name in [
+        "texture_3d.v4f32",
+        "texture_2d_ms.v4f32",
+        "depth_2d_ms.f32",
+        "texture_2d.s.v4i64",
+        "texture_2d_ms.u.v4i64",
+    ] {
         assert!(!decodes(name), "{name}");
     }
 }

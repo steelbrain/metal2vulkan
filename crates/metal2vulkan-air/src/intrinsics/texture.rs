@@ -38,8 +38,8 @@
 //!   <2 x i32> size)`, `coord` an `i32` in one dimension and a `<2 x i32>` in two: the `W x H`
 //!   texels at `coord + offset` written to `out`, and their residency bytes to `status` where it
 //!   is not null. Canonicalization expands each into reads (`canon::block_read`).
-//! - a read's or write's texel is `f32` or `f16`, `s`/`u` `i32` or `i16`, or, for Metal's
-//!   `ulong` textures (every shape but the multisampled), `u` `i64`.
+//! - a read's, block read's or write's texel is `f32` or `f16`, `s`/`u` `i32` or `i16`, or, for
+//!   Metal's `ulong` textures (every shape but the multisampled), `u` `i64`.
 //! - a `ulong` texture's atomics are `atomic_{min,max}_explicit` (no `fetch_`) of a `u` `v4i64`
 //!   texel, which return nothing: `void (tex, coord, [array: layer], [2d/3d: offset], T value,
 //!   i32 order, i32 access)`.
@@ -831,12 +831,15 @@ impl Texture {
     fn valid(&self) -> bool {
         // Metal's `ulong` textures: unsigned 64-bit texels of every shape that is neither
         // multisampled nor depth (Apple's compiler compiles none of those, and no `long` one),
-        // which it reads, writes, updates with `atomic_{min,max}` and gathers. A gather of one is
-        // not decoded: Metal refuses its pipeline too (an M3 Max, macOS 27.0.1).
+        // which it reads, by one or in blocks, writes, updates with `atomic_{min,max}` and gathers.
+        // A gather of one is not decoded: Metal refuses its pipeline too (an M3 Max, macOS 27.0.1).
         let ulong_shape = !self.image.depth && !self.image.ms;
         let ulong_op = matches!(
             self.op,
-            TexOp::Read | TexOp::Write | TexOp::Atomic(AtomicOp::Min | AtomicOp::Max)
+            TexOp::Read
+                | TexOp::BlockRead
+                | TexOp::Write
+                | TexOp::Atomic(AtomicOp::Min | AtomicOp::Max)
         );
         let texel_ok = |t: Texel, depth_ok: bool| {
             let elem_ok = match t.ty.elem {

@@ -1,0 +1,3284 @@
+{
+  "format": 1,
+  "case": "fixture-forms-block-reads-by-type",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "shorts_of_a_line",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "shorts_of_a_line",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "shorts_of_lines",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "shorts_of_lines",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "shorts_of_a_row",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "shorts_of_a_row",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "shorts_of_a_plane",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "shorts_of_a_plane",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "shorts_of_planes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "shorts_of_planes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "shorts_of_a_cube",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "shorts_of_a_cube",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "shorts_of_cubes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "shorts_of_cubes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ushorts_of_a_line",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ushorts_of_a_line",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ushorts_of_lines",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ushorts_of_lines",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ushorts_of_a_row",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ushorts_of_a_row",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ushorts_of_a_plane",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ushorts_of_a_plane",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ushorts_of_planes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ushorts_of_planes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ushorts_of_a_cube",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ushorts_of_a_cube",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ushorts_of_cubes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ushorts_of_cubes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ints_of_a_line",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ints_of_a_line",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ints_of_lines",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ints_of_lines",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ints_of_a_row",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ints_of_a_row",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ints_of_a_plane",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ints_of_a_plane",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ints_of_planes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ints_of_planes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ints_of_a_cube",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ints_of_a_cube",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ints_of_cubes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ints_of_cubes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "uints_of_a_line",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "uints_of_a_line",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "uints_of_lines",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "uints_of_lines",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "uints_of_a_row",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "uints_of_a_row",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "uints_of_a_plane",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "uints_of_a_plane",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "uints_of_planes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "uints_of_planes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "uints_of_a_cube",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "uints_of_a_cube",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "uints_of_cubes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "uints_of_cubes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "halfs_of_a_line",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "halfs_of_a_line",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "halfs_of_lines",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "halfs_of_lines",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "halfs_of_a_row",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "halfs_of_a_row",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "halfs_of_a_plane",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "halfs_of_a_plane",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "halfs_of_planes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "halfs_of_planes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "halfs_of_a_cube",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "halfs_of_a_cube",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "halfs_of_cubes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "halfs_of_cubes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "floats_of_a_line",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "floats_of_a_line",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "floats_of_lines",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "floats_of_lines",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "floats_of_a_row",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "floats_of_a_row",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "floats_of_a_plane",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "floats_of_a_plane",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "floats_of_planes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "floats_of_planes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "floats_of_a_cube",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "floats_of_a_cube",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "floats_of_cubes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "floats_of_cubes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ulongs_of_a_line",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ulongs_of_a_line",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ulongs_of_lines",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ulongs_of_lines",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ulongs_of_a_row",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ulongs_of_a_row",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ulongs_of_a_plane",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ulongs_of_a_plane",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ulongs_of_planes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ulongs_of_planes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ulongs_of_a_cube",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ulongs_of_a_cube",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.ll",
+      "entry": "ulongs_of_cubes",
+      "source_sha256": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+    },
+    {
+      "fixture": "forms/block_reads_by_type.air.ll",
+      "entry": "ulongs_of_cubes",
+      "source_sha256": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "969f4bcdc4b60552d0b95dcd5fd64a37b9d66e422d6a0e14af157725225efe0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b945cdfbcb0a346e5152fac9a9ed8e16e1aba3ee0cd9a805885eda94cb49faa8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 16-bit texels of a 1D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "66b17aa91765017110e37c729a39d3c67a5a8818531018c758010c4acd813e7d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 16-bit texels of a 1D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "16c6ab75d291c2c1f64d9fd3ee9c3a4aad4da15fb152e87dfceb678ce333577a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 16-bit texels of a texture buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "455f7f1bc346955625f9333bc18383b6dcb01e715d212170b9fb28cea7159bd6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 16-bit texels of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "434f135c44bc0c522206fa66505d28a8c5887eb9228c16dd756c338bc2ecfead"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 16-bit texels of a 2D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cfd5968fc23a7aa8e94924e35fe4b4f18eeb17ee7ef1f3bb6c45d9205fc3b37f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 16-bit texels of a cube",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c89173c474cee15fedc5479a0deb4c19803f6d6c8d6609709d8ffb00bb4bedf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 16-bit texels of a cube array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2bf41d692f0a759d0f3f6145d1dad920f2b1740da6f57e57212af7b4a1d4a4d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "16-bit texels of a 1D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ea9de45f9293667e7bd6b5b21daf713b9b25ad70f89cb134de7b436d5543bff"
+                        }
+                      }
+                    },
+                    {
+                      "name": "16-bit texels of a 1D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40d532895ef825b43c0ba6824cba76bf5006fa75ba84c134335a49c2a1f06267"
+                        }
+                      }
+                    },
+                    {
+                      "name": "16-bit texels of a texture buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5050eae086ae61ac7531caa4c89ff412b1c7828ea0ac97b1ff338c1d1afa789b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "16-bit texels of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7c29ce015ce7f22642e67f57d4ae4919aa303eb19b479964e119936e40fa582c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "16-bit texels of a 2D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ea0eaf936c32fc7601a74df611969bf6e5a230d489b9f69cfda2bc1f02e4ba72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "16-bit texels of a cube",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f25fe5c1cc13e94e9b385d43a6ddcf422d0ebd5647afbafffdd3e8dce6dedf1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "16-bit texels of a cube array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "25f855f689bac227ee49ebaa27214011c2af2881b23e4c1cda0691aef40cac6e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 32-bit texels of a 1D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "480dd2dd2fee5131f10026ac562f6dd4cec46fc2ddf1c0a1ccda3c0a6d8a56b2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 32-bit texels of a 1D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2d571808abd40683d97e61b2958de14eaf97f609906508f54d0d091f82c4d7a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 32-bit texels of a texture buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a489230a2ac2b673456d4d11ea7388b5c06b938c5c7568e52127808cb51ff19b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 32-bit texels of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e5359a1b1bd1f9469c8729c7295621a4a7384671692c8f0422b2ba6964988094"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 32-bit texels of a 2D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a5f57a374041f9cdfd4c9f509e55db22cf5b7ebef2ed20fab49ec9cb4fb0f8aa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 32-bit texels of a cube",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ebaefbfe6667b762b83e64595bf0a10b0e10b9717361471a5b65d5614c345fe4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "signed 32-bit texels of a cube array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "29ef1426069baadb87815c67b3a0ac397a8c59f67ad685cc89b2bab48d8a426f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "32-bit texels of a 1D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "67c5b3cce35dc9cacce174b8930ce90ad47d8713d588f6eb192195c1cd431f9c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "32-bit texels of a 1D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fee4d1f46af0d43ea1b179950002c5d879eb0b0afce3ebb296dfe262da1bc0b3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "32-bit texels of a texture buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d3bc360d35b1c23ebb6eaf1b0ba758b1ce970431473489cf11271661de44313"
+                        }
+                      }
+                    },
+                    {
+                      "name": "32-bit texels of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2eebfc6977e8f3225afe646ff25709210e8bf6162aba8d5f7d8159b9dabf6f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "32-bit texels of a 2D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec9f4bd4c2a747799c5198855d160c3a7145cfd41c6cbf3b52f646fd452ca399"
+                        }
+                      }
+                    },
+                    {
+                      "name": "32-bit texels of a cube",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d8faa5c4d509c3e8adfffcfa8229f35049bce61cc3439df29e26a79d2bda4a6f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "32-bit texels of a cube array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ac501fc95df7a8f09097eb5563e03a22472843c804ed0b4735791eabc015f26"
+                        }
+                      }
+                    },
+                    {
+                      "name": "half texels of a 1D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0a25b2dc0113d8e953897f4fc403b38b351295b929e07b6efc2dee0f48497689"
+                        }
+                      }
+                    },
+                    {
+                      "name": "half texels of a 1D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c554cbb882779c58af1cdc2acea744eb939b5b75f1cf0bb5b06efe068ccb30a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "half texels of a texture buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fd7b6341035b539a9bb752a494546dbb86ff2f4409c799b8a276d5201479a66"
+                        }
+                      }
+                    },
+                    {
+                      "name": "half texels of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "136d26605b4fcb737e75a61a3b9246036979069d1f8682203100bdf775fa7f43"
+                        }
+                      }
+                    },
+                    {
+                      "name": "half texels of a 2D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7203d67b5b771c63cff3c926ef9db23ec1366988af7fb8a111ad71718e11e305"
+                        }
+                      }
+                    },
+                    {
+                      "name": "half texels of a cube",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e1e762ba40dd6024b4be1581d6ce77c48d780ff162579c0ad985967361305e14"
+                        }
+                      }
+                    },
+                    {
+                      "name": "half texels of a cube array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "04b9da5243ac6c3f273b1d19289636e6208427a5cf85e9cef4fe4128d67b3dca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "float texels of a 1D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a28e42d1095e9bb6f9f83bd6a1130de3cae4523cd2a73000bce81c3a681d951a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "float texels of a 1D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e5b3ed7a464cc6bef3c8615179431421ec56b74a07297109a0bb0e199cf9140a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "float texels of a texture buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6bb86ee4105e733df17888922732b4851c0c27f6a22bfe03886147ecfdf1b4c9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "float texels of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ea517df7dd7ab83fc86d5918a21f6cd3af2ef34286fb38705fa2eb14a0431dc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "float texels of a 2D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d3a7aa786f1b847e592049506c9564a3147d6f6a1d106029046446c46e96fe30"
+                        }
+                      }
+                    },
+                    {
+                      "name": "float texels of a cube",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b285e167e4c245d22119bc504d4529b1406e6f30ab7acb9a377fb3341fa69913"
+                        }
+                      }
+                    },
+                    {
+                      "name": "float texels of a cube array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9f587f014cbde339e72e43312c677e24cccc51c57db7d66fbe6b9d1888b12d4c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 1D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7f4505a46533b49f0724f69a42e0b65416b2eb527c6cff0b67c3dea57db758fa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 1D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a4fa7092233a6450fc74b43112ad18f7494cd424d9f01dc596b603e53282d3f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a texture buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a7007b79da2309bb27198b4d59e1d51e8385cf5fa583343705d5d57c76ab770a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "107f58b9191b858de21aadded842faa71d368047a32cab5c0842cbd20bf9dc9d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 2D array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0bcb201429c7e368e066fefd58f73ce298269ae054b418668f0aea61db95ea08"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a cube",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "831e839be614c4ad1887df9606fa117f6fd984a0898337868b0b4ed69101b907"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a cube array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c034cf66e95b308bbed493af2ebf1115ac030013f68dc622da2fa106d2311763"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "signed 16-bit texels of a 1D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "RP1H/Ur9Tf1Q/VP9Vv1Z/Vz9X/1i/WX9aP1r/W79cf10/Xf9ev19/YD9g/2G/Yn9jP2P/ZL9lf2Y/Zv9nv2h/Q=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 16-bit texels of a 1D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "RP1H/Ur9Tf1Q/VP9Vv1Z/bz9v/3C/cX9yP3L/c790f10/Xf9ev19/YD9g/2G/Yn97P3v/fL99f34/fv9/v0B/g=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 16-bit texels of a texture buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "RP1H/Ur9Tf1Q/VP9Vv1Z/Wj9a/1u/XH9dP13/Xr9ff2M/Y/9kv2V/Zj9m/2e/aH9sP2z/bb9uf28/b/9wv3F/Q=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 16-bit texels of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "1P3X/dr93f3g/eP95v3p/bD9s/22/bn9vP2//cL9xf2M/Y/9kv2V/Zj9m/2e/aH9RP1H/Ur9Tf1Q/VP9Vv1Z/Q=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 16-bit texels of a 2D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "1P3X/dr93f3g/eP95v3p/XD+c/52/nn+fP5//oL+hf6M/Y/9kv2V/Zj9m/2e/aH9BP4H/gr+Df4Q/hP+Fv4Z/g=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 16-bit texels of a cube",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "lP6X/pr+nf6g/qP+pv6p/jD/M/82/zn/PP8//0L/Rf/M/8//0v/V/9j/2//e/+H/RABHAEoATQBQAFMAVgBZAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 16-bit texels of a cube array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "lAGXAZoBnQGgAaMBpgGpATAFMwU2BTkFPAU/BUIFRQXM/8//0v/V/9j/2//e/+H/RANHA0oDTQNQA1MDVgNZAw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "16-bit texels of a 1D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAoAE0AcgCXALwA4QAGASsBUAF1AZoBvwHkAQkCLgJTAngCnQLCAucCDAMxA1YDewOgA8UD6gMPBDQEWQR+BA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "16-bit texels of a 1D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAoAE0AcgCXALwA4QAGAcsF8AUVBjoGXwaEBqkGzgZTAngCnQLCAucCDAMxA1YDGwhACGUIigivCNQI+QgeCQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "16-bit texels of a texture buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAoAE0AcgCXALwA4QAGAb8B5AEJAi4CUwJ4Ap0CwgJ7A6ADxQPqAw8ENARZBH4ENwVcBYEFpgXLBfAFFQY6Bg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "16-bit texels of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "8wYYBz0HYgeHB6wH0Qf2BzcFXAWBBaYFywXwBRUGOgZ7A6ADxQPqAw8ENARZBH4EAwAoAE0AcgCXALwA4QAGAQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "16-bit texels of a 2D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "8wYYBz0HYgeHB6wH0Qf2B3cOnA7BDuYOCw8wD1UPeg97A6ADxQPqAw8ENARZBH4EQwloCY0JsgnXCfwJIQpGCg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "16-bit texels of a cube",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "MxBYEH0QohDHEOwQERE2EbcX3BcBGCYYSxhwGJUYuhg7H2AfhR+qH88f9B8ZID4gAyUoJU0lciWXJbwl4SUGJg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "16-bit texels of a cube array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "MzVYNX01ojXHNew1ETY2Nrdh3GEBYiZiS2JwYpViumI7H2AfhR+qH88f9B8ZID4gA0ooSk1KckqXSrxK4UoGSw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 32-bit texels of a 1D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "cKD+//d2EQB+TSQABSQ3AIz6SQAT0VwAmqdvACF+ggCoVJUALyuoALYBuwA92M0AxK7gAEuF8wDSWwYBWTIZAeAILAFn3z4B7rVRAXWMZAH8YncBgzmKAQoQnQGR5q8BGL3CAZ+T1QEmaugBrUD7ATQXDgK77SACQsQzAsmaRgI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 32-bit texels of a 1D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "cKD+//d2EQB+TSQABSQ3AIz6SQAT0VwAmqdvACF+ggCIJfACD/wCA5bSFQMdqSgDpH87AytWTgOyLGEDOQN0A+AILAFn3z4B7rVRAXWMZAH8YncBgzmKAQoQnQGR5q8B+I0dBH9kMAQGO0MEjRFWBBToaASbvnsEIpWOBKlroQQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 32-bit texels of a texture buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "cKD+//d2EQB+TSQABSQ3AIz6SQAT0VwAmqdvACF+ggDEruAAS4XzANJbBgFZMhkB4AgsAWffPgHutVEBdYxkARi9wgGfk9UBJmroAa1A+wE0Fw4Cu+0gAkLEMwLJmkYCbMukAvOhtwJ6eMoCAU/dAogl8AIP/AIDltIVAx2pKAM="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 32-bit texels of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "wNmGA0ewmQPOhqwDVV2/A9wz0gNjCuUD6uD3A3G3CgRsy6QC86G3Anp4ygIBT90CiCXwAg/8AgOW0hUDHakoAxi9wgGfk9UBJmroAa1A+wE0Fw4Cu+0gAkLEMwLJmkYCcKD+//d2EQB+TSQABSQ3AIz6SQAT0VwAmqdvACF+ggA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 32-bit texels of a 2D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "wNmGA0ewmQPOhqwDVV2/A9wz0gNjCuUD6uD3A3G3CgQsbVoHs0NtBzoagAfB8JIHSMelB8+duAdWdMsH3UreBxi9wgGfk9UBJmroAa1A+wE0Fw4Cu+0gAkLEMwLJmkYCMEK0BLcYxwQ+79kExcXsBEyc/wTTchIFWkklBeEfOAU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 32-bit texels of a cube",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "gHs8CAdSTwiOKGIIFf90CJzVhwgjrJoIqoKtCDFZwAjsDhAMc+UiDPq7NQyBkkgMCGlbDI8/bgwWFoEMneyTDFii4w/fePYPZk8JEO0lHBB0/C4Q+9JBEIKpVBAJgGcQcCfVEvf95xJ+1PoSBasNE4yBIBMTWDMTmi5GEyEFWRM="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "signed 32-bit texels of a cube array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "gAITGwfZJRuOrzgbFYZLG5xcXhsjM3EbqgmEGzHglhvsHL0xc/PPMfrJ4jGBoPUxCHcIMo9NGzIWJC4ynfpAMlii4w/fePYPZk8JEO0lHBB0/C4Q+9JBEIKpVBAJgGcQcK6rJfeEviV+W9ElBTLkJYwI9yUT3wkmmrUcJiGMLyY="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "32-bit texels of a 1D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BQAAAMbGLQCHjVsASFSJAAkbtwDK4eQAi6gSAUxvQAENNm4BzvybAY/DyQFQivcBEVElAtIXUwKT3oACVKWuAhVs3ALWMgoDl/k3A1jAZQMZh5MD2k3BA5sU7wNc2xwEHaJKBN5oeASfL6YEYPbTBCG9AQXigy8Fo0pdBWQRiwU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "32-bit texels of a 1D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BQAAAMbGLQCHjVsASFSJAAkbtwDK4eQAi6gSAUxvQAEtDicH7tRUB6+bggdwYrAHMSneB/LvCwiztjkIdH1nCBVs3ALWMgoDl/k3A1jAZQMZh5MD2k3BA5sU7wNc2xwEPXoDCv5AMQq/B18KgM6MCkGVugoCXOgKwyIWC4TpQws="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "32-bit texels of a texture buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BQAAAMbGLQCHjVsASFSJAAkbtwDK4eQAi6gSAUxvQAERUSUC0hdTApPegAJUpa4CFWzcAtYyCgOX+TcDWMBlAx2iSgTeaHgEny+mBGD20wQhvQEF4oMvBaNKXQVkEYsFKfNvBuq5nQargMsGbEf5Bi0OJwfu1FQHr5uCB3BisAc="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "32-bit texels of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "NUSVCPYKwwi30fAIeJgeCTlfTAn6JXoJu+ynCXyz1Qkp828G6rmdBquAywZsR/kGLQ4nB+7UVAevm4IHcGKwBx2iSgTeaHgEny+mBGD20wQhvQEF4oMvBaNKXQVkEYsFBQAAAMbGLQCHjVsASFSJAAkbtwDK4eQAi6gSAUxvQAE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "32-bit texels of a 2D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "NUSVCPYKwwi30fAIeJgeCTlfTAn6JXoJu+ynCXyz1Qlpo+ERKmoPEuswPRKs92oSbb6YEi6FxhLvS/QSsBIiEx2iSgTeaHgEny+mBGD20wQhvQEF4oMvBaNKXQVkEYsFRbBxCwZ3nwvHPc0LiAT7C0nLKAwKklYMy1iEDIwfsgw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "32-bit texels of a cube",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "dfQGFDa7NBT3gWIUuEiQFHkPvhQ61usU+5wZFbxjRxWpU1MdahqBHSvhrh3sp9wdrW4KHm41OB4v/GUe8MKTHt2ynyaeec0mX0D7JiAHKSfhzVYnopSEJ2NbsickIuAnBcHGLcaH9C2HTiIuSBVQLgncfS7Koqsui2nZLkwwBy8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "32-bit texels of a cube array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "dbXNQTZ8+0H3QilCuAlXQnnQhEI6l7JC+13gQrwkDkOp1eB4apwOeStjPHnsKWp5rfCXeW63xXkvfvN58EQhet2ynyaeec0mX0D7JiAHKSfhzVYnopSEJ2NbsickIuAnBYKNW8ZIu1uHD+lbSNYWXAmdRFzKY3JciyqgXEzxzVw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "half texels of a 1D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "gM9wz2DPUM9AzzDPIM8QzwDP8M7gztDOwM6wzqDOkM6AznDOYM5QzkDOMM4gzhDOAM7wzeDN0M3AzbDNoM2QzQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "half texels of a 1D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "gM9wz2DPUM9AzzDPIM8QzwDN8MzgzNDMwMywzKDMkMyAznDOYM5QzkDOMM4gzhDOAMzgy8DLoMuAy2DLQMsgyw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "half texels of a texture buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "gM9wz2DPUM9AzzDPIM8Qz8DOsM6gzpDOgM5wzmDOUM4AzvDN4M3QzcDNsM2gzZDNQM0wzSDNEM0AzfDM4MzQzA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "half texels of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "gMxwzGDMUMxAzDDMIMwQzEDNMM0gzRDNAM3wzODM0MwAzvDN4M3QzcDNsM2gzZDNgM9wz2DPUM9AzzDPIM8Qzw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "half texels of a 2D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "gMxwzGDMUMxAzDDMIMwQzADFwMSAxEDEAMSAwwDDgMIAzvDN4M3QzcDNsM2gzZDNAMvgysDKoMqAymDKQMogyg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "half texels of a cube",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AMAAvwC+AL0AvAC6ALgAtIBJoEnASeBJAEogSkBKYEoAThBOIE4wTkBOUE5gTnBOQFBIUFBQWFBgUGhQcFB4UA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "half texels of a cube array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "wFPIU9BT2FPgU+hT8FP4U1hYWlhcWF5YYFhiWGRYZlgAThBOIE4wTkBOUE5gTnBOIFYkVihWLFYwVjRWOFY8Vg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "float texels of a 1D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAC0wgBAs8IAgLLCAMCxwgAAscIAQLDCAICvwgDArsIAAK7CAECtwgCArMIAwKvCAACrwgBAqsIAgKnCAMCowgAAqMIAQKfCAICmwgDApcIAAKXCAECkwgCAo8IAwKLCAACiwgBAocIAgKDCAMCfwgAAn8IAQJ7CAICdwgDAnMI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "float texels of a 1D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAC0wgBAs8IAgLLCAMCxwgAAscIAQLDCAICvwgDArsIAAJbCAECVwgCAlMIAwJPCAACTwgBAksIAgJHCAMCQwgAAqMIAQKfCAICmwgDApcIAAKXCAECkwgCAo8IAwKLCAACKwgBAicIAgIjCAMCHwgAAh8IAQIbCAICFwgDAhMI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "float texels of a texture buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAC0wgBAs8IAgLLCAMCxwgAAscIAQLDCAICvwgDArsIAAKvCAECqwgCAqcIAwKjCAACowgBAp8IAgKbCAMClwgAAosIAQKHCAICgwgDAn8IAAJ/CAECewgCAncIAwJzCAACZwgBAmMIAgJfCAMCWwgAAlsIAQJXCAICUwgDAk8I="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "float texels of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACQwgBAj8IAgI7CAMCNwgAAjcIAQIzCAICLwgDAisIAAJnCAECYwgCAl8IAwJbCAACWwgBAlcIAgJTCAMCTwgAAosIAQKHCAICgwgDAn8IAAJ/CAECewgCAncIAwJzCAAC0wgBAs8IAgLLCAMCxwgAAscIAQLDCAICvwgDArsI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "float texels of a 2D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACQwgBAj8IAgI7CAMCNwgAAjcIAQIzCAICLwgDAisIAAFLCAIBQwgAAT8IAgE3CAABMwgCASsIAAEnCAIBHwgAAosIAQKHCAICgwgDAn8IAAJ/CAECewgCAncIAwJzCAACEwgBAg8IAgILCAMCBwgAAgcIAQIDCAAB/wgCAfcI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "float texels of a cube",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAwgCAPsIAAD3CAIA7wgAAOsIAgDjCAAA3wgCANcIAAOTBAADhwQAA3sEAANvBAADYwQAA1cEAANLBAADPwQAAEMEAAArBAAAEwQAA/MAAAPDAAADkwAAA2MAAAMzAAADAQAAAzEAAANhAAADkQAAA8EAAAPxAAAAEQQAACkE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "float texels of a cube array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQgCAQUIAAENCAIBEQgAARkIAgEdCAABJQgCASkIAgCNDAOAjQwBAJEMAoCRDAAAlQwBgJUMAwCVDACAmQwAAEMEAAArBAAAEwQAA/MAAAPDAAADkwAAA2MAAAMzAAADMQgDAzEIAgM1CAEDOQgAAz0IAwM9CAIDQQgBA0UI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 1D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AfIFKgEAAAAUUNbcAQAAACeupo8CAAAAOgx3QgMAAABNakf1AwAAAGDIF6gEAAAAcyboWgUAAACGhLgNBgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 1D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AfIFKgEAAAAUUNbcAQAAAL+eKSYIAAAA0vz52AgAAABNakf1AwAAAGDIF6gEAAAACxdr8QoAAAAedTukCwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a texture buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AfIFKgEAAAAUUNbcAQAAADoMd0IDAAAATWpH9QMAAABzJuhaBQAAAIaEuA0GAAAArEBZcwcAAAC/nikmCAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "5VrKiwkAAAD4uJo+CgAAAKxAWXMHAAAAv54pJggAAABzJuhaBQAAAIaEuA0GAAAAAfIFKgEAAAAUUNbcAQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 2D array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "5VrKiwkAAAD4uJo+CgAAANwhX6ASAAAA738vUxMAAABzJuhaBQAAAIaEuA0GAAAAMdMLVwwAAABEMdwJDQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a cube",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "FTzQuBQAAAAomqBrFQAAAAwDZc0dAAAAH2E1gB4AAAADyvnhJgAAABYoypQnAAAAwXYd3i0AAADU1O2QLgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a cube array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "1cDnbEEAAADoHrgfQgAAAIwMlDV3AAAAn2pk6HcAAAADyvnhJgAAABYoypQnAAAAgfs0kloAAACUWQVFWwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
