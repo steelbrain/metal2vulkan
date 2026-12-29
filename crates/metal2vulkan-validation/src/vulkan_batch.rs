@@ -1226,12 +1226,18 @@ struct Recorded {
     slot: String,
 }
 
+/// How `child` ended, or that it had not at `deadline`: the last look comes after it, so a start that
+/// was held up past it is not taken for a run that long.
 fn wait_until(child: &mut Child, deadline: Instant) -> Result<Ended, String> {
+    let mut last = false;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Ok(Ended::of(status)),
-            Ok(None) if Instant::now() >= deadline => return Ok(Ended::TimedOut),
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) if last => return Ok(Ended::TimedOut),
+            Ok(None) => {
+                last = Instant::now() >= deadline;
+                std::thread::sleep(Duration::from_millis(20));
+            }
             Err(error) => return Err(format!("wait for the executor: {error}")),
         }
     }

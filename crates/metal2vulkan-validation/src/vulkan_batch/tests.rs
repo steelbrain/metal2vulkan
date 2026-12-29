@@ -14,6 +14,10 @@ use metal2vulkan::pipeline::PrecisionNote;
 
 const METAL_ENV: &str = "metal-test";
 const ENV: &str = "lavapipe-test";
+/// A limit no run of these fakes reaches, for the tests that hold how a run ends: a host at work for
+/// others may hold up a start by a minute.
+#[cfg(unix)]
+const LONG: Duration = Duration::from_secs(600);
 
 /// A one-word kernel case over the synthetic AIR `tag`.
 fn case(tag: u8, name: &str) -> AuthoredCase {
@@ -538,7 +542,7 @@ exit 9
             rs = shard(&refused),
         ),
     );
-    let config = config(scratch.path(), executor, Duration::from_secs(60));
+    let config = config(scratch.path(), executor, LONG);
     let cases = [matching.clone(), mismatching.clone(), refused.clone()];
     let passes = [Pass::Engine];
     let runs = plan(&cases, &passes, &[], None);
@@ -649,7 +653,7 @@ echo "Match $id"
     );
     let config = BatchConfig {
         restricted_to: Some("runtime-floor".into()),
-        ..config(scratch.path(), executor, Duration::from_secs(60))
+        ..config(scratch.path(), executor, LONG)
     };
     let runs = plan(std::slice::from_ref(&matching), &[Pass::Engine], &[], None);
     let finished = run_batch(&config, &runs, |_| {}).unwrap();
@@ -1324,9 +1328,10 @@ echo "$id" >> '{started}'
     let error = run_batch(&jobs, &runs, |_| {}).unwrap_err();
     assert!(error.contains("one executor at a time"), "{error}");
 
-    for (behavior, outcome, kind) in [
+    for (behavior, timeout, outcome, kind) in [
         (
             format!("echo 'device wait timed out' >&2; exit {HANG_EXIT_CODE}"),
+            LONG,
             Outcome::WaitTimeout,
             HangKind::Timeout,
         ),
@@ -1335,13 +1340,19 @@ echo "$id" >> '{started}'
                 "echo 'device_crash{{SIGSEGV}}'; exit {}",
                 exit_status::DEVICE_CRASH
             ),
+            LONG,
             Outcome::DeviceCrash,
             HangKind::Crashed,
         ),
-        ("sleep 600".to_string(), Outcome::Timeout, HangKind::Timeout),
+        (
+            "sleep 600".to_string(),
+            Duration::from_secs(2),
+            Outcome::Timeout,
+            HangKind::Timeout,
+        ),
     ] {
         executable(&executor, &script(&behavior));
-        let config = gpu_config(scratch.path(), executor.clone(), Duration::from_secs(2));
+        let config = gpu_config(scratch.path(), executor.clone(), timeout);
         let _ = fs::remove_dir_all(&config.out);
         let _ = fs::remove_file(&started);
         let BatchDevice::Gpu(tripwire) = &config.device else {
@@ -1552,7 +1563,7 @@ exit 9
         backend: BatchBackend::Metal,
         environment_id: METAL_ENV.into(),
         source_index: Some(index),
-        ..gpu_config(scratch.path(), executor, Duration::from_secs(60))
+        ..gpu_config(scratch.path(), executor, LONG)
     };
     let cases = metal::selected_cases(store.read_all_cases().unwrap(), &[]).unwrap();
     assert_eq!(cases.len(), 4);
@@ -1753,7 +1764,7 @@ kill -SEGV $$
     let config = BatchConfig {
         backend: BatchBackend::Metal,
         environment_id: METAL_ENV.into(),
-        ..gpu_config(scratch.path(), executor, Duration::from_secs(60))
+        ..gpu_config(scratch.path(), executor, LONG)
     };
     let cases = [first.clone(), second];
     let runs = plan(&cases, &[Pass::Metal], &[], None);
