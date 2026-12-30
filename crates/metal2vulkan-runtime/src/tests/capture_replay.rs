@@ -299,10 +299,11 @@ pub(crate) mod on_device {
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::import::on_device::HostImport;
     use crate::tests::skips::skipped;
+    use crate::tests::unit_waits::Told;
     use crate::{
-        BlockCaptureInfo, Buffer, BufferLayout, Device, DeviceOptions, Error, Gauges, IndexClass,
-        Limit, MemoryClass, PhysicalDevice, PixelFormat, Refusal, ReplayDiffers, ReplayGap,
-        TextureDescriptor, TexturePlace, TextureType, Unreplayable,
+        BlockCaptureInfo, BlockMappings, Buffer, BufferLayout, Device, DeviceOptions, Error,
+        Gauges, IndexClass, Limit, MakeCause, MemoryClass, PhysicalDevice, PixelFormat, Refusal,
+        ReplayDiffers, ReplayGap, TextureDescriptor, TexturePlace, TextureType, Unreplayable,
     };
     use std::process::{Command, ExitStatus};
     use std::sync::{Arc, Barrier};
@@ -1048,7 +1049,12 @@ pub(crate) mod on_device {
                 skipped(name, "no capture and replay");
                 continue;
             };
-            let device = Device::new(physical, DeviceOptions::default())
+            let told = Arc::new(Told::default());
+            let options = DeviceOptions {
+                block_mappings: Some(Arc::clone(&told) as Arc<dyn BlockMappings>),
+                ..DeviceOptions::default()
+            };
+            let device = Device::new(physical, options)
                 .unwrap_or_else(|error| panic!("{name}: the later device: {error}"));
             device.core().pool.await_internals();
             let end = capture.gpu_address + capture.alloc_len;
@@ -1059,6 +1065,14 @@ pub(crate) mod on_device {
             let block = (device.take_block_replayed(capture, &identity))
                 .unwrap_or_else(|error| panic!("{name}: the replay of {capture:?}: {error}"));
             assert_eq!(block.gpu_address, Some(capture.gpu_address), "{name}");
+            let cause = (told.all().iter())
+                .find(|made| made.id == block.allocation)
+                .map(|made| made.make_cause);
+            assert_eq!(
+                cause,
+                Some(MakeCause::Replay),
+                "{name}: what asked for the allocation, as the consumer's map is told"
+            );
             println!(
                 "capture_replay: {name}: a block taken before the block-maker thread's first work \
                  taken again at {:#x}; the later device's ring lay there: {met}",

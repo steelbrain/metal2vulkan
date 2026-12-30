@@ -540,6 +540,25 @@ unsafe impl Send for BlockInfo {}
 // SAFETY: as above.
 unsafe impl Sync for BlockInfo {}
 
+/// No Metal counterpart: what asked for an allocation of the pool ([`AllocationInfo::make_cause`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MakeCause {
+    /// The device's making: the first allocation of each kind the pool keeps, in
+    /// [`Device::new`](crate::Device::new).
+    DeviceMade,
+    /// The block-maker thread, ahead of need: the pool held no wholly free allocation of the kind.
+    Ahead,
+    /// A take that found no room and waits for the block-maker thread, which makes this one for
+    /// it.
+    Awaited,
+    /// A take that found no room, on the thread of the call that takes.
+    Take,
+    /// A replay ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) whose
+    /// address no allocation of the device holds, on the thread that calls it.
+    Replay,
+}
+
 /// No Metal counterpart: an allocation of the pool, as [`BlockMappings::map`] is told of it.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
@@ -562,6 +581,13 @@ pub struct AllocationInfo {
     /// The make's length in nanoseconds, from [`make_start`](Self::make_start) until the
     /// allocation was made, before [`BlockMappings::map`] is called.
     pub make_nanos: u64,
+    /// What asked for it.
+    pub make_cause: MakeCause,
+    /// How many allocations of its storage mode the pool held as its make began, this one not
+    /// among them: those with blocks out and the idle ones.
+    pub held: u64,
+    /// Those allocations' lengths added up, in bytes.
+    pub held_len: u64,
 }
 
 // SAFETY: plain data, as `BlockInfo`.
@@ -599,7 +625,9 @@ pub trait BlockMappings: Send + Sync {
     /// waiting for the hook (a call that waits for a make of the block-maker thread, which runs the
     /// hooks between its makes, or the device's last drop), so such a wait never ends.
     /// `allocation` states when the make began and how long it took
-    /// ([`AllocationInfo::make_start`], [`AllocationInfo::make_nanos`]).
+    /// ([`AllocationInfo::make_start`], [`AllocationInfo::make_nanos`]), what asked for it
+    /// ([`AllocationInfo::make_cause`]) and how much the pool held then
+    /// ([`AllocationInfo::held`], [`AllocationInfo::held_len`]).
     ///
     /// Where it panics, the runtime frees the allocation and the panic goes on: out of the
     /// consumer's call on a take's thread, or to the end of the block-maker thread, which then
@@ -1162,6 +1190,23 @@ struct Opaque {
     memory: u64,
 }
 
+/// The make of an allocation, from where it begins ([`State::making`]).
+#[derive(Clone, Copy)]
+struct Make {
+    /// The number of the allocation it makes.
+    id: AllocationId,
+    /// What asked for it.
+    cause: MakeCause,
+    /// The host time it began.
+    start: u64,
+    /// Its length in nanoseconds; 0 until the allocation is made ([`make_allocation`]).
+    nanos: u64,
+    /// How many allocations of the class the pool held as it began.
+    held: u64,
+    /// Their bytes.
+    held_len: u64,
+}
+
 /// One `VkDeviceMemory` of a class, the `VkBuffer` that spans it, and the ranges of it no block
 /// holds.
 struct Allocation {
@@ -1198,9 +1243,8 @@ struct Allocation {
     idle_since: Stamp,
     /// What its free waits for, noted when it became idle.
     wait: Wait,
-    /// The host time its make began and the make's length in nanoseconds
-    /// ([`AllocationInfo::make_start`]).
-    made: (u64, u64),
+    /// Its make, as [`AllocationInfo`] states it.
+    make: Make,
     /// A spilled allocation whose last block came back: no take lands in it, its bytes are not
     /// the store's free bytes, and the idle rule frees it next, so the next allocation tries
     /// device-local memory again.
@@ -2941,10 +2985,12 @@ impl Pool {
         use ash::vk::Handle;
         let mut state = self.lock();
         for _ in 0..count {
-            let id = allocation_number(&mut state);
+            let store = self.store(class, false);
+            let make = state.making(store, MakeCause::Ahead);
+            let id = make.id;
             state.push(Allocation {
                 id,
-                store: self.store(class, false),
+                store,
                 memory: vk::DeviceMemory::from_raw(id.0),
                 buffer: vk::Buffer::from_raw(id.0),
                 address: id.0 * ALLOCATION_LEN,
@@ -2961,7 +3007,7 @@ impl Pool {
                 texture: false,
                 idle_since: self.stamp(),
                 wait: Wait::default(),
-                made: (0, 0),
+                make,
                 retiring: false,
                 reused: false,
                 ahead: None,
@@ -2980,15 +3026,13 @@ impl Pool {
         id: BlockId,
         site: Site,
     ) -> Result<Memory, Error> {
-        let started = crate::host_time();
         let len = want.len;
-        let number = allocation_number(&mut self.lock());
+        let make = self.lock().making(store, MakeCause::Take);
         let length = len.max(ALLOCATION_LEN);
-        let mut allocation = make_allocation(core, store, length, Some(site), number, None)?;
-        let made = crate::host_time();
-        allocation.made = (started, made.saturating_sub(started));
-        let bytes = allocation.len;
-        (self.counters).timed(Part::TakeMake, bytes, made.saturating_sub(started), true);
+        let allocation = make_allocation(core, store, length, Some(site), make, None)?;
+        let (bytes, nanos) = (allocation.len, allocation.make.nanos);
+        let made = make.start + nanos;
+        (self.counters).timed(Part::TakeMake, bytes, nanos, true);
         let (mut allocation, mapped) = self.map_made(core, allocation, store.class(), true);
         if self.mappings.is_some() {
             (self.counters).timed(Part::TakeMap, bytes, crate::host_time() - made, false);
@@ -3359,15 +3403,12 @@ impl Pool {
             self.idle_at(&state, wanted, alloc_len)
         };
         self.clear(core, met, wanted, alloc_len);
-        let number = allocation_number(&mut self.lock());
+        let make = self.lock().making(store, MakeCause::Replay);
         let opaque = Opaque {
             buffer: capture.opaque_buffer_address,
             memory: capture.opaque_memory_address,
         };
-        let making = crate::host_time();
-        let mut allocation =
-            make_allocation(core, store, alloc_len, Some(site), number, Some(opaque))?;
-        allocation.made = (making, crate::host_time().saturating_sub(making));
+        let allocation = make_allocation(core, store, alloc_len, Some(site), make, Some(opaque))?;
         // A device that takes the capture's addresses gives the allocation the capture's device
         // address; one that made it elsewhere gave the guest's addresses nothing.
         if allocation.address != wanted {
@@ -3854,6 +3895,26 @@ impl State {
         Some(allocation)
     }
 
+    /// The make of an allocation of `store` that `cause` asked for, which begins now: the number
+    /// the allocation takes, and what the pool holds of the store's class.
+    fn making(&mut self, store: Store, cause: MakeCause) -> Make {
+        let class = store.class();
+        let (held, held_len) = (Store::ALL.into_iter())
+            .filter(|store| store.class() == class)
+            .flat_map(|store| &self.allocations[store.index()])
+            .fold((0, 0), |(held, len), allocation| {
+                (held + 1, len + allocation.len)
+            });
+        Make {
+            id: allocation_number(self),
+            cause,
+            start: crate::host_time(),
+            nanos: 0,
+            held,
+            held_len,
+        }
+    }
+
     /// Puts `allocation` in its store's allocations, the last made, its share in the store's sum.
     fn push(&mut self, allocation: Allocation) {
         self.moved(allocation.store, Share::default(), Share::of(&allocation));
@@ -3888,8 +3949,11 @@ impl Allocation {
             len: self.len,
             gpu_address: self.address,
             contents: self.mapping.map(Mapping::get),
-            make_start: self.made.0,
-            make_nanos: self.made.1,
+            make_start: self.make.start,
+            make_nanos: self.make.nanos,
+            make_cause: self.make.cause,
+            held: self.make.held,
+            held_len: self.make.held_len,
         }
     }
 }
@@ -3932,18 +3996,16 @@ fn allocation_number(state: &mut State) -> AllocationId {
     AllocationId(id)
 }
 
-/// Makes an allocation ahead of need of `store`, and has the consumer map it: the allocation, or
-/// why it was not made, a failed one where the consumer did not map it.
-fn ahead(core: &Core, store: Store) -> Result<Allocation, Unmade> {
-    let started = crate::host_time();
-    let id = allocation_number(&mut core.pool.lock());
-    let mut allocation = match make_allocation(core, store, ALLOCATION_LEN, None, id, None) {
+/// Makes an allocation of `store` that no block is taken from yet, as `make` says, and has the
+/// consumer map it: the allocation, or why it was not made, a failed one where the consumer did
+/// not map it.
+fn ahead(core: &Core, store: Store, make: Make) -> Result<Allocation, Unmade> {
+    let allocation = match make_allocation(core, store, ALLOCATION_LEN, None, make, None) {
         Ok(allocation) => allocation,
         Err(Error::Limit(Limit::HostMemory { held, .. })) => return Err(Unmade::Limited(held)),
         Err(_) => return Err(Unmade::Failed),
     };
-    allocation.made = (started, crate::host_time() - started);
-    (core.counters).timed(Part::MakerMake, allocation.len, allocation.made.1, true);
+    (core.counters).timed(Part::MakerMake, allocation.len, allocation.make.nanos, true);
     let (allocation, mapped) = core.pool.map_made(core, allocation, store.class(), false);
     if !mapped {
         free_allocation(core, allocation);
@@ -3962,7 +4024,8 @@ pub(crate) fn stock(core: &Core) {
     // Made ahead of need, as the block-maker thread's are: counted with them.
     make_ahead_here(Some(Arc::clone(&core.submit_calls)));
     for store in core.pool.stores() {
-        let made = ahead(core, store);
+        let make = core.pool.lock().making(store, MakeCause::DeviceMade);
+        let made = ahead(core, store, make);
         let mut state = core.pool.lock();
         match made {
             Ok(allocation) => state.push(allocation),
@@ -4069,7 +4132,7 @@ pub(crate) fn run(core: Arc<Core>) {
                 state.awaited[store.index()] > 0 && state.replays == 0 && state.owes(store, charge)
             });
             if let Some(store) = awaited {
-                state = make_unit(&core, state, store);
+                state = make_unit(&core, state, store, MakeCause::Awaited);
                 continue;
             }
             pool.tell(&state);
@@ -4141,7 +4204,7 @@ pub(crate) fn run(core: Arc<Core>) {
         let charge = core.counters.live(Gauge::HostBytes);
         let wanted = (pool.stores()).find(|&store| !still && state.owes(store, charge));
         if let Some(store) = wanted {
-            state = make_unit(&core, state, store);
+            state = make_unit(&core, state, store, MakeCause::Ahead);
             continue;
         }
         // One piece of memory given back a pass, at most, and none in a pass that handed objects
@@ -4294,19 +4357,21 @@ pub(crate) fn run(core: Arc<Core>) {
     }
 }
 
-/// On the block-maker thread: makes a unit of `store` ahead of need ([`ahead`]), off the lock
-/// `state` holds, puts it in the pool, or notes that it was not made, and tells the takes that
-/// wait for it ([`Pool::await_unit`]).
+/// On the block-maker thread: makes a unit of `store` that `cause` asked for ([`ahead`]), off the
+/// lock `state` holds, puts it in the pool, or notes that it was not made, and tells the takes
+/// that wait for it ([`Pool::await_unit`]).
 fn make_unit<'a>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,
     store: Store,
+    cause: MakeCause,
 ) -> MutexGuard<'a, State> {
     let pool = &core.pool;
     state.maker = Maker::Making(store);
     let in_use = state.shares[store.index()].units;
+    let make = state.making(store, cause);
     drop(state);
-    let made = ahead(core, store);
+    let made = ahead(core, store, make);
     state = pool.lock();
     state.maker = Maker::Passing;
     match made {
@@ -5040,7 +5105,7 @@ fn make_allocation(
     store: Store,
     len: u64,
     site: Option<Site>,
-    id: AllocationId,
+    make: Make,
     replay: Option<Opaque>,
 ) -> Result<Allocation, Error> {
     let (device, class) = (&core.device, store.class());
@@ -5090,7 +5155,7 @@ fn make_allocation(
             }
         };
     let mut allocation = Allocation {
-        id,
+        id: make.id,
         store,
         memory,
         buffer,
@@ -5107,7 +5172,7 @@ fn make_allocation(
         placed: 0,
         texture: false,
         idle_since: core.pool.stamp(),
-        made: (0, 0),
+        make,
         wait: Wait::default(),
         retiring: false,
         reused: false,
@@ -5164,7 +5229,7 @@ fn make_allocation(
         buffer,
         allocation.address,
         len,
-        RangeKind::Allocation(id, class),
+        RangeKind::Allocation(make.id, class),
     );
     if !allocation.address.is_multiple_of(BASE_ADDRESS) {
         let address = allocation.address;
@@ -5192,6 +5257,7 @@ fn make_allocation(
             }
         }
     }
+    allocation.make.nanos = crate::host_time().saturating_sub(make.start);
     Ok(allocation)
 }
 

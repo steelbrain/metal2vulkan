@@ -1013,8 +1013,11 @@ A consumer that maps the pool's memory itself, into a guest for instance, passes
 `DeviceOptions::block_mappings`. Its hooks run per allocation, not per block:
 
 - `BlockMappings::map(allocation)` runs once for every allocation of the pool, before any block of
-  it goes out, with the allocation's number, class, length, device address and host mapping, and
-  the host time its make began with the make's length (`make_start`, `make_nanos`). It runs where
+  it goes out, with the allocation's number, class, length, device address and host mapping, the
+  host time its make began with the make's length (`make_start`, `make_nanos`), what asked for it
+  (`make_cause`: the device's making, a make ahead of need, a take that waits for the block-maker
+  thread, a take on its own thread, a replay), and how many allocations of its class, of how many
+  bytes, the pool held as the make began (`held`, `held_len`). It runs where
   the allocation is made: in `Device::new` for each class's first, on the block-maker thread for
   one made ahead of need (`Metrics::allocations_mapped`), and inside the take, on the consumer's
   thread, for a take that no free range fits (`Metrics::allocations_mapped_on_takes`).

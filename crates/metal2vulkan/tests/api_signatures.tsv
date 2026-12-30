@@ -674,6 +674,7 @@ enum	metal2vulkan-runtime::KernelInputKind	#[derive(Clone, Copy, Debug, PartialE
 enum	metal2vulkan-runtime::Limit	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Limit
 enum	metal2vulkan-runtime::LoadAction	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LoadAction
 enum	metal2vulkan-runtime::LossMetBy	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum LossMetBy
+enum	metal2vulkan-runtime::MakeCause	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum MakeCause
 enum	metal2vulkan-runtime::MemoryClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum MemoryClass
 enum	metal2vulkan-runtime::MultisampleDepthResolveFilter	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum MultisampleDepthResolveFilter
 enum	metal2vulkan-runtime::MultisampleStencilResolveFilter	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum MultisampleStencilResolveFilter
@@ -1348,8 +1349,11 @@ field	metal2vulkan-air::tensor_ops::RunForm.v2	pub v2: bool
 field	metal2vulkan-runtime::AllocationInfo.class	pub class: MemoryClass
 field	metal2vulkan-runtime::AllocationInfo.contents	pub contents: Option<NonNull<u8>>
 field	metal2vulkan-runtime::AllocationInfo.gpu_address	pub gpu_address: u64
+field	metal2vulkan-runtime::AllocationInfo.held	pub held: u64
+field	metal2vulkan-runtime::AllocationInfo.held_len	pub held_len: u64
 field	metal2vulkan-runtime::AllocationInfo.id	pub id: AllocationId
 field	metal2vulkan-runtime::AllocationInfo.len	pub len: u64
+field	metal2vulkan-runtime::AllocationInfo.make_cause	pub make_cause: MakeCause
 field	metal2vulkan-runtime::AllocationInfo.make_nanos	pub make_nanos: u64
 field	metal2vulkan-runtime::AllocationInfo.make_start	pub make_start: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.alloc_len	pub alloc_len: u64
@@ -9378,6 +9382,11 @@ variant	metal2vulkan-runtime::LoadAction::Load	Load
 variant	metal2vulkan-runtime::LossMetBy::CompletionThread	CompletionThread
 variant	metal2vulkan-runtime::LossMetBy::Consumer	Consumer
 variant	metal2vulkan-runtime::LossMetBy::SubmitThread	SubmitThread
+variant	metal2vulkan-runtime::MakeCause::Ahead	Ahead
+variant	metal2vulkan-runtime::MakeCause::Awaited	Awaited
+variant	metal2vulkan-runtime::MakeCause::DeviceMade	DeviceMade
+variant	metal2vulkan-runtime::MakeCause::Replay	Replay
+variant	metal2vulkan-runtime::MakeCause::Take	Take
 variant	metal2vulkan-runtime::MemoryClass::Private	Private
 variant	metal2vulkan-runtime::MemoryClass::Shared	Shared
 variant	metal2vulkan-runtime::MultisampleDepthResolveFilter::Max	Max
