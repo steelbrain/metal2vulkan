@@ -4390,6 +4390,10 @@ fn ended_uncommitted(cb: &Weak<CbInner>, error: CommandBufferError) -> Option<Ar
 
 /// The submit thread, until it is stopped.
 pub(crate) fn run(core: Arc<Core>) {
+    // Used here for the first time, so that its destructor's registration, which waits on Linux for
+    // a library another thread loads (`crate::device::start`), is not left to `record_later`, where
+    // every queue would wait with it.
+    RECORDS.set(None);
     let work = &core.work;
     let mut state = work.lock();
     loop {

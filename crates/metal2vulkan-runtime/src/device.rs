@@ -1951,7 +1951,10 @@ pub(crate) const COMPILE_STACK: usize = 8 << 20;
 /// Starts a thread of the runtime's by `builder`, which names it and runs `body` holding a slot of
 /// the device's [`Gauges::threads`](crate::Gauges::threads) until it ends: every thread the runtime
 /// starts starts here. It returns once the thread holds its slot, so a reading of the gauge
-/// counts every thread started before it.
+/// counts every thread started before it, and no library the caller loads next holds the thread up:
+/// on Linux a new thread registers a thread-local's destructor under the lock that glibc's `dlopen`
+/// holds until it returns, and the caller goes on into the driver, which may load its compiler, or
+/// into a handler of the program's.
 pub(crate) fn start(
     builder: thread::Builder,
     counters: &Counters,
