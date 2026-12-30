@@ -1,7 +1,6 @@
 //! An ASTC texture's texels as Metal decodes them, from its blocks: the values the conformance
-//! suite holds Metal's recorded texels to, and a decoded twin of the texture would hold, for a
-//! consumer that keeps one on a device without its ASTC block. The runtime keeps none (it makes no
-//! texture of such a format, `Gap::TextureFormat`).
+//! suite holds Metal's recorded texels to, and what the kernel that unpacks a texture's blocks into
+//! a plain image (`OwnKernel::AstcUnpack`) works out on a device without the format.
 //!
 //! **The decode** is the Khronos Data Format Specification's (its ASTC chapter): the block mode,
 //! the integer sequence encoding of the colour endpoints and the weights, the colour endpoint
@@ -69,9 +68,6 @@ pub struct AstcDecode {
 
 /// The most texels a block holds (12 x 12).
 const MOST_TEXELS: usize = 144;
-
-/// The bytes of a decoded texel: four `float`s.
-const TEXEL_BYTES: usize = 16;
 
 impl AstcDecode {
     /// The bytes of every block.
@@ -175,11 +171,23 @@ impl AstcDecode {
     ///
     /// Where `blocks` holds fewer blocks than the region.
     pub fn decode(self, blocks: &[u8], size: [u32; 3]) -> Vec<u8> {
+        let texels = self.texels(blocks, size, |c| self.metal_value(c).map(f32::to_le_bytes));
+        texels.into_flattened()
+    }
+
+    /// `of` each texel's channels' 16-bit interpolation results, in the order
+    /// [`decode`](Self::decode) gives the texels in.
+    fn texels<T: Copy + Default>(
+        self,
+        blocks: &[u8],
+        size: [u32; 3],
+        of: impl Fn([u16; 4]) -> [T; 4],
+    ) -> Vec<T> {
         let [width, height, depth] = size.map(|axis| axis as usize);
         let (bw, bh) = (self.width as usize, self.height as usize);
         let (across, down) = (width.div_ceil(bw), height.div_ceil(bh));
-        let row = width * TEXEL_BYTES;
-        let mut out = vec![0; row * height * depth];
+        let row = width * 4;
+        let mut out = vec![T::default(); row * height * depth];
         let mut values = [[0u16; 4]; MOST_TEXELS];
         for b in 0..across * down * depth {
             let block: [u8; 16] = blocks[b * 16..b * 16 + 16]
@@ -191,13 +199,28 @@ impl AstcDecode {
             let (z, by, bx) = (b / (across * down), b / across % down, b % across);
             for (ty, y) in (by * bh..(by * bh + bh).min(height)).enumerate() {
                 for (tx, x) in (bx * bw..(bx * bw + bw).min(width)).enumerate() {
-                    let at = (z * height + y) * row + x * TEXEL_BYTES;
-                    let texel = self.metal_value(values[ty * bw + tx]).map(f32::to_le_bytes);
-                    out[at..at + TEXEL_BYTES].copy_from_slice(texel.as_flattened());
+                    let at = (z * height + y) * row + x * 4;
+                    out[at..at + 4].copy_from_slice(&of(values[ty * bw + tx]));
                 }
             }
         }
         out
+    }
+
+    /// The texels `OwnKernel::AstcUnpack` writes of a region of an LDR or `_sRGB` format whose
+    /// `blocks` are laid out as [`decode`](Self::decode) takes them: four 8-bit codes a texel, in
+    /// tight rows. An `_sRGB` format's are the codes Metal decodes, an LDR one's the codes nearest
+    /// what Metal reads, at most `1 / 510` from it.
+    ///
+    /// # Panics
+    ///
+    /// Where `blocks` holds fewer blocks than the region.
+    pub fn unpacked(self, blocks: &[u8], size: [u32; 3]) -> Vec<u8> {
+        self.texels(blocks, size, |c| match self.srgb {
+            true => c.map(|c| (c >> 8) as u8),
+            // `floor((255 k + 2047) / 4095)`: no `k` lies midway between two codes.
+            false => c.map(|c| ((u32::from(c >> 4) * 255 + 2047) / 4095) as u8),
+        })
     }
 
     /// The block's texels, each channel's 16-bit interpolation result `C` (red, green, blue,
@@ -263,17 +286,13 @@ const HDR_ERROR: u16 = 0x7E00;
 /// A range of values the integer sequence encoding holds: `levels` values, `bits` low bits each
 /// and a trit (3), a quint (5) or neither (1) on top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Range {
-    bits: u32,
+pub(crate) struct Range {
+    pub bits: u32,
     /// 1, 3 or 5.
-    base: u32,
+    pub base: u32,
 }
 
 impl Range {
-    const fn levels(self) -> u32 {
-        self.base << self.bits
-    }
-
     /// The bits `count` values of the range take.
     const fn ise_bits(self, count: u32) -> u32 {
         count * self.bits
@@ -289,13 +308,9 @@ const fn r(base: u32, bits: u32) -> Range {
     Range { bits, base }
 }
 
-/// Every range, by their levels: 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96,
+/// The colour endpoints' ranges, by their levels: 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96,
 /// 128, 160, 192 and 256.
-const RANGES: [Range; 21] = [
-    r(1, 1),
-    r(3, 0),
-    r(1, 2),
-    r(5, 0),
+pub(crate) const COLOR_RANGES: [Range; 17] = [
     r(3, 1),
     r(1, 3),
     r(5, 1),
@@ -821,7 +836,7 @@ impl Partitions {
 
 /// The weights' ranges by a block mode's precision bit and range bits: levels 2, 3, 4, 5, 6 and 8
 /// (low precision), then 10, 12, 16, 20, 24 and 32 (high).
-const WEIGHT_RANGES: [Range; 12] = [
+pub(crate) const WEIGHT_RANGES: [Range; 12] = [
     r(1, 1),
     r(3, 0),
     r(1, 2),
@@ -965,11 +980,10 @@ fn decode_block(fmt: AstcDecode, block: u128, out: &mut [[u16; 4]]) -> Result<()
         .checked_sub(color_start)
         .ok_or(Illegal::ColorPastWeights)?;
     // The largest range whose encoding of the values fits, of 6 levels or more.
-    let color_range = *RANGES
+    let color_range = *COLOR_RANGES
         .iter()
         .rev()
         .find(|range| range.ise_bits(value_count) <= color_bits)
-        .filter(|range| range.levels() >= 6)
         .ok_or(Illegal::NoColorRange)?;
     let mut values = [0u32; 18];
     ise_decode(

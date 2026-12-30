@@ -1835,6 +1835,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::TessellationFactorAddress
         | PushField::PatchIndexAddress
         | PushField::ControlPointIndexAddress
+        | PushField::OwnBlock
         | PushField::TailWord => false,
     }
 }

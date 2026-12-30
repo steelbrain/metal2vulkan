@@ -219,6 +219,8 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::AlphaTestReference => FieldShape::U32,
         // The blend color, four `f32`s' bits.
         PushField::BlendColor => FieldShape::UVec4Array(1),
+        // The pushed parameters of a kernel of the consumer's own work.
+        PushField::OwnBlock => FieldShape::UVec4Array(4),
         // Eight samples' positions, two bytes each.
         PushField::SamplePositions => FieldShape::UVec4Array(1),
         // Each face's half word.

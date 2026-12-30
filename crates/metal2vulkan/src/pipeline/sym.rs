@@ -787,6 +787,11 @@ pub enum PushField {
     /// it is compiled under alone: the consumer need write no other. No push window holds the field,
     /// so it is always one of the parameter block's (`PushLoc::ArgumentTable`).
     ViewportFolds,
+    /// The parameters of a kernel of the consumer's own work that takes them pushed, in place of
+    /// their address: 64 bytes, four `uvec4`s
+    /// ([`AstcUnpackBlock`](crate::pipeline::AstcUnpackBlock)). No function a program compiles has
+    /// it.
+    OwnBlock,
 }
 
 /// The offset past `PushField::ZeroAddress` of the device's fence word: one `u32`, at a multiple of

@@ -5,8 +5,11 @@
 //! writes for the dispatch or draw ([`PushField::ArgumentTableAddress`]). A kernel is a compute
 //! stage, entry point `main`, dispatched with the workgroups the kernel names; one names no
 //! descriptor but [`OwnKernel::SamplesToBytes`], which reads set 1's sampled-image array, and
-//! [`OwnKernel::YCbCrStore`], which reads it and writes set 1's storage-image array.
+//! [`OwnKernel::YCbCrStore`], which reads it and writes set 1's storage-image array. The push range
+//! of [`OwnKernel::AstcUnpack`] holds its parameters themselves, in place of their address
+//! ([`PushField::OwnBlock`]).
 
+mod astc;
 mod converted;
 mod dispatches;
 mod levels;
@@ -14,6 +17,7 @@ mod samples;
 mod stencils;
 mod visibility;
 
+pub use astc::AstcUnpackBlock;
 pub(crate) use converted::plane_texels;
 pub use converted::{ConvertedLayout, ConvertedPlanes, YCbCrStoreBlock};
 pub use dispatches::RangeDispatches;
@@ -87,6 +91,13 @@ pub enum OwnKernel {
     /// as that block says. No Metal counterpart: Metal's tile stores the texture's planes itself,
     /// and this dispatch, with the image of floats it reads, is work Metal does not do.
     YCbCrStore(ConvertedPlanes),
+    /// A box of blocks of an LDR or `_sRGB` ASTC texture's level, read at one device address and
+    /// written at another as texels of four bytes, decoded as Metal decodes them
+    /// ([`AstcDecode`](crate::bind::AstcDecode)): for a consumer that keeps such a texture on a
+    /// device without the format, and copies the texels into the image shaders read. Its
+    /// parameters, [`AstcUnpackBlock`]'s, are pushed themselves, and it is dispatched as they say.
+    /// No Metal counterpart: an Apple GPU's sampler reads the blocks.
+    AstcUnpack,
 }
 
 /// The parameter block of [`OwnKernel::ExecutionCounts`]: 8-byte aligned, of
@@ -122,6 +133,7 @@ pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>
         }
         OwnKernel::VisibilityResults => visibility::visibility_results()?,
         OwnKernel::YCbCrStore(planes) => converted::ycbcr_store(planes)?,
+        OwnKernel::AstcUnpack => astc::unpack_blocks()?,
     };
     samples::verified(module, profile)
 }

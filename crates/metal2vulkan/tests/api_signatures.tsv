@@ -103,6 +103,18 @@ assoc-const	metal2vulkan::pipeline::AccessSet::READ	pub const READ: AccessSet
 assoc-const	metal2vulkan::pipeline::AccessSet::READ_WRITE	pub const READ_WRITE: AccessSet
 assoc-const	metal2vulkan::pipeline::AccessSet::UNUSED	pub const UNUSED: AccessSet
 assoc-const	metal2vulkan::pipeline::AccessSet::WRITE	pub const WRITE: AccessSet
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::BLOCKS_AT	pub const BLOCKS_AT: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::BYTES	pub const BYTES: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::COUNT_AT	pub const COUNT_AT: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::EXTENT_AT	pub const EXTENT_AT: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::FOOTPRINT_AT	pub const FOOTPRINT_AT: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::GROUP	pub const GROUP: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::ROW_AT	pub const ROW_AT: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::SLICE_AT	pub const SLICE_AT: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::SRGB_AT	pub const SRGB_AT: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::TEXELS_AT	pub const TEXELS_AT: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::TEXEL_ROW_AT	pub const TEXEL_ROW_AT: u32
+assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::TEXEL_SLICE_AT	pub const TEXEL_SLICE_AT: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::CAPACITY_AT	pub const CAPACITY_AT: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::COUNTS_AT	pub const COUNTS_AT: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::FIRST_AT	pub const FIRST_AT: u32
@@ -278,6 +290,18 @@ assoc-const-value	metal2vulkan::pipeline::AccessSet::READ	AccessSet
 assoc-const-value	metal2vulkan::pipeline::AccessSet::READ_WRITE	AccessSet
 assoc-const-value	metal2vulkan::pipeline::AccessSet::UNUSED	AccessSet
 assoc-const-value	metal2vulkan::pipeline::AccessSet::WRITE	AccessSet
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::BLOCKS_AT	0
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::BYTES	64
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::COUNT_AT	32
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::EXTENT_AT	40
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::FOOTPRINT_AT	48
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::GROUP	8
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::ROW_AT	8
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::SLICE_AT	12
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::SRGB_AT	56
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::TEXELS_AT	16
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::TEXEL_ROW_AT	24
+assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::TEXEL_SLICE_AT	28
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::CAPACITY_AT	8
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::COUNTS_AT	20
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::FIRST_AT	16
@@ -6826,6 +6850,7 @@ method	metal2vulkan::bind::AstcDecode::block_extent	pub fn block_extent(self) ->
 method	metal2vulkan::bind::AstcDecode::decode	pub fn decode(self, blocks: &[u8], size: [u32; 3]) -> Vec<u8>
 method	metal2vulkan::bind::AstcDecode::metal_value	pub fn metal_value(self, c: [u16; 4]) -> [f32; 4]
 method	metal2vulkan::bind::AstcDecode::of	pub fn of(pf: PixelFormat) -> Option<AstcDecode>
+method	metal2vulkan::bind::AstcDecode::unpacked	pub fn unpacked(self, blocks: &[u8], size: [u32; 3]) -> Vec<u8>
 method	metal2vulkan::bind::Dispatch::threads_per_group	pub fn threads_per_group(&self) -> [u32; 3]
 method	metal2vulkan::bind::EtcDecode::block_bytes	pub fn block_bytes(self) -> u32
 method	metal2vulkan::bind::EtcDecode::block_values	pub fn block_values(self, block: &[u8]) -> [[i32; 2]; 16]
@@ -7661,6 +7686,7 @@ struct	metal2vulkan::metal::state::StencilOpState	#[cfg_attr(feature = "serde", 
 struct	metal2vulkan::pipeline::AccessSet	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct AccessSet
 struct	metal2vulkan::pipeline::AirUserKey	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct AirUserKey(pub Box<[u8]>)
 struct	metal2vulkan::pipeline::AliasView	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct AliasView
+struct	metal2vulkan::pipeline::AstcUnpackBlock	#[derive(Clone, Copy, Debug)] pub struct AstcUnpackBlock
 struct	metal2vulkan::pipeline::BlendState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BlendState
 struct	metal2vulkan::pipeline::BufferSlot	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BufferSlot
 struct	metal2vulkan::pipeline::ColorAttachmentDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ColorAttachmentDescriptor
@@ -10858,6 +10884,7 @@ variant	metal2vulkan::pipeline::LinkedList::PrivateFunctions	PrivateFunctions
 variant	metal2vulkan::pipeline::NumberedSampler::Constexpr	Constexpr([u64; 2])
 variant	metal2vulkan::pipeline::NumberedSampler::Read	Read
 variant	metal2vulkan::pipeline::NumberedSampler::Write	Write
+variant	metal2vulkan::pipeline::OwnKernel::AstcUnpack	AstcUnpack
 variant	metal2vulkan::pipeline::OwnKernel::ExecutionCounts	ExecutionCounts
 variant	metal2vulkan::pipeline::OwnKernel::RangeDispatches	RangeDispatches
 variant	metal2vulkan::pipeline::OwnKernel::SamplesToBytes	SamplesToBytes { aspect: SampleAspect, arrayed: bool }
@@ -10977,6 +11004,7 @@ variant	metal2vulkan::pipeline::PushField::IndirectRange	IndirectRange
 variant	metal2vulkan::pipeline::PushField::IndirectRecords	IndirectRecords
 variant	metal2vulkan::pipeline::PushField::IndirectSequence	IndirectSequence
 variant	metal2vulkan::pipeline::PushField::InstanceCount	InstanceCount(SlotRef)
+variant	metal2vulkan::pipeline::PushField::OwnBlock	OwnBlock
 variant	metal2vulkan::pipeline::PushField::PatchControlPoints	PatchControlPoints
 variant	metal2vulkan::pipeline::PushField::PatchIndexAddress	PatchIndexAddress
 variant	metal2vulkan::pipeline::PushField::PrivateArenaAddress	PrivateArenaAddress

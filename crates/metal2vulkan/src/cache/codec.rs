@@ -899,6 +899,7 @@ codec_enum! {
         TexelBufferMemory(f0),
         ViewportFolds,
         BlendColor,
+        OwnBlock,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
