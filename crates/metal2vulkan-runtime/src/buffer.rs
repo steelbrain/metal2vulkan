@@ -1138,6 +1138,12 @@ pub(crate) trait BufferObject {
         inner.copy.is_none() && inner.block.memory.class == MemoryClass::Shared
     }
 
+    /// Whether shaders reach the buffer in Shared memory the consumer brought (`crate::import`).
+    #[inline]
+    fn is_shared_import(&self) -> bool {
+        self.is_shared() && self.object().block.memory.imported()
+    }
+
     /// Its textures over its device copy in images of their own, where it is a Managed buffer
     /// with a device copy and has one (`crate::over::ManagedOvers`).
     fn managed_overs(&self) -> Option<&ManagedOvers> {

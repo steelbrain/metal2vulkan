@@ -502,6 +502,8 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     ("render_encoder.rs", "shadow_copies", Ordered::Closed),
     ("render_encoder.rs", "store_converted", Ordered::Marked),
     ("visibility.rs", "write", Ordered::Marked),
+    // As `copy_ahead`'s: into a block of the runtime's own, which draws read alone.
+    ("index_copies.rs", "index_copied", Ordered::Caller),
     // The pass's own rendering: each function that ends one is a row of `ENDS`.
     ("pass.rs", "begin", Ordered::Caller),
     // Its depth and stencil clears alone, whose images the end of its own rendering notes.

@@ -61,6 +61,7 @@ mod handed;
 mod hazard;
 mod host_bytes;
 mod import;
+mod index_copies;
 mod index_tables;
 mod indirect;
 mod instance;

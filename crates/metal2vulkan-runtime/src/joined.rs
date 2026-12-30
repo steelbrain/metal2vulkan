@@ -29,7 +29,7 @@
 //! A copy that goes ahead shares its segment's end: a segment withdrawn from its submission, or
 //! one whose end fails, runs neither.
 
-use crate::blit::{CopyRun, Reach};
+use crate::blit::Reach;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::Building;
 use crate::counters::Metric;
@@ -287,6 +287,33 @@ impl Uses {
         !self.full
             && !(ranges.iter()).any(|held| held.meets(to) || held.written && held.meets(from))
     }
+
+    /// Whether no command of the segment wrote `bytes`, `kept` what the recording keeps: of
+    /// commands that are accounted for, but for those of an open render encoder whose draws wrote
+    /// no buffer (`crate::index_copies`). It leaves what is known as it is, since a later draw of
+    /// that encoder may write.
+    pub(crate) fn unwritten(&mut self, kept: &mut ByKind, (buffer, start, end): Bytes) -> bool {
+        self.sort_out(&mut kept.ranges);
+        let reach = Reach {
+            buffer,
+            start,
+            end,
+            written: false,
+        };
+        let over = |texture| match memory(texture) {
+            Ok(memory) => {
+                (memory.into_iter().flatten()).any(|range| Used::of(range, true).meets(&reach))
+            }
+            Err(Unknown) => true,
+        };
+        !self.full
+            && !(kept.ranges.apart.iter()).any(|held| held.written && held.meets(&reach))
+            && !kept.textures.iter().skip(self.textures).any(over)
+            && !(kept.blocks.iter().skip(self.blocks)).any(|block| {
+                let (buffer, base) = block.memory.range(0);
+                Used::of((buffer, base, base + block.memory.len), true).meets(&reach)
+            })
+    }
 }
 
 /// The bytes shaders reach `buffer` in, whole.
@@ -444,24 +471,7 @@ impl Building {
         if !uses.apart(kept, &sides) {
             return Ok(None);
         }
-        let command = match &mut self.ahead {
-            Some(run) => {
-                let command = run.command;
-                if !run.takes(sides) {
-                    // It meets a copy there, or is one range too many: behind them all.
-                    *run = CopyRun::of(command, sides);
-                    let core = Arc::clone(self.device.core());
-                    copies_between(&core.device, command);
-                    self.count(Metric::BlitBarriers);
-                }
-                command
-            }
-            None => {
-                let command = self.begin_ahead()?;
-                self.ahead = Some(CopyRun::of(command, sides));
-                command
-            }
-        };
+        let command = self.copy_ahead(sides)?;
         let (uses, kept) = self.uses();
         uses.copied = match uses.copied {
             Some((commands, buffers)) if commands == uses.commands => Some((commands, buffers)),
@@ -485,7 +495,7 @@ impl Building {
     /// Begins the command buffer that goes ahead of the current segment's. In the first segment
     /// with commands it takes the start timestamp, so the command buffer's pair spans its work too
     /// ([`Pair::ahead`](times::Pair::ahead)).
-    fn begin_ahead(&mut self) -> Result<vk::CommandBuffer, Error> {
+    pub(crate) fn begin_ahead(&mut self) -> Result<vk::CommandBuffer, Error> {
         let command = self.next_command()?;
         let core = Arc::clone(self.device.core());
         if let Some(pair) = self.first_stamps() {
@@ -536,7 +546,7 @@ impl Building {
 }
 
 /// Orders the copies recorded in `command` before the later ones there.
-fn copies_between(device: &ash::Device, command: vk::CommandBuffer) {
+pub(crate) fn copies_between(device: &ash::Device, command: vk::CommandBuffer) {
     let barrier = [vk::MemoryBarrier2::default()
         .src_stage_mask(vk::PipelineStageFlags2::COPY)
         .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)

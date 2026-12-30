@@ -22,7 +22,9 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   writes by binary search in the ranges already sorted during recording. A heap texture's first
   layout transition waits for earlier draws that read overlapping bytes, even within a render pass.
   Consecutive render passes reading a mipmapped attachment through a shadow can keep unchanged
-  levels across views of part or all of the mip chain. A draw may read one level or slice of a
+  levels across views of part or all of the mip chain. On a device without unified memory, indices
+  in imported host memory that a command buffer's draws read again and again are read from one copy
+  in device memory. A draw may read one level or slice of a
   colour image that its pass renders at several, as
   a layered attachment or as separate ones; without the attachment feedback loop, through a view
   of one level and slice. A fragment function's `[[color(n)]]` input reads the layer it renders in

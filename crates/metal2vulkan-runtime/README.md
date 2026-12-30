@@ -2024,7 +2024,11 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   dispatches, or ends the encoder between the two copies. An Apple M3 Max (macOS 27.0.1) was seen
   to keep two such buffers apart too: of two made over the same pages
   (`newBufferWithBytesNoCopy:length:options:deallocator:`), a serial encoder's dispatch through one
-  read nothing the dispatches before it wrote through the other, in eight rounds of eight.
+  read nothing the dispatches before it wrote through the other, in eight rounds of eight. Nor does
+  a draw whose indices are read from a copy (Render encoders, "Indices in memory the consumer
+  brought") see what an earlier encoder of its segment wrote of them through the other block: the
+  copy goes ahead of both. A program that needs it places both buffers in one block, or commits a
+  command buffer between the two.
 - A free waits for every command buffer committed before it that may reach past what it keeps (a
   pipeline state whose functions may reach a resource through something other than their bound
   slots, an execution of an indirect command buffer), whatever memory or object it frees: such a
@@ -9448,6 +9452,58 @@ cache is answered compile-required on both.
   - Both command buffers of a segment run, or neither: a segment whose end fails, or whose submission
     is withdrawn for want of memory (above), leaves the bytes of its copies as they were, those that
     went ahead among them.
+- Indices in memory the consumer brought (`Device::import_host_memory`, or a dma-buf of the host's)
+  on a device without unified memory. The pages stay in host memory, and a draw's index fetch that
+  finds bytes a recent draw read waits there for another trip over the bus, before the draw's first
+  vertex, so a program that draws one mesh some thousand times waits as often for the same bytes.
+  Past the first 64 draws of a segment that read again what a recent one read, the third direct
+  draw of a range has it copied into device memory, ahead of the segment with the copies that go
+  there (above), and it and each later draw of the range read the copy (`Metrics::index_copies`,
+  `Metrics::index_copy_bytes`). Metal makes no such copy: a known gap (below), kept as no form
+  without one was found that does not wait. On a GeForce RTX 4060 Laptop (Windows, driver 581.57,
+  PCIe 4.0 x8), 16 command buffers in a row of 1,024 draws each of one range of 138 indices, the
+  median of 11 runs:
+
+  | The indices | GPU time a draw |
+  |---|---|
+  | in an import | 0.55 us |
+  | there, bound again at every draw | 0.54 us |
+  | there, at one place by two bound offsets and first indices in turn | 0.54 us |
+  | there, through two imports of the pages in turn, or eight | 0.55 us |
+  | in an import of the other memory type its query offers, a host-cached one | 0.55 us |
+  | in a Shared block of the runtime's own | 0.03 us |
+
+  - Indices in the runtime's own Shared blocks are never copied, as nothing waits for them, nor any
+    on a device with unified memory.
+  - A segment's first copy costs it 7 to 9 us of the GPU, for its command buffer and the barrier
+    behind it, and each one more little; each costs the encoding thread 0.2 us. Command buffers of
+    draws of one range of 138 indices took of the GPU, there:
+
+    | Draws | 64 | 66 | 80 | 96 | 128 | 256 | 1,024 | 4,096 |
+    |---|---|---|---|---|---|---|---|---|
+    | never copied | 40 us | 37 us | 45 us | 53 us | 72 us | 141 us | 539 us | 2,198 us |
+    | past 64 | 40 us | 46 us | 46 us | 47 us | 49 us | 50 us | 56 us | 88 us |
+
+    and of 1,024 ranges drawn a few times each, one after another:
+
+    | Draws of each | 1 | 2 | 3 | 4 | 8 | 16 |
+    |---|---|---|---|---|---|---|
+    | never copied | 59 us | 197 us | 359 us | 553 us | 1,565 us | 4,212 us |
+    | the third copied | 59 us | 197 us | 274 us | 301 us | 396 us | 551 us |
+
+    A copy is worth some 16 waits, so the 64 is a choice and not a crossover: a segment that ends
+    right past them, the worst there is, takes a quarter longer, where past 16 it took 37% longer,
+    and one that draws a thousand times gives up a twentieth of what it could gain.
+  - A draw reads a copy only where every command before it in the segment is accounted for and
+    wrote none of the range's bytes, as told by the ranges above: a draw behind a dispatch, a draw
+    that writes memory, a blit that wrote the range, an indirect command buffer or an encoder with
+    a visibility result buffer reads the buffer itself, as does every indirect draw, whose count
+    only the GPU knows. The program's own writes come before the commit, or before the event the
+    segment waits for, as Metal asks.
+  - Before a range is copied the bus carried its bytes twice, and the copy saves a third time, so it
+    carries no more than without. A segment has the 16 ranges its latest draws read in sight, and
+    copies 16 MiB at most, into Private blocks its command buffer keeps until it retires: limits on
+    what a draw compares and what a command buffer holds, not measured crossovers.
 - `RenderCommandEncoder::continue_in(&next)` has no Metal counterpart: it cuts the open pass in two
   between two command buffers of one queue, so the GPU can start on the first piece while the
   second is encoded. The pass so far ends in the encoder's command buffer, every attachment
@@ -10391,6 +10447,11 @@ cache is answered compile-required on both.
 
 ### Known gaps of render encoders
 
+- On a device without unified memory, indices in memory the consumer brought that draws of a segment
+  read again and again are copied into device memory once for them (Render encoders, above). Metal
+  makes no copy. Counted in `Metrics::index_copies` and `Metrics::index_copy_bytes`. One card was
+  measured, a GeForce RTX 4060 Laptop: whether another with memory of its own waits for such indices
+  is not, and one that does not pays for the copies, up to 9 us of its GPU a segment there.
 - There is no parallel render command encoder (`MTLParallelRenderCommandEncoder`). A consumer writes
   its children's calls one after another into one render encoder, in the order the children were
   made, each from an encoder's default state. What a guest sees is the same (the conformance cases

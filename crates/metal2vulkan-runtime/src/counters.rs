@@ -4012,6 +4012,12 @@ counted! {
     /// commands reads or writes the bytes the copy writes, or writes those it reads. No Metal
     /// counterpart.
     copies_ahead: u64 = CopiesAhead,
+    /// Copies into device memory of indices in memory the consumer brought, on a device without
+    /// unified memory alone: one for a range of them that draws of a segment read again and again,
+    /// ahead of the segment's commands. No Metal counterpart.
+    index_copies: u64 = IndexCopies,
+    /// The bytes [`index_copies`](Self::index_copies) copied. No Metal counterpart.
+    index_copy_bytes: u64 = IndexCopyBytes,
     /// The runtime's draws that load an `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`,
     /// `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P`
     /// attachment's planes into its image of

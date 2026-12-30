@@ -1367,6 +1367,28 @@ unsafe fn draw_either(
     Ok(())
 }
 
+/// Where `call` reads the indices of `buffer` it finds at `place`: there, or in the segment's copy
+/// of them ([`Building::index_near`]). How many an indirect draw reads only the GPU knows, so it
+/// reads its buffer.
+///
+/// Err: as [`Building::index_near`].
+#[inline]
+fn index_near(
+    building: &mut Building,
+    call: &Call<'_>,
+    buffer: &Buffer,
+    (reached, offset, ty): (vk::Buffer, u64, vk::IndexType),
+    listed: Option<u64>,
+) -> Result<(vk::Buffer, u64, vk::IndexType), Error> {
+    let (Call::Indexed { index_count, .. }, Some(_)) = (call, listed) else {
+        return Ok((reached, offset, ty));
+    };
+    let size = if ty == vk::IndexType::UINT16 { 2 } else { 4 };
+    let bytes = u64::from(*index_count) * size;
+    let (reached, offset) = building.index_near(buffer, (reached, offset), bytes, listed)?;
+    Ok((reached, offset, ty))
+}
+
 /// Records the line width `width` where the command buffer holds another or none.
 ///
 /// # Safety
@@ -7571,9 +7593,14 @@ impl RenderCommandEncoder {
             true => self.names_looped(),
             false => looped,
         };
+        let listed = self.indices_listed();
         let core = &*self.core;
         let device = &core.device;
         let building = recording(&mut self.building);
+        let near = match index {
+            Some((buffer, place)) => Some(index_near(building, &call, buffer, place, listed)?),
+            None => None,
+        };
         // For the device tests, on every draw they make: the enable the command buffer holds is
         // the colour aspect exactly where the elements the draw's push bytes name hold an
         // attachment in the feedback layout, a read through the loop found apart from the
@@ -7605,7 +7632,7 @@ impl RenderCommandEncoder {
         unsafe {
             bind_vertex(building, device, command, (&self.facts.vertex, strides));
             building.push_draw(core, command, &self.push);
-            if let Some((_, (buffer, offset, ty))) = index {
+            if let Some((buffer, offset, ty)) = near {
                 // A draw that restarts at an index of its own, set after its buffer's bind, which
                 // takes away the one set before.
                 let own = match (PLAIN, indexed) {
@@ -8580,6 +8607,7 @@ impl RenderCommandEncoder {
         }
         // SAFETY: as above; the command buffer keeps the open mode's query.
         unsafe { self.results.draw(&self.core.device, self.command) };
+        let listed = self.indices_listed();
         let (core, command) = (&*self.core, self.command);
         let device = &core.device;
         let building = recording(&mut self.building);
@@ -8591,9 +8619,13 @@ impl RenderCommandEncoder {
                 named: false,
             });
         }
-        if let Some((buffer, _)) = index {
-            building.keep_index(buffer);
-        }
+        let near = match index {
+            Some((buffer, place)) => {
+                building.keep_index(buffer);
+                Some(index_near(building, &call, buffer, place, listed)?)
+            }
+            None => None,
+        };
         if let Some(arguments) = arguments {
             building.keep(arguments);
         }
@@ -8611,7 +8643,7 @@ impl RenderCommandEncoder {
                 && (self.pipeline.as_ref()).is_some_and(|state| state.inner.compiled.draws.strides);
             bind_vertex(building, device, command, (&self.facts.vertex, strides));
             building.push_draw(core, command, &self.push);
-            if let Some((_, (buffer, offset, ty))) = index {
+            if let Some((buffer, offset, ty)) = near {
                 if building.index_needed((buffer, offset, ty)) {
                     device.cmd_bind_index_buffer(command, buffer, offset, ty);
                 }
@@ -11488,6 +11520,16 @@ impl RenderCommandEncoder {
             kept.tables = Some(self.tables.give_back());
             self.pass.give_back()
         }
+    }
+
+    /// The takings of the segment's command buffer by which every command before the next draw is
+    /// accounted for, for the draw's indices to be read from a copy (`crate::index_copies`): none
+    /// on a device whose Shared memory is its own, nor where a draw of the encoder's wrote memory
+    /// or its visibility results may.
+    #[inline]
+    fn indices_listed(&self) -> Option<u64> {
+        (self.listed)
+            .filter(|_| !self.core.unified_memory() && !self.wrote && self.visibility.is_none())
     }
 
     /// Whether the encoder's end leaves its rendering open for a render encoder that goes on in it

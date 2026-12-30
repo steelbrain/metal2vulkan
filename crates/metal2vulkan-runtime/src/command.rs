@@ -23,6 +23,7 @@ use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
 use crate::handed::{Handed, Noted};
 use crate::hazard::{Access, Hazards, Marked};
+use crate::index_copies::IndexCopies;
 use crate::indirect::{IndirectCommandBuffer, IndirectCommandType};
 use crate::joined::{OpenPass, Uses};
 use crate::kept::{empty, ByKind, Handle, Lent, Uncounted, KEPT_BOUND};
@@ -407,6 +408,9 @@ pub(crate) struct Building {
     /// The copies recorded ahead of the current segment's commands ([`Segment::ahead`]), none
     /// while it has none.
     pub(crate) ahead: Option<CopyRun>,
+    /// The indices the segment's draws read, and its copies of them in device memory
+    /// (`crate::index_copies`).
+    pub(crate) index_copies: IndexCopies,
     /// What the current segment's commands reach of buffers' bytes, the ranges in
     /// [`ByKind::ranges`](crate::kept::ByKind::ranges).
     uses: Uses,
@@ -1190,6 +1194,7 @@ impl CommandBuffer {
                         open_pass: None,
                         unsettled: false,
                         ahead: None,
+                        index_copies: IndexCopies::default(),
                         uses: Uses::default(),
                         gpu,
                         end_error: None,
@@ -2716,6 +2721,11 @@ impl Building {
             || !self.commands.is_empty()
     }
 
+    /// Whether a command so far may have written a buffer the recording does not keep.
+    pub(crate) fn writes_past_kept(&self) -> bool {
+        self.gpu.writes_unbound || !self.commands.is_empty()
+    }
+
     /// Start a compatible secondary for a render pass with optional stores. Allocation
     /// failure simply leaves the caller recording inline with the usual stores.
     pub(crate) fn secondary(
@@ -2921,6 +2931,7 @@ impl Building {
         self.segment_look = self.number_look;
         self.managed_turn = self.managed_turn.wrapping_add(1);
         self.uses = Uses::default();
+        self.index_copies.clear();
         self.gpu.kept.ranges.clear();
     }
 
