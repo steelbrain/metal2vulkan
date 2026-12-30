@@ -7,6 +7,13 @@
 //! - `argument-graphs-drawn-by-lot-in-fragments`, `-in-vertices`: seven each of
 //!   [`argument_graphs`]'s kind, which walk argument buffers to numbers,
 //!   textures and samplers.
+//! - `programs-drawn-by-lot-in-fragments`, `-in-vertices`: seven each of
+//!   [`drawn_by_lot`]'s kind, whole small programs, without threadgroup memory.
+//! - `textures-written-by-lot-in-fragments`, `-in-turns-of-stages`: six rows each of
+//!   [`textures_written_by_lot`](super::textures_written_by_lot)'s kind. Where a kernel's threads wait at
+//!   a barrier the pass ends, and the next pass's function goes on with the same textures: a texel one
+//!   draw wrote another reads or counts in, and a kernel reads all of them at the end. In the second
+//!   case each pass is a draw of vertices, a draw of fragments or a dispatch.
 //! - `buffers-counted-by-lot-in-fragments`, `-in-turns-of-stages`: six rows each of passes over three
 //!   arrays of atomic numbers in device memory. A thread works on an element of its own by every atomic
 //!   function and keeps what it answers, joins its number to elements it shares by the pass's one
@@ -14,7 +21,8 @@
 //!
 //! - `textures-sampled-by-lot-in-draws-of-macos-10-13`,
 //!   `argument-graphs-drawn-by-lot-in-draws-of-macos-11`,
-//!   `buffers-counted-by-lot-in-draws-of-macos-13`: the rows of both cases of the family, their
+//!   `programs-drawn-by-lot-in-draws-of-macos-12`, `buffers-counted-by-lot-in-draws-of-macos-13`,
+//!   `textures-written-by-lot-in-draws-of-macos-14`: the rows of both cases of the family, their
 //!   library compiled for that release in its language, as an older program's is. Two sampled rows
 //!   compare at a level, which Metal 2.0 has not on a Mac.
 //!
@@ -30,8 +38,8 @@
 //! pixels along the triangles' shared edge bring helper threads, which must leave nothing. A draw may
 //! run a vertex more than once, so what a vertex function does leaves the same words done twice.
 //!
-//! `stage-lots.tsv` holds the rows, which the script writes. Every word has one answer, which the script
-//! works out.
+//! `stage-lots.tsv` holds the rows, which the script writes. Every word has one answer; the script works
+//! out all but the small programs', whose kernels it takes as they are.
 //!
 //! # Why this family is safe
 //!
@@ -42,7 +50,10 @@ use std::sync::LazyLock;
 
 use super::argument_graphs::{number, word};
 use super::textures_by_lot::GIVEN;
-use super::{argument_graphs, textures_by_lot};
+use super::{argument_graphs, drawn_by_lot, textures_by_lot};
+use crate::allowance::Allowance;
+use crate::degradation::Degradation;
+use crate::replay::notice_allowance;
 use crate::shader_programs::{
     answer, given, Buffer, Image, Row, ShaderPrograms, Stage, State, Turn,
 };
@@ -70,6 +81,26 @@ pub fn all() -> Vec<ShaderPrograms> {
             name: "argument-graphs-drawn-by-lot-in-vertices",
             rows: || rows("argument-graphs-drawn-by-lot-in-vertices"),
             allowances: argument_graphs::notices,
+        },
+        ShaderPrograms {
+            name: "programs-drawn-by-lot-in-fragments",
+            rows: || rows("programs-drawn-by-lot-in-fragments"),
+            allowances: depths,
+        },
+        ShaderPrograms {
+            name: "programs-drawn-by-lot-in-vertices",
+            rows: || rows("programs-drawn-by-lot-in-vertices"),
+            allowances: depths,
+        },
+        ShaderPrograms {
+            name: "textures-written-by-lot-in-fragments",
+            rows: || rows("textures-written-by-lot-in-fragments"),
+            allowances: Vec::new,
+        },
+        ShaderPrograms {
+            name: "textures-written-by-lot-in-turns-of-stages",
+            rows: || rows("textures-written-by-lot-in-turns-of-stages"),
+            allowances: Vec::new,
         },
         ShaderPrograms {
             name: "buffers-counted-by-lot-in-fragments",
@@ -102,11 +133,31 @@ pub fn all() -> Vec<ShaderPrograms> {
             allowances: argument_graphs::notices,
         },
         ShaderPrograms {
+            name: "programs-drawn-by-lot-in-draws-of-macos-12",
+            rows: || older("programs-drawn-by-lot-in-", "old_targets/stage_programs_12"),
+            allowances: depths,
+        },
+        ShaderPrograms {
             name: "buffers-counted-by-lot-in-draws-of-macos-13",
             rows: || older("buffers-counted-by-lot-in-", "old_targets/stage_counted_13"),
             allowances: Vec::new,
         },
+        ShaderPrograms {
+            name: "textures-written-by-lot-in-draws-of-macos-14",
+            rows: || {
+                older(
+                    "textures-written-by-lot-in-",
+                    "old_targets/stage_written_14",
+                )
+            },
+            allowances: Vec::new,
+        },
     ]
+}
+
+/// The depth texture the small programs read.
+fn depths() -> Vec<Allowance> {
+    vec![notice_allowance(Degradation::RestrictedDepthUpload.code())]
 }
 
 /// A line a pass and a line a buffer, each after its case and its row.
@@ -169,8 +220,14 @@ fn turn(line: &[&'static str]) -> Turn {
         textures: parts(textures)
             .map(|part| {
                 let (index, image) = part.split_once('=').expect("an index and a texture");
-                let at = image.strip_prefix('t').expect("a texture of the lot");
-                (number(index) as u32, Image::Lot(number(at) as u32))
+                let (table, at) = image.split_at(1);
+                let at = number(at) as u32;
+                let image = match table {
+                    "t" => Image::Lot(at),
+                    "w" => Image::Stored(at),
+                    _ => drawn_by_lot::TEXTURES[at as usize],
+                };
+                (number(index) as u32, image)
             })
             .collect(),
         samplers: parts(samplers)
@@ -228,6 +285,22 @@ fn row(of: &'static Listed) -> Row {
             "shader_programs/stage_graphs",
             32,
             vec![answer(0, 32 * 8, U32)],
+        ),
+        case if case.starts_with("programs-drawn") => {
+            let used = |at: &u32| turns.iter().any(|turn| turn.buffers.contains(at));
+            let held = (0..)
+                .zip(drawn_by_lot::buffers())
+                .filter(|(at, _)| used(at));
+            (
+                "shader_programs/stage_programs",
+                32,
+                held.map(|(_, buffer)| buffer).collect(),
+            )
+        }
+        case if case.starts_with("textures-written") => (
+            "shader_programs/stage_written",
+            64,
+            vec![answer(0, 64 * (8 + 4), U32), given(1, GIVEN)],
         ),
         _ => (
             "shader_programs/stage_counted",

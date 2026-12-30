@@ -1,0 +1,1968 @@
+{
+  "format": 1,
+  "case": "textures-written-by-lot-in-turns-of-stages",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_1_0",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_1_0",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_1_1",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_1_1",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_1_2",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_1_2",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_1_3",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_1_3",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_1_4",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_1_4",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_1_seen",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_1_seen",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "covers",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "covers",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_3_0",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_3_0",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_3_1",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_3_1",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_3_2",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_3_2",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_3_3",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_3_3",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_3_4",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_3_4",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_3_5",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_3_5",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_3_6",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_3_6",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_3_seen",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_3_seen",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_5_0",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_5_0",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_5_1",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_5_1",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_5_2",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_5_2",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_5_3",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_5_3",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_5_4",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_5_4",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_5_5",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_5_5",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_5_seen",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_5_seen",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_7_0",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_7_0",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_7_1",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_7_1",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_7_2",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_7_2",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_7_3",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_7_3",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_7_4",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_7_4",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_7_5",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_7_5",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_7_6",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_7_6",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_7_seen",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_7_seen",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_9_0",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_9_0",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_9_1",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_9_1",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_9_2",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_9_2",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_9_3",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_9_3",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_9_seen",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_9_seen",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_11_0",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_11_0",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_11_1",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_11_1",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_11_2",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_11_2",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_11_3",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_11_3",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    },
+    {
+      "fixture": "shader_programs/stage_written.ll",
+      "entry": "written_11_seen",
+      "source_sha256": "304458f3c18adcaad085403a1b6b2d4ff6de04167bd3e4a7d7317694df79dd6d"
+    },
+    {
+      "fixture": "shader_programs/stage_written.air.ll",
+      "entry": "written_11_seen",
+      "source_sha256": "4184e8613d3b6b6e528cdb9470b3739d49bece1063819fd783cc06ce8959831a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "row:written_1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a69fd9da1144259b889d5519878b85d6b5a3e00154aed4b7fdbabee7d88106e6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(9)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(5)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(10)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:written_3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9b984664e75fe0250e22d4e3fcf4dbf07292fe1fb49610258b0cff50431f4d72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(15)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(22)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(1)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(17)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:written_5",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a958ec04abc10377f9a77c6c60534238359a6250f44c9579823c2a95292d8e61"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(12)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(6)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:written_7",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3be6cea0f11c0f366196493b6a765d2042f8839241c055db3fde3fb109acf1b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(16)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(11)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:written_9",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "35f8b0fbcf728f696c1b29642e0e49b5c818b7bf322ce0d5b4bdd032ac3fdb20"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(14)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(2)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(4)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:written_11",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1743642d4ef194ae7efc62af0dc32616790036f8e37489aae8745a1e4ce788ff"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(19)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Stored(13)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Repeat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec8dd83adeba70bc4f7a692e25b17f82dc993c6411d35769d06f8f5b805ca11c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Clamp",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe49d153be76f3ad0f109b0e495a7b49d0623845e19205b2a23566bb876a677"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "written_1/texture/Stored(9)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/texture/Stored(5)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/texture/Stored(10)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library/shader_programs/stage_written",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/pipeline/written_1_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/pipeline/written_1_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/pipeline/written_1_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/pipeline/written_1_3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/pipeline/written_1_4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/pipeline/written_1_seen",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 768,
+                            "row_pitch": 3072,
+                            "rows": 1,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "written_3/texture/Stored(15)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/texture/Stored(22)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/texture/Stored(1)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/texture/Stored(17)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/pipeline/written_3_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/pipeline/written_3_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/pipeline/written_3_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/pipeline/written_3_3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/pipeline/written_3_4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/pipeline/written_3_5",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/pipeline/written_3_6",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/pipeline/written_3_seen",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 768,
+                            "row_pitch": 3072,
+                            "rows": 1,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "written_5/texture/Stored(12)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/texture/Stored(6)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/texture/Stored(22)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/texture/Stored(10)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/pipeline/written_5_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/pipeline/written_5_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/pipeline/written_5_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/pipeline/written_5_3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/pipeline/written_5_4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/pipeline/written_5_5",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/pipeline/written_5_seen",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_5",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 768,
+                            "row_pitch": 3072,
+                            "rows": 1,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "written_7/texture/Stored(16)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/texture/Stored(11)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/texture/Stored(12)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/pipeline/written_7_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/pipeline/written_7_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/pipeline/written_7_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/pipeline/written_7_3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/pipeline/written_7_4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/pipeline/written_7_5",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/pipeline/written_7_6",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/pipeline/written_7_seen",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_7",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAMb+//8AAAAApQQAAPMEAAA4+f//O1dwAIEBAADz/f//tv3//wAAAADG/v//AAAAAPMEAABgQw0Atv3//wAAAADz/f//AAAAALb9//8AAAAA6Pn//yBvHgCoAwAAAAAAAKn9//87V3AA8/3//x/8//8YAQAAgHAiADsAAAALAQAAnQUAAGBDDQCp/f//AAAAAB/8//8H/iMAnQUAAAAAAADm/f//IG8eAJ0FAAAVBAAAfgQAAK0wAwDTAwAAAAAAAFAAAACAcCIA5v3//8EAAAAVBAAAIC4+AFAAAAAAAAAAjAQAAAf+IwBQAAAAW/n//2n5//8wUmkACQcAAAAAAAApBQAAAAAAAOj5//8AAAAAW/n//0VUWgApBQAALQcAAIj8//8gLj4AKQUAAAAAAAB2AAAAXudWAIj8//8XBAAALQcAAAAAAACI/P//RQYAAPMCAACxGwYALQcAAAAAAAAXBAAAAAAAAC0HAABB+P//RQYAALXTWgBYBwAAAAAAAMEAAAAAAAAAFwQAAAAAAABB+P//11RaAMEAAACn/v//wQIAALEbBgDBAAAAqf3//zH4//9AZDIAnfz//6UEAADCAgAAtdNaAFv5//9eBgAAfP7//8dfGQDp/f//xv7//6UEAAAAAAAAdgAAAOb9//9eBgAAO4gtAAX6//8AAAAAIwcAAAAAAADA+P//wAQAAIr6//8d0zgAof3//28HAACdBwAAAAAAACMHAABX+v//wAQAAOsaAgCdBwAAAAAAAG8HAABhjEUAnQcAAGkFAADI+f//qLFKAKf9///+AgAAqQQAAB3TOABvBwAAYvv//84EAACdb10AqQQAAEEDAAAGAAAAAAAAAKkEAAAAAAAAvwcAANtQSwAO+///AAAAALP///+osUoADvv//wAAAAAQ/P//paZYALP///8AAAAAb/j//51vXQCz////DwQAAL74//8ZfW8A+wUAANYAAABuAQAA21BLAG/4//+oAQAADwQAANLkOADI+f//Yvv//9YAAAAAAAAAyPn//4sDAABeBgAAaRZwALkCAAAAAAAAhwcAABl9bwDWAAAAwPj//+8CAAAP30cAdfv//1H9//9kBgAA0uQ4AL8HAAAjBwAAwPj//xFTHQAQ/P//AAAAAFH9//9pFnAAEPz//zv5//+r/P//0q4XAI/+///X+f//Qfv//wAAAAC++P//IgQAAEL///8y0EUA5QMAAAAAAADX+f//EVMdAEH7///M/P//nwUAAHiQKAAk+f//7vr//6H6///SrhcA1/n//w77//+t////pI1zAO8CAAAjBwAA7vr//wAAAADvAgAAs////w77//9hjEUA9wMAAAAAAACw+f//AAAAAB////+0AwAAQ/v//3WgSgCw+f//AAAAAO7///8AAAAAsPn//wsGAAC0AwAAtt1JANz+//8mAQAAmP3//wAAAABX+///8vv//+T///9S0QsAy/j//3P7///rAwAAAAAAAJj9//+zBQAA2AYAANegIwBx/P//AAAAAMYBAAC23UkA6wMAAP8CAACzBQAAw4kyAMkAAAAAAAAAOQEAAAAAAADGAQAAMvn//8/5///eLyMA0QMAAAsGAAD5+///16AjAEP7//9xAwAAGf///9ajSwA6/v//AAAAAO75//8AAAAA+fv//wAAAABxAwAAkgUUAMYGAABa+f//8vv//94vIwDk////XgUAABX5//8ViHYAMwIAAPEFAABa+f//AAAAAPL7//8LAAAAXgUAAEpuGABa+f//5wMAAPEFAAAAAAAAWvn//7D5//8LAAAAN+sGAHv7///n+///5wMAAAAAAADxBQAAAAAAAKoDAADhzEgAGf///wAAAADn+///Sm4YABn///+Y/f//V/v//6hnJwDn+///of///24HAAA36wYA5/v///oGAAB+BQAAtJQyAEYCAAAf////of///wAAAAAV+f//xgEAAPoGAADCd1sAof///7D5//8f////qGcnAKH///8AAAAAVQQAAEesEwBc+///AAAAABH5//8AAAAA6AQAAAAAAAA4+f//OQQiAPr9//8AAAAA6f///+NjcAD6/f//AAAAAGECAAC9xHAA6f///wAAAABHBAAAldttAOn///8AAAAALPv//3fhRwCSAQAAAAAAABwBAAA5BCIAkgEAANv6//+l+f//GTwmAAEEAAB6////kgAAAAAAAAAcAQAA6/z//zX6//9Vtz4AkgAAAAAAAACTAwAAd+FHAJIAAABH+///lwQAAO/5TwCZ+P//AAAAAOz4//8ZPCYAkwMAAFj7//9H+///FPQoACMDAAAAAAAAlvr//wAAAADs+P//FAIAAFj7//8V/TUAh/n//wAAAADb+///7/lPAJb6///u/f//FAIAALVCUwC0/P//AAAAAPACAAAAAAAA2/v//+gEAABh+f//LKACAAj4//8AAAAA6/z//wAAAAA1+v//+v3//+gEAADRWgsAhgAAAFf6//8V+P//AAAAAOv8///p////+v3//37ONAAmAQAA7QUAAFf6//8soAIAFfj//5IBAABs+///GpgeAC4GAACp+P//7QUAAAAAAABY+///HAEAAJIBAADucFwA7QUAAAwEAADu/f//AAAAAO0FAACSAAAAlP7//+NjcADu/f//AAAAAJkFAAAAAAAA7v3//zj5//8A/f//ldttAOgEAAAvkJIZuMLQQ6aQdjZCtAEW3/NDbpMZOiMS1hRXnVFePGt5FQAAYgkAQuYVABqlFQBLAgcAKeEYAASxEwAT3wAADIkYAMH+FABPZBoA2SIaAAv3FwBiTRIALdABANQjAgCungAAzFsGANp0AQDGpg8AvHIUABBFHgCR2Q0AljseAOSQAwDo5AEAPGceAKvzGwBCyBQAWiARABGBDAAr2w4ACjQJABH0DgBoNBgA7eQQAEbwEgDibAgAPRsLAIRLBwARTgMAmlgfAPRKGgBzGh0A5o4BADjlDgDStRoAlAcWAC/AFQAVVAMAAoIWAAqMFADfmgcAzcYIAAygBwAUawsA0q8WlquukDP8ap7pp2aMC9tyr8va1AYkwVvcZzQrzyADUURYBqzWrurCrrkuVzARu/Y2n1JWT29zHPFuXqw7nbjbplf0QFhRbFHRyeCTc7n5PIRDkh1510LDwE7jO04pAY/lNvlP4tg6KukoJp73LyPWS/zsEnp7IRCKQglbIOphcE2Dj64pVjx/jDcbHR3KJn8Lzpw9l+vh8yZ32jHTY57LAKdTgePsPi/YjG8hMc9XrdkQYOLV9GBwd69FxNI60m6fK0k8V92bwkncUpSSoflKf/mrhy3IcbzmxoH8sq7MyEULCiXWUVZEtZdLEfK6GI1trpYX2502Hfn20bYJyoytDQDTaQMAdgsVAOsHCACvvRIAe0wWAH2dEADeIggAFEQcAAuA+f/87CIAu7QSALCj7v9wvgYAekL//76eEQB8wfr/lcXu/3IYGwCgWxgArgsjAHU07P9rTB4Ar8Xw/x26GABH7PX/XccCAL/cAQChxgcAf9cMAMU4HABYKRYA4cnv/wkiBwBDVuv/jgf6/yC4DwC4rff/y5j0/1kHBQAaQP3/Pm8gAJCr9v9V8SAAh6Pt/4G3BgAYCQUAS9jp/63o7v9wzB8Aa4Ps/4XDBwBCqwcAFgHs/xxSEwBOfAYAn30GALdPBgA2nxgAiP0KAM5eAgANNCQAA7n7/yUsGgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 768,
+                            "row_pitch": 3072,
+                            "rows": 1,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "written_9/texture/Stored(14)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/texture/Stored(5)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/texture/Stored(2)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/texture/Stored(17)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/texture/Stored(4)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/pipeline/written_9_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/pipeline/written_9_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/pipeline/written_9_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/pipeline/written_9_3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/pipeline/written_9_seen",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_9",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 768,
+                            "row_pitch": 3072,
+                            "rows": 1,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "written_11/texture/Stored(10)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/texture/Stored(19)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/texture/Stored(13)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/texture/Stored(14)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/texture/Stored(5)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/pipeline/written_11_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/pipeline/written_11_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/pipeline/written_11_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/pipeline/written_11_3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/pipeline/written_11_seen",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "written_11",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 768,
+                            "row_pitch": 3072,
+                            "rows": 1,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

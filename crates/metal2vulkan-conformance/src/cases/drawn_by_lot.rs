@@ -116,25 +116,32 @@ const fn drawn(
     }
 }
 
-fn rows(fixture: &'static str, kernels: &'static [Drawn]) -> Vec<Row> {
+/// The buffers of the kernels, each at its index.
+pub(super) fn buffers() -> [Buffer; 6] {
     let words = (0..WORDS).map(|n| ((n * 37 % 121) as f32 - 60.0) / 8.0);
     let records: Vec<u8> = (0..16).flat_map(record).collect();
     let padding = (0..THREADS).map(|n| n * RECORD + PADDED);
-    let buffers = [
+    [
         Buffer::of(f32s(words)).at(0, 0),
         Buffer::of(records).at(1, 0),
         answer(2, RECORD * THREADS, U32).except(padding),
         answer(3, THREADS, U32),
         answer(4, WORDS, U32),
         answer(5, WORDS, U32),
-    ];
-    let textures = [
-        Image::Square,
-        Image::Colour(0),
-        Image::Depth,
-        Image::Stacked,
-        Image::Line,
-    ];
+    ]
+}
+
+/// The textures of the kernels, each at its index.
+pub(super) const TEXTURES: [Image; 5] = [
+    Image::Square,
+    Image::Colour(0),
+    Image::Depth,
+    Image::Stacked,
+    Image::Line,
+];
+
+fn rows(fixture: &'static str, kernels: &'static [Drawn]) -> Vec<Row> {
+    let buffers = buffers();
     (kernels.iter())
         .map(|kernel| {
             let used = kernel
@@ -144,7 +151,7 @@ fn rows(fixture: &'static str, kernels: &'static [Drawn]) -> Vec<Row> {
             Row::new(kernel.entry[0], fixture, &kernel.entry, THREADS as u32)
                 .over([THREADS as u32, 1, 1], [16, 1, 1])
                 .buffers(used)
-                .textures((kernel.textures.iter()).map(|&at| (at, textures[at as usize])))
+                .textures((kernel.textures.iter()).map(|&at| (at, TEXTURES[at as usize])))
         })
         .collect()
 }

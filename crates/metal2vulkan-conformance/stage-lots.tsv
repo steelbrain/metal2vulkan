@@ -122,6 +122,98 @@ argument-graphs-drawn-by-lot-in-vertices	walks_13	buffer	-	0 0 0 0 0 0 0 0 0 0 0
 argument-graphs-drawn-by-lot-in-vertices	walks_13	buffer	-	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3a0a058d69724270 a7a6a02add845216 @1+148 t5 @6+352 1a26900a376e1 1867b500d8f46c 0 9004 @4+296 36e21b30731c692c b127c604ae339ae6 @1+72 t5 @5+352 d4b11f0004ad52 64f2e000332412 0 721 @4+296 27ae523f86d13684 d2b57ad2b651d89a @1+124 t5 @6+304 bc1efc009e7dec 6f08500d56802 0 5dea @2+296 fa81c1dded271442 3f8e6a7275d5c23b @1+60 t5 @6+304 777adc000873a9 7df30500b5b11e 0 179d @2+296 de3e743855d9b33c b62b4498f35150cf @1+148 t5 @6+304 64e9cd00f085d5 8ce39100e2d55d 0 8dbc @4+296
 argument-graphs-drawn-by-lot-in-vertices	walks_13	buffer	-	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 d4636ce34a9cc0f2 4c35053603ee3baf @1+28 t5 @6+304 925183006d4b46 6338d6004a2cc6 @10+336 92d3 @4+296 eee91f6d8e307d9c 6d26f7a42e0a0115 @1+128 t5 @5+304 22663200ed5228 b7e9a100622681 @10+336 5787 @2+296 ee3670145acf45e9 418ae1613f15fd62 @1+104 t5 @5+352 367cb000072589 28d33500a39354 @10+496 dd78 @4+296 7db0c92e4ae3e826 dca9b5861dcd7968 @1+20 t5 @5+304 e28829003169ad 5001c200f17e03 @10+336 5dcd @4+296 d15d9ccbe8868f2f 3460d5b57e1eef80 @1+152 t5 @5+352 e3f07200c953c0 210d1100391845 @10+416 c8ce @2+296
 argument-graphs-drawn-by-lot-in-vertices	walks_13	buffer	2+256	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 c5c50e30357052ae 53bb0304400b0ce4 @1+72 t5 @6+304 93653a008e77a3 bf310300085510 @11+496 a12a @2+296 581b416772e2f1ae e5a73b8492c79c8 @1+144 t5 @6+352 7bcf4100ff98f7 ac0a2900356540 @11+336 6915 @4+296 50cf0b58c3a948d0 5739d8c2adb73007 @1+136 t5 @6+352 94e63c004df5a7 1f32b200ee43e8 @11+496 3c16 @4+296 7b71e70ed8d86383 2ba4d45fa3e01d82 @1+48 t5 @5+352 79b9fd007d223f e662640068da1b @11+336 9a18 @2+296 454bb319661cba21 a3013b35da87f2da @1+44 t5 @6+352 ceea0e00333111 3b8ad700af3089 @11+496 278 @4+296
+programs-drawn-by-lot-in-fragments	drawn_0	run	fragment	drawn_0	0 2 3 4 5	0=i0 2=i2	-
+programs-drawn-by-lot-in-vertices	drawn_1	run	vertex	drawn_1	0 1 3	0=i0	-
+programs-drawn-by-lot-in-fragments	drawn_2	run	fragment	drawn_2	0 1 2 3	-	-
+programs-drawn-by-lot-in-vertices	drawn_3	run	vertex	drawn_3	0 3	0=i0	-
+programs-drawn-by-lot-in-fragments	drawn_4	run	fragment	drawn_4	0 2 3	-	-
+programs-drawn-by-lot-in-vertices	drawn_5	run	vertex	drawn_5	0 3	0=i0 1=i1	-
+programs-drawn-by-lot-in-fragments	drawn_6	run	fragment	drawn_6	0 1 2 3 4 5	2=i2 4=i4	-
+programs-drawn-by-lot-in-vertices	drawn_7	run	vertex	drawn_7	0 3	2=i2	-
+programs-drawn-by-lot-in-fragments	drawn_8	run	fragment	drawn_8	0 2 3	0=i0	-
+programs-drawn-by-lot-in-vertices	drawn_9	run	vertex	drawn_9	0 1 3	1=i1	-
+programs-drawn-by-lot-in-fragments	drawn_10	run	fragment	drawn_10	0 1 3 4	1=i1	-
+programs-drawn-by-lot-in-vertices	drawn_11	run	vertex	drawn_11	0 3	0=i0	-
+programs-drawn-by-lot-in-fragments	drawn_12	run	fragment	drawn_12	0 1 2 3 4	-	-
+programs-drawn-by-lot-in-vertices	drawn_13	run	vertex	drawn_13	0 3	-	-
+textures-written-by-lot-in-fragments	written_0	run	fragment	written_0_0	0 1 2	-	-
+textures-written-by-lot-in-fragments	written_0	run	fragment	written_0_1	0 1 2	-	-
+textures-written-by-lot-in-fragments	written_0	run	kernel	written_0_seen	0 1 2	-	-
+textures-written-by-lot-in-fragments	written_0	buffer	2+0	w17 w4
+textures-written-by-lot-in-turns-of-stages	written_1	run	fragment	written_1_0	1	0=w9 1=w5 2=w10	-
+textures-written-by-lot-in-turns-of-stages	written_1	run	fragment	written_1_1	0 1	0=w9 1=w5	-
+textures-written-by-lot-in-turns-of-stages	written_1	run	kernel	written_1_2	0 1	1=w5 2=w10	-
+textures-written-by-lot-in-turns-of-stages	written_1	run	fragment	written_1_3	0 1	0=w9 1=w5 2=w10	-
+textures-written-by-lot-in-turns-of-stages	written_1	run	kernel	written_1_4	0 1	0=w9 1=w5	-
+textures-written-by-lot-in-turns-of-stages	written_1	run	kernel	written_1_seen	0 1	0=w9 1=w5 2=w10	-
+textures-written-by-lot-in-fragments	written_2	run	fragment	written_2_0	1	0=w3 1=w22	-
+textures-written-by-lot-in-fragments	written_2	run	fragment	written_2_1	0 1	0=w3 1=w22	-
+textures-written-by-lot-in-fragments	written_2	run	fragment	written_2_2	0 1	0=w3 1=w22	-
+textures-written-by-lot-in-fragments	written_2	run	fragment	written_2_3	0 1	1=w22	-
+textures-written-by-lot-in-fragments	written_2	run	fragment	written_2_4	0 1	0=w3 1=w22	-
+textures-written-by-lot-in-fragments	written_2	run	fragment	written_2_5	0 1	0=w3	-
+textures-written-by-lot-in-fragments	written_2	run	kernel	written_2_seen	0 1	0=w3 1=w22	-
+textures-written-by-lot-in-turns-of-stages	written_3	run	vertex	written_3_0	1 2	0=w15 1=w22	-
+textures-written-by-lot-in-turns-of-stages	written_3	run	fragment	written_3_1	0 1 2	0=w15	-
+textures-written-by-lot-in-turns-of-stages	written_3	run	vertex	written_3_2	1	0=w15	-
+textures-written-by-lot-in-turns-of-stages	written_3	run	fragment	written_3_3	0 1	0=w15 1=w22	-
+textures-written-by-lot-in-turns-of-stages	written_3	run	fragment	written_3_4	1 2	0=w15	-
+textures-written-by-lot-in-turns-of-stages	written_3	run	fragment	written_3_5	0 1 2	0=w15 1=w22	-
+textures-written-by-lot-in-turns-of-stages	written_3	run	kernel	written_3_6	0 1 2	0=w15 1=w22	-
+textures-written-by-lot-in-turns-of-stages	written_3	run	kernel	written_3_seen	0 1 2	0=w15 1=w22	-
+textures-written-by-lot-in-turns-of-stages	written_3	buffer	2+0	w1 w17
+textures-written-by-lot-in-fragments	written_4	run	fragment	written_4_0	0 1 2	0=w13 1=w1	-
+textures-written-by-lot-in-fragments	written_4	run	fragment	written_4_1	0 1 2	1=w1	-
+textures-written-by-lot-in-fragments	written_4	run	fragment	written_4_2	0 1 2	0=w13 1=w1	-
+textures-written-by-lot-in-fragments	written_4	run	fragment	written_4_3	0 1	0=w13 1=w1	-
+textures-written-by-lot-in-fragments	written_4	run	kernel	written_4_seen	0 1 2	0=w13 1=w1	-
+textures-written-by-lot-in-fragments	written_4	buffer	2+0	w9
+textures-written-by-lot-in-turns-of-stages	written_5	run	vertex	written_5_0	1	0=w12 1=w6 2=w22 3=w10	-
+textures-written-by-lot-in-turns-of-stages	written_5	run	fragment	written_5_1	0 1	0=w12 1=w6 2=w22 3=w10	-
+textures-written-by-lot-in-turns-of-stages	written_5	run	fragment	written_5_2	0 1	0=w12 1=w6 2=w22 3=w10	-
+textures-written-by-lot-in-turns-of-stages	written_5	run	kernel	written_5_3	0 1	0=w12 1=w6 2=w22	-
+textures-written-by-lot-in-turns-of-stages	written_5	run	kernel	written_5_4	0 1	0=w12 2=w22 3=w10	-
+textures-written-by-lot-in-turns-of-stages	written_5	run	fragment	written_5_5	0 1	0=w12 1=w6 2=w22	-
+textures-written-by-lot-in-turns-of-stages	written_5	run	kernel	written_5_seen	0 1	0=w12 1=w6 2=w22 3=w10	-
+textures-written-by-lot-in-fragments	written_6	run	fragment	written_6_0	1	0=w22	-
+textures-written-by-lot-in-fragments	written_6	run	fragment	written_6_1	0 1	0=w22	-
+textures-written-by-lot-in-fragments	written_6	run	fragment	written_6_2	0 1	0=w22	-
+textures-written-by-lot-in-fragments	written_6	run	fragment	written_6_3	1	0=w22	-
+textures-written-by-lot-in-fragments	written_6	run	fragment	written_6_4	0 1	0=w22	-
+textures-written-by-lot-in-fragments	written_6	run	fragment	written_6_5	0 1	0=w22	-
+textures-written-by-lot-in-fragments	written_6	run	fragment	written_6_6	0 1	0=w22	-
+textures-written-by-lot-in-fragments	written_6	run	kernel	written_6_seen	0 1	0=w22	-
+textures-written-by-lot-in-turns-of-stages	written_7	run	vertex	written_7_0	1	0=w16 1=w11 2=w12	-
+textures-written-by-lot-in-turns-of-stages	written_7	run	vertex	written_7_1	0 1	2=w12	-
+textures-written-by-lot-in-turns-of-stages	written_7	run	fragment	written_7_2	1	0=w16 2=w12	-
+textures-written-by-lot-in-turns-of-stages	written_7	run	fragment	written_7_3	0 1	0=w16 1=w11	-
+textures-written-by-lot-in-turns-of-stages	written_7	run	fragment	written_7_4	0 1	0=w16 2=w12	-
+textures-written-by-lot-in-turns-of-stages	written_7	run	kernel	written_7_5	1	0=w16 1=w11 2=w12	-
+textures-written-by-lot-in-turns-of-stages	written_7	run	fragment	written_7_6	0 1	0=w16 1=w11 2=w12	-
+textures-written-by-lot-in-turns-of-stages	written_7	run	kernel	written_7_seen	0 1	0=w16 1=w11 2=w12	-
+textures-written-by-lot-in-fragments	written_8	run	fragment	written_8_0	0 1	0=w11	-
+textures-written-by-lot-in-fragments	written_8	run	fragment	written_8_1	0 1	0=w11	-
+textures-written-by-lot-in-fragments	written_8	run	fragment	written_8_2	1	0=w11	-
+textures-written-by-lot-in-fragments	written_8	run	fragment	written_8_3	0 1	0=w11	-
+textures-written-by-lot-in-fragments	written_8	run	fragment	written_8_4	0 1	0=w11	-
+textures-written-by-lot-in-fragments	written_8	run	kernel	written_8_seen	0 1	0=w11	-
+textures-written-by-lot-in-turns-of-stages	written_9	run	vertex	written_9_0	1	0=w14 1=w5 2=w2 3=w17 4=w4	-
+textures-written-by-lot-in-turns-of-stages	written_9	run	kernel	written_9_1	0 1	1=w5	-
+textures-written-by-lot-in-turns-of-stages	written_9	run	kernel	written_9_2	0 1	0=w14 1=w5 2=w2 3=w17 4=w4	-
+textures-written-by-lot-in-turns-of-stages	written_9	run	kernel	written_9_3	0 1	0=w14 1=w5 2=w2 3=w17 4=w4	-
+textures-written-by-lot-in-turns-of-stages	written_9	run	kernel	written_9_seen	0 1	0=w14 1=w5 2=w2 3=w17 4=w4	-
+textures-written-by-lot-in-fragments	written_10	run	fragment	written_10_0	0 1	0=w5	-
+textures-written-by-lot-in-fragments	written_10	run	fragment	written_10_1	0 1	0=w5	-
+textures-written-by-lot-in-fragments	written_10	run	fragment	written_10_2	1	0=w5	-
+textures-written-by-lot-in-fragments	written_10	run	fragment	written_10_3	0 1	0=w5	-
+textures-written-by-lot-in-fragments	written_10	run	fragment	written_10_4	0 1	0=w5	-
+textures-written-by-lot-in-fragments	written_10	run	kernel	written_10_seen	0 1	0=w5	-
+textures-written-by-lot-in-turns-of-stages	written_11	run	vertex	written_11_0	1 2	0=w10 1=w19	-
+textures-written-by-lot-in-turns-of-stages	written_11	run	fragment	written_11_1	1 2	1=w19	-
+textures-written-by-lot-in-turns-of-stages	written_11	run	fragment	written_11_2	0 1 2	0=w10 1=w19	-
+textures-written-by-lot-in-turns-of-stages	written_11	run	fragment	written_11_3	0 1 2	0=w10 1=w19	-
+textures-written-by-lot-in-turns-of-stages	written_11	run	kernel	written_11_seen	0 1 2	0=w10 1=w19	-
+textures-written-by-lot-in-turns-of-stages	written_11	buffer	2+0	w13 w14 w5
 buffers-counted-by-lot-in-fragments	counted_0	run	fragment	counted_0_0	0 1 2 3 4	-	-
 buffers-counted-by-lot-in-fragments	counted_0	run	fragment	counted_0_1	0 1 2 3 4	-	-
 buffers-counted-by-lot-in-fragments	counted_0	run	fragment	counted_0_2	0 1 3 4	-	-
