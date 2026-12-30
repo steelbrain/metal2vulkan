@@ -4332,7 +4332,8 @@ same colour with the larger mantissas.
   1280×720), so the shader does not. The destination uses the colour input path,
   with its precision and ordering limits (`PrecisionNote::ExtendedRangeFetch`).
   Without ordered reads, overlapping fragments of one draw can miss earlier writes.
-  An RGB equation that needs a blend constant or second source is refused
+  A factor of the blend colour is the encoder's, clamped to the same range, its alpha to `[0, 1]`.
+  An RGB equation that needs a second source is refused
   (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`). Minimum and maximum ignore the factors.
 - A `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it
   (screen: `One` and `OneMinusSourceColor`) reads that factor from a second output, Vulkan's
@@ -4345,6 +4346,15 @@ same colour with the larger mantissas.
   A destination colour factor or a reverse subtraction uses the fragment function even
   with `dualSrcBlend`. Destination alpha is one. A saturated source alpha therefore
   weighs RGB by zero, so as a destination factor it needs no destination value.
+  A fade by the blend colour (`BlendColor` and `OneMinusBlendColor`, added, either way round, or
+  the same two of its alpha) is Vulkan's blend into `BGR10_XR` and `BGRA10_XR`, by the blend
+  constants, which take red and blue exchanged as the image holds them. Vulkan clamps a constant to
+  `[0, 1]`, so a fade by a colour outside that range is the fade by the clamped one, where Metal
+  clamps the colour to the format's own range, `[-0.7529, 1.2510]`: a channel stores a code up to
+  439 from Metal's (`PrecisionNote::ExtendedRangeBlendWindow`). Any other factor of the blend colour
+  or its alpha is computed in the function, and so is a fade by the colour beside an attachment
+  whose blend needs the constants in another order: the draw pushes the encoder's colour, and the
+  function clamps it as it does the source.
 - On `BGRA10_XR` a blend that would take a second output for a destination factor (the
   source's colour or alpha, or one minus either) also runs in the fragment function without
   `dualSrcBlend`. Equations that use the destination colour or alpha as a factor, saturated
@@ -4364,7 +4374,7 @@ same colour with the larger mantissas.
   window, `OneMinusSourceAlpha` and `SourceColor`, subtracted, into `BGR10_XR`
   (`PrecisionNote::ExtendedRangeBlendWindow`). The exact form, an ordered read of the
   attachment where the device has the pixel interlock, is not built.
-  A blend that needs the blend colour or a second output of the function's own is refused
+  A blend that needs a second output of the function's own is refused
   (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`). With `dualSrcBlend` a Vulkan blend whose destination factor
   reads the source's colour, or `BGRA10_XR`'s source alpha, reads it from a second output at
   attachment 0. Such a blend at another attachment, or beside another written one, is refused where
@@ -4468,7 +4478,8 @@ same colour with the larger mantissas.
   `RenderPassDescriptor::precision_notes` announces for a pass that clears such a target). On such a device these stay refused, each by its typed cause:
   - a multisampled texture of such a format, a view as one, and so its resolve:
     `Gap::TextureFormat` (the device's image of a format without the colour attachment feature
-    takes one sample alone);
+    takes one sample alone). A form of it would cost a second read of every multisampled read, by
+    the word, and a resolve draw of its own; a program that makes such a texture opens it again;
   - `BlitCommandEncoder::generate_mipmaps` of such a texture read through a swizzle, or of a cube
     where set 1 has no fetch tail, or a full one, and of the `R8Unorm_sRGB` view of an `R8Unorm`
     texture made without `PixelFormatView` usage, whose image lists no word: `Gap::MipmapFilter`

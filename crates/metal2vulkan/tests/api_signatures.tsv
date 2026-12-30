@@ -814,6 +814,7 @@ enum	metal2vulkan::pipeline::AccelerationStructureLevel	#[cfg_attr(feature = "se
 enum	metal2vulkan::pipeline::AttributeFetch	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum AttributeFetch
 enum	metal2vulkan::pipeline::Axis	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Axis
 enum	metal2vulkan::pipeline::BindingSource	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum BindingSource
+enum	metal2vulkan::pipeline::BlendColorOrder	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum BlendColorOrder
 enum	metal2vulkan::pipeline::BufferForm	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum BufferForm
 enum	metal2vulkan::pipeline::BufferKind	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum BufferKind
 enum	metal2vulkan::pipeline::ChannelWrite	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ChannelWrite
@@ -2308,6 +2309,7 @@ field	metal2vulkan::pipeline::ExtendedRangeColor.blended	pub blended: bool
 field	metal2vulkan::pipeline::ExtendedRangeColor.form	pub form: metal::format::ExtendedRange
 field	metal2vulkan::pipeline::ExtendedRangeColor.nearest_even	pub nearest_even: bool
 field	metal2vulkan::pipeline::ExtendedUnormBlend.alpha_operation	pub alpha_operation: metal::BlendOperation
+field	metal2vulkan::pipeline::ExtendedUnormBlend.by_constants	pub by_constants: bool
 field	metal2vulkan::pipeline::ExtendedUnormBlend.destination_alpha	pub destination_alpha: metal::BlendFactor
 field	metal2vulkan::pipeline::ExtendedUnormBlend.destination_rgb	pub destination_rgb: metal::BlendFactor
 field	metal2vulkan::pipeline::ExtendedUnormBlend.rgb_operation	pub rgb_operation: metal::BlendOperation
@@ -2323,6 +2325,7 @@ field	metal2vulkan::pipeline::FunctionDescriptor.linked	pub linked: LinkedFuncti
 field	metal2vulkan::pipeline::FunctionDescriptor.specialized	pub specialized: bool
 field	metal2vulkan::pipeline::GraphicsState.alpha_to_coverage	pub alpha_to_coverage: bool
 field	metal2vulkan::pipeline::GraphicsState.alpha_to_one	pub alpha_to_one: bool
+field	metal2vulkan::pipeline::GraphicsState.blend_color_order	pub blend_color_order: BlendColorOrder
 field	metal2vulkan::pipeline::GraphicsState.color_attachments	pub color_attachments: Vec<Option<ColorAttachmentState>>
 field	metal2vulkan::pipeline::GraphicsState.color_outputs	pub color_outputs: u32
 field	metal2vulkan::pipeline::GraphicsState.declares_layer	pub declares_layer: bool
@@ -2339,7 +2342,6 @@ field	metal2vulkan::pipeline::GraphicsState.rasterizer_discard	pub rasterizer_di
 field	metal2vulkan::pipeline::GraphicsState.reads_barycentric_coord	pub reads_barycentric_coord: bool
 field	metal2vulkan::pipeline::GraphicsState.reads_flat_input	pub reads_flat_input: bool
 field	metal2vulkan::pipeline::GraphicsState.reads_primitive_id	pub reads_primitive_id: bool
-field	metal2vulkan::pipeline::GraphicsState.rotated_blend_color	pub rotated_blend_color: bool
 field	metal2vulkan::pipeline::GraphicsState.sample_mask	pub sample_mask: Option<u32>
 field	metal2vulkan::pipeline::GraphicsState.stencil_format	pub stencil_format: Option<vk::Format>
 field	metal2vulkan::pipeline::GraphicsState.tessellation	pub tessellation: Option<TessellationState>
@@ -10765,6 +10767,9 @@ variant	metal2vulkan::pipeline::BindingSource::AccelerationStructure	Acceleratio
 variant	metal2vulkan::pipeline::BindingSource::Buffer	Buffer(SlotRef)
 variant	metal2vulkan::pipeline::BindingSource::IdentityArray	IdentityArray
 variant	metal2vulkan::pipeline::BindingSource::InputAttachment	InputAttachment(u32)
+variant	metal2vulkan::pipeline::BlendColorOrder::Exchanged	Exchanged
+variant	metal2vulkan::pipeline::BlendColorOrder::Metal	Metal
+variant	metal2vulkan::pipeline::BlendColorOrder::Rotated	Rotated
 variant	metal2vulkan::pipeline::BufferForm::Descriptor	Descriptor
 variant	metal2vulkan::pipeline::BufferForm::Psb	Psb
 variant	metal2vulkan::pipeline::BufferKind::Buffer	Buffer
@@ -10932,6 +10937,7 @@ variant	metal2vulkan::pipeline::PrecisionNote::ViewBaseTexelOffset	ViewBaseTexel
 variant	metal2vulkan::pipeline::PushField::AlphaTestReference	AlphaTestReference
 variant	metal2vulkan::pipeline::PushField::ArgumentTableAddress	ArgumentTableAddress
 variant	metal2vulkan::pipeline::PushField::BicubicTexels	BicubicTexels(SlotRef)
+variant	metal2vulkan::pipeline::PushField::BlendColor	BlendColor
 variant	metal2vulkan::pipeline::PushField::CommandHeader	CommandHeader
 variant	metal2vulkan::pipeline::PushField::CommandStrides	CommandStrides
 variant	metal2vulkan::pipeline::PushField::ConstantDataAddress	ConstantDataAddress

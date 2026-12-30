@@ -94,10 +94,10 @@ use metal2vulkan::metal::{
     BindingAccess, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureUsage,
 };
 use metal2vulkan::pipeline::{
-    specialize, Axis, BufferKind, CombinedSampler, LinkedFunctions, LoweringInputs,
-    MeshPipelineDescriptor, NumberedSampler, PrecisionNote, PushField, PushLoc, RenderPipeline,
-    RenderPipelineDescriptor, RenderStageInputs, RuntimeFact, SamplerRef, SlotClass, SlotInterface,
-    SlotRef, SpecKey, Stage, StageEntries, StageSource, VertexStride,
+    specialize, Axis, BlendColorOrder, BufferKind, CombinedSampler, LinkedFunctions,
+    LoweringInputs, MeshPipelineDescriptor, NumberedSampler, PrecisionNote, PushField, PushLoc,
+    RenderPipeline, RenderPipelineDescriptor, RenderStageInputs, RuntimeFact, SamplerRef,
+    SlotClass, SlotInterface, SlotRef, SpecKey, Stage, StageEntries, StageSource, VertexStride,
 };
 use std::collections::BTreeMap;
 use std::ffi::CStr;
@@ -648,9 +648,11 @@ pub(crate) struct Draws {
     pub(crate) strides: bool,
     /// Whether a function reads through an address that is not one of its slots.
     pub(crate) reads_unbound: bool,
-    /// The draws' blend constants are Metal's blend color rotated
-    /// (`GraphicsState::rotated_blend_color`).
-    pub(crate) rotated_blend_color: bool,
+    /// The order of Metal's blend color in the draws' blend constants
+    /// (`GraphicsState::blend_color_order`).
+    pub(crate) blend_color_order: BlendColorOrder,
+    /// Whether the fragment function reads the encoder's blend color (`PushField::BlendColor`).
+    pub(crate) pushes_blend_color: bool,
     /// Why, where a stage before the fragments may touch what an earlier pass rendered, or write what
     /// an earlier command reads: it uses a texture slot, writes memory, or reads through something
     /// other than its slots. A pass that draws it waits for the passes before
@@ -827,7 +829,8 @@ impl Draws {
             levels: _,
             bindings: _,
             strides: _,
-            rotated_blend_color: _,
+            blend_color_order: _,
+            pushes_blend_color: _,
             texel_swizzles: _,
             push_len: _,
             fields: _,
@@ -2634,6 +2637,9 @@ fn draws(
                 // The encoder's reference, which a fragment function under the private alpha test
                 // compares its color 0's alpha with.
                 PushField::AlphaTestReference => FieldValue::AlphaTestReference,
+                // The encoder's blend color, by which a fragment function that blends an
+                // attachment itself weighs a term.
+                PushField::BlendColor if at == FRAGMENT => FieldValue::BlendColor,
                 // The pass's sample positions, which a fragment function reads by index.
                 PushField::SamplePositions if at == FRAGMENT => FieldValue::SamplePositions,
                 // The element a fragment function reads a colour attachment through, which the
@@ -2814,7 +2820,8 @@ fn draws(
         bindings,
         strides: per_bind_strides(pipeline),
         reads_unbound: translated.reads_unbound_resources,
-        rotated_blend_color: pipeline.graphics.rotated_blend_color,
+        blend_color_order: pipeline.graphics.blend_color_order,
+        pushes_blend_color: pushes(pipeline, PushField::BlendColor),
         early,
         copies_commands: (pipeline.dependencies.iter())
             .any(|dependency| dependency.fact == RuntimeFact::CommandCopies),

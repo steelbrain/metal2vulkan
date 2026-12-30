@@ -992,7 +992,7 @@ pub enum FormatCause {
     /// function's own gives: any blend of one held raw (a padded form's, which the function would
     /// compute over an ordered read of the attachment, and that of an `_sRGB` twin whose `half`
     /// Metal's tile holds through the pass), and one of `BGR10_XR`, its twin or `BGRA10_XR` that
-    /// needs the blend colour or a second output of the function's own.
+    /// needs a second output of the function's own.
     ExtendedRangeBlend,
     /// A write mask of some of the channels one component of such an attachment's raw texel holds,
     /// or of some of a bfloat form's: no mask of the raw components keeps one code of a word and

@@ -643,6 +643,11 @@ pub enum PushField {
     /// unorm code as Metal's alpha test compares it (`bind::alpha_test_code` of the reference),
     /// which the function compares its color 0's alpha's code with.
     AlphaTestReference,
+    /// The render encoder's blend color (`setBlendColorRed:green:blue:alpha:`) for a fragment
+    /// function that computes a color attachment's blend itself by a factor of it: a `uvec4`, the
+    /// bits of its four `f32`s, red first, as the encoder was given them. The function clamps them
+    /// as Metal's blend at the attachment does.
+    BlendColor,
     /// Where the render pass's samples lie in a pixel, for a fragment function that calls
     /// `get_sample_position()`: a `uvec4` of 16 bits a sample, sample 0 in the low half of the
     /// first word, each `x` in its low byte and `y` in its high one, in sixteenths of a pixel from

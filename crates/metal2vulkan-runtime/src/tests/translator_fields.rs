@@ -42,7 +42,7 @@ const GRAPHICS_STATE: &[(&str, Verdict)] = &[
     ("rasterization_samples", Applied),
     ("alpha_to_coverage", Applied),
     ("alpha_to_one", Applied),
-    ("rotated_blend_color", Applied),
+    ("blend_color_order", Applied),
     ("rasterizer_discard", Applied),
     ("dynamic_states", Applied),
     (

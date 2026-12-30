@@ -1518,13 +1518,15 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   RGB blend factors. Source-over then needs no destination read.
   It fetches the destination at the current pixel and sample only when the equation uses
   its color, sharing the fetch plan with any explicit color input. A mask of alpha alone
-  or none adds no blend or destination read. Minimum and maximum ignore the factors. A weighted RGB term that needs a blend constant or a second source
-  returns `NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`. The runtime refuses resolves that would average
-  nonlinear codes.
-  A linear `BGR10_XR` or `BGRA10_XR` attachment is the UNORM image of its bits: the function writes each
-  channel as the code Metal stores (its `float` output rounded to `half`, nearest even, then a
-  kernel write's code) as its field's value a little up over the field's maximum (a quarter of a
-  16-bit field's unit, 1/2000 of a 10-bit code), which a device's conversion to nearest, toward
+  or none adds no blend or destination read. Minimum and maximum ignore the factors. A factor of the
+  blend color or its alpha is the encoder's, which the consumer pushes (`PushField::BlendColor`, its
+  four floats as they were set) and the function clamps as it does the source. A weighted RGB term
+  that needs a second source returns `NotImplemented(Format)` naming
+  `FormatCause::ExtendedRangeBlend`. The runtime refuses resolves that would average nonlinear
+  codes. A linear `BGR10_XR` or `BGRA10_XR` attachment is the UNORM image of its bits: the function
+  writes each channel as the code Metal stores (its `float` output rounded to `half`, nearest even,
+  then a kernel write's code) as its field's value a little up over the field's maximum (a quarter
+  of a 16-bit field's unit, 1/2000 of a 10-bit code), which a device's conversion to nearest, toward
   zero, or through 16 bits stores as the code (`BGRA10_XR`'s six low bits zero, `BGR10_XR`'s two
   top bits ones), Metal's mask applies to the image's color channels (`BGR10_XR`'s two top bits
   written with any color channel the mask holds, as Metal's store writes them under every color
@@ -1547,9 +1549,14 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   destination factor Vulkan's: on `BGR10_XR`, the source's alpha from the first output's alpha lane
   (`SRC_ALPHA`), where the function writes the clamped source alpha; the source's colour, and
   `BGRA10_XR`'s source alpha, from a second output, which needs dual-source blending at attachment
-  0; or a constant (`BGR10_XR`'s destination alpha, 1). It carries
-  `PrecisionNote::ExtendedRangeBlend`, and `PrecisionNote::ExtendedRangeBlendWindow` where `X` can
-  leave `[0, 1]` for a source in Metal's range.
+  0; or a constant (`BGR10_XR`'s destination alpha, 1). A fade by the blend color, the source times
+  it and the destination times one minus it, added, or the other way round, and either by its
+  alpha, takes both factors from Vulkan's blend constants over the plain `X`, `(v + 384/510) 510/m`.
+  The consumer sets the constants in the order `GraphicsState::blend_color_order` names: red and
+  blue exchanged for a fade by the color's own channels, one order for all of a pipeline's
+  attachments, so beside one whose blend needs another order the fragment function fades. The blend
+  carries `PrecisionNote::ExtendedRangeBlend`, and `PrecisionNote::ExtendedRangeBlendWindow` where
+  `X` can leave `[0, 1]` for a source in Metal's range.
   Where this would need a second output and the device lacks `dualSrcBlend`, the fragment
   function blends instead. This applies to a destination factor of the source's color or one
   minus it on either linear format, and of the source's alpha or one minus it on `BGRA10_XR`.
@@ -1574,8 +1581,9 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   is 0 by Apple's documentation of the format (`MTLPixelFormat.bgr10_xr`), and Metal's store on the
   measured device writes them as ones under every color mask, full or partial: a blend that reads
   the source's alpha from the first output writes them as zeros (alpha factors of zero), with
-  `PrecisionNote::ExtendedRangeDocumentedPadding`. Every other store writes ones. A blend
-  needing a blend constant or a second output of the function's own is refused
+  `PrecisionNote::ExtendedRangeDocumentedPadding`. Every other store writes ones. A factor of the
+  blend color or its alpha outside such a fade is the function's, over `PushField::BlendColor` as
+  above, and a blend needing a second output of the function's own is refused
   (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`).
   An `RGB10A8_2P_XR10` texture's own image is its color plane, `BGR10_XR`'s, and its second plane
   (`metal::format::second_plane`) an `R8_UNORM` image read with its byte in every lane, the element
@@ -3339,7 +3347,12 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   attachment's blend (`RGB10A8_2P_XR10`'s color plane's) whose corrected source term can leave
   `[0, 1]` for a source in Metal's range, or whose
   destination factor Vulkan reads from a second output where Metal's value of it can leave
-  `[0, 1]`, decided from the blend's factors and operations at the corners of the source's range.
+  `[0, 1]`, decided from the blend's factors and operations at the corners of the source's range,
+  or that fades by the blend color's own channels from Vulkan's blend constants, which Vulkan clamps
+  to `[0, 1]` too, where Metal clamps them to the values of codes 0 and 1022 (its alpha to `[0, 1]`,
+  so a fade by that carries no such note). A color inside `[0, 1]` fades to Metal's code or one
+  beside it; one outside it stores a code up to 439 from Metal's (the same model, over constants
+  across Metal's range). For the first two,
   Vulkan clamps both to `[0, 1]`, so a source outside the window stores a code up to 770 from
   Metal's, under `OneMinusSourceAlpha` and `SourceColor`, subtracted, into `BGR10_XR`, the worst
   blend the note covers (a model of both blends' stores over a grid of sources and destination

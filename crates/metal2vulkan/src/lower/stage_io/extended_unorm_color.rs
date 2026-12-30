@@ -50,6 +50,10 @@
 //! but where the blend's factors read the source's alpha from this output
 //! (`pipeline::extended_blend::lane_alpha`), which holds the clamped output's alpha there, and the
 //! blend's alpha factors of zero store its two alpha bits as zeros.
+//!
+//! A fade by the blend color that Vulkan's blend constants weigh takes the plain `v r + c` too
+//! (`pipeline::extended_blend::by_constants`). A blend the function computes reads a factor of the
+//! blend color from the encoder (`PushField::BlendColor`), clamped as the source is.
 
 use crate::device::requirements::VkFeature;
 use crate::error::{
@@ -62,11 +66,12 @@ use crate::metal::format::{extended_unorm_field, ExtendedRange};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::extended_blend::{
-    covered, lane_alpha, notes, plane_multiply, takes_shader_blend, ShaderBlend,
+    by_constants, covered, lane_alpha, notes, plane_multiply, reads_blend_color,
+    takes_shader_blend, ShaderBlend,
 };
 use crate::pipeline::lower_inputs::{ColorForm, ExtendedUnormColor};
 use crate::pipeline::stage_io::{IoNumeric, IoType};
-use crate::pipeline::sym::{SampledType, Stage};
+use crate::pipeline::sym::{PushField, SampledType, Stage};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
@@ -118,6 +123,9 @@ pub(super) fn plan(
                 }
                 crate::lower::fragment::plan_fetch(cx, color, f, None)?;
                 cx.precision.insert(PrecisionNote::ExtendedRangeFetch);
+            }
+            if reads_blend_color(e.pixel_format, &b) {
+                cx.push.insert(PushField::BlendColor);
             }
             cx.precision.insert(PrecisionNote::ExtendedRangeBlend);
         } else if covered(e.pixel_format, &b) {
@@ -221,12 +229,22 @@ pub(super) fn encode(
                     fetched(fb, fields, texel)?
                 }
             };
+            let constant = match reads_blend_color(e.pixel_format, &b) {
+                true => Some(blend_color(cx, fb, codes_form)?),
+                false => None,
+            };
+            let terms = Terms {
+                src: v,
+                dst,
+                constant,
+                four,
+            };
             // `write_codes` clamps the stored result to the full ten-bit range.
             let rgb = (b.source_rgb, b.destination_rgb, b.rgb_operation);
-            let color = linear_blend(cx, fb, rgb, v, dst, four)?;
+            let color = linear_blend(cx, fb, rgb, &terms)?;
             let alpha = (b.source_alpha, b.destination_alpha, b.alpha_operation);
             if four && alpha != rgb {
-                let a = linear_blend(cx, fb, alpha, v, dst, four)?;
+                let a = linear_blend(cx, fb, alpha, &terms)?;
                 fb.vector_shuffle(color, a, &[0, 1, 2, 7])?
             } else {
                 color
@@ -242,7 +260,7 @@ pub(super) fn encode(
                 b.source_rgb,
                 b.destination_rgb,
                 b.rgb_operation,
-                false,
+                (false, by_constants(&b, false)),
                 v,
                 m,
             )?;
@@ -251,7 +269,7 @@ pub(super) fn encode(
                 b.source_alpha,
                 b.destination_alpha,
                 b.alpha_operation,
-                true,
+                (true, by_constants(&b, true)),
                 v,
                 m,
             )?;
@@ -373,6 +391,31 @@ fn clamped(
     fb.glsl(GlslOp::NClamp, &[v, lo, hi])
 }
 
+/// The encoder's blend color (`PushField::BlendColor`, red first) as a `vec4` of `f32`, clamped as
+/// the source of a blend at an attachment that holds `form`'s codes ([`clamped`]).
+fn blend_color(
+    cx: &mut crate::lower::emit::EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    form: ExtendedRange,
+) -> BResult<Value> {
+    let field = cx.push_field(fb, PushField::BlendColor)?;
+    let bits = fb.composite_extract(field, &[0])?;
+    let ty = vec4(fb)?;
+    let color = fb.convert(ConvOp::Bitcast, bits, ty)?;
+    clamped(cx, fb, form, color)
+}
+
+/// What the terms of a blend the function computes ([`linear_blend`]) are made of.
+struct Terms {
+    /// The function's output, clamped, and the decoded attachment (zeros where no term reads it).
+    src: Value,
+    dst: Value,
+    /// The encoder's blend color ([`blend_color`]), where a term reads it.
+    constant: Option<Value>,
+    /// Whether the attachment holds an alpha of its own.
+    four: bool,
+}
+
 /// The `vec4` of `f32` type.
 fn vec4(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
     let f32_ = fb.f32_ty()?;
@@ -386,9 +429,12 @@ fn linear_blend(
     cx: &mut crate::lower::emit::EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     (source, destination, op): (BlendFactor, BlendFactor, BlendOperation),
-    src: Value,
-    dst: Value,
-    four: bool,
+    &Terms {
+        src,
+        dst,
+        constant,
+        four,
+    }: &Terms,
 ) -> BResult<Value> {
     use BlendFactor as F;
     use BlendOperation as O;
@@ -397,7 +443,7 @@ fn linear_blend(
         O::Max => return fb.glsl(GlslOp::FMax, &[src, dst]),
         _ => {}
     }
-    let weight = |fb: &mut FunctionBuilder<'_>, f| match f {
+    let mut weight = |fb: &mut FunctionBuilder<'_>, f| match f {
         F::DestinationAlpha if four => fb.vector_shuffle(dst, dst, &[3; 4]),
         F::OneMinusDestinationAlpha | F::SourceAlphaSaturated if four => {
             let one = per_lane_f(fb, [1.0; 4])?;
@@ -416,6 +462,20 @@ fn linear_blend(
             let one = per_lane_f(fb, [1.0; 4])?;
             fb.binary(BinOp::FSub, one, dst)
         }
+        F::BlendColor | F::OneMinusBlendColor | F::BlendAlpha | F::OneMinusBlendAlpha => {
+            let Some(color) = constant else {
+                return Err(cx.fail("a blend by an unplanned blend color"));
+            };
+            let value = match f {
+                F::BlendColor | F::OneMinusBlendColor => color,
+                _ => fb.vector_shuffle(color, color, &[3; 4])?,
+            };
+            if matches!(f, F::BlendColor | F::BlendAlpha) {
+                return Ok(value);
+            }
+            let one = per_lane_f(fb, [1.0; 4])?;
+            fb.binary(BinOp::FSub, one, value)
+        }
         _ => factor(fb, f, false, src),
     };
     let fs = weight(fb, source)?;
@@ -432,14 +492,14 @@ fn linear_blend(
 
 /// `X` of the term of Metal's source factor `src`, destination factor `dst` and operation `op`
 /// for the `half` output `v` (a `vec4` of `f32`), each lane's, a term of the alpha where `alpha`
-/// (whose source color factors read the source's alpha), at codes of maximum `m` (the module
-/// docs).
+/// (whose source color factors read the source's alpha), at codes of maximum `m`, the plain one
+/// where Vulkan's blend constants fade it, `faded` (the module docs).
 fn corrected(
     fb: &mut FunctionBuilder<'_>,
     src: BlendFactor,
     dst: BlendFactor,
     op: BlendOperation,
-    alpha: bool,
+    (alpha, faded): (bool, bool),
     v: Value,
     m: f64,
 ) -> BResult<Value> {
@@ -447,6 +507,7 @@ fn corrected(
     let c = per_lane_f(fb, [(384.0 / m) as f32; 4])?;
     let one = per_lane_f(fb, [1.0; 4])?;
     let s = match op {
+        _ if faded => v,
         BlendOperation::Min | BlendOperation::Max => v,
         _ => {
             let fs = factor(fb, src, alpha, v)?;
@@ -455,6 +516,7 @@ fn corrected(
     };
     let scaled = fb.binary(BinOp::FMul, s, r)?;
     let weight = match op {
+        _ if faded => one,
         BlendOperation::Min | BlendOperation::Max => one,
         BlendOperation::Subtract => {
             let fd = factor(fb, dst, alpha, v)?;

@@ -1034,21 +1034,31 @@ pub struct ExtendedUnormBlend {
     pub destination_alpha: metal::BlendFactor,
     /// `alphaBlendOperation`.
     pub alpha_operation: metal::BlendOperation,
+    /// Vulkan's blend of the codes takes the equations that fade by the pipeline's blend constants:
+    /// the source times the blend color, or its alpha, and the destination times one minus it,
+    /// added, or the two the other way round, of a `BGR10_XR` or `BGRA10_XR` attachment. False
+    /// where the blend has none, and where another attachment of the pipeline needs the constants
+    /// in another order ([`GraphicsState::blend_color_order`](crate::pipeline::GraphicsState)): the
+    /// function then computes them.
+    pub by_constants: bool,
 }
 
 impl ExtendedUnormBlend {
     /// The blend of color attachment `c`, its placeholders resolved
-    /// (`ColorAttachmentDescriptor::specialized`).
+    /// (`ColorAttachmentDescriptor::specialized`), as the only attachment of its pipeline.
     pub fn of(c: &crate::pipeline::ColorAttachmentDescriptor) -> ExtendedUnormBlend {
         let c = c.specialized();
-        ExtendedUnormBlend {
+        let mut blend = ExtendedUnormBlend {
             source_rgb: c.source_rgb_blend_factor,
             destination_rgb: c.destination_rgb_blend_factor,
             rgb_operation: c.rgb_blend_operation,
             source_alpha: c.source_alpha_blend_factor,
             destination_alpha: c.destination_alpha_blend_factor,
             alpha_operation: c.alpha_blend_operation,
-        }
+            by_constants: false,
+        };
+        blend.by_constants = crate::pipeline::extended_blend::fades(c.pixel_format, &blend);
+        blend
     }
 
     /// Whether this blend stores its source as it is at an attachment of `pf`: one and zero,

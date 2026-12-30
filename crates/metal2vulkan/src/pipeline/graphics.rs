@@ -13,6 +13,23 @@ use crate::metal;
 use crate::pipeline::interface::PatchDomain;
 use crate::vk;
 
+/// The order of Metal's blend color in a pipeline's blend constants
+/// ([`GraphicsState::blend_color_order`]): the constants are one state of all of a draw's
+/// attachments, and an attachment that blends by the blend color's own channels reads each at the
+/// channel its image holds it in.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum BlendColorOrder {
+    /// Red, green, blue and alpha.
+    #[default]
+    Metal,
+    /// Alpha, red, green and blue, as an image that holds Metal's channels rotated (`ARGB8Unorm`).
+    Rotated,
+    /// Blue, green, red and alpha, as an image that holds `BGR10_XR`'s or `BGRA10_XR`'s codes.
+    Exchanged,
+}
+
 /// Fixed-function state of a render pipeline.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -48,12 +65,10 @@ pub struct GraphicsState {
     /// reads. The pipeline's requirements name `alphaToOne`. False where the fragment function
     /// writes color 0's alpha as one itself (`StageIo::opaque_color`).
     pub alpha_to_one: bool,
-    /// The consumer sets the blend constants (`vkCmdSetBlendConstants`) for this pipeline's draws as
-    /// Metal's blend color with its channels rotated: its alpha, red, green and blue. An attachment
-    /// whose image holds Metal's channels so (`ARGB8Unorm`) blends by the blend color's own
-    /// channels. `false` where they are Metal's red, green, blue and alpha.
+    /// The order the consumer sets the channels of Metal's blend color in as the blend constants
+    /// (`vkCmdSetBlendConstants`) for this pipeline's draws.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub rotated_blend_color: bool,
+    pub blend_color_order: BlendColorOrder,
     /// `rasterizationEnabled = NO`: the pipeline has no fragment stage and discards primitives.
     pub rasterizer_discard: bool,
     /// State the consumer must make dynamic (or turn into its own pipeline variants).
@@ -273,7 +288,7 @@ impl GraphicsState {
             rasterization_samples,
             alpha_to_coverage: false,
             alpha_to_one: false,
-            rotated_blend_color: false,
+            blend_color_order: BlendColorOrder::Metal,
             rasterizer_discard: false,
             dynamic_states: Vec::new(),
             max_vertex_amplification_count: 1,
@@ -557,6 +572,14 @@ impl BlendState {
                     | B::ONE_MINUS_CONSTANT_ALPHA
             )
         })
+    }
+
+    /// Whether a color factor reads the blend constants' own channels.
+    pub(crate) fn reads_constant_color(&self) -> bool {
+        use vk::BlendFactor as B;
+        [self.src_color, self.dst_color]
+            .into_iter()
+            .any(|f| matches!(f, B::CONSTANT_COLOR | B::ONE_MINUS_CONSTANT_COLOR))
     }
 
     /// Whether a factor reads the fragment's second output (`[[color(n), index(1)]]`): dual-source

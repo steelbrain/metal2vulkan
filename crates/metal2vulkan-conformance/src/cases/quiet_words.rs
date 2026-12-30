@@ -18,6 +18,13 @@
 //!   channels or codes no Vulkan image holds as Metal does: `A8Unorm`, `ARGB8Unorm`, `BGR10_XR` and
 //!   `BGRA10_XR`. Each blend's colors are 64ths whose answers lie well apart from a tie between two
 //!   codes of any of the four.
+//! - `blend-colors-over-extended-ranges`: blends by the encoder's blend color and its alpha, as the
+//!   source's factor and the destination's, into `BGR10_XR`, `BGRA10_XR` and their `_sRGB` twins:
+//!   by a color in `[0, 1]`, by one with a channel past each end of what the formats hold, and by
+//!   three set one after another in an encoder. Fades by the color and by its alpha, which take one
+//!   of the two by as much as they take less of the other: by a color in `[0, 1]`, by one a little
+//!   past both ends, twice in one draw over `BGR10_XR`, and beside an `RGBA8Unorm` attachment that
+//!   fades by the same color. Their answers lie apart from a tie too.
 //! - `words-stages-hand-on`: signed integers from a vertex and from a mesh function and of a target
 //!   read back, a clip distance, a depth and a buffer write beside a discard, and the sample mask
 //!   of each run of a function run once a sample.
@@ -103,6 +110,15 @@ pub fn all() -> Vec<Box<dyn Case>> {
     ];
     let blends = Scene::new("blends-of-channels-held-apart", blends);
     cases.push(Box::new(blends.announcing(BLENDS)));
+    const EXTENDED: &[Degradation] = &[
+        Degradation::ExtendedRangeBlend,
+        Degradation::ExtendedRangeBlendWindow,
+        Degradation::ExtendedRangeFetch,
+        Degradation::UnorderedFetchWithinDraw,
+    ];
+    // Row: core Metal
+    let extended = Scene::new("blend-colors-over-extended-ranges", blend_colors);
+    cases.push(Box::new(extended.announcing(EXTENDED)));
     const STAGES: &[Degradation] = &[
         Degradation::ClippedCoverageSplit,
         Degradation::LoopedSampleOutputs,
@@ -682,6 +698,173 @@ fn blends(b: &mut Bench<'_>) {
                     return Ok(());
                 }
                 b.shows_texels("texels", target, SIZE, element, lanes)
+            });
+        }
+    }
+}
+
+/// The blends of `blend-colors-over-extended-ranges`: a name, the color's equation and the alpha's,
+/// and the source's and the destination's channels in 64ths. Of each format's answers, by either
+/// blend color and wherever Metal clamps it, none lies within a tenth of a code of a tie.
+type Colored = (
+    &'static str,
+    [(BlendFactor, BlendFactor, BlendOperation); 2],
+    [u8; 4],
+    [u8; 4],
+);
+
+const COLORED: [Colored; 4] = {
+    use BlendFactor as F;
+    use BlendOperation as O;
+    [
+        (
+            "source",
+            [(F::BlendColor, F::Zero, O::Add); 2],
+            [20, 15, 20, 20],
+            [50, 45, 50, 50],
+        ),
+        (
+            "one-minus",
+            [(F::OneMinusBlendColor, F::One, O::Add); 2],
+            [16, 30, 12, 12],
+            [58, 10, 43, 42],
+        ),
+        (
+            "destination",
+            [(F::One, F::BlendColor, O::ReverseSubtract); 2],
+            [34, 12, 12, 12],
+            [14, 39, 43, 43],
+        ),
+        (
+            "apart",
+            [
+                (F::BlendAlpha, F::OneMinusBlendColor, O::Subtract),
+                (F::BlendColor, F::One, O::Add),
+            ],
+            [35, 57, 20, 39],
+            [11, 31, 54, 13],
+        ),
+    ]
+};
+
+/// The fades of `blend-colors-over-extended-ranges`, whose two factors add to one: by the color,
+/// the alpha the other way about, and by its alpha, the color the other way about. Each answer is a
+/// whole code of the linear formats, by [`WITHIN`] and by [`AROUND`], clamped or not.
+const FADES: [Colored; 2] = {
+    use BlendFactor as F;
+    use BlendOperation as O;
+    const SOURCE: [u8; 4] = [64, 32, 0, 32];
+    const UNDER: [u8; 4] = [0, 0, 32, 0];
+    [
+        (
+            "fade",
+            [
+                (F::BlendColor, F::OneMinusBlendColor, O::Add),
+                (F::OneMinusBlendAlpha, F::BlendAlpha, O::Add),
+            ],
+            SOURCE,
+            UNDER,
+        ),
+        (
+            "fade-by-alpha",
+            [
+                (F::OneMinusBlendAlpha, F::BlendAlpha, O::Add),
+                (F::BlendAlpha, F::OneMinusBlendAlpha, O::Add),
+            ],
+            SOURCE,
+            UNDER,
+        ),
+    ]
+};
+
+/// A blend color in `[0, 1]`, and one with channels a little below 0 and above 1. Metal clamps each
+/// channel of the second to the values of codes 0 and 1022, `[-0.7529, 1.2510]`, as it clamps a
+/// blend's source: `BGR10XR/fade-around` stores the codes 945, 333 and 320, red first. Clamped to
+/// `[0, 1]`, as over `RGBA8Unorm`, they would be 894, 384 and 384, and unclamped 945, 333 and 282.
+const WITHIN: [f32; 4] = [0.2, 0.4, 0.6, 0.8];
+const AROUND: [f32; 4] = [1.1, -0.2, 1.4, 1.2];
+
+fn blend_colors(b: &mut Bench<'_>) {
+    let parts = |channels: [u8; 4]| channels.map(|channel| f32::from(channel) / 64.0);
+    let (within, past) = (parts(BLEND_COLOR), [3.0, -2.0, 1.125, 1.5]);
+    for (format, element, lanes) in [
+        (PixelFormat::BGR10XR, U32, 1),
+        (PixelFormat::BGRA10XR, U16, 4),
+        (PixelFormat::BGR10XRSRGB, U32, 1),
+        (PixelFormat::BGRA10XRSRGB, U16, 4),
+    ] {
+        let mut row = |name: &str, (_, terms, color, under): Colored, by: &[[f32; 4]], over| {
+            b.row(&format!("{format:?}/{name}"), |b| {
+                let blend = Blend::separate(terms[0], terms[1]);
+                let blended = ColorState::new(format).blended(blend);
+                let colors = [Some(blended)];
+                let spec = RenderPipelineSpec::new("qt_covers", "qt_one", &colors);
+                let pipeline = b.pipeline(FIXTURE, &spec)?;
+                let drawn = b.floats(&parts(color))?;
+                let target = b.target(&TargetSpec::plain(format, SIZE))?;
+                let mut steps = vec![
+                    RenderStep::Pipeline(pipeline),
+                    RenderStep::fragment_buffer(drawn, 0),
+                ];
+                for &color in by {
+                    steps.push(RenderStep::BlendColor(BlendColorChannels::new(color)));
+                    steps.push(RenderStep::DrawInstanced {
+                        primitive: PrimitiveType::Triangle,
+                        first: 0,
+                        count: 3,
+                        instances: over,
+                    });
+                }
+                let cleared = parts(under).map(f64::from);
+                b.render(&[RenderWork::Pass(
+                    RenderPass::clearing(vec![PassColor::cleared(target, cleared)]).drawing(steps),
+                )])?;
+                b.shows_texels("texels", target, SIZE, element, lanes)
+            });
+        };
+        for blend in COLORED {
+            row(&format!("{}-within", blend.0), blend, &[within], 1);
+            row(&format!("{}-past", blend.0), blend, &[past], 1);
+        }
+        for fade in FADES {
+            row(&format!("{}-within", fade.0), fade, &[WITHIN], 1);
+            row(&format!("{}-around", fade.0), fade, &[AROUND], 1);
+        }
+        // The draw's second instance fades what its first left. The other linear format holds a
+        // fraction of the code below it, and the `_sRGB` two order no two fragments of a draw.
+        if format == PixelFormat::BGR10XR {
+            row("fade-twice-in-a-draw", FADES[0], &[WITHIN], 2);
+        }
+        // Each draw blends by the color set before it.
+        let turns = ("in-turn", COLORED[1].1, [12, 25, 13, 30], [17, 23, 22, 6]);
+        let by = [[20, 12, 48, 18], [58, 24, 40, 20], [48, 46, 22, 30]].map(parts);
+        row("in-turn", turns, &by, 1);
+        for (name, color) in [("beside-within", WITHIN), ("beside-around", AROUND)] {
+            b.row(&format!("{format:?}/{name}"), |b| {
+                let term = (
+                    BlendFactor::BlendColor,
+                    BlendFactor::OneMinusBlendColor,
+                    BlendOperation::Add,
+                );
+                let blend = Blend::separate(term, term);
+                let formats = [format, PixelFormat::RGBA8Unorm];
+                let colors = formats.map(|format| Some(ColorState::new(format).blended(blend)));
+                let spec = RenderPipelineSpec::new("cover_vertex", "two_colors_fragment", &colors);
+                let pipeline = b.pipeline("examples/heap_draws", &spec)?;
+                let target = b.target(&TargetSpec::plain(format, SIZE))?;
+                let plain = b.target(&TargetSpec::plain(PixelFormat::RGBA8Unorm, SIZE))?;
+                let steps = vec![
+                    RenderStep::Pipeline(pipeline),
+                    RenderStep::BlendColor(BlendColorChannels::new(color)),
+                    draw(PrimitiveType::Triangle, 3),
+                ];
+                let into = vec![
+                    PassColor::cleared(target, [0.0, 0.5, 0.5, 0.0]),
+                    PassColor::cleared(plain, [0.0; 4]),
+                ];
+                b.render(&[RenderWork::Pass(RenderPass::clearing(into).drawing(steps))])?;
+                b.shows_texels("texels", target, SIZE, element, lanes)?;
+                b.shows_texels("plain", plain, SIZE, U8, 4)
             });
         }
     }

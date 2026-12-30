@@ -2826,12 +2826,12 @@ fn tied(u: Unsupported, attachment: Attachment) -> Error {
 /// blend reads them in Metal's order, but not beside one the draw writes nothing of.
 #[test]
 fn one_pipeline_reads_the_blend_color_in_one_order() {
-    use super::super::graphics::rotated_blend_color;
+    use super::super::graphics::blend_color_order;
     use crate::error::FormatCause;
     use crate::metal::state::blend_factors;
     use crate::metal::BlendFactor as F;
     use crate::pipeline::descriptor::ColorAttachmentDescriptor;
-    use crate::pipeline::graphics::ColorAttachmentState;
+    use crate::pipeline::graphics::{BlendColorOrder, ColorAttachmentState};
 
     let p = profile("moltenvk-m3").expect("profile");
     let blended = |format, factor| {
@@ -2855,11 +2855,11 @@ fn one_pipeline_reads_the_blend_color_in_one_order() {
         r.color_attachments[0] = Some(*beside);
         r.color_attachments[2] = Some(turned);
         let states = [Some(state(beside, mask)), None, Some(state(&turned, all))];
-        rotated_blend_color(&r, &states, &p)
+        blend_color_order(&r, &states, &p)
     };
-    assert_eq!(of(&turned, all), Ok(true));
+    assert_eq!(of(&turned, all), Ok(BlendColorOrder::Rotated));
     for beside in [&kept, &plain] {
-        assert_eq!(of(beside, none), Ok(true));
+        assert_eq!(of(beside, none), Ok(BlendColorOrder::Rotated));
         let Err(Error::Unsupported(u)) = of(beside, all) else {
             panic!("{beside:?}");
         };
@@ -2870,5 +2870,8 @@ fn one_pipeline_reads_the_blend_color_in_one_order() {
     let mut r = RenderLinkInputs::new();
     r.color_attachments[0] = Some(plain);
     let states = [Some(state(&plain, all))];
-    assert_eq!(rotated_blend_color(&r, &states, &p), Ok(false));
+    assert_eq!(
+        blend_color_order(&r, &states, &p),
+        Ok(BlendColorOrder::Metal)
+    );
 }

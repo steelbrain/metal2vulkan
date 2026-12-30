@@ -394,8 +394,9 @@ fn alpha_to_one_is_the_functions_where_the_image_does_not_hold_metal_s_alpha() {
     }
 }
 
-/// A source-only blend needs no fetch, even at four samples. An unsupported
-/// factor is a typed refusal before a pipeline can blend the nonlinear codes.
+/// A source-only blend needs no fetch, even at four samples; one by the encoder's blend color or
+/// its alpha pushes the color. An unsupported factor, one of a second output of the function's own,
+/// is a typed refusal before a pipeline can blend the nonlinear codes.
 #[test]
 fn xr_srgb_distinguishes_source_only_blends_and_unsupported_factors() {
     use crate::metal::BlendFactor as F;
@@ -407,8 +408,8 @@ fn xr_srgb_distinguishes_source_only_blends_and_unsupported_factors() {
         (F::One, F::Zero, true),
         (F::SourceAlpha, F::Zero, true),
         (F::SourceColor, F::OneMinusDestinationAlpha, true),
-        (F::BlendColor, F::Zero, false),
-        (F::One, F::OneMinusBlendAlpha, false),
+        (F::BlendColor, F::Zero, true),
+        (F::OneMinusBlendAlpha, F::Zero, true),
         (F::Source1Alpha, F::Zero, false),
         (F::One, F::OneMinusSource1Color, false),
     ] {
@@ -419,17 +420,20 @@ fn xr_srgb_distinguishes_source_only_blends_and_unsupported_factors() {
         inputs.multisampled = true;
         let compiled = compile_with(&bc, "rt6_fill_rgba32float", &p, &inputs);
         if !supported {
-            let e = compiled.expect_err("factor needs a constant or second source");
+            let e = compiled.expect_err("factor needs a second source");
             assert!(is_format_refusal(&e), "{src:?} {dst:?}: {e:?}");
             continue;
         }
         let a = compiled.expect("source only");
-        assert!(!a
-            .interface
-            .push
-            .fields
+        let fields = &a.interface.push.fields;
+        assert!(!fields
             .iter()
             .any(|f| matches!(f.field, PushField::FetchedColor { .. })));
+        assert_eq!(
+            fields.iter().any(|f| f.field == PushField::BlendColor),
+            matches!(src, F::BlendColor | F::OneMinusBlendAlpha),
+            "{src:?} {dst:?}"
+        );
         assert!(!a.precision.contains(&PrecisionNote::ExtendedRangeFetch));
         assert!(!a
             .precision
@@ -2178,7 +2182,7 @@ fn xr_device(dual: bool, feedback: bool, ordered: bool) -> crate::device::Device
 /// Under both ways of reading the destination the BGRA shader blend uses one output,
 /// the current sample and the mask of the stored fields. A masked write reads nothing.
 /// Link cannot reuse a single-sample read at four samples or replace an encoded alpha
-/// with Vulkan's raw one. A blend constant and a second Metal output remain unavailable.
+/// with Vulkan's raw one. A second Metal output remains unavailable.
 #[test]
 fn bgra10_xr_shader_blends_observe_the_mask_and_sample_count() {
     use crate::device::VkFeature;
@@ -2263,15 +2267,148 @@ fn bgra10_xr_shader_blends_observe_the_mask_and_sample_count() {
                 }
             }
         }
-        for factor in [F::Source1Color, F::BlendColor, F::BlendAlpha] {
-            let mut r = pipeline_of(PixelFormat::BGRA10XR, M::ALL, true);
-            r.color_attachments[0]
-                .as_mut()
-                .unwrap()
-                .source_alpha_blend_factor = factor;
-            let error =
-                compile_with(&bc, "rt6_fill_rgba16float", p, &fragment_inputs(&r, p)).unwrap_err();
-            assert!(is_format_refusal(&error), "{factor:?}: {error:?}");
+        let mut r = pipeline_of(PixelFormat::BGRA10XR, M::ALL, true);
+        r.color_attachments[0]
+            .as_mut()
+            .unwrap()
+            .source_alpha_blend_factor = F::Source1Color;
+        let error =
+            compile_with(&bc, "rt6_fill_rgba16float", p, &fragment_inputs(&r, p)).unwrap_err();
+        assert!(is_format_refusal(&error), "{error:?}");
+    }
+}
+
+/// A blend by the encoder's blend color into `BGR10_XR`, `BGRA10_XR` or an `_sRGB` twin is the
+/// fragment function's own: it reads the color from `PushField::BlendColor`, 16 bytes, where a term
+/// it stores weighs by the color or its alpha, and the destination where a term does. A minimum
+/// weighs none, `BGR10_XR` stores no alpha, and under a mask that stores nothing neither is read.
+#[test]
+fn extended_range_blends_read_the_encoders_blend_color() {
+    use crate::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
+    use crate::pipeline::PrecisionNote as Note;
+    type Term = (F, F, O);
+    let bc = fixture();
+    let device = xr_device(true, true, true);
+    let p = device.profile();
+    let v = compile(&bc, "rt6_fill_vertex", p).expect("vertex");
+    let plain: Term = (F::One, F::Zero, O::Add);
+    for format in [
+        PixelFormat::BGR10XR,
+        PixelFormat::BGRA10XR,
+        PixelFormat::BGR10XRSRGB,
+        PixelFormat::BGRA10XRSRGB,
+    ] {
+        let alpha = matches!(format, PixelFormat::BGRA10XR | PixelFormat::BGRA10XRSRGB);
+        let pushed = |rgb: Term, a: Term, mask: M| {
+            let mut r = pipeline_of(format, mask, true);
+            let c = r.color_attachments[0].as_mut().expect("attachment");
+            c.source_rgb_blend_factor = rgb.0;
+            c.destination_rgb_blend_factor = rgb.1;
+            c.rgb_blend_operation = rgb.2;
+            c.source_alpha_blend_factor = a.0;
+            c.destination_alpha_blend_factor = a.1;
+            c.alpha_blend_operation = a.2;
+            let f = compile_with(&bc, "rt6_fill_rgba16float", p, &fragment_inputs(&r, p))
+                .expect("compiled");
+            let l = link(&[&v, &f], &render(&r), p).expect("link");
+            let words = relocate(&f, &l.table).expect("relocation");
+            check_words_valid(&words, &f.requirements, p).expect("valid");
+            let state = l.graphics.as_ref().unwrap().color_attachments[0].unwrap();
+            assert_eq!(state.blend, None, "{format:?} {rgb:?} {a:?}");
+            let field = (f.interface.push.fields.iter()).find(|f| f.field == PushField::BlendColor);
+            assert!(field.is_none_or(|f| f.size == 16));
+            (
+                field.is_some(),
+                f.precision.contains(&Note::ExtendedRangeFetch),
+            )
+        };
+        for factor in [
+            F::BlendColor,
+            F::OneMinusBlendColor,
+            F::BlendAlpha,
+            F::OneMinusBlendAlpha,
+        ] {
+            let source = (factor, F::Zero, O::Add);
+            assert_eq!(pushed(source, source, M::ALL), (true, false), "{format:?}");
+            let over = (F::One, factor, O::ReverseSubtract);
+            assert_eq!(pushed(over, over, M::ALL), (true, true), "{format:?}");
+            if alpha {
+                assert_eq!(pushed(plain, over, M::ALL), (true, true), "{format:?}");
+            }
+        }
+        let least = (F::BlendColor, F::BlendAlpha, O::Min);
+        if ExtendedRange::srgb_codes(format) {
+            assert_eq!(pushed(least, least, M::ALL), (false, true), "{format:?}");
+        }
+        let source = (F::BlendColor, F::One, O::Add);
+        assert_eq!(pushed(source, source, M::NONE), (false, false));
+    }
+}
+
+/// A fade by the encoder's blend color is Vulkan's blend by its constants in a linear format, which
+/// takes them as the image holds the channels, red and blue exchanged: nothing is pushed and
+/// nothing read. The constants are one state of a pass's attachments, so beside an attachment that
+/// blends by them in Metal's order the fade is the fragment function's, and the constants keep
+/// Metal's order; beside one that does not, it stays Vulkan's. An `_sRGB` twin's fade is the
+/// function's always.
+#[test]
+fn a_fade_by_the_blend_color_takes_the_constants_in_one_order() {
+    use crate::metal::{BlendFactor as F, ColorWriteMask as M};
+    use crate::pipeline::{BlendColorOrder, PrecisionNote as Note};
+    use vk::BlendFactor as V;
+    let bc = fixture();
+    let device = xr_device(true, true, true);
+    let p = device.profile();
+    let v = compile(&bc, "rt6_fill_vertex", p).expect("vertex");
+    let by_color = |format| {
+        let mut c = ColorAttachmentDescriptor::new(format);
+        c.blending_enabled = true;
+        c.source_rgb_blend_factor = F::BlendColor;
+        c.source_alpha_blend_factor = F::BlendColor;
+        c.destination_rgb_blend_factor = F::OneMinusBlendColor;
+        c.destination_alpha_blend_factor = F::OneMinusBlendColor;
+        c
+    };
+    let mut plain = by_color(PixelFormat::RGBA8Unorm);
+    plain.blending_enabled = false;
+    for (format, linear) in [
+        (PixelFormat::BGR10XR, true),
+        (PixelFormat::BGRA10XR, true),
+        (PixelFormat::BGR10XRSRGB, false),
+        (PixelFormat::BGRA10XRSRGB, false),
+    ] {
+        for (beside, orders) in [
+            (None, true),
+            (Some(plain), true),
+            (Some(by_color(PixelFormat::BGRA10XR)), true),
+            (Some(by_color(PixelFormat::RGBA8Unorm)), false),
+        ] {
+            let mut r = pipeline_of(format, M::ALL, true);
+            r.color_attachments[0] = Some(by_color(format));
+            r.color_attachments[1] = beside;
+            let f = compile_with(&bc, "rt6_fill_rgba16float", p, &fragment_inputs(&r, p))
+                .expect("compiled");
+            let l = link(&[&v, &f], &render(&r), p).expect("link");
+            let words = relocate(&f, &l.table).expect("relocation");
+            check_words_valid(&words, &f.requirements, p).expect("valid");
+            let graphics = l.graphics.as_ref().unwrap();
+            let blend = graphics.color_attachments[0].unwrap().blend;
+            let what = format!("{format:?} beside {beside:?}");
+            let vulkans = linear && orders;
+            assert_eq!(
+                blend.map(|b| (b.src_color, b.dst_color)),
+                vulkans.then_some((V::CONSTANT_COLOR, V::ONE_MINUS_CONSTANT_COLOR)),
+                "{what}"
+            );
+            let order = match vulkans {
+                true => BlendColorOrder::Exchanged,
+                false => BlendColorOrder::Metal,
+            };
+            assert_eq!(graphics.blend_color_order, order, "{what}");
+            let pushed = (f.interface.push.fields.iter()).any(|f| f.field == PushField::BlendColor);
+            assert_eq!(pushed, !vulkans, "{what}");
+            let fetched = f.precision.contains(&Note::ExtendedRangeFetch);
+            assert_eq!(fetched, !vulkans, "{what}");
         }
     }
 }
