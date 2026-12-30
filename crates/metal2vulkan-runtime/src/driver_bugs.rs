@@ -565,17 +565,24 @@ const ROWS: &[Row] = rows! {
     // unblended one, where the first still runs. The first may be of an earlier rendering, into
     // another target. The driver's clear of a small target of one sample is an unblended draw of
     // its own, so of two renderings, each a clear and a blended draw, the second loses its clear.
-    // On a Radeon 780M at Mesa 26.3.2 the repro, with 4 ms between its steps, loses it in every one
-    // of 200 steps at 8, 16 and 42x30 texels a side; with an execution barrier from colour
-    // attachment output to colour attachment output between the renderings, or a first draw that
-    // does not blend, in none. In one rendering the same three draws lose the second in every step
-    // where its fragment takes its colour from a register and in none where it samples it, and in
-    // none where it blends by ONE and ZERO, which stores the same. A Radeon RX 550 loses none in
-    // any form, nor does lavapipe; no other Radeon was run. No cause was found: the rate the driver
-    // sets for blended draws, its dual quads and the target's format were each ruled out. No fixed
-    // driver is known, so the range is the whole of the driver, the cards without the fault too,
-    // which its ID does not tell apart: there the barrier costs a pass that clears no more than one
-    // of the runtime's own. There such a pass begins behind that barrier (`crate::render_encoder`).
+    // On a Radeon 780M at Mesa 26.3.2 the repro, with 4 ms between its steps, loses it in 200 of
+    // 200 steps at 8 and at 16 texels a side and in 197 at 42x30; with a first draw that does not
+    // blend in none, and with an execution barrier from colour attachment output to colour
+    // attachment output between the renderings in none of 200 and in 2 of 32,000. An RX 7900 XTX
+    // loses it in 2 to 6 of 200, and in none of 200 behind the barrier. In one rendering the same
+    // three draws lose the second on the 780M in 200 of 200 at each size, in none where it blends
+    // by ONE and ZERO, which stores the same, and behind that barrier before the third in 1 of
+    // 16,000. The second is lost where its fragment shader takes nothing that varies between
+    // fragments: a constant or a texel at a fixed place, and not an interpolated colour or the
+    // texel under it. The driver shades such a draw 2x2 pixels at a time, its own clear too
+    // (`allow_flat_shading`, `radv_shader_info.c`); with that turned off in the driver
+    // (`RADV_DEBUG=novrsflatshading`) none is lost in either form, nor is the draw where its shader
+    // declares the coverage mask as an input and does not read it, for which the driver leaves the
+    // rate alone (`force_disable_vrs`). A Radeon RX 550 loses none in any form, nor does lavapipe;
+    // no other Radeon was run. No fixed driver is known, so the range is the whole of the driver,
+    // the cards without the fault too, which its ID does not tell apart. There every fragment
+    // module declares the mask (`crate::each_pixel`), and a pass that clears begins behind that
+    // barrier (`crate::render_encoder`).
     DriverBug {
         bug: DriverBug::UnblendedBetweenBlends,
         driver: vk::DriverId::MESA_RADV,

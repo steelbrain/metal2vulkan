@@ -93,6 +93,7 @@ mod drawn_again;
 mod driver_bugs;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod dynamic;
+mod each_pixel;
 mod early_stages;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod encoded_ahead;

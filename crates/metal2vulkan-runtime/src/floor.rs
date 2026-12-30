@@ -1770,10 +1770,13 @@ pub enum DriverBug {
     /// target held before an unblended draw ahead of it, at a few texels, where an earlier blended
     /// draw over the same pixels, into that target or another, still runs. The driver clears a
     /// small target of one sample by an unblended draw of its own, so the clear a pass begins with
-    /// is lost there. Measured at Mesa 26.3.2 on a Radeon 780M; a Radeon RX 550 is right. There a
-    /// pass that clears a colour of one sample and would begin with no barrier begins behind one,
-    /// an execution barrier alone, where a blended draw stands before it with no barrier since
-    /// ([`Metrics::pass_start_barriers`](crate::Metrics::pass_start_barriers)).
+    /// is lost there. The unblended draw is one whose fragment shader takes nothing that varies
+    /// between fragments, which the driver shades 2x2 pixels at a time. Measured at Mesa 26.3.2 on
+    /// a Radeon 780M and an RX 7900 XTX; a Radeon RX 550 is right. There every fragment module
+    /// declares the coverage mask as an input it does not read, for which the driver shades each
+    /// pixel; and a pass that clears a colour of one sample and would begin with no barrier begins
+    /// behind one, an execution barrier alone, where a blended draw stands before it with no
+    /// barrier since ([`Metrics::pass_start_barriers`](crate::Metrics::pass_start_barriers)).
     UnblendedBetweenBlends,
     /// Mesa's Intel and Radeon drivers (`VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA`,
     /// `VK_DRIVER_ID_MESA_RADV`), from 26.2.0 to 26.2.6 and at 26.3.0: the compiler takes the largest

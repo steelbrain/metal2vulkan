@@ -9826,10 +9826,19 @@ cache is answered compile-required on both.
   under an unblended draw ahead of it, where an earlier blended draw over the same pixels, into any
   target, still runs; and the driver clears a small target by an unblended draw of its own. A plain
   Vulkan program (`crates/metal2vulkan-devtools/examples/lost_clear_repro`) shows it on a Radeon
-  780M at Mesa 26.3.2 in every step, and in none behind the barrier; an RX 550 is right. On that
-  780M at 800 MHz the barrier adds 6.4% to 55 passes of 8 to 512 texels a side, each a clear and
-  three blended draws over the whole target: 1.2 µs a pass, and nothing at its full clock. The same
-  three draws inside one pass are a known gap (Known gaps of render encoders).
+  780M at Mesa 26.3.2 in 197 to 200 of 200 steps, and behind the barrier in 2 of 32,000 (Known gaps
+  of render encoders); an RX 550 is right. On that 780M at 800 MHz the barrier adds 6.4% to 55
+  passes of 8 to 512 texels a side, each a clear and three blended draws over the whole target: 1.2
+  µs a pass, and nothing at its full clock. An RX 7900 XTX loses the clear in 2 to 6 of 200 steps,
+  and in none of 200 behind the barrier.
+- On such a driver every fragment function's module declares the coverage mask as an input that it
+  does not read (`src/each_pixel.rs`), so that the three draws are right inside one pass. The
+  unblended draw that is lost is one whose fragment function takes nothing that varies between
+  fragments (no position, no interpolated value), as the driver's clear is: the driver shades such a
+  draw 2x2 pixels at a time. It leaves the rate alone for a module that declares the mask, by its
+  source and by the register it sets (Mesa 26.3.2). The declaration adds no instruction. Such a
+  function then runs once a pixel and not once for four, as Metal's does: 20 full-screen fills of
+  one colour at 2560x1440 take 1.35 ms of GPU time in place of 0.62 on that 780M at 2.2 GHz.
 - The first mesh draw of a `VkCommandBuffer` has a barrier before it there, of every earlier command
   against the task stage and the indirect read, where none of all memory was recorded there yet;
   ahead of the rendering, and behind draws of vertex functions in one encoder the rendering ends
@@ -10535,12 +10544,12 @@ cache is answered compile-required on both.
   rendering ends for it, and overlapping triangles of one draw read what the attachment held before
   the draw. Intel's Windows driver reports 7. A colour of a format the device does not blend, or an
   `RGB10A8_2P_XR10` alpha plane, past them is refused as it is on a device with neither read.
-- On RADV (measured on a Radeon 780M at Mesa 26.3.2), a blended draw can blend at a few texels over
-  what its target held before an unblended draw of the same pass, where an earlier blended draw over
-  the same pixels still runs: the row `floor::DriverBug::UnblendedBetweenBlends` orders passes, not
-  the draws of one. In a plain Vulkan program it takes an unblended draw whose fragments read no
-  texture and no memory, over a few hundred texels at most. An unblended draw that samples lost
-  nothing.
+- On RADV (measured on a Radeon 780M at Mesa 26.3.2), a blended draw can still blend at a few texels
+  over what its target held before the clear its pass began with, though the pass begins behind the
+  barrier of the row `floor::DriverBug::UnblendedBetweenBlends` (Render encoders): in a plain Vulkan
+  program 2 of 32,000 steps lost the clear behind it, where 197 to 200 of 200 did without it. The
+  driver clears a small target by a draw of its own that it shades 2x2 pixels at a time, and Vulkan
+  has no way to ask it for another.
 - The bound of 128 ranges of bytes a segment's commands are told apart by is fixed, the same on every
   device, as each copy between two such encoders is compared with every range held (a copy with no
   rendering open before it is compared with none). That comparing does not show in the time to

@@ -42,6 +42,7 @@ mod device;
 mod dgc;
 mod driver_bugs;
 mod dynamic;
+mod each_pixel;
 mod either;
 mod encoded;
 mod encoded_dispatch;

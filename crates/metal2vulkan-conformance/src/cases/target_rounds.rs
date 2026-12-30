@@ -8,18 +8,26 @@
 //! do. So a blend that reads what lay there before the clear or the draw between shows. Every texel is
 //! read back after every round, in a command buffer of its own.
 //!
+//! `blended-behind-a-plain-draw-in-rounds`: in one pass a rectangle is blended over the clear, a
+//! draw of the whole target that does not blend lies over it, in one colour, and the round's
+//! rectangle is blended over that. The draw between is one triangle that covers the target, or two
+//! whose shared side is the other diagonal than the rectangles'. A round's command buffer has two
+//! such passes, one into the target beside and one into the row's. So a blend that reads what lay
+//! there before the draw between shows, where the first case's draw between, of the rectangles' own
+//! two triangles, does not tell.
+//!
 //! A row names the target's format and size, what gives a rectangle's colour (a texture that a command
 //! buffer ahead of the round's cleared to it, or a buffer), and what comes ahead (`Ahead`).
 //!
 //! The rectangles' alpha is 0 and their factors are one and one minus that alpha, so a blended texel
 //! is a sum of codes, or of halves that are eighths, and no answer rests on how a GPU rounds. The two
 //! bits of alpha of `RGB10A2Unorm` are 0. No round leaves a texel it blended over as the round before
-//! left it.
+//! left it. The vertices of a draw between all have its colour, which is flat.
 //!
 //! # Why this family is safe
 //!
-//! Each command is a copy of a texture or a rectangle over at most 42 by 30 texels, and the host waits
-//! for each command buffer before it makes the next.
+//! Each command is a copy of a texture or a draw of one or two triangles over at most 42 by 30
+//! texels, and the host waits for each command buffer before it makes the next.
 
 use super::frame_targets::pass;
 use super::surface_composites::FIXTURE;
@@ -34,14 +42,24 @@ use metal2vulkan::metal::{BlendFactor, PixelFormat, PrimitiveType};
 
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
-    vec![Scene::new("blended-over-in-rounds", |b| {
-        for row in ROWS {
-            b.row(&row.name(), |b| row.runs(b));
-        }
-    })
-    .announcing(&[Degradation::PixelSamplerScaling])]
+    vec![
+        Scene::new("blended-over-in-rounds", |b| {
+            for row in ROWS {
+                b.row(&row.name(), |b| row.runs(b));
+            }
+        })
+        .announcing(&[Degradation::PixelSamplerScaling]),
+        Scene::new("blended-behind-a-plain-draw-in-rounds", |b| {
+            for row in PLAIN_ROWS {
+                b.row(&row.name(), |b| row.runs(b));
+            }
+        })
+        .announcing(&[Degradation::PixelSamplerScaling]),
+    ]
 }
 
+/// The fixture whose draws take their colour from the vertices.
+const VARYINGS: &str = "examples/runtime_examples";
 const ROUNDS: u32 = 4;
 
 /// A format, how a texel of it is read back, as `lanes` of an element, and the value whose multiples
@@ -94,6 +112,44 @@ enum Ahead {
     WholeDraw,
     /// In the last draw's pass, a rectangle blended over the clear: the last draw blends over that.
     BlendedDraw,
+    /// In both passes of a round, one into each target, a rectangle blended over the clear, then a
+    /// draw of the whole target in one colour that does not blend.
+    Plain(Plain),
+}
+
+/// The draw between of [`Ahead::Plain`].
+#[derive(Clone, Copy, PartialEq)]
+struct Plain {
+    shape: Shape,
+    /// Its colour is its vertices', and not a buffer's.
+    vertices: bool,
+    /// The clear is of its colour, and not of another.
+    alike: bool,
+}
+
+/// What a draw covers, and by which triangles.
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    /// All but the target's border, by two triangles that share the side from its lower right.
+    Rectangle,
+    /// The whole target, by the same two.
+    Whole,
+    /// The whole target, by one triangle.
+    Covering,
+    /// The whole target, by two triangles that share the side from its lower left.
+    OtherDiagonal,
+}
+
+impl Shape {
+    /// The corners of the triangles of a draw between.
+    fn corners(self) -> &'static [f32] {
+        match self {
+            Shape::Covering => &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0],
+            _ => &[
+                -1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0,
+            ],
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -134,6 +190,38 @@ const ROWS: [Row; 18] = [
     row(RGBA16F, [8, 8], Colour::Sampled, Ahead::WholeDraw),
 ];
 
+/// A row of a draw between: its shape, whether its colour is its vertices', and whether it is the
+/// clear's.
+const fn plain(format: Format, size: [u32; 2], shape: Shape, vertices: bool, alike: bool) -> Row {
+    let plain = Plain {
+        shape,
+        vertices,
+        alike,
+    };
+    row(format, size, Colour::Sampled, Ahead::Plain(plain))
+}
+
+const PLAIN_ROWS: [Row; 18] = [
+    plain(BGRA8, [8, 8], Shape::Covering, true, true),
+    plain(BGRA8, [8, 8], Shape::OtherDiagonal, true, true),
+    plain(BGRA8, [8, 8], Shape::Covering, false, true),
+    plain(BGRA8, [8, 8], Shape::OtherDiagonal, false, true),
+    plain(BGRA8, [8, 8], Shape::Covering, false, false),
+    plain(BGRA8, [8, 8], Shape::OtherDiagonal, false, false),
+    plain(RGB10A2, [8, 8], Shape::Covering, true, true),
+    plain(RGB10A2, [8, 8], Shape::OtherDiagonal, true, true),
+    plain(RGB10A2, [8, 8], Shape::Covering, false, true),
+    plain(RGB10A2, [8, 8], Shape::OtherDiagonal, false, true),
+    plain(RGB10A2, [8, 8], Shape::Covering, false, false),
+    plain(RGB10A2, [8, 8], Shape::OtherDiagonal, false, false),
+    plain(BGRA8, [16, 16], Shape::Covering, false, true),
+    plain(BGRA8, [16, 16], Shape::OtherDiagonal, false, true),
+    plain(BGRA8, [42, 30], Shape::Covering, false, true),
+    plain(BGRA8, [42, 30], Shape::OtherDiagonal, false, true),
+    plain(RGB10A2, [42, 30], Shape::Covering, false, true),
+    plain(RGB10A2, [42, 30], Shape::OtherDiagonal, false, true),
+];
+
 /// What the row's target holds under the last draw of round `round`, in the format's steps: 4 to 124.
 fn below(round: u32) -> [u32; 4] {
     [0, 1, 2, 3].map(|lane| 4 + 8 * round + 32 * lane)
@@ -145,13 +233,14 @@ fn over(round: u32) -> [u32; 4] {
     [lane(0), lane(1), lane(2), 0]
 }
 
-/// A draw of a rectangle of `colour`.
+/// A draw of one colour.
 #[derive(Clone, Copy)]
 struct Drawn {
     colour: [u32; 4],
     blends: bool,
-    /// Over the whole target, and not over all but its border.
-    whole: bool,
+    shape: Shape,
+    /// Its colour is its vertices'.
+    vertices: bool,
 }
 
 /// A pass over a target: the row's, or the one beside it.
@@ -168,12 +257,14 @@ impl Ahead {
         let rectangle = |round, blends| Drawn {
             colour: over(round),
             blends,
-            whole: false,
+            shape: Shape::Rectangle,
+            vertices: false,
         };
         let whole = Drawn {
             colour: below(round),
             blends: false,
-            whole: true,
+            shape: Shape::Whole,
+            vertices: false,
         };
         let [first, last] = [next, round].map(|round| rectangle(round, true));
         let beside = |first| Pass {
@@ -194,6 +285,20 @@ impl Ahead {
             Ahead::Clear => vec![own(round, vec![last])],
             Ahead::WholeDraw => vec![own(next, vec![first, whole, last])],
             Ahead::BlendedDraw => vec![own(next, vec![first, last])],
+            Ahead::Plain(plain) => {
+                let clear = if plain.alike { round } else { next };
+                let between = Drawn {
+                    shape: plain.shape,
+                    vertices: plain.vertices,
+                    ..whole
+                };
+                [true, false]
+                    .map(|beside| Pass {
+                        beside,
+                        ..own(clear, vec![first, between, last])
+                    })
+                    .into()
+            }
         }
     }
 }
@@ -211,14 +316,67 @@ impl Row {
             Ahead::Clear => "behind-its-clear-alone",
             Ahead::WholeDraw => "behind-a-blend-and-a-whole-draw",
             Ahead::BlendedDraw => "behind-a-blend",
+            Ahead::Plain(_) => "behind-a-blend-and-a-plain-draw",
         };
-        format!(
+        let name = format!(
             "{}/{width}x{height}/{colour}/{ahead}",
             self.format.of.name()
-        )
+        );
+        let Ahead::Plain(plain) = self.ahead else {
+            return name;
+        };
+        let shape = match plain.shape {
+            Shape::Covering => "one-triangle",
+            _ => "the-other-diagonal",
+        };
+        let colour = match plain.vertices {
+            true => "from-its-vertices",
+            false => "from-a-buffer",
+        };
+        let clear = match plain.alike {
+            true => "over-its-colour",
+            false => "over-another-colour",
+        };
+        format!("{name}/{shape}/{colour}/{clear}")
     }
 
-    /// The pipeline state of a draw.
+    /// The calls of a draw between, in a colour of its vertices or of a buffer.
+    fn plain(self, b: &mut Bench<'_>, drawn: &Drawn) -> Result<Vec<RenderStep>, Abort> {
+        let corners = drawn.shape.corners();
+        let count = corners.len() / 2;
+        let colour = drawn
+            .colour
+            .map(|code| (f64::from(code) * self.format.step) as f32);
+        let colors = [Some(ColorState::new(self.format.of))];
+        let (fixture, [vertex, fragment], bound) = match drawn.vertices {
+            true => {
+                let colours = b.floats(&colour.repeat(count))?;
+                (
+                    VARYINGS,
+                    ["colored_vertex", "colored_fragment"],
+                    RenderStep::vertex_buffer(colours, 1),
+                )
+            }
+            false => {
+                let colour = b.floats(&colour)?;
+                (
+                    FIXTURE,
+                    ["tob_triangle", "tob_solid"],
+                    RenderStep::fragment_buffer(colour, 0),
+                )
+            }
+        };
+        Ok(vec![
+            RenderStep::Pipeline(
+                b.pipeline(fixture, &RenderPipelineSpec::new(vertex, fragment, &colors))?,
+            ),
+            RenderStep::vertex_buffer(b.floats(corners)?, 0),
+            bound,
+            draw(PrimitiveType::Triangle, count as u32),
+        ])
+    }
+
+    /// The pipeline state of a rectangle's draw.
     fn pipeline(self, b: &mut Bench<'_>, blends: bool) -> Result<Handle, Abort> {
         let color = ColorState::new(self.format.of);
         let over = Blend::added(BlendFactor::One, BlendFactor::OneMinusSourceAlpha);
@@ -265,8 +423,16 @@ impl Row {
                 let mut set = None;
                 for drawn in draws {
                     let colour = in_steps(drawn.colour);
+                    if matches!(drawn.shape, Shape::Covering | Shape::OtherDiagonal) {
+                        steps.extend(self.plain(b, drawn)?);
+                        set = None;
+                        continue;
+                    }
                     let pipeline = if drawn.blends { blending } else { replacing };
-                    let corners = if drawn.whole { whole } else { inner };
+                    let corners = match drawn.shape {
+                        Shape::Rectangle => inner,
+                        _ => whole,
+                    };
                     if set.replace((pipeline, corners)) != Some((pipeline, corners)) {
                         steps.push(RenderStep::Pipeline(pipeline));
                         steps.push(RenderStep::vertex_buffer(corners, 0));

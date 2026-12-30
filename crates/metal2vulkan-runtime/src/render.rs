@@ -59,6 +59,7 @@ use crate::constants::Constants;
 use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
+use crate::each_pixel::each_pixel;
 use crate::encoder::{
     stepped_lengths, threadgroup_length, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
@@ -4933,6 +4934,9 @@ fn stage_module(
     let mut key = None;
     let mut make = |values: &[(u32, u64)]| {
         let words = specialize(&stage.spirv, values).map_err(Error::translation)?;
+        let by_pixel = kind == vk::ShaderStageFlags::FRAGMENT
+            && core.has_bug(DriverBug::UnblendedBetweenBlends);
+        let words = if by_pixel { each_pixel(words) } else { words };
         // The module for draws of points differs from the other in those constants alone, and a
         // pipeline's key holds the draws' class.
         key.get_or_insert_with(|| Key::of(&words));
