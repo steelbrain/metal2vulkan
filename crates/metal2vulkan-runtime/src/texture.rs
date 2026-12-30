@@ -27,6 +27,9 @@
 //! view's component mapping. A storage element is written only where the device stores the format
 //! through a storage image declared without a format.
 //!
+//! A texture of ASTC's 8-bit formats on a device that decodes none is held as its blocks, which
+//! every copy moves, and an image the GPU unpacks them into, which shaders sample ([`blocks`]).
+//!
 //! A drawable's texture ([`Device::new_drawable_texture`]) is over an image of the consumer's
 //! swapchain, which the runtime never destroys. Its home layout is a texture's of its usage; it
 //! moves there only once the consumer acquired it, either in the upload of the next commit as a
@@ -73,6 +76,7 @@ use crate::tiled::Fill;
 use crate::unordered::IMAGE_ACCESSES;
 use crate::ImportHandle;
 use ash::vk;
+use metal2vulkan::bind::AstcDecode;
 use metal2vulkan::device::FormatUsage;
 use metal2vulkan::metal::format::{
     self as formats, bicubic_texels_word, ChromaSubsampling, ExtendedRange, FormatEmulation,
@@ -91,9 +95,12 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+pub(crate) mod blocks;
 mod contents;
 
 pub use contents::TextureContentsInfo;
+
+use blocks::{Blocks, Unwritten};
 
 /// `MTLStorageMode` of a texture. Shared, Managed, Private and Memoryless textures are all device
 /// images; Shared and Managed differ from Private only in that [`Texture::replace_region`] and
@@ -1584,6 +1591,10 @@ pub(crate) struct Image {
     /// in its place ([`DepthResolved`]), none until one did
     /// (`TextureObject::resolve_attachment`).
     depth_resolved: OnceLock<Box<Mutex<Vec<DepthResolved>>>>,
+    /// The blocks its texels are unpacked from, of a texture whose format the device does not
+    /// decode ([`blocks`]): the texture's contents, which every copy of it moves in the image's
+    /// place. `None` for every other image.
+    blocks: Option<Box<Blocks>>,
     /// Every aspect of the image's format, which a change of layout names.
     aspects: vk::ImageAspectFlags,
     /// The image's format, the usage it was made with, and the formats it lists for views of
@@ -2082,6 +2093,9 @@ pub(crate) enum Zero {
         layers: u32,
         volume: bool,
     },
+    /// The first contents of a texture held as its blocks: the fill of those with zeros, and the
+    /// colour clear of the image to what they unpack to.
+    Blocks(Unwritten),
 }
 
 impl Zero {
@@ -2307,7 +2321,19 @@ impl Zeroing {
                         })
                         .collect::<Vec<_>>(),
                 ),
+                Zero::Blocks(unwritten) => {
+                    unwritten.fill(device, command, (self.image, layout));
+                }
             }
+        }
+    }
+
+    /// The barrier behind the fill of a texture's blocks ([`Zero::Blocks`]), beside its image's
+    /// move home; `None` for any other texture.
+    pub(crate) fn filled(&self) -> Option<vk::BufferMemoryBarrier2<'static>> {
+        match self.zero {
+            Zero::Blocks(unwritten) => Some(unwritten.filled()),
+            _ => None,
         }
     }
 }
@@ -2549,7 +2575,10 @@ impl Image {
                 image: self.image,
                 aspects: self.aspects,
                 zero,
-                bytes: self.bytes,
+                bytes: match zero {
+                    Zero::Blocks(unwritten) => self.bytes + unwritten.len,
+                    _ => self.bytes,
+                },
                 layout: transfer,
                 home: barrier(transfer, self.home)
                     .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
@@ -2669,6 +2698,7 @@ impl Image {
             cube: plan.cube,
             stand_ins: None,
             depth_resolved: OnceLock::new(),
+            blocks: None,
             first: vk::ImageLayout::UNDEFINED,
             homed: AtomicBool::new(false),
             released: Mutex::new(None),
@@ -2931,6 +2961,11 @@ impl Device {
     /// through a nil texture. A multisampled texture has none on any device, as Metal's shaders
     /// only read one, so its image takes no storage usage and its sample counts are the device's
     /// for its other usages.
+    ///
+    /// An ASTC format of 8 bits a channel, linear or sRGB, that the device does not sample is made
+    /// all the same as a 2D texture or a 2D array: its blocks in memory of their own,
+    /// which every copy moves, and an image of 8-bit codes the GPU unpacks them into behind each
+    /// copy ([`Metrics::texture_unpacks`](crate::Metrics::texture_unpacks)).
     ///
     /// Err: what Metal refuses ([`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`],
     /// [`Refusal::TextureCubeNotSquare`], [`Refusal::DepthStencilTextureType`],
@@ -3514,6 +3549,18 @@ impl Device {
         &self,
         descriptor: &TextureDescriptor,
     ) -> Result<(Shape, Plan, TextureUsage), Error> {
+        let (shape, plan, usage) = self.prepare_plain(descriptor)?;
+        Ok((shape, plan.unblocked(descriptor.pixel_format)?, usage))
+    }
+
+    /// [`prepare`](Self::prepare) of a texture in memory of the runtime's own ([`Source::Plain`]),
+    /// which alone may be held as its blocks (`Plan`'s `unpacked`).
+    ///
+    /// Err: as [`prepare`](Self::prepare), but for such a texture.
+    fn prepare_plain(
+        &self,
+        descriptor: &TextureDescriptor,
+    ) -> Result<(Shape, Plan, TextureUsage), Error> {
         let d = *descriptor;
         let (shape, usage) = own_checks(&d)?;
         let plan = plan(self.core(), &d, usage, &shape)?;
@@ -3633,7 +3680,7 @@ impl Device {
             return Err(Error::Refused(Refusal::DrawableDescriptor));
         }
         let core = self.core();
-        let mut plan = form(core.translator.profile(), &d, usage)?;
+        let mut plan = form(core.translator.profile(), &d, usage)?.unblocked(d.pixel_format)?;
         if !plan.read {
             plan.sampled = None;
         }
@@ -3697,6 +3744,7 @@ impl Device {
             cube: false,
             stand_ins: None,
             depth_resolved: OnceLock::new(),
+            blocks: None,
             first: vk::ImageLayout::UNDEFINED,
             // No move home until the consumer acquires it.
             homed: AtomicBool::new(true),
@@ -3853,6 +3901,7 @@ impl Device {
             Source::Passing(held, aspect, rendered) => {
                 self.prepare_passing(&d, held, *aspect, *rendered)?
             }
+            Source::Plain => self.prepare_plain(&d)?,
             _ => self.prepare(&d)?,
         };
         let (index, borrowed_index) = match reach {
@@ -4053,6 +4102,10 @@ impl Device {
         let tr = (placed && answered.is_none() && borrowed_index.is_none())
             .then(|| transient_plan(core, &d, usage, &shape, &plan))
             .flatten();
+        // The blocks of a texture whose image is unpacked from them (`blocks`).
+        let blocks = (plan.unpacked)
+            .map(|decode| Blocks::new(core, &d, shape.layers, decode))
+            .transpose()?;
         // Where the linear image with the feedback usage does not lie as the texture's bytes do,
         // the one without it may: a draw then reads it through its shadow (`Plan::linear_loop`).
         let mut made = match tr {
@@ -4118,7 +4171,10 @@ impl Device {
         core.counters.rise(Gauge::Textures);
         // A clear zeroes it in its move home; transient `Memoryless` attachments take no
         // `TRANSFER_DST` usage and owe no home clear.
-        let zero = (placed && !is_transient).then(|| Zero::of(&plan, d.mipmap_level_count, &shape));
+        let zero = (placed && !is_transient).then(|| match &blocks {
+            Some(blocks) => Zero::Blocks(blocks.unwritten()),
+            None => Zero::of(&plan, d.mipmap_level_count, &shape),
+        });
         // An image in place over a buffer is the buffer's linear image, which keeps its home,
         // general, as any other keeps its own, shader-read-only or general: a pass moves it from
         // there to the feedback layout and back where it took the feedback usage
@@ -4200,6 +4256,7 @@ impl Device {
             cube: plan.cube,
             stand_ins: None,
             depth_resolved: OnceLock::new(),
+            blocks,
             first,
             imported,
             // Unmoved, it owes the uploads no move (`crate::alias`).
@@ -4595,6 +4652,10 @@ pub(crate) struct Plan {
     attachment_reads: bool,
     aspects: vk::ImageAspectFlags,
     unit: Option<CopyUnit>,
+    /// How the texture's blocks are unpacked into its image, where the device does not decode them
+    /// ([`blocks::unpacked`]). `format` is then that of the texels they are unpacked to. No copy of
+    /// a program's moves the image's texels: `unit` is `None`.
+    unpacked: Option<AstcDecode>,
     word: u32,
     emulation: FormatEmulation,
     /// The format's compatibility class, which every format the image lists shares.
@@ -4670,12 +4731,18 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
-    /// The usage of the plan's optimal image: its uses', and the colour attachment usage where
-    /// it resolves (`resolves`).
+    /// The usage of the plan's optimal image: its uses', and [`own_usage`](Self::own_usage).
     fn image_usage(&self) -> vk::ImageUsageFlags {
-        match self.resolves {
-            true => self.usage | vk::ImageUsageFlags::COLOR_ATTACHMENT,
-            false => self.usage,
+        self.usage | self.own_usage()
+    }
+
+    /// The colour attachment usage where a pass resolves into the image (`resolves`), and where a
+    /// texture's blocks are unpacked into it: some drivers compress no other image in memory, so
+    /// without the usage it would sample slower than a texture of the same texels.
+    fn own_usage(&self) -> vk::ImageUsageFlags {
+        match self.resolves || self.unpacked.is_some() {
+            true => vk::ImageUsageFlags::COLOR_ATTACHMENT,
+            false => vk::ImageUsageFlags::empty(),
         }
     }
 
@@ -4881,6 +4948,7 @@ impl Plan {
             attachment_reads: false,
             aspects: vk::ImageAspectFlags::COLOR,
             unit: None,
+            unpacked: None,
             emulation: FormatEmulation::Direct,
             supported: usage,
             view_formats: Vec::new(),
@@ -4997,6 +5065,17 @@ impl Plan {
     fn image_format(&self) -> vk::Format {
         self.attachment_word
             .map_or(self.format, |word| word.word_format().into())
+    }
+
+    /// The plan of a texture of `pf` whose image alone holds it: every one but one whose blocks
+    /// are unpacked (`unpacked`), which [`Source::Plain`] alone makes.
+    ///
+    /// Err: [`Gap::TextureFormat`] for that one, as of any format the device does not hold.
+    fn unblocked(self, pf: PixelFormat) -> Result<Plan, Error> {
+        match self.unpacked {
+            Some(_) => Err(unconverted(pf)),
+            None => Ok(self),
+        }
     }
 
     /// The image's format list, which its create info and its format queries chain where it is
@@ -6316,16 +6395,12 @@ fn planned(
         && (word.is_some()
             || ((plan.supported).contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
                 && (volume || layered)));
-    let resolve_usage = match plan.resolves {
-        true => vk::ImageUsageFlags::COLOR_ATTACHMENT,
-        false => vk::ImageUsageFlags::empty(),
-    };
     let ask =
         |query: &crate::facts::ImageQuery| core.kept_image_format(kept.facts, kept.counters, query);
     let mut query = plan.query(
         shape,
         vk::ImageTiling::OPTIMAL,
-        image_usage | resolve_usage,
+        image_usage | plan.own_usage(),
         plan.flags(shape) | cube_flag(cube),
     );
     let mut properties = ask(&query);
@@ -6478,6 +6553,11 @@ fn listed(
     mut plan: Plan,
     extend: bool,
 ) -> Plan {
+    // What the views of its texels are of, whose own format is none of the device's.
+    if plan.unpacked.is_some() {
+        plan.view_formats = blocks::listed(plan.format).to_vec();
+        return plan;
+    }
     let pf = d.pixel_format;
     let words = !multisampled(d.texture_type);
     let (mut view_formats, stored) = view_formats(profile, (pf, usage), &plan, words);
@@ -6821,7 +6901,8 @@ fn unasked(
 /// What a texture of `d` and `usage` holds in its views, as its own image or as a view of
 /// another's: the format and how it holds Metal's, the aspects, the sampled view's components and
 /// aspect, whether it has a storage view, the image usage its uses ask, its home layout, the copy
-/// unit and the word. An image's own parts, its format list, the feedback usage and the format
+/// unit and the word, and where its format is one the device does not decode, how its blocks are
+/// unpacked. An image's own parts, its format list, the feedback usage and the format
 /// query's checks, are `plan`'s.
 ///
 /// A single-sample colour render target of a format the device samples but does not render,
@@ -6862,8 +6943,15 @@ fn form(
     if attachment_word.is_some() {
         usages.remove(&FormatUsage::ColorAttachment);
     }
+    // Whether the device samples its format says whether its blocks are unpacked, whatever the
+    // usage: of a texture no shader reads the format query would ask nothing.
+    let unpacked = blocks::unpacked(d);
+    if unpacked.is_some() {
+        usages.insert(FormatUsage::SampledImage);
+    }
     let mapping = (formats::vk_format(pf, &usages, profile))
         .map_err(|_| gap(TextureFormatCause::FormatQuery))?;
+    let unpacked = unpacked.filter(|_| mapping.emulation == FormatEmulation::Decoded);
     if mapping.emulation == FormatEmulation::ExtendedRange && padded_plane(pf).is_some() {
         // A runtime sampler of a linear padded plane reads level zero in the shader.
         if d.texture_type != TextureType::Type2D || d.mipmap_level_count != 1 {
@@ -6872,7 +6960,7 @@ fn form(
         if d.swizzle != TextureSwizzleChannels::DEFAULT {
             return Err(gap(TextureFormatCause::Swizzle));
         }
-    } else if !viewed(mapping.emulation) {
+    } else if !viewed(mapping.emulation) && unpacked.is_none() {
         return Err(gap(TextureFormatCause::Conversion));
     }
     let direct = mapping.emulation == FormatEmulation::Direct
@@ -6961,6 +7049,11 @@ fn form(
         (false, false, true) => vk::ImageLayout::ATTACHMENT_OPTIMAL,
         (false, false, false) => vk::ImageLayout::GENERAL,
     };
+    // No pass renders or resolves into the image of a texture's blocks, and no copy reaches it.
+    if unpacked.is_some() {
+        supported = vk::ImageUsageFlags::SAMPLED;
+        image_usage = blocks::usage();
+    }
     let samples = vk::SampleCountFlags::from_raw(d.sample_count);
     // A sampled view selects one aspect: depth where the format has it, else stencil.
     let view_aspect = if metal_aspects.contains(vk::ImageAspectFlags::DEPTH) {
@@ -6970,7 +7063,10 @@ fn form(
     } else {
         vk::ImageAspectFlags::COLOR
     };
-    let unit = copy_unit(pf, format, metal_aspects, block.size, d.sample_count);
+    let unit = match unpacked {
+        Some(_) => None,
+        None => copy_unit(pf, format, metal_aspects, block.size, d.sample_count),
+    };
     let swizzled = !formats::swizzle_reads_unchanged(pf, d.swizzle);
     // A colour render target has a sampled view where shaders read it or a draw may read it as an
     // attachment of its own pass; `plan` gives an image the sampled usage for the second.
@@ -6999,6 +7095,7 @@ fn form(
         attachment_reads: false,
         aspects,
         unit,
+        unpacked,
         word,
         emulation: mapping.emulation,
         class: block.class,
@@ -7520,6 +7617,7 @@ fn second_plane(
         cube: false,
         stand_ins: None,
         depth_resolved: OnceLock::new(),
+        blocks: None,
         first: vk::ImageLayout::UNDEFINED,
         homed: AtomicBool::new(false),
         released: Mutex::new(None),
@@ -8742,14 +8840,6 @@ impl PlaneRows<'_> {
     ///
     /// `command` is recording under the work lock, and the upload holds the block and the span.
     unsafe fn read(&self, device: &ash::Device, command: vk::CommandBuffer, stage: vk::Buffer) {
-        use vk::AccessFlags2 as Access;
-        use vk::PipelineStageFlags2 as Stage;
-        let ahead = [vk::MemoryBarrier2::default()
-            .src_stage_mask(Stage::ALL_COMMANDS)
-            .src_access_mask(Access::MEMORY_WRITE)
-            .dst_stage_mask(Stage::COPY)
-            .dst_access_mask(Access::TRANSFER_READ)];
-        let behind = [contents::to_host()];
         let out: Vec<vk::BufferCopy> = (self.copies.iter())
             .map(|copy| {
                 vk::BufferCopy::default()
@@ -8760,12 +8850,35 @@ impl PlaneRows<'_> {
             .collect();
         // SAFETY: the caller's contract.
         unsafe {
-            let ahead = vk::DependencyInfo::default().memory_barriers(&ahead);
-            device.cmd_pipeline_barrier2(command, &ahead);
-            device.cmd_copy_buffer(command, self.buffer, stage, &out);
-            let behind = vk::DependencyInfo::default().memory_barriers(&behind);
-            device.cmd_pipeline_barrier2(command, &behind);
+            read_out(device, command, || {
+                device.cmd_copy_buffer(command, self.buffer, stage, &out)
+            });
         }
+    }
+}
+
+/// Records with `copy` copies between buffers into a span of a staging region's: after every
+/// earlier command's writes, and visible to the host.
+///
+/// # Safety
+///
+/// `command` is recording under the work lock, outside a rendering, and `copy` records into it.
+unsafe fn read_out(device: &ash::Device, command: vk::CommandBuffer, copy: impl FnOnce()) {
+    use vk::AccessFlags2 as Access;
+    use vk::PipelineStageFlags2 as Stage;
+    let ahead = [vk::MemoryBarrier2::default()
+        .src_stage_mask(Stage::ALL_COMMANDS)
+        .src_access_mask(Access::MEMORY_WRITE)
+        .dst_stage_mask(Stage::COPY)
+        .dst_access_mask(Access::TRANSFER_READ)];
+    let behind = [contents::to_host()];
+    // SAFETY: the caller's contract.
+    unsafe {
+        let ahead = vk::DependencyInfo::default().memory_barriers(&ahead);
+        device.cmd_pipeline_barrier2(command, &ahead);
+        copy();
+        let behind = vk::DependencyInfo::default().memory_barriers(&behind);
+        device.cmd_pipeline_barrier2(command, &behind);
     }
 }
 
@@ -8995,10 +9108,12 @@ impl TextureInner {
         {
             return Err(Error::Refused(Refusal::TextureBytesPrivate));
         }
-        let unit = self.unit.ok_or(Error::Unsupported(Gap::TextureBytes {
-            pixel_format: d.pixel_format,
-            cause: TextureBytesCause::of_unit(d),
-        }))?;
+        let unit = (self.unit.or_else(|| self.blocks().map(Blocks::unit))).ok_or(
+            Error::Unsupported(Gap::TextureBytes {
+                pixel_format: d.pixel_format,
+                cause: TextureBytesCause::of_unit(d),
+            }),
+        )?;
         let Some(placed) = place(d, self.base(), unit.block, region, level, slice)? else {
             return Ok(None);
         };
@@ -9681,6 +9796,12 @@ impl TextureInner {
     pub(crate) fn depth_zeroed(&self) -> Option<&Arc<Image>> {
         let image = self.imaged();
         (image.depth_zeros.load(Ordering::Relaxed) & DEPTH_ZEROED != 0).then_some(image)
+    }
+
+    /// The blocks its image, its own or a view's parent's, is unpacked from ([`blocks`]); `None`
+    /// for every other texture.
+    fn blocks(&self) -> Option<&Blocks> {
+        self.image_of()?.blocks.as_deref()
     }
 
     /// Its image, on a path a texture buffer never reaches: each call that would take one there
@@ -11375,6 +11496,30 @@ impl Texture {
                     })?;
                 continue;
             }
+            // Into the texture's blocks, its image unpacked from them behind the upload's calls.
+            if let Some(blocks) = inner.blocks() {
+                let image = inner.imaged();
+                let ready = blocks.ready()?;
+                let boxed = blocks.boxed(&band.placed, 1);
+                let from = boxed.packed(stage.buffer, stage.offset);
+                let held = Arc::clone(image);
+                let into = std::slice::from_ref(&boxed);
+                (core.work).blocks(
+                    core,
+                    &stage,
+                    (held, blocks.passing(into)?),
+                    into,
+                    |command, unpacks| {
+                        // SAFETY: recording under the work lock, the upload holding the image and the
+                        // stage; `copy` checked the region, whose blocks lie packed in the stage's
+                        // span; `unpacks` is the upload's, and meets no block of them; what read or
+                        // wrote these blocks before is behind its own barrier, or completed (the
+                        // module's text).
+                        unsafe { blocks.copy_in(command, (image, ready), boxed, &from, unpacks) }
+                    },
+                )?;
+                continue;
+            }
             // The first band's barrier discards the subresource where the call writes it whole.
             let write = match index {
                 0 => &copy.placed,
@@ -11650,6 +11795,11 @@ impl Texture {
                 |device, command| unsafe {
                     if let Some(rows) = &rows {
                         return rows.read(device, command, stage.buffer);
+                    }
+                    if let Some(blocks) = inner.blocks() {
+                        let boxed = blocks.boxed(&band.placed, 1);
+                        let to = boxed.packed(stage.buffer, stage.offset);
+                        return read_out(device, command, || blocks.copy_out(command, &boxed, &to));
                     }
                     // An unmoved heap texture moves from undefined before the copy
                     // (`crate::alias`).
@@ -13029,6 +13179,13 @@ pub(crate) trait TextureObject {
     /// between one and bytes do ([`Texture::chroma_place`] for those between two).
     fn unit(&self) -> Option<CopyUnit> {
         self.object().unit
+    }
+
+    /// The blocks its image is unpacked from, which each of its copies moves, with the image
+    /// ([`blocks`]); `None` for a texture whose image is its contents.
+    fn in_blocks(&self) -> Option<(&Blocks, &Image)> {
+        let inner = self.object();
+        inner.blocks().map(|blocks| (blocks, &**inner.imaged()))
     }
 
     /// The layout a copy names the texture's image in, for its role's transfer `layout`
@@ -15602,6 +15759,7 @@ impl Device {
             cube: false,
             stand_ins: made.linear_attachment.then(Box::default),
             depth_resolved: OnceLock::new(),
+            blocks: None,
             first: vk::ImageLayout::UNDEFINED,
             // A Direct3D 11 plane owes no move: each acquire takes it from the general layout
             // (`Image::handed`). An exported one's is its making's (`Image::making_move`).

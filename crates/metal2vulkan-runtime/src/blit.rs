@@ -84,6 +84,7 @@ use metal2vulkan::pipeline::{PrecisionNote, SampledType};
 use std::ops::Range;
 use std::sync::Arc;
 
+mod blocks;
 pub(crate) mod levels;
 mod samples;
 
@@ -164,10 +165,11 @@ pub struct BlitCommandEncoder {
 }
 
 /// The commands no barrier follows yet: every other command records it first, and the encoder's
-/// end.
+/// end. A run of copies into textures' blocks records their unpacks there ([`mod@blocks`]).
 enum Run {
     Fills(FillRun),
     Copies(CopyRun),
+    Blocks(blocks::BlocksRun),
 }
 
 /// Copies between buffers, recorded, that no barrier orders among themselves: each writes no byte
@@ -306,14 +308,22 @@ impl BlitCommandEncoder {
     /// Records the pending fill and the barrier behind the open run.
     fn finish_run(&mut self) {
         if let Some(run) = self.run.take() {
+            let building = self.building.as_deref_mut().expect("an open encoder");
             let command = match run {
                 Run::Fills(run) => {
                     run.record(&self.core.device);
                     run.command
                 }
                 Run::Copies(run) => run.command,
+                Run::Blocks(run) => {
+                    // SAFETY: as below; the encoder is the recording's, whose command buffer keeps
+                    // the images of the textures the run's copies went into.
+                    if let Err(error) = unsafe { run.finish(&self.core, building) } {
+                        building.fails(&error);
+                    }
+                    return;
+                }
             };
-            let building = self.building.as_deref_mut().expect("an open encoder");
             // SAFETY: parts and end close the run before any other recording or segment change.
             unsafe { close(&self.core, building, command, &[], None) };
         }
@@ -435,6 +445,10 @@ impl BlitCommandEncoder {
         }
         let same = source.id() == destination.id();
         let sides = (Side::of(source), Side::of(destination));
+        if let (None, Some(sides)) = (sides.0.unit, blocks_sides(source, destination)) {
+            let copy = texture_copy(&sides.0, from, size, &sides.1, to, same)?;
+            return self.blocks_between((source, destination), copy.as_slice(), 1);
+        }
         let Some(copy) = texture_copy(&sides.0, from, size, &sides.1, to, same)? else {
             return Ok(());
         };
@@ -755,13 +769,19 @@ impl BlitCommandEncoder {
             return self.copy_from_texture(source, from, size, destination, to);
         }
         let same = source.id() == destination.id();
-        let sides = (Side::of(source), Side::of(destination));
+        let (sides, blocks) = match blocks_sides(source, destination) {
+            Some(sides) => (sides, true),
+            None => ((Side::of(source), Side::of(destination)), false),
+        };
         // Each level's copy, of its first slice: the others lie past it in both textures. A level
         // and slice onto itself is none.
         let mut copies = Vec::with_capacity(level_count as usize);
         for level in 0..level_count {
             let (from, size, to) = places(level, 0);
             copies.extend(texture_copy(&sides.0, from, size, &sides.1, to, same)?);
+        }
+        if blocks {
+            return self.blocks_between((source, destination), &copies, slice_count);
         }
         let Some(first) = copies.first() else {
             return Ok(());
@@ -1326,6 +1346,10 @@ impl BlitCommandEncoder {
             layout,
         };
         let side = Side::of(texture).with_option(option)?;
+        if let (None, Some(held)) = (side.unit, texture.in_blocks()) {
+            let bytes = (buffer, lies);
+            return self.blocks_copy((texture, side), held, (at, size), bytes, into_image);
+        }
         let Some(copy) = buffer_copy(&side, at, size, lies, into_image)? else {
             return Ok(());
         };
@@ -2556,6 +2580,19 @@ impl<'a> Side<'a> {
         }
         Ok(Side { unit, ..self })
     }
+}
+
+/// The sides of a copy between two textures held as their blocks ([`mod@blocks`]), whose unit is a
+/// block; `None` where either's image is its contents.
+fn blocks_sides<'a>(source: &'a Texture, destination: &'a Texture) -> Option<(Side<'a>, Side<'a>)> {
+    let side = |texture: &'a Texture| {
+        let (blocks, _) = texture.in_blocks()?;
+        Some(Side {
+            unit: Some(blocks.unit()),
+            ..Side::of(texture)
+        })
+    };
+    Some((side(source)?, side(destination)?))
 }
 
 /// A copy between two textures, checked: the region in each, the aspect it copies, whether the

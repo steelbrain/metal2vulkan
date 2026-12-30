@@ -2311,6 +2311,33 @@ mod on_device {
                 )),
                 Err(error) => skipped(name, format_args!("no compressed texture: {error}")),
             }
+            // No Vulkan format has these blocks: the runtime copies them between buffers.
+            let unpacked = texture(
+                TextureType::Type2DArray,
+                PixelFormat::ASTC8x4LDR,
+                [16, 16, 1],
+                3,
+            )
+            .expect("a texture whose blocks are unpacked");
+            let first = TexturePlace::default();
+            copies.push((
+                "rows of 8x4 blocks",
+                &unpacked,
+                first,
+                [16, 12, 1],
+                layout(1040, 256, 0),
+                2 * 256 + 32,
+            ));
+            let [near, far] = [layout(2064, 32, 0), layout(8208, 64, 0)];
+            holds(
+                "two copies of 8x4 blocks beside each other",
+                &|encoder| {
+                    encoder.copy_from_buffer(one, near, [16, 16, 1], &unpacked, first)?;
+                    encoder.copy_from_buffer(two, far, [8, 8, 1], &unpacked, third)
+                },
+                &[(one, near.offset, 128), (two, far.offset, 64 + 16)],
+                &[],
+            );
             for (what, texture, place, size, layout, len) in copies {
                 holds(
                     &format!("{what}, from the buffer"),

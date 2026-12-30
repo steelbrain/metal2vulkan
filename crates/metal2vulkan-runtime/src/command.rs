@@ -1304,12 +1304,8 @@ impl CommandBuffer {
     /// Its recording broke off, of `error`, past the call that found it: the commit answers a
     /// Vulkan error of it.
     pub(crate) fn fails(&self, error: &Error) {
-        let result = match error {
-            Error::Vulkan { result, .. } => *result,
-            _ => vk::Result::ERROR_OUT_OF_HOST_MEMORY,
-        };
         if let Some(building) = &mut self.state().building {
-            building.end_error.get_or_insert(result);
+            building.fails(error);
         }
     }
 
@@ -2872,6 +2868,16 @@ impl Building {
             }
             None => Ok(()),
         }
+    }
+
+    /// Its recording broke off, of `error`, past the call that found it
+    /// ([`CommandBuffer::fails`]).
+    pub(crate) fn fails(&mut self, error: &Error) {
+        let result = match error {
+            Error::Vulkan { result, .. } => *result,
+            _ => vk::Result::ERROR_OUT_OF_HOST_MEMORY,
+        };
+        self.end_error.get_or_insert(result);
     }
 
     /// The end of a command buffer of the last segment failed with `result`: what the commit

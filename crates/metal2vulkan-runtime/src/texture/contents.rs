@@ -17,6 +17,8 @@
 //!   defines them as moving a colour's bits, whatever they mean in its format;
 //!   [`Texture::export_contents`] says what a driver changes of them. A 32-bit float depth's import is
 //!   the device's copy into the depth aspect ([`Texture::FLOAT_DEPTH_UPLOAD_NOTE`]).
+//!   A texture held as its blocks ([`super::blocks`]) is saved as those, which a device that
+//!   decodes them writes too, and its image is unpacked from them again.
 //! - **Many samples.** Vulkan's copies between an image and a buffer are single-sample. A piece's
 //!   texels go between the texture and an image of the runtime's own, of the piece's extent and
 //!   the texture's samples and format, by `vkCmdCopyImage`. A kernel of the runtime's own fetches
@@ -292,6 +294,17 @@ impl TextureInner {
             .collect()
     }
 
+    /// The format its contents are of: its image's, but of a texture held as its blocks
+    /// ([`super::blocks`]) the format of those, as a device that decodes them holds it, so that a
+    /// save of either is taken by the other. Of the two footprints no Vulkan format has, which every
+    /// device holds as blocks, the image's.
+    fn contents_format(&self) -> vk::Format {
+        let own = self
+            .blocks()
+            .and_then(|_| formats::direct_format(self.descriptor.pixel_format));
+        own.map_or(self.imaged().format, vk::Format::from)
+    }
+
     /// The form of its contents ([`WORDS`]).
     fn contents_form(&self) -> [u8; 64] {
         let d = &self.descriptor;
@@ -310,7 +323,7 @@ impl TextureInner {
             d.mipmap_level_count,
             slices(d),
             d.sample_count,
-            image.format.as_raw() as u32,
+            self.contents_format().as_raw() as u32,
             plane as u32,
         ];
         let mut form = [0; 64];
@@ -340,7 +353,10 @@ impl TextureInner {
             for layer in 0..slices(d) {
                 for (plane, image, aspects) in &images {
                     for &aspect in aspects {
-                        let unit = unit(d.pixel_format, image.format, aspect);
+                        let unit = match self.blocks() {
+                            Some(blocks) => blocks.unit(),
+                            None => unit(d.pixel_format, image.format, aspect),
+                        };
                         let whole = whole_level(unit, (level, layer), extent);
                         if d.sample_count == 1 {
                             for (_, copy) in whole.bands() {
@@ -584,6 +600,7 @@ impl TextureInner {
             cube: false,
             stand_ins: None,
             depth_resolved: OnceLock::new(),
+            blocks: None,
             first: vk::ImageLayout::UNDEFINED,
             homed: AtomicBool::new(false),
             released: Mutex::new(None),
@@ -728,6 +745,7 @@ impl Plan {
             attachment_reads: false,
             aspects: held.aspects,
             unit: None,
+            unpacked: None,
             word: 0,
             emulation: FormatEmulation::Direct,
             class: "",
@@ -886,6 +904,15 @@ impl Texture {
                     // SAFETY: recording under the work lock, the upload holding the images and
                     // the span.
                     unsafe {
+                        if let Some(blocks) = inner.blocks() {
+                            return read_out(&core.device, command, || {
+                                for part in &taken.parts {
+                                    let boxed = blocks.boxed(&part.copy.placed, 1);
+                                    let to = boxed.packed(stage.buffer, stage.offset + part.staged);
+                                    blocks.copy_out(command, &boxed, &to);
+                                }
+                            });
+                        }
                         if let Some(place) = inner.placement() {
                             crate::alias::host_read(core, command, place);
                         }
@@ -977,17 +1004,20 @@ impl Texture {
             None => {
                 let stage = core.work.stage(core, given.staged, false)?;
                 fill(&stage);
-                self.contents_upload(&stage, None, |command| {
-                    // SAFETY: recording under the work lock, the upload holding the images and
-                    // the span.
-                    unsafe {
-                        if let Some(place) = inner.placement() {
-                            crate::alias::host_write(core, command, place);
+                match inner.blocks() {
+                    Some(blocks) => self.import_blocks(blocks, &stage, given)?,
+                    None => self.contents_upload(&stage, None, |command| {
+                        // SAFETY: recording under the work lock, the upload holding the images and
+                        // the span.
+                        unsafe {
+                            if let Some(place) = inner.placement() {
+                                crate::alias::host_write(core, command, place);
+                            }
+                            let span = (stage.buffer, stage.offset);
+                            inner.record_contents(command, given, span, true);
                         }
-                        let span = (stage.buffer, stage.offset);
-                        inner.record_contents(command, given, span, true);
-                    }
-                })?;
+                    })?,
+                }
             }
             Some(aspect) => self.import_samples(given, aspect, fill)?,
         }
@@ -1070,6 +1100,35 @@ impl Texture {
                 (core.work).upload(core, Some(stage), [own, plane, image, block], record)
             }
         }
+    }
+
+    /// Records the import of `piece`, filled into the span `stage`, into the texture's `blocks`,
+    /// and its image's unpack from them.
+    fn import_blocks(
+        &self,
+        blocks: &Blocks,
+        stage: &staging::Stage,
+        piece: &Piece,
+    ) -> Result<(), Error> {
+        let inner = &self.inner;
+        let core = &inner.core;
+        let image = inner.imaged();
+        let ready = blocks.ready()?;
+        let parts: Vec<_> = (piece.parts.iter())
+            .map(|part| (blocks.boxed(&part.copy.placed, 1), part.staged))
+            .collect();
+        let into: Vec<_> = parts.iter().map(|&(boxed, _)| boxed).collect();
+        let held = (Arc::clone(image), blocks.passing(&into)?);
+        (core.work).blocks(core, stage, held, &into, |command, unpacks| {
+            for (boxed, staged) in parts {
+                let from = boxed.packed(stage.buffer, stage.offset + staged);
+                // SAFETY: recording under the work lock, the upload holding the image and the
+                // span, where the piece's blocks lie packed; no two parts are of one block, and
+                // `unpacks` is the upload's, and meets none of them; what read or wrote these
+                // blocks before is behind its own barrier, or completed (`super::blocks`).
+                unsafe { blocks.copy_in(command, (image, ready), boxed, &from, unpacks) }
+            }
+        })
     }
 
     /// What a multisample `piece` of `aspect` needs, made: its image, and the block its bytes and

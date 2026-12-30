@@ -552,12 +552,14 @@ in its memory.
   clear, a depth-stencil clear, or copies from the zero source: for a block-compressed format, which
   no clear writes, and for both planes of a depth and stencil texture that is no render target, whose
   clear on a Polaris card (RADV, Mesa 26.3.2) left other bytes. A multisample one, which no buffer
-  copies into, has an image a pass could render to, and is cleared. This is the runtime's answer, not Metal's rule: Metal does not say what a new
-  texture holds (`newTextureWithDescriptor:` is "Allocate a new texture with privately owned
-  storage."). The runtime answers zero because programs read textures they never wrote, an Apple
-  M3 Max answered zero for new Shared and Managed textures, and zero is the one answer that cannot
-  show a program bytes something else left in the device's memory. The clear runs on every device,
-  and its cost stays visible: `Metrics::texture_clears` and
+  copies into, has an image a pass could render to, and is cleared. The blocks of a texture the
+  runtime unpacks (Textures) are filled with zeros and its image cleared to what those unpack to,
+  opaque magenta, as Metal reads an ASTC block of zeros. This is the runtime's answer, not Metal's
+  rule: Metal does not say what a new texture holds (`newTextureWithDescriptor:` is "Allocate a new
+  texture with privately owned storage."). The runtime answers zero because programs read textures
+  they never wrote, an Apple M3 Max answered zero for new Shared and Managed textures, and zero is
+  the one answer that cannot show a program bytes something else left in the device's memory. The
+  clear runs on every device, and its cost stays visible: `Metrics::texture_clears` and
   `texture_clear_bytes` count the clears. A texture in a heap's memory, over a buffer, of a
   surface's plane, or a drawable's is not cleared: it reads its memory's bytes, or the swapchain's.
   A view reads its parent's image.
@@ -3882,6 +3884,23 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`metal2vulkan-degrade-compressed-texel-decode`). Metal accepts `RenderTarget` in the usage of
   a block-compressed texture. The texture keeps that bit, but its image needs no attachment usage.
   A render pass that names it as a colour attachment is refused (`Refusal::AttachmentFormat`).
+- An ASTC texture of 8 bits a channel, linear or sRGB, is made on a device whose format query offers
+  no such format too, and one of the footprints 4 x 2 and 8 x 4, which no Vulkan format has, on every
+  device. It is held twice. Its blocks lie in one Private allocation of its own, every level and slice
+  tight, and are its contents: `replace_region`, `get_bytes`, each copy of a blit encoder, a view's
+  among them, and its saved contents move them, exactly. Shaders sample an optimal image of
+  `R8G8B8A8_UNORM`, or of `R8G8B8A8_SRGB` for an sRGB format, whose texels the GPU works out of the
+  blocks behind each copy into them (`metal2vulkan::pipeline::OwnKernel::AstcUnpack`): the codes
+  Metal decodes of an sRGB format, and of a linear one the codes nearest Metal's values, at most
+  1/510 from them. The texels pass to the image through a Private block of the runtime's, the one
+  its private arena has, at most 16 MiB of them at once, which goes back once the command buffers
+  that reached it have retired; one that cannot be taken fails the command buffer, or the
+  `replace_region` call that asks for it. The copies of one blit encoder share the barriers around
+  their unpacks, which stand at its end or before its next command that is no such copy, and the
+  `replace_region` calls one commit takes share theirs; at most 64 copies share them.
+  `Metrics::texture_unpacks` counts the dispatches. It is a 2D texture or a 2D array of any
+  usage and storage mode, with memory of its own. A cube, a 3D texture, one placed in a heap and
+  one of any other compressed format the device does not hold stay `Gap::TextureFormat`.
 - `Device::pixel_format_info(raw)` is `MTLPixelFormatGetInfoForDevice` (Apple SPI): Metal's
   description of a raw pixel format value, its name, Apple's flags word, cast class and four
   words (a block's bytes and extent for a format of blocks), as an Apple M3 Max answers it under
@@ -3982,7 +4001,9 @@ of theirs exists before the first call.
 - **After an import** the texture is as after a `replace_region` of it: the same copy commands wrote
   it, its image is at home, and nothing is owed that would write over it later.
 - **How.** A texture of one sample goes through `vkCmdCopyImageToBuffer` and
-  `vkCmdCopyBufferToImage`, which move a colour's bits as they are. No Vulkan command copies
+  `vkCmdCopyBufferToImage`, which move a colour's bits as they are. One held as its blocks
+  (Textures) moves those, in the form a device that holds the format writes, so either takes the
+  other's, and its image is unpacked from them again. No Vulkan command copies
   between a buffer and a multisample image, so a piece of one passes through an image of the
   runtime's own, of the texture's format and samples and the piece's size, by `vkCmdCopyImage`; the
   runtime's own kernel fetches each sample out of it and its own draw writes each into it, a
@@ -4006,6 +4027,21 @@ same colour with the larger mantissas.
 
 ### Known gaps of textures
 
+- An ASTC texture whose blocks the runtime unpacks (Textures) takes the memory of its blocks and of
+  an image of 4 bytes a texel, where Metal's takes the blocks' alone: 5 times it for blocks of 4 x 4
+  texels, 17 times for 8 x 8 and 37 times for 12 x 12. A program meets this as memory, not as
+  slowness: its shaders sample a plain image of 8-bit codes, made with the colour attachment usage
+  any other texture of its format has, as some drivers compress no image without it: on an RX 550 a
+  linear sample over 1920 x 1080 of a 4096 x 4096 picture took 1.55 times an uploaded texture's time
+  without that usage, on an RTX 2080 and a Radeon 780M 1.6 times, and
+  takes the same on all three with it. The runtime states no texture's size
+  (`allocatedSize`), so a consumer that answers one counts both. A copy into it costs a dispatch
+  over the blocks it wrote and a copy of their texels too, where Metal's costs the copy, and a texel
+  of a linear format reads the nearest of 256 codes, where Metal's reads 12 bits. A cube, a 3D
+  texture and the half-float formats are not built (`Gap::TextureFormat`). Nor is a place in a heap,
+  and the heap's size and alignment of such a texture is refused with it: the place is one range of
+  the heap's block, whose bytes a texture aliasing it reads, and this texture is held twice, as its
+  blocks and as the image.
 - Open and ranked last, as each takes work in every reader of the format and no program is known that
   asks for one. Metal's answers are in the conformance cases `texture-forms-read` and
   `texture-forms-copied`:
@@ -6942,6 +6978,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   lie no whole number of a compressed format's blocks apart. Counted in `Metrics::aside_copies` and
   `Metrics::aside_copy_bytes`; a known gap below. Not built: what `replace_region` and `get_bytes`
   refuse (`Gap::TextureBytes`), but for a plane option's copy of a format of depth and stencil both.
+- A copy of an ASTC texture the runtime unpacks (Textures) moves its blocks between buffers, so none
+  goes aside for its offset or its stride; one onto blocks of its own source does, through a Private
+  block (`Metrics::aside_copies`). Copies into such textures that meet no block of one another
+  share their barriers, as copies between buffers do.
 - `copy_from_buffer_to_buffer` is `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:`:
   one `vkCmdCopyBuffer` region between the bytes shaders reach (a Managed buffer's device copy,
   where the device keeps one), between the same two barriers as a fill, a copy into a Shared
@@ -12806,7 +12846,9 @@ lists `VK_EXT_rasterization_order_attachment_access` and reports
 reads, below). A kernel reaches its buffers through storage buffers of set 0 where the device
 answers that form's query and at their addresses elsewhere (Bound kernel buffers below), and a
 render content's `VkPipeline`s are fast links of a front and a back library where the device answers
-that form's query and whole elsewhere (Pipeline libraries below). `floor::Capabilities` holds each
+that form's query and whole elsewhere (Pipeline libraries below). An ASTC texture of 8 bits a channel
+is an image of its format where the format query offers it sampled, and its blocks beside an image the
+GPU unpacks them into where it does not (Textures). `floor::Capabilities` holds each
 answer the floor reads, and the features and extensions to enable: the floor's, and each optional
 one the device has.
 

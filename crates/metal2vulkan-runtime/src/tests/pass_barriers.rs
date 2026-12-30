@@ -504,6 +504,12 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     ("samples.rs", "record_samples", Ordered::Taken),
     // A run of fills: the blit encoder notes it as it opens and closes it with its barrier.
     ("fill.rs", "record", Ordered::Caller),
+    // The copies into and out of a texture's blocks: a blit's, whose run of them or own barrier
+    // orders them, or an upload's, whose end does.
+    ("blocks.rs", "copy", Ordered::Caller),
+    // A new texture's first contents, ahead of its image's move home (`texture::Zeroing`).
+    ("blocks.rs", "fill", Ordered::Caller),
+    ("blocks.rs", "record", Ordered::Closed),
     ("command_dispatch.rs", "record_range", Ordered::Taken),
     ("deferred.rs", "copied", Ordered::Marked),
     ("encoder.rs", "record_dispatch", Ordered::Taken),

@@ -3570,6 +3570,7 @@ macro-member	metal2vulkan-runtime::Metrics::texture_clear_bytes	texture_clear_by
 macro-member	metal2vulkan-runtime::Metrics::texture_clears	texture_clears: u64 = TextureClears,
 macro-member	metal2vulkan-runtime::Metrics::texture_elements	texture_elements: Timed,
 macro-member	metal2vulkan-runtime::Metrics::texture_plans	texture_plans: Timed,
+macro-member	metal2vulkan-runtime::Metrics::texture_unpacks	texture_unpacks: u64 = TextureUnpacks,
 macro-member	metal2vulkan-runtime::Metrics::textures_in_place_over_imports	textures_in_place_over_imports: u64 = TexturesInPlaceOverImports,
 macro-member	metal2vulkan-runtime::Metrics::textures_over_compressible_block	textures_over_compressible_block: u64 = TexturesOverCompressibleBlock,
 macro-member	metal2vulkan-runtime::Metrics::textures_over_compressible_heap	textures_over_compressible_heap: u64 = TexturesOverCompressibleHeap,

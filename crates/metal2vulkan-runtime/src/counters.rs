@@ -3840,6 +3840,16 @@ counted! {
     aside_copies: u64 = AsideCopies,
     /// The bytes those parts hold, each copied once more than Metal copies it.
     aside_copy_bytes: u64 = AsideCopyBytes,
+    /// The dispatches of the runtime's own kernel that unpack blocks of ASTC textures into the images
+    /// shaders sample, of a texture whose format the device does not decode
+    /// ([`Device::new_texture`](crate::Device::new_texture)): one for each copy into such a texture,
+    /// by a blit encoder, [`Texture::replace_region`](crate::Texture::replace_region) or
+    /// [`Texture::import_contents`](crate::Texture::import_contents), and more for one whose texels
+    /// pass 16 MiB. The texels go through memory of the runtime's own into the image, at most 16 MiB
+    /// at once; the copies of one encoder, and of one commit's uploads, share the barriers around
+    /// theirs, which count with the encoder's or the uploads' own. 0 on a device that decodes the
+    /// format. No Metal counterpart: every Mac with Apple silicon decodes it.
+    texture_unpacks: u64 = TextureUnpacks,
     /// Render pipeline states made whose fragment module interpolates an input at a sample
     /// (`metal2vulkan::pipeline::GraphicsState::interpolates_at_sample`: Metal's
     /// `interpolate_at_sample`, or a `[[sample_id]]` read of a sample-qualified input), counted
