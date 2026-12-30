@@ -778,12 +778,11 @@ pub(crate) struct StandIn {
     pub(crate) plane: vk::Image,
     pub(crate) level: u32,
     pub(crate) layer: u32,
-    /// A texel's bytes, which the copies' counts take.
+    /// A texel's bytes on load. The store of a combined image names only stencil.
     pub(crate) texel: u32,
-    /// Barriers cover the whole image. A stencil copy leaves the depth aspect alone.
+    /// The aspects of the stand-in, covered together by its barriers and initial copy.
     pub(crate) aspects: vk::ImageAspectFlags,
-    /// The pass loads the plane (`LoadAction::Load`): its begin copies the plane into the
-    /// stand-in, which the pass then loads.
+    /// The pass needs the plane's prior content, including any packed depth to preserve.
     pub(crate) copy_in: bool,
     /// The pass stores into the plane (a store action but `DontCare`, or a resolve): its end
     /// copies the stand-in into the plane.
@@ -823,7 +822,10 @@ impl StandIn {
             level: a.level,
             layer: a.layer,
             texel: if a.aspects.contains(vk::ImageAspectFlags::STENCIL) {
-                1
+                match a.format {
+                    vk::Format::D32_SFLOAT_S8_UINT => 8,
+                    _ => 4,
+                }
             } else {
                 texture.unit().map_or(0, |unit| unit.bytes)
             },
@@ -865,7 +867,11 @@ impl StandIn {
     /// (`into`), or out of it into the plane.
     pub(crate) fn region(&self, reach: [u32; 2], into: bool) -> vk::ImageCopy {
         let layers = |mip_level, base_array_layer| vk::ImageSubresourceLayers {
-            aspect_mask: self.aspects & !vk::ImageAspectFlags::DEPTH,
+            aspect_mask: if into {
+                self.aspects
+            } else {
+                self.aspects & !vk::ImageAspectFlags::DEPTH
+            },
             mip_level,
             base_array_layer,
             layer_count: 1,
@@ -889,8 +895,13 @@ impl StandIn {
     }
 
     /// The bytes of one copy of the render area `reach`.
-    pub(crate) fn bytes(&self, reach: [u32; 2]) -> u64 {
-        u64::from(reach[0]) * u64::from(reach[1]) * u64::from(self.texel)
+    pub(crate) fn bytes(&self, reach: [u32; 2], into: bool) -> u64 {
+        let texel = if !into && self.aspects.contains(vk::ImageAspectFlags::STENCIL) {
+            1
+        } else {
+            self.texel
+        };
+        u64::from(reach[0]) * u64::from(reach[1]) * u64::from(texel)
     }
 }
 
@@ -2241,11 +2252,13 @@ impl Pass {
         if let Some(t) = self.stencil.as_mut().filter(|_| self.depth.is_none()) {
             let a = &t.attachment;
             // A stencil-only pass over a combined image can otherwise read and write
-            // level zero at every mip. Give it one level, and transfer only stencil.
+            // level zero at every mip. Give it one level and store only stencil.
             if a.level != 0 && layers == 1 && t.texture.object().separate_stencil_level() {
                 let load = s.load_action == LoadAction::Load;
                 let store = s.store_action != StoreAction::DontCare;
-                t.stand_in = Some(StandIn::of(core, &t.texture, a, load, store)?);
+                // A packed stencil transfer may store the depth word too. Carry
+                // the original depth through the pass, even for a stencil clear.
+                t.stand_in = Some(StandIn::of(core, &t.texture, a, load || store, store)?);
                 self.stands_in = true;
             }
         }
