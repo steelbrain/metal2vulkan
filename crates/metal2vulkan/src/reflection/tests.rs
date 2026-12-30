@@ -4,6 +4,7 @@
 //! on an M3 Max and an M4), rendered in the probe's format.
 
 mod array_members;
+mod buffers_of_handles;
 mod encoder;
 mod plain_members;
 mod self_pointing;
@@ -502,25 +503,26 @@ fn a_linked_function_answers_its_annotation_alone() {
     }
 }
 
-/// An argument of a type the MSL type grammar does not cover is refused, naming the type, never
-/// guessed.
+/// A texture argument of a type the MSL type grammar does not cover is refused, naming the type,
+/// never guessed. A buffer's element of such a name is a structure the program only declares
+/// (`buffers_of_handles`).
 #[test]
-fn an_unknown_type_is_refused() {
-    let path = fixtures_dir().join("reflection/stage_in.ll");
+fn an_unknown_texture_is_refused() {
+    let path = fixtures_dir().join("reflection/buffers.ll");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-    let from = r#"!"air.arg_type_name", !"float4", !"air.arg_name", !"out""#;
+    let from = r#"!"texture2d<float, sample>", !"air.arg_name", !"t1""#;
     assert_eq!(text.matches(from).count(), 1);
     let text = text.replace(
         from,
-        r#"!"air.arg_type_name", !"quaternion", !"air.arg_name", !"out""#,
+        r#"!"texture9d<float, sample>", !"air.arg_name", !"t1""#,
     );
     let bc = metal2vulkan_devtools::llvm_assemble_text(&text);
     let lib = Library::from_air(&bc).expect("library");
-    let f = lib.function("reflection_stage_in").expect("function");
+    let f = lib.function("reflection_order").expect("function");
     match f.reflection(&Budget::standard()) {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::Reflection);
-            assert_eq!(u.symbol, Some(DiagName::new("quaternion")));
+            assert_eq!(u.symbol, Some(DiagName::new("texture9d<float, sample>")));
         }
         other => panic!("{other:?}"),
     }

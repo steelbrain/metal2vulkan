@@ -1,0 +1,1342 @@
+{
+  "format": 1,
+  "case": "reflection-tensors-in-plain-data",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "reflection/tensors_in_plain_data.ll",
+      "entry": "tp_open",
+      "source_sha256": "fd5da0ec09460385e0c3b2e9627126360c2fe2fc261e5e5069963925bb0dc299"
+    },
+    {
+      "fixture": "reflection/tensors_in_plain_data.air.ll",
+      "entry": "tp_open",
+      "source_sha256": "733432c6577ffc7781534483e559201d2b85219e25eb63c71df3f882c4dff741"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fd5da0ec09460385e0c3b2e9627126360c2fe2fc261e5e5069963925bb0dc299"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "733432c6577ffc7781534483e559201d2b85219e25eb63c71df3f882c4dff741"
+                        }
+                      }
+                    },
+                    {
+                      "name": "asked",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2896cf7c6c9aa183a68c88d6e1d27dafc1b53139acd7e367b74ad95e22254e0e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "function/tp_open",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "name",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "tp_open"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "function_type",
+                      "observed": {
+                        "value": {
+                          "fields": {
+                            "name": {
+                              "lines": [
+                                "MTLFunctionTypeKernel"
+                              ]
+                            },
+                            "raw": {
+                              "uint": 3
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch_type",
+                      "observed": {
+                        "value": {
+                          "fields": {
+                            "name": {
+                              "lines": [
+                                "MTLPatchTypeNone"
+                              ]
+                            },
+                            "raw": {
+                              "uint": 0
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "patch_control_point_count",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "None",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex_attributes",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "None",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "stage_input_attributes",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "None",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "function_constants",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "count",
+                          "observed": {
+                            "value": {
+                              "uint": 0
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "library/tp_open",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "user_annotation",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "None",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "bindings",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "count",
+                          "observed": {
+                            "value": {
+                              "uint": 2
+                            }
+                          }
+                        },
+                        {
+                          "name": "MTLBindingTypeBuffer/0/held",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "name",
+                              "observed": {
+                                "value": {
+                                  "lines": [
+                                    "held"
+                                  ]
+                                }
+                              }
+                            },
+                            {
+                              "name": "type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLBindingTypeBuffer"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 0
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "access",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLBindingAccessReadOnly"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 0
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "index",
+                              "observed": {
+                                "value": {
+                                  "uint": 0
+                                }
+                              }
+                            },
+                            {
+                              "name": "used",
+                              "observed": {
+                                "value": {
+                                  "bool": true
+                                }
+                              }
+                            },
+                            {
+                              "name": "argument",
+                              "observed": {
+                                "value": {
+                                  "bool": true
+                                }
+                              }
+                            },
+                            {
+                              "name": "buffer",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 8
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 40
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeStruct"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 1
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "struct_type",
+                                  "observed": {
+                                    "value": "absent"
+                                  },
+                                  "children": [
+                                    {
+                                      "name": "members",
+                                      "observed": {
+                                        "value": {
+                                          "uint": 4
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "found_by_name",
+                                      "observed": {
+                                        "value": {
+                                          "bool": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "member/0",
+                                      "observed": {
+                                        "value": "absent"
+                                      },
+                                      "children": [
+                                        {
+                                          "name": "name",
+                                          "observed": {
+                                            "value": {
+                                              "lines": [
+                                                "weights"
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "offset",
+                                          "observed": {
+                                            "value": {
+                                              "uint": 0
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "data_type",
+                                          "observed": {
+                                            "value": {
+                                              "fields": {
+                                                "name": {
+                                                  "lines": [
+                                                    "MTLDataTypeNone"
+                                                  ]
+                                                },
+                                                "raw": {
+                                                  "uint": 0
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "argument_index",
+                                          "observed": {
+                                            "value": {
+                                              "uint": 0
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "kind",
+                                          "observed": {
+                                            "value": {
+                                              "variant": {
+                                                "name": "Plain",
+                                                "payload": "absent"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "name": "member/1",
+                                      "observed": {
+                                        "value": "absent"
+                                      },
+                                      "children": [
+                                        {
+                                          "name": "name",
+                                          "observed": {
+                                            "value": {
+                                              "lines": [
+                                                "bias"
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "offset",
+                                          "observed": {
+                                            "value": {
+                                              "uint": 8
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "data_type",
+                                          "observed": {
+                                            "value": {
+                                              "fields": {
+                                                "name": {
+                                                  "lines": [
+                                                    "MTLDataTypeNone"
+                                                  ]
+                                                },
+                                                "raw": {
+                                                  "uint": 0
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "argument_index",
+                                          "observed": {
+                                            "value": {
+                                              "uint": 0
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "kind",
+                                          "observed": {
+                                            "value": {
+                                              "variant": {
+                                                "name": "Plain",
+                                                "payload": "absent"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "name": "member/2",
+                                      "observed": {
+                                        "value": "absent"
+                                      },
+                                      "children": [
+                                        {
+                                          "name": "name",
+                                          "observed": {
+                                            "value": {
+                                              "lines": [
+                                                "pair"
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "offset",
+                                          "observed": {
+                                            "value": {
+                                              "uint": 16
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "data_type",
+                                          "observed": {
+                                            "value": {
+                                              "fields": {
+                                                "name": {
+                                                  "lines": [
+                                                    "MTLDataTypeArray"
+                                                  ]
+                                                },
+                                                "raw": {
+                                                  "uint": 2
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "argument_index",
+                                          "observed": {
+                                            "value": {
+                                              "uint": 0
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "kind",
+                                          "observed": {
+                                            "value": "absent"
+                                          },
+                                          "children": [
+                                            {
+                                              "name": "which",
+                                              "observed": {
+                                                "value": {
+                                                  "variant": {
+                                                    "name": "Array",
+                                                    "payload": "absent"
+                                                  }
+                                                }
+                                              }
+                                            },
+                                            {
+                                              "name": "array",
+                                              "observed": {
+                                                "value": "absent"
+                                              },
+                                              "children": [
+                                                {
+                                                  "name": "element_type",
+                                                  "observed": {
+                                                    "value": {
+                                                      "fields": {
+                                                        "name": {
+                                                          "lines": [
+                                                            "MTLDataTypeNone"
+                                                          ]
+                                                        },
+                                                        "raw": {
+                                                          "uint": 0
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "array_length",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 2
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "stride",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 8
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "argument_index_stride",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 0
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "element",
+                                                  "observed": {
+                                                    "value": {
+                                                      "variant": {
+                                                        "name": "Plain",
+                                                        "payload": "absent"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "name": "member/3",
+                                      "observed": {
+                                        "value": "absent"
+                                      },
+                                      "children": [
+                                        {
+                                          "name": "name",
+                                          "observed": {
+                                            "value": {
+                                              "lines": [
+                                                "at"
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "offset",
+                                          "observed": {
+                                            "value": {
+                                              "uint": 32
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "data_type",
+                                          "observed": {
+                                            "value": {
+                                              "fields": {
+                                                "name": {
+                                                  "lines": [
+                                                    "MTLDataTypeUInt"
+                                                  ]
+                                                },
+                                                "raw": {
+                                                  "uint": 33
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "argument_index",
+                                          "observed": {
+                                            "value": {
+                                              "uint": 0
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "kind",
+                                          "observed": {
+                                            "value": {
+                                              "variant": {
+                                                "name": "Plain",
+                                                "payload": "absent"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "name": "pointer_type",
+                                  "observed": {
+                                    "value": "absent"
+                                  },
+                                  "children": [
+                                    {
+                                      "name": "element_type",
+                                      "observed": {
+                                        "value": {
+                                          "fields": {
+                                            "name": {
+                                              "lines": [
+                                                "MTLDataTypeStruct"
+                                              ]
+                                            },
+                                            "raw": {
+                                              "uint": 1
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "access",
+                                      "observed": {
+                                        "value": {
+                                          "fields": {
+                                            "name": {
+                                              "lines": [
+                                                "MTLBindingAccessReadOnly"
+                                              ]
+                                            },
+                                            "raw": {
+                                              "uint": 0
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "alignment",
+                                      "observed": {
+                                        "value": {
+                                          "uint": 8
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "data_size",
+                                      "observed": {
+                                        "value": {
+                                          "uint": 40
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "element_is_argument_buffer",
+                                      "observed": {
+                                        "value": {
+                                          "bool": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "element",
+                                      "observed": {
+                                        "value": "absent"
+                                      },
+                                      "children": [
+                                        {
+                                          "name": "which",
+                                          "observed": {
+                                            "value": {
+                                              "variant": {
+                                                "name": "Struct",
+                                                "payload": "absent"
+                                              }
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "name": "struct",
+                                          "observed": {
+                                            "value": "absent"
+                                          },
+                                          "children": [
+                                            {
+                                              "name": "members",
+                                              "observed": {
+                                                "value": {
+                                                  "uint": 4
+                                                }
+                                              }
+                                            },
+                                            {
+                                              "name": "found_by_name",
+                                              "observed": {
+                                                "value": {
+                                                  "bool": true
+                                                }
+                                              }
+                                            },
+                                            {
+                                              "name": "member/0",
+                                              "observed": {
+                                                "value": "absent"
+                                              },
+                                              "children": [
+                                                {
+                                                  "name": "name",
+                                                  "observed": {
+                                                    "value": {
+                                                      "lines": [
+                                                        "weights"
+                                                      ]
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "offset",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 0
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "data_type",
+                                                  "observed": {
+                                                    "value": {
+                                                      "fields": {
+                                                        "name": {
+                                                          "lines": [
+                                                            "MTLDataTypeNone"
+                                                          ]
+                                                        },
+                                                        "raw": {
+                                                          "uint": 0
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "argument_index",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 0
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "kind",
+                                                  "observed": {
+                                                    "value": {
+                                                      "variant": {
+                                                        "name": "Plain",
+                                                        "payload": "absent"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "name": "member/1",
+                                              "observed": {
+                                                "value": "absent"
+                                              },
+                                              "children": [
+                                                {
+                                                  "name": "name",
+                                                  "observed": {
+                                                    "value": {
+                                                      "lines": [
+                                                        "bias"
+                                                      ]
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "offset",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 8
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "data_type",
+                                                  "observed": {
+                                                    "value": {
+                                                      "fields": {
+                                                        "name": {
+                                                          "lines": [
+                                                            "MTLDataTypeNone"
+                                                          ]
+                                                        },
+                                                        "raw": {
+                                                          "uint": 0
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "argument_index",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 0
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "kind",
+                                                  "observed": {
+                                                    "value": {
+                                                      "variant": {
+                                                        "name": "Plain",
+                                                        "payload": "absent"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "name": "member/2",
+                                              "observed": {
+                                                "value": "absent"
+                                              },
+                                              "children": [
+                                                {
+                                                  "name": "name",
+                                                  "observed": {
+                                                    "value": {
+                                                      "lines": [
+                                                        "pair"
+                                                      ]
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "offset",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 16
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "data_type",
+                                                  "observed": {
+                                                    "value": {
+                                                      "fields": {
+                                                        "name": {
+                                                          "lines": [
+                                                            "MTLDataTypeArray"
+                                                          ]
+                                                        },
+                                                        "raw": {
+                                                          "uint": 2
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "argument_index",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 0
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "kind",
+                                                  "observed": {
+                                                    "value": "absent"
+                                                  },
+                                                  "children": [
+                                                    {
+                                                      "name": "which",
+                                                      "observed": {
+                                                        "value": {
+                                                          "variant": {
+                                                            "name": "Array",
+                                                            "payload": "absent"
+                                                          }
+                                                        }
+                                                      }
+                                                    },
+                                                    {
+                                                      "name": "array",
+                                                      "observed": {
+                                                        "value": "absent"
+                                                      },
+                                                      "children": [
+                                                        {
+                                                          "name": "element_type",
+                                                          "observed": {
+                                                            "value": {
+                                                              "fields": {
+                                                                "name": {
+                                                                  "lines": [
+                                                                    "MTLDataTypeNone"
+                                                                  ]
+                                                                },
+                                                                "raw": {
+                                                                  "uint": 0
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        },
+                                                        {
+                                                          "name": "array_length",
+                                                          "observed": {
+                                                            "value": {
+                                                              "uint": 2
+                                                            }
+                                                          }
+                                                        },
+                                                        {
+                                                          "name": "stride",
+                                                          "observed": {
+                                                            "value": {
+                                                              "uint": 8
+                                                            }
+                                                          }
+                                                        },
+                                                        {
+                                                          "name": "argument_index_stride",
+                                                          "observed": {
+                                                            "value": {
+                                                              "uint": 0
+                                                            }
+                                                          }
+                                                        },
+                                                        {
+                                                          "name": "element",
+                                                          "observed": {
+                                                            "value": {
+                                                              "variant": {
+                                                                "name": "Plain",
+                                                                "payload": "absent"
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "name": "member/3",
+                                              "observed": {
+                                                "value": "absent"
+                                              },
+                                              "children": [
+                                                {
+                                                  "name": "name",
+                                                  "observed": {
+                                                    "value": {
+                                                      "lines": [
+                                                        "at"
+                                                      ]
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "offset",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 32
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "data_type",
+                                                  "observed": {
+                                                    "value": {
+                                                      "fields": {
+                                                        "name": {
+                                                          "lines": [
+                                                            "MTLDataTypeUInt"
+                                                          ]
+                                                        },
+                                                        "raw": {
+                                                          "uint": 33
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "argument_index",
+                                                  "observed": {
+                                                    "value": {
+                                                      "uint": 0
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "name": "kind",
+                                                  "observed": {
+                                                    "value": {
+                                                      "variant": {
+                                                        "name": "Plain",
+                                                        "payload": "absent"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "name": "MTLBindingTypeBuffer/1/out",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "name",
+                              "observed": {
+                                "value": {
+                                  "lines": [
+                                    "out"
+                                  ]
+                                }
+                              }
+                            },
+                            {
+                              "name": "type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLBindingTypeBuffer"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 0
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "access",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLBindingAccessReadWrite"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 1
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "index",
+                              "observed": {
+                                "value": {
+                                  "uint": 1
+                                }
+                              }
+                            },
+                            {
+                              "name": "used",
+                              "observed": {
+                                "value": {
+                                  "bool": true
+                                }
+                              }
+                            },
+                            {
+                              "name": "argument",
+                              "observed": {
+                                "value": {
+                                  "bool": true
+                                }
+                              }
+                            },
+                            {
+                              "name": "buffer",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeUInt"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 33
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "struct_type",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "None",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "pointer_type",
+                                  "observed": {
+                                    "value": "absent"
+                                  },
+                                  "children": [
+                                    {
+                                      "name": "element_type",
+                                      "observed": {
+                                        "value": {
+                                          "fields": {
+                                            "name": {
+                                              "lines": [
+                                                "MTLDataTypeUInt"
+                                              ]
+                                            },
+                                            "raw": {
+                                              "uint": 33
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "access",
+                                      "observed": {
+                                        "value": {
+                                          "fields": {
+                                            "name": {
+                                              "lines": [
+                                                "MTLBindingAccessReadWrite"
+                                              ]
+                                            },
+                                            "raw": {
+                                              "uint": 1
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "alignment",
+                                      "observed": {
+                                        "value": {
+                                          "uint": 4
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "data_size",
+                                      "observed": {
+                                        "value": {
+                                          "uint": 4
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "element_is_argument_buffer",
+                                      "observed": {
+                                        "value": {
+                                          "bool": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "name": "element",
+                                      "observed": {
+                                        "value": {
+                                          "variant": {
+                                            "name": "Plain",
+                                            "payload": "absent"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

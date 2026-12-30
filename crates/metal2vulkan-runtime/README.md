@@ -8471,8 +8471,10 @@ cache is answered compile-required on both.
   product into a cooperative tensor, of `tensor_inline` or cooperative inputs, with a constant `k`,
   of `float`, `half`, `bfloat`, `metal_fp8_e4m3_format` or `metal_fp8_e5m2_format` elements into
   `float` or of `int8_t` ones into `int`, at the shapes and simdgroup counts Metal's layout was
-  measured at (32 x 32 x 32 on one simdgroup for the 8-bit floats); any other product, and a
-  kernel's `tensor` argument, is refused.
+  measured at (32 x 32 x 32 on one simdgroup for the 8-bit floats); any other product is refused.
+- A tensor that a kernel takes, as an argument of its own or in an argument buffer, is refused
+  (`Tensors`, not implemented): the program would have it from an `MTLTensor`, and the runtime makes
+  none.
 - Every `VkPipeline` is made through the device's `VkPipelineCache` (The cache directory, above),
   which is empty on a host's first run. Cold, the driver's time for a recorded session's render
   pipelines made through it, against the same pipelines made past any cache (states-only plays):

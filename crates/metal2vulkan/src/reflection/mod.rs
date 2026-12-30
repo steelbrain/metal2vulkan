@@ -82,7 +82,8 @@
 //! - **Compiled stages.** A stage the compile layer already compiled (`StageSource::Compiled`)
 //!   answers what its compile kept of the entry it compiled, the same as its function's stage.
 //!
-//! Not answered: tensor bindings and reference types (no tensor support).
+//! Not answered: tensor bindings and reference types (no tensor support). A tensor that a structure
+//! of plain data holds answers `DataType::None`, as Metal's does.
 
 mod derive;
 mod function;

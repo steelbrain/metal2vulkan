@@ -733,10 +733,14 @@ for info in sampling.functions() {
   a structure's members. Its data type is then `DataType::None`, as it is for `void`. A size or an
   alignment it does not state is 0, as `void`'s are (4 is the least alignment of a `constant`
   buffer): nothing says how long the buffer has to be, so 0 is no length to bind it by. Metal gives
-  no answer for such a function. A buffer that names its type or describes a structure and states no
-  size, threadgroup memory that states none, and a texture or an attribute whose type is not named,
-  are `Unsupported(Feature::Reflection)`; the function translates, and a pipeline is made of it, all
-  the same.
+  no answer for such a function. A buffer that names a number's type or describes a structure and
+  states no size, threadgroup memory that states none, and a texture or an attribute whose type is
+  not named, are `Unsupported(Feature::Reflection)`; the function translates, and a pipeline is made
+  of it, all the same.
+- A buffer whose elements are handles themselves (`constant texture2d<float> (&)[]`), a rate map's
+  data (`constant rasterization_rate_map_data &`) and a structure the program only declares answer
+  `DataType::None`, and a function table its own type, with the size and the alignment AIR states: 8
+  of a handle, and 0 where it states none.
 - A pipeline descriptor's `reflection(&budget)` answers what the `reflection:` out-parameter of
   Metal's creation call does.
 - A struct that points to its own type, or to one that leads back to it (a list, a tree), answers
@@ -756,9 +760,8 @@ for info in sampling.functions() {
   length (`constant T (&)[]`) is plain data to AIR, which states each such member's place and the
   name of the type it leads to. The answer is Metal's: the member has that type where it is a
   number, a vector, a matrix or a function table (`device uint *` is `DataType::UInt`), and
-  `DataType::None` where it is anything else, and no pointer, texture or argument index.
-  **Known gap:** what Metal answers for a tensor in such a structure was not recorded, and is
-  `Unsupported(Feature::Reflection)`.
+  `DataType::None` where it is anything else, a tensor among them, and no pointer, texture or
+  argument index.
 - `function.argument_buffer_layout(index, &constants, &budget)` gives the layout of the argument
   buffer the function takes at a buffer index, as `newArgumentEncoderWithBufferIndex:` encodes it:
   its length, alignment, and each argument's offset and type by `[[id(n)]]`. A pointer to an

@@ -2,9 +2,7 @@
 //! `air.struct_type_info` layout, as Metal's answers state them (the module docs list the rules
 //! and their measurements).
 
-use super::types::{
-    array_element, data_type, plain_member_type, pointee_type, texture, NO_POINTEE,
-};
+use super::types::{array_element, data_type, named_type, texture, NO_POINTEE};
 use super::{
     ArrayBody, Binding, BindingKind, BufferBinding, MemberBody, ObjectPayloadBinding, PointerBody,
     StructBody, TextureBinding, TextureReferenceType, ThreadgroupBinding, TypeDetail,
@@ -539,7 +537,8 @@ impl Cx<'_> {
     /// writes each, may leave its size and its alignment out: each then answers 0, as `void`'s do,
     /// which says that nothing states it and asks no length of the buffer bound. The IR does not
     /// say them either: its type of the parameter may be another than the program declares
-    /// (`abi::check`).
+    /// (`abi::check`). So answers a buffer of a named type of which the compiler states neither: a
+    /// structure the program only declares, a rate map's data and a function table.
     fn buffer(
         &self,
         arg: u32,
@@ -552,12 +551,17 @@ impl Cx<'_> {
                 let stated = |of: Option<u32>| of.map_or(0, u64::from);
                 (stated(ty.size), stated(ty.align))
             }
+            (Some(name), None, false)
+                if (ty.size, ty.align) == (None, None)
+                    && data_type(&name.to_string()).is_none() =>
+            {
+                (0, 0)
+            }
             _ => self.size_align(arg, ty)?,
         };
         let align = pointer_align(b.space, natural);
         let mut reached = Reached::default();
-        let (data_type, element) =
-            self.pointee(arg, ty, b.layout, argument_buffer, &mut reached)?;
+        let (data_type, element) = pointee(ty, b.layout, argument_buffer, &mut reached);
         let pointer = PointerBody {
             element_type: data_type,
             access: binding_access(b.access),
@@ -574,29 +578,6 @@ impl Cx<'_> {
             structs.push(self.struct_body(arg, r, argument_buffer, &mut reached)?);
         }
         Ok(BufferBinding::new(align, size, data_type, pointer, structs))
-    }
-
-    /// A pointee's data type and, for a struct, its members (an argument buffer's when
-    /// `argument_buffer`). A type that is neither laid out nor named is `None`.
-    fn pointee(
-        &self,
-        arg: u32,
-        ty: &ArgTypeInfo,
-        layout: Option<StructRef>,
-        argument_buffer: bool,
-        reached: &mut Reached,
-    ) -> Result<(DataType, TypeDetail), Error> {
-        match layout {
-            Some(r) => Ok((DataType::Struct, reached.place(r, argument_buffer))),
-            None => {
-                let Some(name) = &ty.name else {
-                    return Ok((DataType::None, TypeDetail::Plain));
-                };
-                let dt = pointee_type(&name.to_string())
-                    .ok_or_else(|| self.gap(Some(arg), Some(name)))?;
-                Ok((dt, TypeDetail::Plain))
-            }
-        }
     }
 
     fn layout(&self, arg: u32, r: StructRef) -> Result<&StructInfo, Error> {
@@ -674,10 +655,7 @@ impl Cx<'_> {
             MemberKind::Plain => {
                 let (dt, detail) = match m.layout {
                     Some(r) => (DataType::Struct, reached.place(r, false)),
-                    None => (
-                        plain_member_type(&type_name).ok_or_else(gap)?,
-                        TypeDetail::Plain,
-                    ),
+                    None => (named_type(&type_name), TypeDetail::Plain),
                 };
                 let (dt, detail) = array_of(m, dt, detail, 0, u64::from(m.size));
                 Ok(MemberBody {
@@ -730,10 +708,9 @@ impl Cx<'_> {
                         let (size, natural) = self.size_align(arg, &ia.ty)?;
                         let size = b.buffer_size.map_or(size, u64::from);
                         let align = pointer_align(b.space, natural);
-                        let (pointee, detail) =
-                            self.pointee(arg, &ia.ty, b.layout, nested, reached)?;
+                        let (element_type, detail) = pointee(&ia.ty, b.layout, nested, reached);
                         let pointer = PointerBody {
-                            element_type: pointee,
+                            element_type,
                             access: binding_access(b.access),
                             alignment: align,
                             data_size: size,
@@ -859,6 +836,21 @@ impl Cx<'_> {
             }
         }
         Ok(false)
+    }
+}
+
+/// A pointee's data type and, for a struct, its members (an argument buffer's when
+/// `argument_buffer`). A type that is neither laid out nor named is `None`.
+fn pointee(
+    ty: &ArgTypeInfo,
+    layout: Option<StructRef>,
+    argument_buffer: bool,
+    reached: &mut Reached,
+) -> (DataType, TypeDetail) {
+    match (layout, &ty.name) {
+        (Some(r), _) => (DataType::Struct, reached.place(r, argument_buffer)),
+        (None, Some(name)) => (named_type(&name.to_string()), TypeDetail::Plain),
+        (None, None) => (DataType::None, TypeDetail::Plain),
     }
 }
 
