@@ -46,6 +46,7 @@ pub mod argument_turns;
 pub mod asked_again;
 pub mod asked_more;
 pub mod asked_once;
+pub mod astc_pictures;
 pub mod astc_textures;
 pub mod attached_depth_reads;
 pub mod attachments_by_lot;
@@ -861,6 +862,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(mesh_frames::all()),
         boxed(patch_frames::all()),
         boxed(streamed_textures::all()),
+        boxed(astc_pictures::all()),
         boxed(translated_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),

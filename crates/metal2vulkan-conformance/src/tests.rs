@@ -2017,6 +2017,62 @@ fn a_nonzero_allowance_at_an_element_loosens_that_element_alone() {
     }
 }
 
+/// Two values of one sRGB code are Metal's answer however far each lies from it, and of two codes
+/// are not however near; and the bound at `<site>/<offset>+<stride>` speaks of those elements alone.
+#[test]
+fn an_srgb_code_is_held_and_not_the_distance() {
+    let layout = ByteLayout {
+        region: Region::Buffer {
+            offset: 0,
+            length: 32,
+        },
+        element: Element::F32,
+        row_offset: 0,
+        row_elements: 8,
+        row_pitch: 32,
+        rows: 1,
+        image_pitch: 32,
+        images: 1,
+        gaps: Gaps::Ignored,
+    };
+    // A dark code's linear value: 12.92 of a code's 255th.
+    let code = |code: f32| code / 255.0 / 12.92;
+    let texels = |red: f32, alpha: f32| {
+        let texel = [red, code(5.0), code(5.0), alpha];
+        let texels = [texel; 2];
+        let bytes = texels.iter().flatten().flat_map(|v| v.to_le_bytes());
+        Transcript::new(vec![Node::leaf(
+            "texels",
+            Observed::bytes(bytes.collect(), layout.clone()),
+        )])
+    };
+    let kind = Degradation::CompressedTexelDecode;
+    let allowances = [Allowance::new(
+        "case/texels/0+16",
+        Loosening::SameSrgbCode,
+        Justification::notice(kind),
+    )];
+    let announced = [kind.code().to_owned()];
+    let differs = |metal: (f32, f32), ours: (f32, f32)| {
+        let (metal, ours) = (texels(metal.0, metal.1), texels(ours.0, ours.1));
+        let found = compare(&metal, &ours, &allowances, Offered::notices(&announced));
+        !found.divergences.is_empty()
+    };
+    let one = (code(9.6), 1.0);
+    assert!(
+        !differs(one, (code(10.4), 1.0)),
+        "one code, 0.8 of it apart"
+    );
+    assert!(
+        differs(one, (code(9.4), 1.0)),
+        "two codes, 0.2 of one apart"
+    );
+    assert!(
+        differs(one, (code(9.6), 0.999)),
+        "the alpha, which no bound names"
+    );
+}
+
 #[test]
 fn the_accepted_differences_are_read_from_the_document() {
     let entries = accepted_differences();

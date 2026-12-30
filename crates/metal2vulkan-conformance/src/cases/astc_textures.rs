@@ -1,9 +1,11 @@
 //! How ASTC texels decode.
 //!
-//! No desktop GPU and no lavapipe holds an ASTC texture in its own format. Where a device holds a
-//! format's block, the runtime keeps the blocks in an image of it and a guest's read is the
-//! device's decode, the static note `PrecisionNote::CompressedTexelDecode`
-//! (`compressed-texel-decode`). Where it holds none, the runtime makes no texture of the format
+//! Few desktop GPUs hold an ASTC texture in its own format, and lavapipe does not. Where a device
+//! holds a format's block, the runtime keeps the blocks in an image of it and a guest's read is the
+//! device's decode. Where it holds none, the runtime unpacks the blocks of an LDR or sRGB format into
+//! an image of eight bits a channel by a kernel of its own, and a guest's read is that image's texel.
+//! Either way the texture's static note is `PrecisionNote::CompressedTexelDecode`
+//! (`compressed-texel-decode`). Of an `_HDR` format such a device's runtime makes no texture
 //! (`Gap::TextureFormat`), and the case reads as the device lacking it.
 //!
 //! **The recordings hold Metal's own texels**, recorded on this M3 Max.
@@ -13,10 +15,15 @@
 //!
 //! # The three profiles, and what each one compares
 //!
-//! Forty-two cases: the fourteen 2D footprints in each of ASTC's three profiles. Each compares
-//! Apple's decode against the device's, with nothing of ours in between, on a device whose format
-//! query holds the format's block (for the `_HDR` ones `ASTC_*_SFLOAT_BLOCK`,
-//! `textureCompressionASTC_HDR`, Vulkan 1.3 core or `VK_EXT_texture_compression_astc_hdr`).
+//! Forty-two cases: the fourteen 2D footprints in each of ASTC's three profiles. On a device whose
+//! format query holds the format's block (for the `_HDR` ones `ASTC_*_SFLOAT_BLOCK`,
+//! `textureCompressionASTC_HDR`, Vulkan 1.3 core or `VK_EXT_texture_compression_astc_hdr`) each
+//! compares Apple's decode against the device's, and on every other the LDR and sRGB ones compare it
+//! against the unpacking kernel's.
+//!
+//! Four more: Apple's own footprints 4 x 2 and 8 x 4, linear and sRGB, whose textures Metal makes
+//! (`format-footprints-astc-4x2-and-8x4`) though its headers list no such format. No Vulkan format
+//! has them, so every device compares the kernel's.
 //!
 //! ## Which footprints the sweep can tell apart, measured
 //!
@@ -47,10 +54,14 @@
 //! gives sixteen blocks of a 4 x 4 format down to four of a 12 x 12 one, each level's blocks
 //! covering texels past its edge.
 //!
-//! **Tolerances.** Only a linear (`_LDR`) format has one: its channel is the device's decode of the
-//! block, whose `compressed-texel-decode` catalogue entry (docs/API.md) bounds an ASTC LDR channel
-//! at **1/2048**. The sRGB and `_HDR` forms name none, and a value a device's decode moves there is
-//! a `known-gaps-rt.tsv` row of its venue.
+//! **Tolerances.** A linear (`_LDR`) channel may lie **1/510** from Metal's, the bound the
+//! `compressed-texel-decode` catalogue entry (docs/API.md) states: half a step of the eight bits an
+//! unpacked texel keeps, where a device's own decode is within 1/2048. An sRGB form's colour is a
+//! code the device decodes, and the code has to be Metal's. Its alpha is linear: Metal's is the top
+//! eight of the sixteen bits a channel decodes to, all of which a device may keep, so it may lie up
+//! to 255/65535 from Metal's, on either side, which is less than one step of eight bits. The `_HDR`
+//! forms name none, and a value a device's decode moves there is a `known-gaps-rt.tsv` row of its
+//! venue.
 //!
 //! Nothing here can fault a GPU: one compute pass a read, one read-only texture, one buffer, one
 //! thread a texel inside the texture, no loop and no sampling.
@@ -84,11 +95,16 @@ const TEXEL_BYTES: usize = 16;
 /// texture of its own, so a diff names which blocks moved.
 const ROUNDS: [&str; 2] = ["zero-blocks", "seeded-blocks"];
 
-/// The most a linear channel of the device's own decode of an ASTC LDR block may be off Metal's
-/// value, as the `compressed-texel-decode` catalogue entry states it (docs/API.md): 1/2048, the
-/// largest difference measured over the fourteen footprints' random blocks, plus the `float`
-/// rounding of both values. It is the entry's number, so a run past it is the note's claim failing.
-const DEVICE_DECODE_BOUND: f64 = 1.0 / 2048.0 + f32::EPSILON as f64 / 2.0;
+/// The most a linear channel of an ASTC LDR block may be off Metal's value, as the
+/// `compressed-texel-decode` catalogue entry states it (docs/API.md): 1/510, half a step of the eight
+/// bits an unpacked texel keeps, plus the `float` rounding of both values. It is the entry's number,
+/// so a run past it is the note's claim failing.
+pub(super) const LINEAR_BOUND: f64 = 1.0 / 510.0 + f32::EPSILON as f64 / 2.0;
+
+/// The same of an sRGB format's alpha, 255/65535: Metal keeps the top eight of the sixteen bits a
+/// channel decodes to, so of `256 t + low` its value is `257 t`, and a device that keeps them all
+/// is `low - t` off, to either side. A step of the eight bits, 1/255, is past it.
+const SRGB_ALPHA_BOUND: f64 = 255.0 / 65535.0 + f32::EPSILON as f64 / 2.0;
 
 /// An LDR void-extent block of red, green, blue and alpha `0x4000`, `0x8000`, `0xc000` and
 /// `0xffff`: every texel of the block that colour. The seeded stream puts its first eight bytes in
@@ -108,12 +124,12 @@ struct Format {
 
 /// Every ASTC format, in a fixed order, because the seed of a round is the format's place in that
 /// order and the bytes must stay the bytes the recordings hold: the fourteen linear footprints,
-/// then the fourteen sRGB ones, then the fourteen HDR ones.
+/// then the fourteen sRGB ones, then the fourteen HDR ones, then 4 x 2 and 8 x 4, linear and sRGB.
 ///
 /// The HDR fourteen are appended rather than interleaved for exactly that reason — a place in this
 /// list is a seed, so inserting a format anywhere but the end would change the blocks of every
 /// format after it and invalidate twenty-eight committed recordings for no change in subject.
-const FORMATS: [Format; 42] = [
+const FORMATS: [Format; 46] = [
     Format {
         name: "astc-4x4-ldr",
         format: PixelFormat::ASTC4x4LDR,
@@ -282,6 +298,26 @@ const FORMATS: [Format; 42] = [
         name: "astc-12x12-hdr",
         format: PixelFormat::ASTC12x12HDR,
     },
+    Format {
+        // Row: ASTC pixel formats, from Apple2
+        name: "astc-4x2-ldr",
+        format: PixelFormat::ASTC4x2LDR,
+    },
+    Format {
+        // Row: ASTC pixel formats, from Apple2
+        name: "astc-8x4-ldr",
+        format: PixelFormat::ASTC8x4LDR,
+    },
+    Format {
+        // Row: ASTC pixel formats, from Apple2
+        name: "astc-4x2-srgb",
+        format: PixelFormat::ASTC4x2SRGB,
+    },
+    Format {
+        // Row: ASTC pixel formats, from Apple2
+        name: "astc-8x4-srgb",
+        format: PixelFormat::ASTC8x4SRGB,
+    },
 ];
 
 /// `count` 16-byte blocks of a seeded xorshift, so a round's blocks are the same on every run:
@@ -369,7 +405,7 @@ impl AstcTextures {
     /// How the format's blocks decode on a device with no ASTC block: every case's format has an
     /// answer, LDR, sRGB or HDR.
     fn decode(&self) -> AstcDecode {
-        AstcDecode::of(self.format().format).expect("an ASTC format of a Vulkan footprint")
+        AstcDecode::of(self.format().format).expect("an ASTC format")
     }
 
     /// The fixture the case runs.
@@ -397,11 +433,22 @@ impl AstcTextures {
         TextureRequest::read_2d(self.format().format.as_raw(), SIDE, SIDE).loaded(uploads)
     }
 
-    /// Whether this format's channels are linear LDR ones, the only ones the device's decode
-    /// may move (`compressed-texel-decode`); an sRGB or HDR form's texels compare exactly.
-    fn linear(&self) -> bool {
+    /// How far a texel of the format may lie from Metal's, by the elements of the texels each bound
+    /// speaks of: an sRGB form's three colours name Metal's codes and its alpha lies within
+    /// [`SRGB_ALPHA_BOUND`], a linear form's channels within [`LINEAR_BOUND`], and an HDR form's
+    /// compare exactly.
+    fn bounds(&self) -> Vec<(&'static str, Loosening)> {
         let decode = self.decode();
-        !decode.srgb && !decode.hdr
+        match (decode.srgb, decode.hdr) {
+            (true, _) => vec![
+                ("/0+16", Loosening::SameSrgbCode),
+                ("/4+16", Loosening::SameSrgbCode),
+                ("/8+16", Loosening::SameSrgbCode),
+                ("/12+16", Loosening::Absolute(SRGB_ALPHA_BOUND)),
+            ],
+            (_, true) => Vec::new(),
+            _ => vec![("", Loosening::Absolute(LINEAR_BOUND))],
+        }
     }
 
     /// The layout a round's texels read back under: one row of the layout per row of texels, four
@@ -429,21 +476,17 @@ impl Case for AstcTextures {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // Where the device holds the format's block itself, the runtime keeps the blocks in an
-        // image of it and reads the device's decode of them, the static note
-        // `compressed-texel-decode` of every block-compressed texture it makes. Here it is a
-        // declaration; a linear form's texels also take the entry's bound (below), and an sRGB or
-        // HDR form's compare exactly.
+        // The static note `compressed-texel-decode` of every block-compressed texture, whose blocks
+        // the device decodes itself or the runtime unpacked. Here it is a declaration; an LDR or
+        // sRGB form's texels also take a bound (below), and an HDR form's compare exactly.
         let mut all = vec![crate::replay::notice_allowance(
             Degradation::CompressedTexelDecode.code(),
         )];
-        // A linear channel is the device's decode of the block, the static note
-        // `compressed-texel-decode`, whose catalogue entry bounds an ASTC LDR channel at 1/2048.
-        if self.linear() {
-            for round in ROUNDS {
+        for round in ROUNDS {
+            for (elements, bound) in self.bounds() {
                 all.push(Allowance::new(
-                    format!("case/{round}/texels"),
-                    Loosening::Absolute(DEVICE_DECODE_BOUND),
+                    format!("case/{round}/texels{elements}"),
+                    bound,
                     Justification::notice(Degradation::CompressedTexelDecode),
                 ));
             }
@@ -560,14 +603,13 @@ mod tests {
         assert_eq!(named.len(), FORMATS.len());
     }
 
-    /// Every case names a format with a footprint, and the forty-two cases cover every one of the
-    /// fourteen footprints in all three profiles exactly once.
+    /// Every case names a format with a footprint, no two cases the same footprint in the same
+    /// profile, and they are the fourteen footprints in all three profiles and the other two, 4x2
+    /// and 8x4, in the linear and the sRGB one.
     ///
-    /// The profile comes from the decoder's `srgb` and `hdr` flags. ASTC's other two footprints
-    /// (4x2 and 8x4) have no decoder, and they are not here — [`AstcTextures::decode`] expects
-    /// one of every case.
+    /// The profile comes from the decoder's `srgb` and `hdr` flags.
     #[test]
-    fn the_cases_are_every_footprint_in_all_three_profiles() {
+    fn the_cases_are_every_footprint_in_every_profile_it_is_read_in() {
         let mut seen = BTreeSet::new();
         for (at, format) in FORMATS.iter().enumerate() {
             let case = AstcTextures { at };
@@ -577,15 +619,17 @@ mod tests {
                 format.name
             );
         }
-        assert_eq!(seen.len(), 42);
-        // Fourteen footprints, each in three profiles.
-        assert_eq!(
-            seen.iter()
+        let footprints = |of: &str| -> BTreeSet<[u32; 2]> {
+            (seen.iter())
+                .filter(|(_, profile)| *profile == of)
                 .map(|(extent, _)| *extent)
-                .collect::<BTreeSet<_>>()
-                .len(),
-            14
-        );
+                .collect()
+        };
+        let (all, hdr) = (footprints("ldr"), footprints("hdr"));
+        assert_eq!((all.len(), hdr.len()), (16, 14));
+        assert_eq!(all, footprints("srgb"));
+        let own: Vec<_> = all.difference(&hdr).copied().collect();
+        assert_eq!(own, [[4, 2], [8, 4]]);
     }
 
     /// A case's name states the footprint and the profile its format decodes with, so a reader of
@@ -659,34 +703,79 @@ mod tests {
         }
     }
 
-    /// Only the linear formats name a tolerance, and each names the bound the
-    /// `compressed-texel-decode` entry states.
+    /// Each channel of an LDR or sRGB format's texel has the one tolerance the
+    /// `compressed-texel-decode` entry states of it, and an HDR one's none.
     ///
     /// This is the ruling that a notice declaration is not a tolerance, held as a test: the
     /// `compressed-texel-decode` declaration is on every case and loosens no value, while the one
     /// allowance that loosens a texel is named only where the entry says a texel moves.
     #[test]
-    fn only_the_linear_formats_loosen_a_texel() {
+    fn only_the_eight_bit_formats_loosen_a_texel() {
         let mut loosened = 0;
         for (at, format) in FORMATS.iter().enumerate() {
             let case = AstcTextures { at };
-            let bounds: Vec<Loosening> = case
-                .allowances()
-                .into_iter()
-                .filter(|allowance| allowance.path.ends_with("/texels"))
-                .map(|allowance| allowance.loosening)
-                .collect();
-            // An sRGB or HDR form loosens no texel; only the fourteen linear ones do, each round
-            // by the device decode's bound.
-            if !case.linear() {
-                assert!(bounds.is_empty(), "{}: {bounds:?}", format.name);
-                continue;
+            let allowances = case.allowances();
+            let linear = Loosening::Absolute(LINEAR_BOUND);
+            let alpha = Loosening::Absolute(SRGB_ALPHA_BOUND);
+            let of = profile(case.decode());
+            for round in ROUNDS {
+                for channel in 0..TEXELS * 4 {
+                    let (site, at) = (format!("case/{round}/texels"), channel * 4);
+                    let element = format!("{site}/{at}");
+                    let bounds: Vec<&Loosening> = allowances
+                        .iter()
+                        .filter(|held| held.covers(&site) || held.covers(&element))
+                        .map(|held| &held.loosening)
+                        .collect();
+                    let wanted = match (of, channel % 4) {
+                        ("srgb", 0..3) => vec![&Loosening::SameSrgbCode],
+                        ("srgb", _) => vec![&alpha],
+                        ("ldr", _) => vec![&linear],
+                        _ => Vec::new(),
+                    };
+                    assert_eq!(bounds, wanted, "{} {element}", format.name);
+                }
             }
-            let expected = vec![Loosening::Absolute(DEVICE_DECODE_BOUND); ROUNDS.len()];
-            assert_eq!(bounds, expected, "{}", format.name);
-            loosened += 1;
+            loosened += usize::from(of != "hdr");
         }
-        assert_eq!(loosened, 14);
+        assert_eq!(loosened, 32);
+    }
+
+    /// An sRGB form's bounds let a decode of Metal's own code pass, wherever it lies in the code, and
+    /// an alpha with all of its sixteen bits; one code of a colour or one step of eight bits of an
+    /// alpha is past them, at every value.
+    #[test]
+    fn a_code_or_a_step_of_alpha_is_past_the_srgb_bounds() {
+        let named = |format: &Format| format.name == "astc-4x4-srgb";
+        let at = FORMATS.iter().position(named).unwrap();
+        let allowances = AstcTextures { at }.allowances();
+        let passes = |channel: usize, metal: f64, ours: f64| {
+            let value = |v: f64| Element::F32.read(&(v as f32).to_le_bytes()).unwrap();
+            let element = format!("case/seeded-blocks/texels/{}", 16 + channel * 4);
+            (allowances.iter().filter(|held| held.covers(&element)))
+                .any(|held| held.within(&value(metal), &value(ours)))
+        };
+        let decoded = |code: f64| match code / 255.0 {
+            low if low <= 0.04045 => low / 12.92,
+            high => ((high + 0.055) / 1.055).powf(2.4),
+        };
+        for code in 0..255 {
+            let (code, next) = (f64::from(code), f64::from(code + 1));
+            for colour in 0..3 {
+                assert!(!passes(colour, decoded(code), decoded(next)), "{code}");
+                assert!(!passes(colour, decoded(code + 0.49), decoded(code + 0.51)));
+                // No device reads past 1, the last code's own value.
+                let most = decoded(next + 0.49).min(1.0);
+                assert!(passes(colour, decoded(code + 0.51), most), "{next}");
+            }
+            assert!(!passes(3, code / 255.0, next / 255.0), "alpha {code}");
+            assert!(!passes(3, next / 255.0, code / 255.0), "alpha {next}");
+            // The least and the greatest sixteen bits of Metal's eight, either side of its value.
+            for low in [0.0, 255.0] {
+                let sixteen = (code * 256.0 + low) / 65535.0;
+                assert!(passes(3, code / 255.0, sixteen), "alpha {code}, {low}");
+            }
+        }
     }
 
     /// The layout covers the whole read-back and no more, so the comparison reads every texel.

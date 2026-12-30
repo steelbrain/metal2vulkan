@@ -75,7 +75,12 @@ fn texels(seed: u32, size: [u32; 2]) -> Vec<u8> {
 
 /// `count` pieces of the frame `frame`, each of the slot `slot` gives it and at one of the first
 /// `levels` levels of pictures whose first level is `side` texels a side, inside that level.
-fn pieces(frame: u32, count: u32, [side, levels]: [u32; 2], slot: impl Fn(u32) -> u32) -> Vec<u32> {
+pub(super) fn pieces(
+    frame: u32,
+    count: u32,
+    [side, levels]: [u32; 2],
+    slot: impl Fn(u32) -> u32,
+) -> Vec<u32> {
     (0..count)
         .flat_map(|n| {
             let k = frame * count + n;
@@ -112,7 +117,7 @@ fn drawn_by(b: &mut Bench<'_>, fragment: &str) -> Result<Handle, Abort> {
 }
 
 /// The sampler of the nearest texel of the nearest level from `lowest` on.
-fn nearest(b: &mut Bench<'_>, lowest: u32) -> Result<Handle, Abort> {
+pub(super) fn nearest(b: &mut Bench<'_>, lowest: u32) -> Result<Handle, Abort> {
     let mut sampler = SamplerSpec::new();
     sampler.mip_filter = SamplerMipFilter::Nearest;
     sampler.lod_min_clamp = lowest as f32;
@@ -120,7 +125,7 @@ fn nearest(b: &mut Bench<'_>, lowest: u32) -> Result<Handle, Abort> {
 }
 
 /// `count` levels of a 2D texture of `format` from `first`, as a texture.
-fn of_levels(
+pub(super) fn of_levels(
     b: &mut Bench<'_>,
     texture: Handle,
     format: PixelFormat,
@@ -132,7 +137,7 @@ fn of_levels(
 }
 
 /// The upload of `bytes` as all of `texture`, of `size` texels.
-fn upload(
+pub(super) fn upload(
     b: &mut Bench<'_>,
     texture: Handle,
     size: [u32; 2],
@@ -152,7 +157,7 @@ fn upload(
 }
 
 /// The steps that draw `count` pieces of `list` by `pipeline`, which `binds` what its fragments read.
-fn drawing(
+pub(super) fn drawing(
     b: &mut Bench<'_>,
     pipeline: Handle,
     list: &[u32],

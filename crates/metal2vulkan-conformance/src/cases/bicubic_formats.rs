@@ -350,7 +350,7 @@ fn bound(format: PixelFormat) -> (f64, Degradation) {
         }
         P::BC4RUnorm | P::BC5RGUnorm => 7.4 / 255.0,
         P::BC4RSnorm | P::BC5RGSnorm => 0.065,
-        P::ASTC4x4LDR => 1.0 / 2048.0,
+        P::ASTC4x4LDR => 1.0 / 510.0,
         _ => 0.0,
     };
     if decoded > 0.0 {

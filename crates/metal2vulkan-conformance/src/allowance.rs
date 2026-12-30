@@ -303,6 +303,10 @@ pub enum Loosening {
     /// Numbers from 0 to 1 whose sRGB codes, on the scale of 255 and unrounded, may differ by this
     /// much: the measure MSL's section 8.7.7 states the precision of a decode in.
     SrgbCodes(f64),
+    /// Numbers from 0 to 1 that name one sRGB code: each, encoded, rounds to the same whole one. A
+    /// decode lies within half a code of its code's exact value (MSL 8.7.7), so rounding gives the
+    /// code back, whichever way either side is off it.
+    SameSrgbCode,
     /// Two NaNs, whatever the sign and the payload of either: Metal defines neither.
     Nan,
     /// A zero in the place of a number no larger than this, or such a number in the place of a zero:
@@ -333,7 +337,8 @@ pub enum Loosening {
 #[serde(deny_unknown_fields)]
 pub struct Allowance {
     /// The site it loosens, as a path of node names from the root, `/`-separated. A path ending in
-    /// `/*` loosens every site under it.
+    /// `/*` loosens every site under it. Elements of a byte region have paths of their own
+    /// ([`covers`](Self::covers)).
     pub path: String,
     pub loosening: Loosening,
     pub justified_by: Justification,
@@ -364,12 +369,24 @@ impl Allowance {
     /// An element of a byte region is addressed as its site's path and its byte offset in the
     /// region, `<site>/<offset>` in decimal (`case/pass-0/words/24`, the eight bytes from offset 24
     /// of a `U64` region): an allowance there covers that element alone, where one at the site
-    /// covers every element.
+    /// covers every element. One at `<site>/<offset>+<stride>` covers the elements at that offset
+    /// and each `stride` bytes on: `texels/12+16` is the fourth `float` of every four, an image's
+    /// alpha.
     pub fn covers(&self, path: &str) -> bool {
-        match self.path.strip_suffix("/*") {
-            Some(prefix) => path == prefix || path.starts_with(&format!("{prefix}/")),
-            None => self.path == path,
+        if let Some(prefix) = self.path.strip_suffix("/*") {
+            return path == prefix || path.starts_with(&format!("{prefix}/"));
         }
+        self.path == path || self.strides_over(path).unwrap_or(false)
+    }
+
+    /// Whether the allowance's path is `<site>/<offset>+<stride>` and `path` an element of it.
+    fn strides_over(&self, path: &str) -> Option<bool> {
+        let (site, every) = self.path.rsplit_once('/')?;
+        let (first, stride) = every.split_once('+')?;
+        let (first, stride) = (first.parse::<usize>().ok()?, stride.parse::<usize>().ok()?);
+        let (of, at) = path.rsplit_once('/')?;
+        let past = at.parse::<usize>().ok()?.checked_sub(first)?;
+        Some(of == site && past.checked_rem(stride)? == 0)
     }
 
     /// Whether `actual` is within the allowance of `expected`.
@@ -403,6 +420,8 @@ impl Allowance {
             Loosening::SrgbCodes(codes) => {
                 srgb_codes_apart(expected, actual).is_some_and(|apart| apart <= *codes)
             }
+            Loosening::SameSrgbCode => srgb_codes(expected, actual)
+                .is_some_and(|(metal, ours)| metal.round() == ours.round()),
             Loosening::Ulps(ulps) => {
                 ulps_apart(expected, actual).is_some_and(|apart| apart <= u128::from(*ulps))
             }
@@ -418,7 +437,7 @@ impl Allowance {
     pub fn apart(&self, expected: &Value, actual: &Value) -> Option<f64> {
         match &self.loosening {
             Loosening::Ulps(_) => ulps_apart(expected, actual).map(|apart| apart as f64),
-            Loosening::SrgbCodes(_) => srgb_codes_apart(expected, actual),
+            Loosening::SrgbCodes(_) | Loosening::SameSrgbCode => srgb_codes_apart(expected, actual),
             _ => difference(expected, actual),
         }
     }
@@ -433,11 +452,16 @@ fn srgb_code(linear: f64) -> f64 {
     encoded * 255.0
 }
 
-/// The sRGB codes between two linear values, where both are from 0 to 1.
-fn srgb_codes_apart(expected: &Value, actual: &Value) -> Option<f64> {
+/// The sRGB codes of two linear values, unrounded, where both are from 0 to 1.
+fn srgb_codes(expected: &Value, actual: &Value) -> Option<(f64, f64)> {
     let (a, b) = pair(expected, actual)?;
     let unit = 0.0..=1.0;
-    (unit.contains(&a) && unit.contains(&b)).then(|| (srgb_code(a) - srgb_code(b)).abs())
+    (unit.contains(&a) && unit.contains(&b)).then(|| (srgb_code(a), srgb_code(b)))
+}
+
+/// The sRGB codes between two linear values, where both are from 0 to 1.
+fn srgb_codes_apart(expected: &Value, actual: &Value) -> Option<f64> {
+    srgb_codes(expected, actual).map(|(a, b)| (a - b).abs())
 }
 
 /// The units in the last place between two floats of one width, counting across zero: none where
