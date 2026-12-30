@@ -3921,6 +3921,36 @@ impl WorkState {
                 pending.gpu.fences.submitted(pending.value);
             }
         }
+        // Record each submitted segment's progress value before `vkQueueSubmit2` runs, so
+        // `Coherence::signal_seen` settles only segments confirmed complete and skips work not yet
+        // finished or already settled (`crate::coherence`).
+        if let Some(coherence) = &core.coherence {
+            let mut submitted = Vec::new();
+            let flushed = batch
+                .flushes
+                .as_ref()
+                .map_or(&[][..], |flushes| flushes.reached.as_slice());
+            let head = (fifo.entries.front()).and_then(|head| head.committed.as_ref());
+            if let Some((_, pending)) = head.filter(|(_, pending)| pending.next > 0) {
+                for reach in pending.gpu.reaches() {
+                    if !reach.written.is_empty()
+                        && flushed.iter().any(|kept| Arc::ptr_eq(kept, reach))
+                    {
+                        submitted.push((reach, value, false));
+                    }
+                }
+            }
+            for (_, pending) in &batch.finished {
+                if pending.ran() {
+                    for reach in pending.gpu.reaches() {
+                        if !reach.written.is_empty() {
+                            submitted.push((reach, pending.value, true));
+                        }
+                    }
+                }
+            }
+            coherence.submitted(&submitted);
+        }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.assigned)
             .extend((batch.finished.iter()).map(|(_, pending)| (pending.seq, pending.value)));

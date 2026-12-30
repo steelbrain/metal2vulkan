@@ -953,8 +953,8 @@ mod on_device {
     /// Under the view, a fill of a Shared buffer whose end the host sees by
     /// `CommandBuffer::reached_end`, the completion side held: the first call that answers true
     /// flushes and invalidates the buffer over its atoms, once, and the host reads the fill's bytes;
-    /// calls after it, and one before the commit, make none. The completion settles the buffer once
-    /// more, and a byte the host wrote there in between stays.
+    /// calls after it, and one before the commit, make none. The completion skips settling the
+    /// buffer again, and a byte the host wrote there in between stays.
     #[test]
     fn every_device_opened_under_the_view_settles_the_writes_once_as_an_end_is_seen() {
         let _recording = Recording::start();
@@ -1016,9 +1016,8 @@ mod on_device {
             );
             assert_eq!(asked, [0; 9], "{name}: a second true settles nothing");
             assert_eq!(
-                completed,
-                [1, widened, 1, widened, 0, 0, widened, 0, 0],
-                "{name}: the completion's own settle"
+                completed, [0; 9],
+                "{name}: already settled when its end was seen, so completion skips settling again"
             );
             let bytes = bytes_of(&buffer);
             assert!(
@@ -1127,6 +1126,295 @@ mod on_device {
                      retirement's"
                 );
             }
+        });
+    }
+
+    /// Under the view: observing a GPU-raised shared event settles only command buffers whose
+    /// submitted segment has completed since their last settle, skips both command buffers waiting
+    /// on an unsignaled event (unsubmitted) and command buffers already submitted to the GPU but
+    /// not yet completed, skips command buffers already settled at their final segment on
+    /// subsequent events, and skips a duplicate retirement settle when the final segment was
+    /// already settled on the event.
+    #[test]
+    fn every_device_opened_under_the_view_skips_uncompleted_and_already_settled_writes_on_event_seen(
+    ) {
+        use crate::submit::HoldAt;
+        use crate::tests::command::on_device::Latch;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let _recording = Recording::start();
+        const LEN: u64 = 64;
+        each_device_under_the_view(|name, _, device, _| {
+            let atom = atom(name, &device);
+            let counters = Seen {
+                name,
+                device: &device,
+            };
+            let queue_a = device.new_command_queue(4).expect("queue a");
+            let queue_b = device.new_command_queue(4).expect("queue b");
+            let queue_c = device.new_command_queue(4).expect("queue c");
+            let block_a = (device.take_block(MemoryClass::Shared, 1)).expect("block a");
+            let block_b = (device.take_block(MemoryClass::Shared, 1)).expect("block b");
+            let block_c = (device.take_block(MemoryClass::Shared, 1)).expect("block c");
+            let buf_a = (device.new_buffer(block_a.id, 0, LEN, Some(0))).expect("buf a");
+            let buf_b = (device.new_buffer(block_b.id, 0, LEN, Some(0))).expect("buf b");
+            let buf_c = (device.new_buffer(block_c.id, 0, LEN, Some(0))).expect("buf c");
+            // First fills so the counted ones meet no first use.
+            fill(name, &queue_a, &buf_a, 0..LEN, 1);
+            fill(name, &queue_b, &buf_b, 0..LEN, 2);
+            fill(name, &queue_c, &buf_c, 0..LEN, 3);
+            let event_a = shared_event(&device);
+            let event_b = shared_event(&device);
+            let widened_a = atoms(block_a.offset, LEN, atom);
+            let widened_b = atoms(block_b.offset, LEN, atom);
+            let widened_c = atoms(block_c.offset, LEN, atom);
+
+            // Phase 1: unsubmitted waiting cb_b + completed in-flight cb_a (rounds held).
+            let rounds = device.core().done.hold_rounds();
+
+            let cb_b = queue_b.command_buffer().expect("cb b");
+            (cb_b.encode_wait_for_event(event_b.as_event(), 1)).expect("wait b");
+            let mut enc_b = cb_b.blit_command_encoder().expect("enc b");
+            (enc_b.fill_buffer(&buf_b, 0..LEN, 0x5b))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            enc_b.end_encoding();
+            cb_b.commit().expect("commit b");
+
+            let before_a = counters.metrics();
+            let cb_a = queue_a.command_buffer().expect("cb a");
+            let mut enc_a = cb_a.blit_command_encoder().expect("enc a");
+            (enc_a.fill_buffer(&buf_a, 0..LEN, 0x4a))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            enc_a.end_encoding();
+            (cb_a.encode_signal_event(event_a.as_event(), 1)).expect("signal a 1");
+            cb_a.commit().expect("commit a");
+
+            let met_a1 = (event_a.wait_until_signaled_value(1, PATIENCE)).expect("wait a 1");
+            let after_first_event = counters.metrics();
+            let a_bytes = bytes_of(&buf_a);
+            let a_status = cb_a.status();
+
+            // Another GPU signal while cb_a is still in flight and cb_b is still waiting must
+            // settle neither cb_a (already settled at its final segment) nor cb_b (not completed).
+            let cb_sig = queue_a.command_buffer().expect("cb sig");
+            (cb_sig.encode_signal_event(event_a.as_event(), 2)).expect("signal a 2");
+            cb_sig.commit().expect("commit sig");
+            let met_a2 = (event_a.wait_until_signaled_value(2, PATIENCE)).expect("wait a 2");
+            let after_second_event = counters.metrics();
+
+            // Release rounds and event_b before asserting so a failure never leaves work hung.
+            drop(rounds);
+            finished(name, &cb_a);
+            finished(name, &cb_sig);
+            let after_a_retire = counters.metrics();
+
+            event_b.set_signaled_value(1);
+            finished(name, &cb_b);
+            let after_b = counters.metrics();
+            let b_bytes = bytes_of(&buf_b);
+
+            assert!(met_a1 && met_a2, "{name}: event_a signals reached");
+            assert_eq!(cb_a.error(), None, "{name}: cb_a");
+            assert_eq!(cb_b.error(), None, "{name}: cb_b");
+            assert_eq!(
+                calls(&before_a, &after_first_event),
+                [
+                    2,
+                    2 * widened_a,
+                    1,
+                    widened_a,
+                    0,
+                    widened_a,
+                    0,
+                    widened_a,
+                    0
+                ],
+                "{name}: event_a=1 flushes cb_a and settles cb_a alone (skipping waiting cb_b)"
+            );
+            assert!(
+                a_bytes.iter().all(|&b| b == 0x4a),
+                "{name}: cb_a's bytes visible at event_a=1"
+            );
+            assert_ne!(
+                a_status,
+                CommandBufferStatus::Completed,
+                "{name}: cb_a still in flight while rounds are held"
+            );
+            assert_eq!(
+                calls(&after_first_event, &after_second_event),
+                [0; 9],
+                "{name}: second event neither re-settles cb_a nor settles uncompleted cb_b"
+            );
+            assert_eq!(
+                calls(&after_second_event, &after_a_retire),
+                [0; 9],
+                "{name}: cb_a retirement skips duplicate settle"
+            );
+            assert_eq!(
+                calls(&after_a_retire, &after_b),
+                one_submission(widened_b, widened_b),
+                "{name}: cb_b flushes on submission and settles once on retirement"
+            );
+            assert!(
+                b_bytes.iter().all(|&b| b == 0x5b),
+                "{name}: cb_b's bytes visible at retirement"
+            );
+
+            // Phase 2: submitted-but-uncompleted cb_c held on the GPU via Latch is also skipped
+            // when earlier cb_a2 signals event_a=3.
+            let rounds2 = device.core().done.hold_rounds();
+            let before_p2 = counters.metrics();
+            let cb_a2 = queue_a.command_buffer().expect("cb a2");
+            let mut enc_a2 = cb_a2.blit_command_encoder().expect("enc a2");
+            (enc_a2.fill_buffer(&buf_a, 0..LEN, 0x4b))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            enc_a2.end_encoding();
+            (cb_a2.encode_signal_event(event_a.as_event(), 3)).expect("signal a 3");
+            let a2_submitted = Arc::new(AtomicBool::new(false));
+            let a2_flag = Arc::clone(&a2_submitted);
+            (cb_a2.add_submitted_handler(move |_| a2_flag.store(true, Ordering::Release)))
+                .expect("a2 submitted handler");
+            cb_a2.commit().expect("commit a2");
+            within("cb_a2 submitted", || a2_submitted.load(Ordering::Acquire));
+
+            let latch = Latch::on_the_next(&device, HoldAt::First);
+            let cb_c = queue_c.command_buffer().expect("cb c");
+            let mut enc_c = cb_c.blit_command_encoder().expect("enc c");
+            (enc_c.fill_buffer(&buf_c, 0..LEN, 0x6c))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            enc_c.end_encoding();
+            let c_submitted = Arc::new(AtomicBool::new(false));
+            let c_flag = Arc::clone(&c_submitted);
+            (cb_c.add_submitted_handler(move |_| c_flag.store(true, Ordering::Release)))
+                .expect("c submitted handler");
+            cb_c.commit().expect("commit c");
+            within("cb_c submitted", || c_submitted.load(Ordering::Acquire));
+
+            let met_a3 = (event_a.wait_until_signaled_value(3, PATIENCE)).expect("wait a 3");
+            let after_a3 = counters.metrics();
+            let a2_bytes = bytes_of(&buf_a);
+
+            // Drop rounds2 before latch (Latch::drop calls wait_idle).
+            drop(rounds2);
+            drop(latch);
+            finished(name, &cb_a2);
+            finished(name, &cb_c);
+            let after_c = counters.metrics();
+            let c_bytes = bytes_of(&buf_c);
+
+            assert!(met_a3, "{name}: event_a reached 3");
+            assert_eq!(cb_a2.error(), None, "{name}: cb_a2");
+            assert_eq!(cb_c.error(), None, "{name}: cb_c");
+            let p2_event = calls(&before_p2, &after_a3);
+            assert_eq!(
+                [p2_event[2], p2_event[3], p2_event[4]],
+                [1, widened_a, 0],
+                "{name}: event_a=3 settles cb_a2 alone (skipping submitted-but-held cb_c)"
+            );
+            assert_eq!(
+                p2_event[5..],
+                [widened_a + widened_c, 0, widened_a, 0],
+                "{name}: reach flushes cb_a2 and cb_c; event settle covers cb_a2 alone"
+            );
+            assert!(
+                a2_bytes.iter().all(|&b| b == 0x4b),
+                "{name}: cb_a2's bytes visible at event_a=3"
+            );
+            assert_eq!(
+                calls(&after_a3, &after_c),
+                [1, widened_c, 1, widened_c, 0, 0, widened_c, 0, 0],
+                "{name}: cb_a2 skips retirement settle; cb_c settles once on retirement"
+            );
+            assert!(
+                c_bytes.iter().all(|&b| b == 0x6c),
+                "{name}: cb_c's bytes visible at retirement"
+            );
+        });
+    }
+
+    /// Under the view: a split command buffer paused between its first signal and its wait is not
+    /// re-settled when an unrelated event advances on another queue, settles its second segment
+    /// when that segment's signal is seen, and skips a duplicate settle on retirement.
+    #[test]
+    fn every_device_opened_under_the_view_does_not_resettle_a_waiting_split_command_buffer() {
+        let _recording = Recording::start();
+        const LEN: u64 = 64;
+        each_device_under_the_view(|name, _, device, _| {
+            let atom = atom(name, &device);
+            let counters = Seen {
+                name,
+                device: &device,
+            };
+            let queue_a = device.new_command_queue(4).expect("queue a");
+            let queue_b = device.new_command_queue(4).expect("queue b");
+            let block = (device.take_block(MemoryClass::Shared, 1)).expect("block");
+            let buffer = (device.new_buffer(block.id, 0, LEN, Some(0))).expect("buffer");
+            fill(name, &queue_a, &buffer, 0..LEN, 1);
+            let event_a = shared_event(&device);
+            let event_b = shared_event(&device);
+            let widened = atoms(block.offset, LEN, atom);
+
+            let cb = queue_a.command_buffer().expect("split cb");
+            let mut enc1 = cb.blit_command_encoder().expect("enc 1");
+            (enc1.fill_buffer(&buffer, 0..LEN, 0x61))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            enc1.end_encoding();
+            (cb.encode_signal_event(event_a.as_event(), 1)).expect("signal 1");
+            (cb.encode_wait_for_event(event_a.as_event(), 2)).expect("wait 2");
+            let mut enc2 = cb.blit_command_encoder().expect("enc 2");
+            (enc2.fill_buffer(&buffer, 0..LEN, 0x62))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            enc2.end_encoding();
+            (cb.encode_signal_event(event_a.as_event(), 3)).expect("signal 3");
+            cb.commit().expect("commit split");
+
+            let met_1 = (event_a.wait_until_signaled_value(1, PATIENCE)).expect("wait a 1");
+            let seg1_bytes = bytes_of(&buffer);
+
+            let before_other = counters.metrics();
+            let cb_other = queue_b.command_buffer().expect("other cb");
+            (cb_other.encode_signal_event(event_b.as_event(), 1)).expect("signal b 1");
+            cb_other.commit().expect("commit other");
+            let met_other = (event_b.wait_until_signaled_value(1, PATIENCE)).expect("wait b 1");
+            finished(name, &cb_other);
+            let after_other = counters.metrics();
+
+            // Hold completion rounds so segment 2's signal is observed before retirement.
+            let rounds = device.core().done.hold_rounds();
+            event_a.set_signaled_value(2);
+            let met_3 = (event_a.wait_until_signaled_value(3, PATIENCE)).expect("wait a 3");
+            let after_seg2_event = counters.metrics();
+            let seg2_bytes = bytes_of(&buffer);
+
+            drop(rounds);
+            finished(name, &cb);
+            let after_done = counters.metrics();
+
+            assert!(met_1 && met_other && met_3, "{name}: events signaled");
+            assert_eq!(cb.error(), None, "{name}: split cb");
+            assert!(
+                seg1_bytes.iter().all(|&b| b == 0x61),
+                "{name}: segment 1 bytes visible"
+            );
+            assert_eq!(
+                calls(&before_other, &after_other),
+                [0; 9],
+                "{name}: unrelated event does not re-settle paused split command buffer"
+            );
+            assert_eq!(
+                calls(&after_other, &after_seg2_event),
+                [2, 2 * widened, 1, widened, 0, widened, 0, widened, 0],
+                "{name}: segment 2 flushes on submission and settles once on event_a=3"
+            );
+            assert!(
+                seg2_bytes.iter().all(|&b| b == 0x62),
+                "{name}: segment 2 bytes visible at event_a=3"
+            );
+            assert_eq!(
+                calls(&after_seg2_event, &after_done),
+                [0; 9],
+                "{name}: split cb retirement skips duplicate settle after segment 2 event"
+            );
         });
     }
 

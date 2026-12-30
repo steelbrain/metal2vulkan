@@ -66,9 +66,9 @@ pub(crate) struct EventInner {
     /// Signalled as the host raises the value, as a signal a host wait may need is given to a
     /// submission, and at a loss.
     changed: Condvar,
-    /// The highest value the GPU's signals raised before which the Shared memory command buffers
-    /// in flight may write was settled for the host (`crate::coherence`); 0, and never read, where
-    /// the Shared type is host-coherent.
+    /// The highest value the GPU's signals raised before which the Shared memory that completed
+    /// segments of command buffers in flight may have written was settled for the host
+    /// (`crate::coherence`); 0, and never read, where the Shared type is host-coherent.
     settled: AtomicU64,
 }
 
@@ -254,9 +254,9 @@ impl SharedEvent {
     /// saw complete and the host's floor. Where signals are pending past the last such wait, a read
     /// of the progress timeline's counter finds how far they are, and a wait with a timeout of 0
     /// confirms it; with none pending it makes no Vulkan call. Where the
-    /// value rose since the host last saw it, the Shared memory command buffers in flight may
-    /// write is flushed and invalidated first (`crate::coherence`), so the host reads what the GPU
-    /// wrote before its signal.
+    /// value rose since the host last saw it, the Shared memory that completed segments of command
+    /// buffers in flight may have written since their last settle is flushed and invalidated first
+    /// (`crate::coherence`), so the host reads what the GPU wrote before its signal.
     pub fn signaled_value(&self) -> u64 {
         self.event.signaled_value()
     }
@@ -434,8 +434,9 @@ impl EventInner {
 
     /// Before the host sees `signalled`, a value the GPU's signals raised, on a device whose
     /// Shared type is not host-coherent: where it is above the last value settled, the Shared
-    /// memory the command buffers in flight may write is flushed and invalidated
-    /// (`crate::coherence::Coherence::signal_seen`), then it is the value settled.
+    /// memory that completed segments of command buffers in flight may have written since their
+    /// last settle is flushed and invalidated (`crate::coherence::Coherence::signal_seen`), then
+    /// it is the value settled.
     fn seen(&self, coherence: &crate::coherence::Coherence, signalled: u64) {
         if signalled > self.settled.load(Ordering::Acquire) {
             coherence.signal_seen(&self.core);

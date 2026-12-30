@@ -2097,10 +2097,11 @@ counted! {
     /// `nonCoherentAtomSize`.
     shared_flushed_bytes: u64,
     /// `vkInvalidateMappedMemoryRanges` calls over Shared memory, each after a flush of the same
-    /// ranges: as a command buffer that may write Shared memory retires, before its status reads
-    /// completed or its handlers run; before a shared event's value a GPU signal raised reaches
-    /// the host, over every such command buffer in flight; and before `get_bytes` reads a staging
-    /// span.
+    /// ranges: as a command buffer that may write Shared memory retires (unless its final
+    /// submission was already settled), before its status reads completed or its handlers run, or
+    /// when its end is first seen before that; before a shared event's value a GPU signal raised
+    /// reaches the host, over every such command buffer in flight with a submitted segment
+    /// confirmed complete since its last settle; and before `get_bytes` reads a staging span.
     shared_invalidates: u64 = SharedInvalidates,
     /// The bytes those calls named, widened as the flushes' are.
     shared_invalidated_bytes: u64 = SharedInvalidatedBytes,
@@ -2125,16 +2126,17 @@ counted! {
     shared_reach_flushed_bytes: u64 = SharedReachFlushedBytes,
     /// No Metal counterpart, the runtime's own measure: of
     /// [`shared_flushed_bytes`](Self::shared_flushed_bytes), those the settle as each command
-    /// buffer retires named, over what its commands may write, before its status reads completed
-    /// or its handlers run, and the one before that where its end was seen first
+    /// buffer retires named (unless its final submission was already settled), over what its
+    /// commands may write, before its status reads completed or its handlers run, or as its end
+    /// was first seen before that
     /// ([`CommandBuffer::reached_end`](crate::CommandBuffer::reached_end)); each is invalidated
     /// after its flush.
     shared_retire_flushed_bytes: u64 = SharedRetireFlushedBytes,
     /// No Metal counterpart, the runtime's own measure: of
     /// [`shared_flushed_bytes`](Self::shared_flushed_bytes), those the settles before a shared
     /// event's value a GPU signal raised reaches the host named, each over what every command
-    /// buffer then committed and not yet retired may write, once for each value seen above the
-    /// last; each is invalidated after its flush.
+    /// buffer in flight with a submitted segment confirmed complete since its last settle may
+    /// write; each is invalidated after its flush.
     shared_event_flushed_bytes: u64 = SharedEventFlushedBytes,
     /// No Metal counterpart, the runtime's own measure: of
     /// [`shared_flushed_bytes`](Self::shared_flushed_bytes), those the runtime's own host
