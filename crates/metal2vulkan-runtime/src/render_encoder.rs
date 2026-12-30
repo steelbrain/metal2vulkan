@@ -7532,6 +7532,10 @@ impl RenderCommandEncoder {
         // Marked bound only here: nothing past this can fail before both are recorded.
         let (bind, first) =
             building.bind_graphics(pipeline, (strides, core.capabilities.feedback_loop));
+        // The commands an execution runs may set states of their own.
+        let state = self.pipeline.as_ref();
+        let blends = commands || state.is_some_and(|state| state.inner.compiled.blends());
+        building.unordered().draws(blends);
         // SAFETY: the command buffer is inside the pass's rendering, which the pipeline renders
         // into (its formats are the attachments'), and keeps the pipeline state, every bound
         // resource and set 1 until it retires; the layout and set 1 are the device's, set 1 of
@@ -7959,6 +7963,16 @@ impl RenderCommandEncoder {
             && unordered.apart(self.pass.targets().map(|t| t.attachment.image))
     }
 
+    /// Whether the pass's load clears a colour of one sample where a blended draw of an earlier
+    /// pass may still run, on a driver of the row [`DriverBug::UnblendedBetweenBlends`]: one that
+    /// may clear by an unblended draw of its own, which a blended draw of this pass can then miss.
+    fn clears_behind_a_blend(&mut self) -> bool {
+        self.pass.cleared_colors() != 0
+            && self.pass.samples == vk::SampleCountFlags::TYPE_1
+            && self.building().unordered().blended()
+            && self.core.has_bug(DriverBug::UnblendedBetweenBlends)
+    }
+
     /// Checks the addresses the facts found name, and makes what a draw reads where nothing is
     /// bound; not the slots an execution's commands bind (`binds`).
     ///
@@ -8278,6 +8292,7 @@ impl RenderCommandEncoder {
         let pipeline = taken_pipeline(&mut building.last_draw, compiled, taken, raster)?;
         let dynamic = (compiled.draws.strides, core.capabilities.feedback_loop);
         let (bind, first) = building.bind_graphics(pipeline, dynamic);
+        building.unordered().draws(compiled.blends());
         debug_assert!(!first, "a draw before this one bound set 1");
         if bind {
             // SAFETY: as [`draw`](Self::draw)'s: the command buffer is inside the pass's rendering,
@@ -10599,7 +10614,10 @@ impl RenderCommandEncoder {
             building.count(waits);
         }
         if away.is_empty() && early.is_none() && self.beside() {
-            self.building().count(Metric::PassesApart);
+            match self.clears_behind_a_blend() {
+                true => self.building().order_colors(command),
+                false => self.building().count(Metric::PassesApart),
+            }
             return;
         }
         let building = self.building();

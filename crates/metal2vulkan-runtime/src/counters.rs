@@ -2310,7 +2310,10 @@ counted! {
     /// after, and moves nothing, where a copy or a move its first draw needs goes ahead of it and
     /// leaves nothing to move, where the pass touches nothing the passes before it touched
     /// ([`passes_apart`](Self::passes_apart)), or where the pass neither begins a rendering nor
-    /// resolves an image directly).
+    /// resolves an image directly). A pass that touches nothing an earlier one touched has one all
+    /// the same where the driver-bug row
+    /// [`DriverBug::UnblendedBetweenBlends`](crate::floor::DriverBug::UnblendedBetweenBlends)
+    /// applies and it clears a colour of one sample behind a blended draw.
     pass_start_barriers: u64 = PassStartBarriers,
     /// Of [`barriers`](Self::barriers), the barrier at a render pass's end that moves its
     /// attachments back to their home layouts. A pass that moves none home owes its barrier: the

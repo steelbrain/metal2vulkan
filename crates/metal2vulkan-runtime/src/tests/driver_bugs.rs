@@ -147,11 +147,13 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
             DriverBug::IntegerBounds,
             DriverBug::WordsBesideTexels,
             DriverBug::SecondOutputBesideColors,
+            DriverBug::UnblendedBetweenBlends,
         ],
         vk::DriverId::MESA_RADV => &[
             DriverBug::LinearPlanePitch,
             DriverBug::WordsBesideTexels,
             DriverBug::SecondOutputBesideColors,
+            DriverBug::UnblendedBetweenBlends,
         ],
         vk::DriverId::INTEL_OPEN_SOURCE_MESA if bounds => &[
             DriverBug::IntegerBounds,
@@ -232,6 +234,9 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// The loop bools row applies to ANV at Mesa 26.2.6, where its repro read wrong, and at every version
 /// from 19.1.0 on, not at one before, and to no other driver ID: not Intel's driver for Windows,
 /// which drives the same GPUs, and not RADV or lavapipe, which share Mesa's version.
+/// The unblended between blends row applies to RADV at Mesa 26.3.2, where its repro lost a clear on
+/// a Radeon 780M, and at every version below and past it, its range being open, and to no other
+/// driver ID.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [

@@ -9801,6 +9801,18 @@ cache is answered compile-required on both.
   counts as read. Images are compared whole: a pass that
   samples another level or slice of one waits. Without unified image layouts it gains nothing, as
   each pass moves its attachments.
+- On a driver of the driver-bug row `floor::DriverBug::UnblendedBetweenBlends`
+  (`src/driver_bugs.rs`: RADV, every version), such a pass that clears a colour of one sample begins
+  behind a barrier where a draw since the last barrier blends (`Metrics::pass_start_barriers`): an
+  execution barrier between colour writes, which makes nothing visible and has no other stage wait.
+  No other driver takes one here. There a blended draw can blend, at a few texels, over what lay
+  under an unblended draw ahead of it, where an earlier blended draw over the same pixels, into any
+  target, still runs; and the driver clears a small target by an unblended draw of its own. A plain
+  Vulkan program (`crates/metal2vulkan-devtools/examples/lost_clear_repro`) shows it on a Radeon
+  780M at Mesa 26.3.2 in every step, and in none behind the barrier; an RX 550 is right. On that
+  780M at 800 MHz the barrier adds 6.4% to 55 passes of 8 to 512 texels a side, each a clear and
+  three blended draws over the whole target: 1.2 µs a pass, and nothing at its full clock. The same
+  three draws inside one pass are a known gap (Known gaps of render encoders).
 - The first mesh draw of a `VkCommandBuffer` has a barrier before it there, of every earlier command
   against the task stage and the indirect read, where none of all memory was recorded there yet;
   ahead of the rendering, and behind draws of vertex functions in one encoder the rendering ends
@@ -10506,6 +10518,12 @@ cache is answered compile-required on both.
   rendering ends for it, and overlapping triangles of one draw read what the attachment held before
   the draw. Intel's Windows driver reports 7. A colour of a format the device does not blend, or an
   `RGB10A8_2P_XR10` alpha plane, past them is refused as it is on a device with neither read.
+- On RADV (measured on a Radeon 780M at Mesa 26.3.2), a blended draw can blend at a few texels over
+  what its target held before an unblended draw of the same pass, where an earlier blended draw over
+  the same pixels still runs: the row `floor::DriverBug::UnblendedBetweenBlends` orders passes, not
+  the draws of one. In a plain Vulkan program it takes an unblended draw whose fragments read no
+  texture and no memory, over a few hundred texels at most. An unblended draw that samples lost
+  nothing.
 - The bound of 128 ranges of bytes a segment's commands are told apart by is fixed, the same on every
   device, as each copy between two such encoders is compared with every range held (a copy with no
   rendering open before it is compared with none). That comparing does not show in the time to

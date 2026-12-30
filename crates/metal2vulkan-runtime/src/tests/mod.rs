@@ -199,6 +199,8 @@ mod lock_spread;
 mod locks;
 mod loop_regions;
 mod loops;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod lost_clears;
 mod lost_progress;
 mod lost_writes;
 mod lowered;

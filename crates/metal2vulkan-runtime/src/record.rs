@@ -413,6 +413,29 @@ pub(crate) fn barrier(device: &ash::Device, buffer: vk::CommandBuffer, reach: Re
     unsafe { device.cmd_pipeline_barrier2(buffer, &dependency) };
 }
 
+/// Whether one of `barriers` has later colour writes wait for every earlier one: an image barrier's
+/// stages are those of every image.
+pub(crate) fn colors_wait(barriers: &[vk::ImageMemoryBarrier2<'_>]) -> bool {
+    let colors = vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
+        | vk::PipelineStageFlags2::ALL_GRAPHICS
+        | vk::PipelineStageFlags2::ALL_COMMANDS;
+    (barriers.iter()).any(|barrier| {
+        barrier.src_stage_mask.intersects(colors) && barrier.dst_stage_mask.intersects(colors)
+    })
+}
+
+/// Has the colour writes of every later rendering in `buffer` wait for those of every earlier one,
+/// and makes nothing visible: for a driver whose renderings that share nothing meet all the same
+/// ([`DriverBug::UnblendedBetweenBlends`](crate::floor::DriverBug::UnblendedBetweenBlends)).
+pub(crate) fn colors_after_colors(device: &ash::Device, buffer: vk::CommandBuffer) {
+    let barrier = [vk::MemoryBarrier2::default()
+        .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+        .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)];
+    let dependency = vk::DependencyInfo::default().memory_barriers(&barrier);
+    // SAFETY: the buffer records outside any rendering (the caller's word).
+    unsafe { device.cmd_pipeline_barrier2(buffer, &dependency) };
+}
+
 /// The global memory barrier [`barrier`] records for `reach`, for a caller that records it with
 /// image barriers of its own in one command.
 pub(crate) fn memory_barrier(reach: Reach) -> vk::MemoryBarrier2<'static> {

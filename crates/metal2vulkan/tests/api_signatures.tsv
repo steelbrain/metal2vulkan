@@ -9874,6 +9874,7 @@ variant	metal2vulkan-runtime::floor::DriverBug::QuantizeToF16	QuantizeToF16
 variant	metal2vulkan-runtime::floor::DriverBug::RasterOrderWrites	RasterOrderWrites
 variant	metal2vulkan-runtime::floor::DriverBug::SecondOutputBesideColors	SecondOutputBesideColors
 variant	metal2vulkan-runtime::floor::DriverBug::ShaderTileImageColorRead	ShaderTileImageColorRead
+variant	metal2vulkan-runtime::floor::DriverBug::UnblendedBetweenBlends	UnblendedBetweenBlends
 variant	metal2vulkan-runtime::floor::DriverBug::WordAtomicLevels	WordAtomicLevels
 variant	metal2vulkan-runtime::floor::DriverBug::WordsBesideTexels	WordsBesideTexels
 variant	metal2vulkan-runtime::floor::DriverBug::WrongPages	WrongPages

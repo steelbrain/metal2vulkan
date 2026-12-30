@@ -560,6 +560,28 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/dual_source_repro.rs",
     },
+    // RADV: of a blended draw, an unblended draw and a blended draw over the same pixels, with no
+    // barrier between them, the last blends at a few texels over what the target held before the
+    // unblended one, where the first still runs. The first may be of an earlier rendering, into
+    // another target. The driver's clear of a small target of one sample is an unblended draw of
+    // its own, so of two renderings, each a clear and a blended draw, the second loses its clear.
+    // On a Radeon 780M at Mesa 26.3.2 the repro, with 4 ms between its steps, loses it in every one
+    // of 200 steps at 8, 16 and 42x30 texels a side; with an execution barrier from colour
+    // attachment output to colour attachment output between the renderings, or a first draw that
+    // does not blend, in none. In one rendering the same three draws lose the second in every step
+    // where its fragment takes its colour from a register and in none where it samples it, and in
+    // none where it blends by ONE and ZERO, which stores the same. A Radeon RX 550 loses none in
+    // any form, nor does lavapipe; no other Radeon was run. No cause was found: the rate the driver
+    // sets for blended draws, its dual quads and the target's format were each ruled out. No fixed
+    // driver is known, so the range is the whole of the driver, the cards without the fault too,
+    // which its ID does not tell apart: there the barrier costs a pass that clears no more than one
+    // of the runtime's own. There such a pass begins behind that barrier (`crate::render_encoder`).
+    DriverBug {
+        bug: DriverBug::UnblendedBetweenBlends,
+        driver: vk::DriverId::MESA_RADV,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/lost_clear_repro/main.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

@@ -3440,6 +3440,15 @@ impl Building {
         }
     }
 
+    /// Before a rendering in `command`, the current segment's, that shares nothing with the ones
+    /// before it: its colour writes wait for theirs, by a barrier that makes nothing visible, so
+    /// what is unordered stays so ([`record::colors_after_colors`]).
+    pub(crate) fn order_colors(&mut self, command: vk::CommandBuffer) {
+        record::colors_after_colors(&self.device.core().device, command);
+        self.tally.count(Metric::PassStartBarriers);
+        self.unordered.colors_wait();
+    }
+
     /// Before the first mesh draw of a command buffer, outside any rendering of `command`, the
     /// current segment's: the barrier its task stage waits at, where none of all memory was
     /// recorded there yet (`crate::unordered`). What is unordered stays so.
@@ -3472,6 +3481,9 @@ impl Building {
         // each texture it uses until it retires; each image is in the layout its move leaves.
         unsafe { (self.device.core().device).cmd_pipeline_barrier2(command, &dependency) };
         self.tally.count(cause);
+        if images.is_none_or(|images| record::colors_wait(images.as_slice())) {
+            self.unordered.colors_wait();
+        }
         if images.is_none() {
             self.unordered.join();
         }

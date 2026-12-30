@@ -172,6 +172,8 @@ pub(crate) struct Unordered {
     /// Images the pass being encoded reads that no earlier rendering wrote, each at the place its
     /// texture's id gives it ([`reads`](Self::reads)).
     asked: [vk::Image; ASKED],
+    /// Whether a draw since the last barrier blends a colour ([`blended`](Self::blended)).
+    blended: bool,
 }
 
 /// What an [`Unordered`] holds ([`Unordered::standing`]).
@@ -180,6 +182,8 @@ pub(crate) struct Unordered {
 pub(crate) struct Standing {
     /// Whether any memory, a stage before the fragments and a task stage wait.
     waits: [bool; 3],
+    /// Whether a draw since the last barrier blends a colour.
+    blended: bool,
     /// The images written, each with its range.
     written: Vec<(vk::Image, [u32; 5])>,
     /// Those the fragment stages alone wait for.
@@ -208,6 +212,7 @@ impl Unordered {
         };
         Standing {
             waits: [self.memory, self.behind, self.joined],
+            blended: self.blended,
             written: images(&self.images[..self.len]),
             waiting: images(&self.waiting[..self.waiting_len]),
             read: (
@@ -223,10 +228,31 @@ impl Unordered {
         self.memory = true;
     }
 
-    /// A command buffer begins, behind the barrier that ended the one before it.
+    /// A command buffer begins, behind the barrier that ended the one before it, of every stage:
+    /// no draw of an earlier one runs beside a draw of this one, a blended one neither. The device
+    /// has one Vulkan queue, so every earlier command buffer is one before it.
     pub(crate) fn begin(&mut self) {
         self.clear();
         self.joined = false;
+        self.blended = false;
+    }
+
+    /// A draw of a pipeline that blends a colour, or of one that blends none (`blends`).
+    #[inline(always)]
+    pub(crate) fn draws(&mut self, blends: bool) {
+        self.blended |= blends;
+    }
+
+    /// Whether a draw since the last barrier blends a colour, which may still run
+    /// ([`DriverBug::UnblendedBetweenBlends`](crate::floor::DriverBug::UnblendedBetweenBlends)).
+    pub(crate) fn blended(&self) -> bool {
+        self.blended
+    }
+
+    /// A barrier has the colour writes of every later command wait for every earlier draw's. It
+    /// stands outside every rendering, and the first draw of the next says what it blends.
+    pub(crate) fn colors_wait(&mut self) {
+        self.blended = false;
     }
 
     /// Whether the command buffer holds a barrier of all memory that a task stage and an indirect

@@ -447,6 +447,7 @@ pub mod switch_arms;
 pub mod swizzled_storage;
 pub mod table_draws;
 pub mod table_frames;
+pub mod target_rounds;
 pub mod target_views;
 pub mod tessellation_crossings;
 pub mod tessellation_rendered;
@@ -859,6 +860,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
+        boxed(target_rounds::all()),
         boxed(indirect_command_states::all()),
         boxed(indirect_command_changes::all()),
         boxed(kernel_encoded_dispatches::all()),
