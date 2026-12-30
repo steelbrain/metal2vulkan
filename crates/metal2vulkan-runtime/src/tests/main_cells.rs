@@ -11,9 +11,11 @@
 //! - A draw that waits for another's make in flight, which then fails, is not left waiting: it
 //!   makes the pipeline itself, and its wait is counted at its own site, as the draws of a
 //!   content's other pipelines (`Cells::later` in `crate::render`) count theirs.
+//! - Threads that enter and find those other pipelines' cells at once, each in an order of its own,
+//!   find one cell for each class and raster state, and each a cell of its own.
 
 use crate::counters::{Counters, FirstUse, OWN};
-use crate::render::{Main, WAITING};
+use crate::render::{Cells, DepthClip, Main, Polygon, Raster, WAITING};
 use crate::Error;
 use ash::vk;
 use ash::vk::Handle;
@@ -213,5 +215,56 @@ fn kinds_hold_their_handles_beside_each_functions_state() {
                 assert_eq!(mapping.sampled([fragment, vertex]).state(0), fragment);
             }
         }
+    }
+}
+
+#[test]
+fn threads_that_enter_cells_at_once_find_one_for_each_class_and_raster_state() {
+    use vk::PrimitiveTopology as T;
+    use DepthClip::{Clamp, Clip, OpenGlClamp, OpenGlClip};
+    use Polygon::{Edges, Fill, Vertices};
+    const THREADS: usize = 8;
+    let mut keys = Vec::new();
+    for class in [T::TRIANGLE_LIST, T::LINE_LIST, T::POINT_LIST] {
+        for clip in [Clip, Clamp, OpenGlClip, OpenGlClamp] {
+            for polygon in [Fill, Edges, Vertices] {
+                let raster = Raster {
+                    clip,
+                    polygon,
+                    ..Raster::default()
+                };
+                keys.push((class, raster));
+            }
+        }
+    }
+    let (keys, counters) = (&keys[..], &Counters::new());
+    for _ in 0..200 {
+        let cells = &Cells::default();
+        let start = &std::sync::Barrier::new(THREADS);
+        std::thread::scope(|scope| {
+            for thread in 0..THREADS {
+                scope.spawn(move || {
+                    start.wait();
+                    for at in 0..keys.len() {
+                        // Half of them from one end and half from the other, each from a place of
+                        // its own.
+                        let at = match thread % 2 {
+                            0 => at,
+                            _ => keys.len() - 1 - at,
+                        };
+                        let key = (at + thread) % keys.len();
+                        let (class, raster) = keys[key];
+                        let own = vk::Pipeline::from_raw(key as u64 + 1);
+                        let cell = cells.later_cell(class, raster);
+                        let made = cell.pipeline((counters, &OWN), FirstUse::Raster, || Ok(own));
+                        assert_eq!(made.ok(), Some(own), "the cell of key {key}");
+                    }
+                });
+            }
+        });
+        let mut made: Vec<u64> = cells.made().into_iter().map(Handle::as_raw).collect();
+        made.sort_unstable();
+        let each: Vec<u64> = (1..=keys.len() as u64).collect();
+        assert_eq!(made, each, "a cell for each, entered once");
     }
 }

@@ -1438,7 +1438,7 @@ impl Raster {
 /// A render content's `VkPipeline`s of one set of stage modules: its plain modules' or its words
 /// twin's ([`FormSets::words`]).
 #[derive(Default)]
-struct Cells {
+pub(crate) struct Cells {
     /// The main `VkPipeline`: the triangle class's, or a post-tessellation vertex function's patch
     /// class's, its only class, at the default [`Raster`].
     primary: Main,
@@ -1449,33 +1449,56 @@ struct Cells {
     /// state, each made by the first draw that takes it: the line and the point class's at the
     /// default raster state where the descriptor names neither, and those under other raster
     /// states. At most 35: the triangle or patch class's 23 other raster states, eight of the
-    /// line class and four of the point class. The lock is held to find or enter a cell, never
-    /// across a make ([`Cells::later_cell`]).
-    later: Mutex<Vec<(vk::PrimitiveTopology, Raster, Arc<Main>)>>,
+    /// line class and four of the point class.
+    later: Later,
+}
+
+/// The end of a chain of [`Cells::later`], or its next cell. A cell is whole before it can be found
+/// and stays where it is until the content drops, so a draw reads the chain with no lock and holds
+/// a cell with no count, whoever adds another meanwhile ([`Cells::later_cell`]).
+#[derive(Default)]
+struct Later(OnceLock<Box<LaterCell>>);
+
+/// A cell of [`Cells::later`].
+struct LaterCell {
+    class: vk::PrimitiveTopology,
+    raster: Raster,
+    main: Main,
+    next: Later,
 }
 
 impl Cells {
     /// Every `VkPipeline` made: a cell no call or draw made, or whose make failed, holds none.
-    fn made(&mut self) -> Vec<vk::Pipeline> {
-        let later = self.later.get_mut().unwrap_or_else(|e| e.into_inner());
+    pub(crate) fn made(&self) -> Vec<vk::Pipeline> {
+        let later = std::iter::successors(self.later.0.get(), |cell| cell.next.0.get());
         (self.primary.get().into_iter())
             .chain(self.named.get())
-            .chain(later.iter().filter_map(|(.., cell)| cell.get()))
+            .chain(later.filter_map(|cell| cell.main.get()))
             .collect()
     }
 
-    /// The cell of `class` under `raster` in [`later`](Self::later), entered empty where there is
-    /// none. The map's lock is held only to find or enter it: a draw that makes one cell's
-    /// `VkPipeline` holds no draw that takes another's, and a draw that takes the same meets the
-    /// make in flight and waits for it ([`Main::pipeline`]).
-    fn later_cell(&self, class: vk::PrimitiveTopology, raster: Raster) -> Arc<Main> {
-        let mut later = lock(&self.later);
-        if let Some((.., cell)) = (later.iter()).find(|&&(c, r, _)| (c, r) == (class, raster)) {
-            return Arc::clone(cell);
+    /// The cell of `class` under `raster` in [`later`](Self::later), entered empty at the chain's end
+    /// where there is none. Of two that meet at the end, one enters its cell and the other then
+    /// looks at that one, and goes on behind it where it is another's: so no cell is entered twice.
+    /// Entering makes no `VkPipeline`: a draw that makes one cell's holds no draw that takes
+    /// another's, and a draw that takes the same meets the make in flight and waits for it
+    /// ([`Main::pipeline`]).
+    pub(crate) fn later_cell(&self, class: vk::PrimitiveTopology, raster: Raster) -> &Main {
+        let mut end = &self.later;
+        loop {
+            let cell = end.0.get_or_init(|| {
+                Box::new(LaterCell {
+                    class,
+                    raster,
+                    main: Main::default(),
+                    next: Later::default(),
+                })
+            });
+            if cell.class == class && cell.raster.word() == raster.word() {
+                return &cell.main;
+            }
+            end = &cell.next;
         }
-        let cell = Arc::new(Main::default());
-        later.push((class, raster, Arc::clone(&cell)));
-        cell
     }
 }
 
@@ -1532,8 +1555,8 @@ impl Part {
 /// line class and two of the point class (72), and a back for each module set, form and positions
 /// (8); and as many fronts again of a content drawn in passes in OpenGL mode and in others. Without
 /// a fragment function no state reads the provoking vertex, so a front for six, two and two raster
-/// states and for each positions (80), and a back for each form and positions (4). The lock is held only to find or enter a cell, never across a make, as in
-/// [`Cells::later_cell`].
+/// states and for each positions (80), and a back for each form and positions (4). The lock is held
+/// only to find or enter a cell, never across a make.
 #[derive(Default)]
 struct Parts(Mutex<Vec<(Part, Arc<Main>)>>);
 

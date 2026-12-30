@@ -8,6 +8,8 @@
 //!     draw with what was bound at its call: each of 64 draws colours its own pixel from its own
 //!     blocks and textures, in Shared buffers and in Managed ones, whose device copies hold what
 //!     the host wrote;
+//!   - the same draws on two threads at once, through two states each thread makes and drops, whose
+//!     `VkPipeline`s the first draw of either enters;
 //!   - draws whose textures change between ordinary ones and one of every kind a draw reads in a way
 //!     of its own ([`on_device::Kinds`]) each read the texture bound at the draw, at either slot;
 //!   - a commit that only declares a Managed buffer takes its copy-in, and draws of the next
@@ -32,9 +34,9 @@ pub(crate) mod on_device {
     };
     use crate::{
         BlockId, Buffer, ColorAttachmentDescriptor, CommandBuffer, CommandBufferError, CullMode,
-        Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, HeapRange, IndexBuffer,
-        IndexClass, IndexType, Library, MemoryClass, PixelFormat, PrimitiveType, Refusal,
-        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
+        DepthClipMode, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, HeapRange,
+        IndexBuffer, IndexClass, IndexType, Library, MemoryClass, PixelFormat, PrimitiveType,
+        Refusal, RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
         ResourceUsage, SamplerDescriptor, SamplerState, ScissorRect, StageSource, StorageMode,
         Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType,
         TextureUsage, Viewport, YCbCrMatrix, YCbCrRange,
@@ -350,6 +352,57 @@ pub(crate) mod on_device {
                 assert_eq!(read(&color, 4), expected, "{name}: encoder {round}");
             }
             println!("{name}: each of 64 draws in 32 encoders with its own arguments");
+        });
+    }
+
+    /// Two threads, each with an encoder of its own over a target of its own, that at once make the
+    /// same two states, draw through them in turn in a pass whose depths are clamped, so each
+    /// draw's `VkPipeline` is one its content enters for the first draw that asks it, and drop them:
+    /// each pixel holds what its thread bound at its draw.
+    #[test]
+    fn every_device_draws_through_the_same_states_on_two_threads_at_once() {
+        const ROUNDS: u64 = 16;
+        let library = functions();
+        let descriptors = &[false, true].map(|blended| small_descriptor(&library, blended));
+        each_device(|name, _, device| {
+            let resources = &Resources::new(name, &device, true, 2);
+            let device = &device;
+            for round in 0..ROUNDS {
+                let start = &std::sync::Barrier::new(2);
+                std::thread::scope(|scope| {
+                    for thread in 0..2 {
+                        scope.spawn(move || {
+                            let color = target(
+                                device,
+                                PixelFormat::RGBA8Unorm,
+                                TextureUsage::RENDER_TARGET,
+                            );
+                            let queue = device.new_command_queue(1).expect("a queue");
+                            let mut random = Random(2 * round + thread + 1);
+                            start.wait();
+                            let states = (descriptors.each_ref()).map(|d| state(name, device, d));
+                            let command_buffer = queue.command_buffer().expect("a command buffer");
+                            let pass = pass(&color, None);
+                            let mut encoder = (command_buffer.render_command_encoder(&pass))
+                                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                            (encoder.set_depth_clip_mode(DepthClipMode::Clamp))
+                                .expect("clamped depths");
+                            let drawn =
+                                mixed_draws(&mut encoder, (resources, 0), &states, &mut random);
+                            drop(states);
+                            encoder.end_encoding();
+                            let expected = drawn.unwrap_or_else(|error| panic!("{name}: {error}"));
+                            ran(name, &command_buffer);
+                            assert_eq!(
+                                read(&color, 4),
+                                expected,
+                                "{name}: round {round}, thread {thread}"
+                            );
+                        });
+                    }
+                });
+            }
+            println!("{name}: {ROUNDS} rounds of two threads over the same states");
         });
     }
 
@@ -909,8 +962,11 @@ pub(crate) mod on_device {
         Scissor,
         /// The render pipeline state, one of two in turn.
         State,
-        /// The same, while the fragment function samples a texture over a buffer in an image of its
-        /// own.
+        /// The same, in a pass whose depths are clamped, so each state's `VkPipeline` is one of its
+        /// content's others.
+        StateClamped,
+        /// [`Change::State`], while the fragment function samples a texture over a buffer in an
+        /// image of its own.
         StateOver,
         /// The same, while it samples one in place.
         StateInPlace,
@@ -929,7 +985,7 @@ pub(crate) mod on_device {
     /// addresses, and one whose place another took costs a longer look at every use
     /// ([`Change::DeclaredWrite`] retired 643 to 707). A change that adds more than 50 to a draw
     /// goes over its bar.
-    const CHANGES: [(Change, [u64; 2]); 21] = [
+    const CHANGES: [(Change, [u64; 2]); 22] = [
         (Change::Nothing, [401, 401]),
         (Change::Upload, [899, 899]),
         (Change::Aliased, [972, 972]),
@@ -947,6 +1003,7 @@ pub(crate) mod on_device {
         (Change::Repeated, [510, 510]),
         (Change::Scissor, [780, 780]),
         (Change::State, [2_533, 2_533]),
+        (Change::StateClamped, [2_700, 2_700]),
         (Change::StateOver, [3_920, 3_920]),
         (Change::StateInPlace, [3_454, 3_454]),
         (Change::StateMixed, [3_903, 3_903]),
@@ -1025,9 +1082,11 @@ pub(crate) mod on_device {
                     encoder.set_scissor_rect(scissor(u64::from(SIDE) - at % 2));
                     Ok(())
                 }
-                Change::State | Change::StateOver | Change::StateInPlace | Change::StateMixed => {
-                    encoder.set_render_pipeline_state(&states[turn])
-                }
+                Change::State
+                | Change::StateClamped
+                | Change::StateOver
+                | Change::StateInPlace
+                | Change::StateMixed => encoder.set_render_pipeline_state(&states[turn]),
             }
         }
     }
@@ -1301,6 +1360,9 @@ pub(crate) mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 ok(encoder.set_render_pipeline_state(&states[0]));
                 ok(resources.bind(&mut encoder));
+                if matches!(change, Change::StateClamped) {
+                    ok(encoder.set_depth_clip_mode(DepthClipMode::Clamp));
+                }
                 if let Some((.., texture)) = &sampled {
                     ok(encoder.set_fragment_texture(Some(texture), 0));
                 }
