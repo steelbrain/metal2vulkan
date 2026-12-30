@@ -6,6 +6,7 @@
 //!   same fragment wrote.
 //! - `stencil-writers-counted`: how often such a function runs, in a buffer it counts itself in,
 //!   and the samples its draws pass, beside the fragments it drops and those behind the depth.
+//! - `stencils-over-covered-samples`: functions that run once a sample and write each its own.
 //!
 //! The rectangles of a draw lie over each other, and Metal takes their fragments in the draw's
 //! order. A fragment's stencil is its rectangle's word and its column, so each order of them leaves
@@ -42,10 +43,17 @@ pub fn all() -> Vec<Scene> {
             .announcing(&[Degradation::StencilOutputOverlap]),
         // Row: Stencil feedback, from Apple5
         Scene::new("stencil-writers-counted", counted),
+        // Row: Stencil feedback, from Apple5
+        Scene::new("stencils-over-covered-samples", over_samples).announcing(&[
+            Degradation::ClippedCoverageSplit,
+            Degradation::LoopedSampleOutputs,
+            Degradation::StencilOutputOverlap,
+        ]),
     ]
 }
 
 const FIXTURE: &str = "shader_programs/stencils_beside_colours";
+const OVER_SAMPLES: &str = "shader_programs/stencils_over_samples";
 /// The sides of every target.
 const SIZE: [u32; 2] = [32, 16];
 const CODES: PixelFormat = PixelFormat::RGBA8Unorm;
@@ -442,4 +450,34 @@ fn slices(b: &mut Bench<'_>) -> Result<(), Abort> {
         b.shows(&format!("stencil-{slice}"), stencil, Element::U8, SIZE[0]);
     }
     Ok(())
+}
+
+/// Functions that run once for each covered sample and write a stencil that differs between them:
+/// one that knows its sample alone, one that reads the pixel's coverage too, and one of those that
+/// drops samples beside a colour. The runtime runs the last two once a pixel, whose samples it
+/// gives the outputs of one of the runs (`PrecisionNote::LoopedSampleOutputs`).
+fn over_samples(b: &mut Bench<'_>) {
+    const SAMPLES: u32 = 4;
+    for (name, fragment, color) in [
+        ("its-sample", "ss_sample", false),
+        ("coverage-read", "ss_covered", false),
+        ("samples-dropped", "ss_dropped", true),
+    ] {
+        b.row(name, |b| {
+            let held = Held::new(b, color, STENCIL, SAMPLES)?;
+            let colors = [Some(ColorState::new(CODES))];
+            let spec = RenderPipelineSpec::new("ss_box", fragment, &colors[..usize::from(color)])
+                .multisampled(SAMPLES)
+                .depth_stencil(None, Some(STENCIL));
+            let writes = b.pipeline(OVER_SAMPLES, &spec)?;
+            let steps = draws(b, writes, replacing(0xff, None), &NEAR_FIRST[..2])?;
+            let pass = held.pass(steps);
+            b.render(&[RenderWork::Pass(pass)])?;
+            shows_stencil(b, held.stencil, STENCIL, SAMPLES)?;
+            match held.color {
+                Some(color) => shows_samples(b, "color", color, SAMPLES),
+                None => Ok(()),
+            }
+        });
+    }
 }
