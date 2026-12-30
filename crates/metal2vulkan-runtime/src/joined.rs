@@ -467,9 +467,13 @@ impl Building {
             Some((commands, buffers)) if commands == uses.commands => Some((commands, buffers)),
             _ => Some((uses.commands, kept.buffers.len())),
         };
-        self.keep(source);
-        self.keep(destination);
-        self.wrote_buffer(destination);
+        let src_offset = sides[0].start - source.device_range().1;
+        let dst_offset = sides[1].start - destination.device_range().1;
+        let len = sides[0].end - sides[0].start;
+        self.keep_ranged(source);
+        self.read_buffer_span(source, src_offset, len);
+        self.keep_ranged(destination);
+        self.wrote_buffer_span(destination, dst_offset, len);
         if destination.is_shared() {
             self.wrote_host();
         }

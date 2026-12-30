@@ -1278,13 +1278,13 @@ impl CommandBuffer {
         let Some(mut building) = taken else {
             return Ok(None);
         };
-        building.reach();
         let ended = building.finish();
         if ended.is_err() || building.gpu.is_empty() {
             // Its drop gives back what it took.
             self.state().building = Some(building);
             return ended.map(|()| None);
         }
+        building.reach();
         building.list_handed();
         building.wrote_named();
         core.counters.add(&mut building.tally);
@@ -1850,9 +1850,8 @@ impl CommandBuffer {
         // does not take; a sealed one's ended already.
         let deferred = !building.deferred.is_empty();
         if !sealed {
-            match deferred {
-                true => building.resume(),
-                false => building.reach(),
+            if deferred {
+                building.resume();
             }
             if let Err(error) = building.finish() {
                 self.state().building = Some(building);
@@ -1868,9 +1867,9 @@ impl CommandBuffer {
                 self.seal(building);
                 return Err(error);
             }
-            building.reach();
         }
         if deferred || !sealed {
+            building.reach();
             building.list_handed();
         }
         // The core, not a handle: the command buffer gives its handle up before another thread
@@ -2570,12 +2569,12 @@ impl Building {
         }
     }
 
-    /// At commit, before its commands end: what it reaches of Shared memory, where the Shared type
-    /// is not host-coherent; no command is recorded after it but its end's (`crate::coherence`).
+    /// At commit, once its commands end: what it reaches of Shared memory, where the Shared type
+    /// is not host-coherent (`crate::coherence`). Drains the recording's raw range lists.
     fn reach(&mut self) {
         let gpu = &mut self.gpu;
         if let Some(held) = &mut gpu.coherence {
-            let reach = Ranges::of(&gpu.kept, &held.writes, gpu.writes_unbound, held.atom);
+            let reach = Ranges::of(&gpu.kept, held, gpu.writes_unbound);
             held.reach = reach.map(Arc::new);
         }
     }
@@ -4524,10 +4523,30 @@ impl Building {
     pub(crate) fn keep_object(&mut self, buffer: &Arc<BufferInner>) {
         if self.gpu.kept.buffers.hold_object(buffer) {
             self.name_managed(buffer);
+        } else if let Some(held) = self.coherence() {
+            held.whole_buffer(<Buffer as Handle>::address_of(buffer));
         }
         // SAFETY: hold, then note: the list keeps `buffer` now, which holds its block, until the
         // command buffer retires or drops.
         unsafe { self.hand_block(buffer.held().0) };
+    }
+
+    /// Keeps `buffer` as [`keep`](Self::keep) does, where the command reaches only an explicit
+    /// byte span of it (`read_buffer_span` or `wrote_buffer_span`): a later non-ranged keep
+    /// promotes it back to whole-buffer coherence (`crate::coherence`).
+    pub(crate) fn keep_ranged(&mut self, buffer: &Buffer) {
+        let object = BufferObject::object(buffer);
+        if self.gpu.kept.buffers.hold_object(object) {
+            self.name_managed(object);
+            if object.is_shared() {
+                if let Some(held) = self.coherence() {
+                    held.ranged_buffer(<Buffer as Handle>::address_of(object));
+                }
+            }
+        }
+        // SAFETY: hold, then note: the list keeps `buffer` now, which holds its block, until the
+        // command buffer retires or drops.
+        unsafe { self.hand_block(object.held().0) };
     }
 
     /// Keeps `buffer`, a draw's index buffer, as [`keep`](Self::keep) does: once for the draws of a
@@ -4589,6 +4608,8 @@ impl Building {
         let (lent, first) = unsafe { self.gpu.kept.buffers.keep_first(buffer) };
         if first {
             self.name_managed(buffer);
+        } else if let Some(held) = self.coherence() {
+            held.whole_buffer(<Buffer as Handle>::address_of(buffer));
         }
         // SAFETY: hold, then note: the list keeps `buffer` now, which holds its block, until the
         // command buffer retires or drops.
@@ -4692,12 +4713,26 @@ impl Building {
         }
     }
 
+    /// A command recorded may read `len` bytes at `offset` of `buffer`, recording that span
+    /// for submission coherence where the device's Shared type is not host-coherent
+    /// (`crate::coherence`).
+    pub(crate) fn read_buffer_span(&mut self, buffer: &impl BufferObject, offset: u64, len: u64) {
+        if let Some(held) = self.coherence() {
+            held.read(buffer.shared_span(offset, len, held.atom));
+        }
+    }
+
     /// A command recorded may write `buffer`: a Managed buffer's device copy notes it
     /// ([`DeviceCopy::note_written`](crate::buffer::DeviceCopy::note_written)); where it is Shared,
     /// its block ([`CommandBuffer::wrote_block`]) does, and its range where the device's Shared type
     /// is not host-coherent (`crate::coherence`). A buffer with neither takes nothing: it has no
     /// such range either.
     pub(crate) fn wrote_buffer(&mut self, buffer: &impl BufferObject) {
+        self.wrote_buffer_span(buffer, 0, u64::MAX);
+    }
+
+    /// As [`wrote_buffer`](Self::wrote_buffer), narrowed to `len` bytes at `offset` of `buffer`.
+    pub(crate) fn wrote_buffer_span(&mut self, buffer: &impl BufferObject, offset: u64, len: u64) {
         if let Some(copy) = buffer.held().1 {
             copy.note_written();
         }
@@ -4706,7 +4741,7 @@ impl Building {
         };
         self.gpu.kept.wrote_blocks.insert(id.0);
         if let Some(held) = self.coherence() {
-            held.wrote(buffer.shared_range(held.atom));
+            held.wrote(buffer.shared_span(offset, len, held.atom));
         }
     }
 

@@ -1130,7 +1130,7 @@ mod on_device {
     /// Shared source in a pool block, at an offset of 64 there, its rows 100 bytes apart (no
     /// multiple of 64), into an R8 texture over a Shared buffer that is also a render attachment,
     /// whose buffer the host then reads. The host writes the source right before the commit. The
-    /// submission's flush counts the source by its bytes widened to the atom, with the texture's
+    /// submission's flush counts the source by its copied byte span widened to the atom, with the texture's
     /// buffer; the completion flushes and invalidates the texture's buffer, which then holds the
     /// source's rows in the region and the zeros of its make elsewhere. From a source of the same
     /// layout in host memory's import, whose type is host-coherent, the submission flushes the
@@ -1206,9 +1206,10 @@ mod on_device {
                 bytes
             };
             let into = atoms(block.offset, len, atom);
+            let upload_span = (u64::from(SIZE[1]) - 1) * LAYOUT.bytes_per_row + u64::from(SIZE[0]);
             let shared = (device.take_block(MemoryClass::Shared, 1)).expect("a pool block");
             let source = (device.new_buffer(shared.id, AT, SOURCE, None)).expect("a buffer");
-            let from = atoms(shared.offset + AT, SOURCE, atom);
+            let from = atoms(shared.offset + AT + LAYOUT.offset, upload_span, atom);
             // The first upload takes the first uses; the second is counted.
             upload(&source, &pattern(SOURCE, 1));
             let host = pattern(SOURCE, 2);
@@ -1922,6 +1923,404 @@ mod on_device {
             assert!(
                 dispatched(&write_kernel).1,
                 "{name}: dispatches that write the textures an argument buffer holds"
+            );
+        });
+    }
+
+    /// Under the view: ranged blits on large Shared buffers placed at nonzero offsets in their
+    /// blocks (`copy_from_buffer_to_buffer` including a second copy in the same run, disjoint and
+    /// overlapping self-copies, and `goes_ahead` past an open render pass;
+    /// `copy_from_texture_to_buffer`; and ascending `fill_buffer` calls on `Run::Fills`) flush and
+    /// settle only the atom-widened byte spans they touch, not the whole backing buffer. A
+    /// non-ranged keep of the same buffer in the same command buffer (`use_resource` via
+    /// `lend_buffer_object` in either order, or an indirect compute dispatch via `keep_object`)
+    /// promotes its reach flush back to the whole buffer.
+    #[test]
+    fn every_device_opened_under_the_view_narrows_ranged_blit_coherence_to_touched_spans() {
+        let _recording = Recording::start();
+        const BIG: u64 = 65_536;
+        // Nonzero offsets that are 16-byte aligned (valid for fills, indirect args, and RGBA8
+        // texture copies) yet not multiples of 64 or 256, paired with spans that cross atom
+        // boundaries so a shifted or dropped base offset changes the exact byte count.
+        const SRC_BASE: u64 = 32;
+        const DST_BASE: u64 = 48;
+        let fill_air = llvm_assemble_text(FILL);
+        let fill_lib = Library::from_air(&fill_air).expect("the library");
+        let fill_fn = fill_lib.function("fill").expect("the kernel");
+        let fill_desc =
+            ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(fill_fn)));
+        let examples = draw::examples();
+        let colored_desc = draw::descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device_under_the_view(|name, _, device, _| {
+            let atom = atom(name, &device);
+            let counters = Seen {
+                name,
+                device: &device,
+            };
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            settled(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let shared_src =
+                (device.take_block(MemoryClass::Shared, BIG + 1024)).expect("src block");
+            let shared_dst =
+                (device.take_block(MemoryClass::Shared, BIG + 1024)).expect("dst block");
+            let src =
+                (device.new_buffer(shared_src.id, SRC_BASE, BIG, Some(0))).expect("src buffer");
+            let dst =
+                (device.new_buffer(shared_dst.id, DST_BASE, BIG, Some(0))).expect("dst buffer");
+            let priv_blk = (device.take_block(MemoryClass::Private, BIG)).expect("priv block");
+            let priv_buf = (device.new_buffer(priv_blk.id, 0, BIG, None)).expect("priv buffer");
+            let src_at = |off: u64| shared_src.offset + SRC_BASE + off;
+            let dst_at = |off: u64| shared_dst.offset + DST_BASE + off;
+            let whole_src = atoms(src_at(0), BIG, atom);
+
+            // 1. Sub-range copy_from_buffer_to_buffer (two copies in one run: copy_into + copy_beside).
+            const C1_SRC: u64 = 4096 - 13;
+            const C1_DST: u64 = 8192 - 7;
+            const C1_LEN: u64 = 528;
+            const C2_SRC: u64 = 16384 + 19;
+            const C2_DST: u64 = 24576 + 11;
+            const C2_LEN: u64 = 520;
+            let src_copy = |seed: u8| {
+                let mut host = vec![0u8; BIG as usize];
+                let p1 = pattern(C1_LEN, seed);
+                let p2 = pattern(C2_LEN, seed.wrapping_add(1));
+                host[C1_SRC as usize..(C1_SRC + C1_LEN) as usize].copy_from_slice(&p1);
+                host[C2_SRC as usize..(C2_SRC + C2_LEN) as usize].copy_from_slice(&p2);
+                write(&src, &host);
+                let before = counters.metrics();
+                let cb = queue.command_buffer().expect("cb");
+                let mut enc = cb.blit_command_encoder().expect("enc");
+                (enc.copy_from_buffer_to_buffer(&src, C1_SRC, &dst, C1_DST, C1_LEN))
+                    .unwrap_or_else(|e| panic!("{name}: copy 1: {e}"));
+                (enc.copy_from_buffer_to_buffer(&src, C2_SRC, &dst, C2_DST, C2_LEN))
+                    .unwrap_or_else(|e| panic!("{name}: copy 2: {e}"));
+                enc.end_encoding();
+                ran(name, &cb);
+                let made = calls(&before, &counters.metrics());
+                (made, p1, p2)
+            };
+            src_copy(1);
+            let (made, p1, p2) = src_copy(3);
+            let exp_src = atoms(src_at(C1_SRC), C1_LEN, atom) + atoms(src_at(C2_SRC), C2_LEN, atom);
+            let exp_dst = atoms(dst_at(C1_DST), C1_LEN, atom) + atoms(dst_at(C2_DST), C2_LEN, atom);
+            assert!(
+                exp_src < BIG && exp_dst < BIG,
+                "{name}: test spans must stay below BIG"
+            );
+            assert_eq!(
+                made,
+                one_submission(exp_src + exp_dst, exp_dst),
+                "{name}: buffer-to-buffer copy run flushes/settles only copied spans"
+            );
+            let got = bytes_of(&dst);
+            assert_eq!(
+                &got[C1_DST as usize..(C1_DST + C1_LEN) as usize],
+                p1.as_slice()
+            );
+            assert_eq!(
+                &got[C2_DST as usize..(C2_DST + C2_LEN) as usize],
+                p2.as_slice()
+            );
+
+            // 2. Ascending disjoint fill_buffer calls sharing one Run::Fills fast path.
+            const F1_OFF: u64 = 1024 - 4;
+            const F1_LEN: u64 = 520;
+            const F2_OFF: u64 = 32768 - 8;
+            const F2_LEN: u64 = 524;
+            let fills = |v1: u8, v2: u8| {
+                let before = counters.metrics();
+                let cb = queue.command_buffer().expect("cb");
+                let mut enc = cb.blit_command_encoder().expect("enc");
+                (enc.fill_buffer(&dst, F1_OFF..F1_OFF + F1_LEN, v1))
+                    .unwrap_or_else(|e| panic!("{name}: fill 1: {e}"));
+                (enc.fill_buffer(&dst, F2_OFF..F2_OFF + F2_LEN, v2))
+                    .unwrap_or_else(|e| panic!("{name}: fill 2: {e}"));
+                enc.end_encoding();
+                ran(name, &cb);
+                calls(&before, &counters.metrics())
+            };
+            fills(0x11, 0x22);
+            let made = fills(0x33, 0x44);
+            let exp_fills =
+                atoms(dst_at(F1_OFF), F1_LEN, atom) + atoms(dst_at(F2_OFF), F2_LEN, atom);
+            assert_eq!(
+                made,
+                one_submission(exp_fills, exp_fills),
+                "{name}: Run::Fills flushes and settles both filled spans alone"
+            );
+            let got = bytes_of(&dst);
+            assert!(got[F1_OFF as usize..(F1_OFF + F1_LEN) as usize]
+                .iter()
+                .all(|&b| b == 0x33));
+            assert!(got[F2_OFF as usize..(F2_OFF + F2_LEN) as usize]
+                .iter()
+                .all(|&b| b == 0x44));
+
+            // 3. Sub-range copy_from_texture_to_buffer into a large Shared staging buffer.
+            let td = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 8, 8);
+            let tex = (device.new_texture_for_views(&td)).expect("standalone texture");
+            let tex_row = 32u64;
+            let tex_span = tex_row * 8;
+            const RB_OFF: u64 = 4096 - 16;
+            let tex_data = pattern(tex_span, 9);
+            tex.replace_region(
+                Region {
+                    origin: [0, 0, 0],
+                    size: [8, 8, 1],
+                },
+                0,
+                0,
+                crate::HostBytes::from(tex_data.as_slice()),
+                tex_row,
+                0,
+            )
+            .unwrap_or_else(|e| panic!("{name}: replace_region: {e}"));
+            let readback = || {
+                let before = counters.metrics();
+                let cb = queue.command_buffer().expect("cb");
+                let mut enc = cb.blit_command_encoder().expect("enc");
+                let layout = BufferLayout {
+                    offset: RB_OFF,
+                    bytes_per_row: tex_row,
+                    bytes_per_image: 0,
+                };
+                (enc.copy_from_texture_to_buffer(
+                    &tex,
+                    TexturePlace::default(),
+                    [8, 8, 1],
+                    &dst,
+                    layout,
+                ))
+                .unwrap_or_else(|e| panic!("{name}: tex to buf: {e}"));
+                enc.end_encoding();
+                ran(name, &cb);
+                calls(&before, &counters.metrics())
+            };
+            readback();
+            let made = readback();
+            let exp_rb = atoms(dst_at(RB_OFF), tex_span, atom);
+            assert_eq!(
+                made,
+                one_submission(exp_rb, exp_rb),
+                "{name}: texture-to-buffer copy flushes and settles only destination span"
+            );
+            assert_eq!(
+                &bytes_of(&dst)[RB_OFF as usize..(RB_OFF + tex_span) as usize],
+                tex_data.as_slice()
+            );
+
+            // 4. Promotion via lend_buffer_object: ranged blit followed by use_resource.
+            let promoted = || {
+                let before = counters.metrics();
+                let cb = queue.command_buffer().expect("cb");
+                let mut enc = cb.blit_command_encoder().expect("enc");
+                (enc.copy_from_buffer_to_buffer(&src, 0, &priv_buf, 0, C1_LEN))
+                    .unwrap_or_else(|e| panic!("{name}: copy to priv: {e}"));
+                enc.end_encoding();
+                let mut compute = cb
+                    .compute_command_encoder(DispatchType::Serial)
+                    .expect("compute");
+                (compute.use_resource(Resource::Buffer(&src), ResourceUsage::READ))
+                    .unwrap_or_else(|e| panic!("{name}: use_resource: {e}"));
+                compute.end_encoding();
+                ran(name, &cb);
+                calls(&before, &counters.metrics())
+            };
+            promoted();
+            let made = promoted();
+            assert_eq!(
+                made,
+                one_submission(whole_src, 0),
+                "{name}: non-ranged use_resource promotes ranged blit buffer to whole reach flush"
+            );
+
+            // 5. Reverse order: whole keep before a ranged blit never downgrades to ranged.
+            let reverse = || {
+                let before = counters.metrics();
+                let cb = queue.command_buffer().expect("cb");
+                let mut compute = cb
+                    .compute_command_encoder(DispatchType::Serial)
+                    .expect("compute");
+                (compute.use_resource(Resource::Buffer(&src), ResourceUsage::READ))
+                    .unwrap_or_else(|e| panic!("{name}: use_resource first: {e}"));
+                compute.end_encoding();
+                let mut enc = cb.blit_command_encoder().expect("enc");
+                (enc.copy_from_buffer_to_buffer(&src, 0, &priv_buf, 0, C1_LEN))
+                    .unwrap_or_else(|e| panic!("{name}: copy after use_resource: {e}"));
+                enc.end_encoding();
+                ran(name, &cb);
+                calls(&before, &counters.metrics())
+            };
+            reverse();
+            let made = reverse();
+            assert_eq!(
+                made,
+                one_submission(whole_src, 0),
+                "{name}: ranged blit after non-ranged keep preserves whole reach flush"
+            );
+
+            // 6. Promotion via keep_object: ranged blit followed by indirect compute dispatch.
+            let fill = (device
+                .new_compute_pipeline_state(&fill_desc, crate::tests::no_constexpr_samplers))
+            .unwrap_or_else(|e| panic!("{name}: fill: {e}"));
+            let mut priv_tex_d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 8, 8);
+            priv_tex_d.storage_mode = StorageMode::Private;
+            priv_tex_d.usage = TextureUsage::SHADER_WRITE;
+            let _grant = (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|e| panic!("{name}: grant_indices: {e}"));
+            let priv_tex = (device.new_texture(&priv_tex_d, Some(4096)))
+                .unwrap_or_else(|e| panic!("{name}: priv_tex: {e}"));
+            let mut indirect_args = vec![0u8; BIG as usize];
+            for (i, word) in [1u32, 1, 1].into_iter().enumerate() {
+                indirect_args[i * 4..(i + 1) * 4].copy_from_slice(&word.to_le_bytes());
+            }
+            write(&src, &indirect_args);
+            let promoted_keep = || {
+                let before = counters.metrics();
+                let cb = queue.command_buffer().expect("cb");
+                let mut enc = cb.blit_command_encoder().expect("enc");
+                (enc.copy_from_buffer_to_buffer(&src, C1_SRC, &priv_buf, 0, C1_LEN))
+                    .unwrap_or_else(|e| panic!("{name}: copy before indirect: {e}"));
+                enc.end_encoding();
+                let mut compute = cb
+                    .compute_command_encoder(DispatchType::Serial)
+                    .expect("compute");
+                ok(compute.set_compute_pipeline_state(&fill));
+                ok(compute.set_texture(Some(&priv_tex), 0));
+                ok(compute.dispatch_threadgroups_with_indirect_buffer(&src, 0, [1, 1, 1]));
+                compute.end_encoding();
+                ran(name, &cb);
+                calls(&before, &counters.metrics())
+            };
+            promoted_keep();
+            let made = promoted_keep();
+            assert_eq!(
+                made,
+                one_submission(whole_src, 0),
+                "{name}: indirect dispatch (keep_object) promotes ranged blit buffer to whole reach flush"
+            );
+
+            // 7. Disjoint self-copy on one Shared buffer narrows both read and write spans.
+            const DSELF_SRC: u64 = 2048 - 7;
+            const DSELF_DST: u64 = 40960 + 13;
+            const DSELF_LEN: u64 = 520;
+            let self_copy = |seed: u8| {
+                let mut host = vec![0u8; BIG as usize];
+                let p = pattern(DSELF_LEN, seed);
+                host[DSELF_SRC as usize..(DSELF_SRC + DSELF_LEN) as usize].copy_from_slice(&p);
+                write(&dst, &host);
+                let before = counters.metrics();
+                let cb = queue.command_buffer().expect("cb");
+                let mut enc = cb.blit_command_encoder().expect("enc");
+                (enc.copy_from_buffer_to_buffer(&dst, DSELF_SRC, &dst, DSELF_DST, DSELF_LEN))
+                    .unwrap_or_else(|e| panic!("{name}: disjoint self copy: {e}"));
+                enc.end_encoding();
+                ran(name, &cb);
+                (calls(&before, &counters.metrics()), p)
+            };
+            self_copy(5);
+            let (made, p) = self_copy(7);
+            let exp_self_src = atoms(dst_at(DSELF_SRC), DSELF_LEN, atom);
+            let exp_self_dst = atoms(dst_at(DSELF_DST), DSELF_LEN, atom);
+            assert_eq!(
+                made,
+                one_submission(exp_self_src + exp_self_dst, exp_self_dst),
+                "{name}: disjoint self-copy flushes both spans and settles only destination span"
+            );
+            assert_eq!(
+                &bytes_of(&dst)[DSELF_DST as usize..(DSELF_DST + DSELF_LEN) as usize],
+                p.as_slice()
+            );
+
+            // 8. Overlapping self-copy covers the full source and destination extents, not one chunk.
+            const OSELF_SRC: u64 = 2048 - 12;
+            const OSELF_DST: u64 = OSELF_SRC + 128;
+            const OSELF_LEN: u64 = 520;
+            let overlap_copy = |seed: u8| {
+                let mut host = vec![0u8; BIG as usize];
+                let p = pattern(OSELF_LEN, seed);
+                host[OSELF_SRC as usize..(OSELF_SRC + OSELF_LEN) as usize].copy_from_slice(&p);
+                write(&dst, &host);
+                let before = counters.metrics();
+                let cb = queue.command_buffer().expect("cb");
+                let mut enc = cb.blit_command_encoder().expect("enc");
+                (enc.copy_from_buffer_to_buffer(&dst, OSELF_SRC, &dst, OSELF_DST, OSELF_LEN))
+                    .unwrap_or_else(|e| panic!("{name}: overlapping self copy: {e}"));
+                enc.end_encoding();
+                ran(name, &cb);
+                (calls(&before, &counters.metrics()), p)
+            };
+            overlap_copy(11);
+            let (made, p) = overlap_copy(13);
+            // Source and destination overlap, so their reach spans merge into one contiguous span.
+            let exp_overlap_reach =
+                atoms(dst_at(OSELF_SRC), OSELF_DST + OSELF_LEN - OSELF_SRC, atom);
+            let exp_overlap_dst = atoms(dst_at(OSELF_DST), OSELF_LEN, atom);
+            assert_eq!(
+                made,
+                one_submission(exp_overlap_reach, exp_overlap_dst),
+                "{name}: overlapping self-copy flushes full union and settles full destination span"
+            );
+            assert_eq!(
+                &bytes_of(&dst)[OSELF_DST as usize..(OSELF_DST + OSELF_LEN) as usize],
+                p.as_slice()
+            );
+
+            // 9. Copy recorded on the goes_ahead path past an open render pass.
+            let colored = draw::state(name, &device, &colored_desc);
+            let mut rt_d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 8, 8);
+            rt_d.storage_mode = StorageMode::Private;
+            rt_d.usage = TextureUsage::RENDER_TARGET;
+            let rt =
+                (device.new_texture_for_views(&rt_d)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            const AHEAD_SRC: u64 = 6144 - 5;
+            const AHEAD_DST: u64 = 12288 + 9;
+            const AHEAD_LEN: u64 = 520;
+            let ahead_copy = |seed: u8| {
+                let mut host = vec![0u8; BIG as usize];
+                let p = pattern(AHEAD_LEN, seed);
+                host[AHEAD_SRC as usize..(AHEAD_SRC + AHEAD_LEN) as usize].copy_from_slice(&p);
+                write(&src, &host);
+                let before = counters.metrics();
+                let cb = queue.command_buffer().expect("cb");
+                let mut render = (cb.render_command_encoder(&draw::pass(&rt, None)))
+                    .unwrap_or_else(|e| panic!("{name}: render: {e}"));
+                ok(render.set_render_pipeline_state(&colored));
+                ok(render.set_vertex_buffer(Some(&priv_buf), 0, 0));
+                ok(render.set_vertex_buffer(Some(&priv_buf), 0, 1));
+                ok(render.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                render.end_encoding();
+                let mut enc = cb.blit_command_encoder().expect("enc");
+                (enc.copy_from_buffer_to_buffer(&src, AHEAD_SRC, &dst, AHEAD_DST, AHEAD_LEN))
+                    .unwrap_or_else(|e| panic!("{name}: copy ahead: {e}"));
+                enc.end_encoding();
+                ran(name, &cb);
+                let after = counters.metrics();
+                (
+                    calls(&before, &after),
+                    after.copies_ahead - before.copies_ahead,
+                    p,
+                )
+            };
+            ahead_copy(15);
+            let (made, ahead_count, p) = ahead_copy(17);
+            assert_eq!(
+                ahead_count, 1,
+                "{name}: copy past open render pass must take the goes_ahead path"
+            );
+            let exp_ahead_src = atoms(src_at(AHEAD_SRC), AHEAD_LEN, atom);
+            let exp_ahead_dst = atoms(dst_at(AHEAD_DST), AHEAD_LEN, atom);
+            assert_eq!(
+                made,
+                one_submission(exp_ahead_src + exp_ahead_dst, exp_ahead_dst),
+                "{name}: goes_ahead copy flushes and settles only copied spans"
+            );
+            assert_eq!(
+                &bytes_of(&dst)[AHEAD_DST as usize..(AHEAD_DST + AHEAD_LEN) as usize],
+                p.as_slice()
             );
         });
     }
