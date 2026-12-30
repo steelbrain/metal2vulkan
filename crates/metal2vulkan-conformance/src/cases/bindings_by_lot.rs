@@ -569,9 +569,9 @@ impl<'a> Table<'a> {
             });
             b.shows_value(&format!("draw-{at}"), Value::Lines(lines.collect()));
         }
-        if b.has_a_side() && Some(words) != right(turns) {
+        if let Some(parted) = b.parted(&words, || right(turns)) {
             let sound = |turns: &[Turn]| right(turns).is_some_and(|all| !all.is_empty());
-            let smallest = shrunk(turns.to_vec(), sound, |fewer| {
+            let smallest = shrunk(parted, turns.to_vec(), sound, |fewer| {
                 Ok(Some(self.words(b, fewer)?) != right(fewer))
             })?;
             let mut lines = Vec::new();
@@ -605,7 +605,7 @@ fn encoders(turns: &[Turn]) -> impl Iterator<Item = &[Turn]> {
 
 fn draws(b: &mut Bench<'_>) {
     for row in 0..32 {
-        b.row(&format!("draws-{row}"), |b| {
+        b.lone_row(&format!("draws-{row}"), |b| {
             let mut lot = Lot::of_row(row);
             let kit = Kit::new(&mut lot, &FUNCTIONS, 2);
             let turns = lot::turns(&mut lot, &kit);
@@ -630,7 +630,7 @@ fn draws(b: &mut Bench<'_>) {
 
 fn dispatches(b: &mut Bench<'_>) {
     for row in 0..16 {
-        b.row(&format!("dispatches-{row}"), |b| {
+        b.lone_row(&format!("dispatches-{row}"), |b| {
             let mut lot = Lot::of_row(64 + row);
             let kit = Kit::new(&mut lot, &FUNCTIONS, 1);
             let turns = lot::turns(&mut lot, &kit);

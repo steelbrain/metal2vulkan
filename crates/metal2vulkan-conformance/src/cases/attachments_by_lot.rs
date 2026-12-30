@@ -1282,15 +1282,16 @@ fn hashed(bytes: &[u8]) -> String {
 
 fn attachments(b: &mut Bench<'_>, rows: &Rows) {
     for row in (rows.rows)() {
-        b.row(&format!("attachments-{row}"), |b| {
+        b.lone_row(&format!("attachments-{row}"), |b| {
             let turns = turns(row, rows);
             let sound = |turns: &[Turn]| Held::behind(turns).ok();
             let held = sound(&turns).expect("every encoder of a row is sound");
             let mut table = Table::new(b)?;
             let left = table.left(b, &turns, &held)?;
             b.shows_value("held", Value::Lines(lines(&left, hashed)));
-            if b.has_a_side() && left != right(&held) {
+            if let Some(parted) = b.parted(&left, || Some(right(&held))) {
                 let smallest = shrunk(
+                    parted,
                     turns,
                     |fewer| sound(fewer).is_some(),
                     |fewer| {

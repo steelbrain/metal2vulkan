@@ -2569,6 +2569,94 @@ fn no_recording_holds_a_failure_its_case_did_not_ask_for() {
     assert!(held.is_empty(), "{held:#?}");
 }
 
+/// A row drawn by lot that parts from the answer worked out beside the device is drawn no more on a
+/// Mac, whose one GPU also draws its screen: it says where the two part, once, and the rows behind
+/// it run. `shrunk` takes the word this gives, so no case draws a row again without it.
+#[test]
+fn a_row_that_parts_is_drawn_no_more_on_a_mac() {
+    let right = || Some(vec![vec![1_u32, 2], vec![3, 40]]);
+    for (os, again) in [("macos", false), ("linux", true), ("windows", true)] {
+        let (mut side, mut sites) = (StubSide::new(Vec::new()), Sites::new());
+        crate::scene::on_side(&mut side, &mut sites, |b| {
+            b.row("alike", |b| {
+                let alike = right().expect("an answer");
+                assert!(b.parted_on(os, &alike, right).is_none());
+                assert!(b.parted_on(os, &alike, || None).is_none());
+                Ok(())
+            });
+            for row in ["parts", "behind"] {
+                b.row(row, |b| {
+                    for _ in 0..2 {
+                        let parted = b.parted_on(os, &vec![vec![1, 2], vec![3, 41]], right);
+                        assert_eq!(parted.is_some(), again, "{os}");
+                    }
+                    Ok(())
+                });
+            }
+        });
+        let rows = sites.finish().root.children;
+        let shown: Vec<_> = (rows.iter())
+            .map(|row| (row.name.as_str(), row.children.as_slice()))
+            .collect();
+        let [("alike", []), ("parts", parts), ("behind", behind)] = shown[..] else {
+            panic!("{os}: {rows:?}");
+        };
+        if again {
+            assert!(parts.is_empty() && behind.is_empty(), "{os}: {rows:?}");
+            continue;
+        }
+        for shown in [parts, behind] {
+            let [node] = shown else {
+                panic!("{os}: {rows:?}");
+            };
+            let lines = ["behind 3 values", "29]]", "worked out: 28]]"].map(str::to_owned);
+            assert_eq!(node.name.as_str(), crate::scene::PARTED);
+            assert_eq!(node.observed, Observed::value(Value::Lines(lines.into())));
+        }
+    }
+}
+
+/// The Metal side lets go of a lone row's objects as the row ends. Their handles name the first object of
+/// the pool, so a handle is never a later object's and none names nothing.
+#[test]
+fn a_lone_row_leaves_one_object_of_a_pool() {
+    let mut pool: Vec<_> = (0..6).map(std::rc::Rc::new).collect();
+    let [before, first, last] = [1, 2, 5].map(|at| std::rc::Rc::downgrade(&pool[at]));
+    assert_eq!(crate::scene::leaves_one(&mut pool, 2), 4);
+    let held: Vec<i32> = pool.iter().map(|held| **held).collect();
+    assert_eq!(held, [0, 1, 0, 0, 0, 0]);
+    assert!(before.upgrade().is_some());
+    for past in [first, last] {
+        assert!(past.upgrade().is_none(), "the pool holds it yet");
+    }
+    for from in [6, 7] {
+        assert_eq!(crate::scene::leaves_one(&mut pool, from), 0);
+    }
+    // The first row of a case leaves its own first object.
+    let mut pool: Vec<_> = (0..3).map(std::rc::Rc::new).collect();
+    assert_eq!(crate::scene::leaves_one(&mut pool, 0), 2);
+    assert!(pool.iter().all(|held| **held == 0));
+    assert_eq!(crate::scene::leaves_one::<i32>(&mut [], 0), 0);
+}
+
+/// Metal answers every row drawn by lot as the case works it out: a recording that holds a row's
+/// `parted` says that one of the two is wrong, which nobody has looked at.
+#[test]
+fn no_recording_holds_a_row_that_parts_from_its_worked_out_answer() {
+    fn parted(node: &Node) -> bool {
+        node.name.as_str() == crate::scene::PARTED || node.children.iter().any(parted)
+    }
+    let held: Vec<_> = (crate::cases::all().iter())
+        .filter_map(|case| crate::recording::read(case.name()).ok())
+        .filter(|recording| {
+            (recording.answers.iter().flat_map(|answer| &answer.outcomes))
+                .any(|outcome| parted(&outcome.transcript.root))
+        })
+        .map(|recording| recording.case)
+        .collect();
+    assert!(held.is_empty(), "{held:?}");
+}
+
 /// What record mode asks of each run's transcript before it writes one: a failure below another
 /// site is found and named, and a case that asks for errors keeps it.
 #[test]

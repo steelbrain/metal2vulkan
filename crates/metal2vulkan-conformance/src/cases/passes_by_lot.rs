@@ -545,7 +545,7 @@ fn samples(row: u32) -> u32 {
 
 fn passes(b: &mut Bench<'_>, patches: bool) {
     for row in 0..ROWS {
-        b.row(&format!("pass-{row}"), |b| {
+        b.lone_row(&format!("pass-{row}"), |b| {
             let mut lot = Lot::of_row(row);
             let kit = Kit::new(&mut lot, samples(row), patches);
             let turns = lot::turns(&mut lot, &kit);
@@ -558,10 +558,11 @@ fn passes(b: &mut Bench<'_>, patches: bool) {
                 let mut lines = vec![format!("{:016x}", hashed(&left))];
                 lines.extend(words(&kit, held, drawn));
                 b.shows_value(&format!("draw-{at}"), Value::Lines(lines));
-                if !parted && b.has_a_side() && left != right(so_far) {
+                let first = (!parted).then(|| b.parted(&left, || Some(right(so_far))));
+                if let Some(once) = first.flatten() {
                     parted = true;
                     let sound = |fewer: &[Turn]| sound(&kit, fewer);
-                    let smallest = shrunk(so_far.to_vec(), sound, |fewer| {
+                    let smallest = shrunk(once, so_far.to_vec(), sound, |fewer| {
                         Ok(table.left(b, fewer)? != right(fewer))
                     })?;
                     let both = [&table.left(b, &smallest)?, &right(&smallest)];

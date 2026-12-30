@@ -77,6 +77,7 @@ pub mod gpu_fault;
 pub mod handler_probes;
 pub mod handler_waits;
 pub mod heap_query;
+pub mod held_memory;
 pub mod host_detach;
 pub mod host_pages;
 pub mod host_writes;

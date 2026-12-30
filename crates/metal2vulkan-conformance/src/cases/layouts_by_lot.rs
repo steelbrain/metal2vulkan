@@ -533,7 +533,7 @@ impl Drawn {
 /// The rows, each its draws from one encoder.
 fn layouts(b: &mut Bench<'_>) {
     for row in 0..ROWS {
-        b.row(&format!("row-{row}"), |b| drawn(b, row));
+        b.lone_row(&format!("row-{row}"), |b| drawn(b, row));
     }
 }
 

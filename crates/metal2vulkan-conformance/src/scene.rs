@@ -35,6 +35,7 @@ use crate::texture_views::ViewRequest;
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use std::collections::BTreeMap;
+use std::fmt::Debug;
 
 /// A render case stated as one function.
 pub struct Scene {
@@ -153,6 +154,56 @@ struct Stated {
     failed: Option<String>,
 }
 
+/// The place where a row shows that it parts from the answer worked out beside the device, on a
+/// machine that draws it no more ([`Bench::parted`]).
+pub(crate) const PARTED: &str = "parted";
+
+/// A row's word that it parted from the answer worked out beside the device on a machine that may
+/// draw it many times over ([`Bench::parted`]).
+pub struct Parted(());
+
+#[cfg(test)]
+impl Parted {
+    /// That of a test, which draws on no device.
+    pub(crate) fn of_a_test() -> Parted {
+        Parted(())
+    }
+}
+
+/// How many values lie ahead of the first in which `left` and `right`, printed, part, and a line of
+/// each from that one on.
+fn parting(left: &str, right: &str) -> Vec<String> {
+    let same = (left.bytes().zip(right.bytes()))
+        .take_while(|(left, right)| left == right)
+        .count();
+    let from = (left.as_bytes()[..same].iter())
+        .rposition(|byte| b" [".contains(byte))
+        .map_or(0, |at| at + 1);
+    let ahead = left.as_bytes()[..from].iter().filter(|&&byte| byte == b',');
+    let line = |all: &str| -> String {
+        let shown = all.as_bytes()[from..].iter().take(120);
+        shown.map(|&byte| char::from(byte)).collect()
+    };
+    vec![
+        format!("behind {} values", ahead.count()),
+        line(left),
+        format!("worked out: {}", line(right)),
+    ]
+}
+
+/// Lets go of what `kept` took past its first `from`. The handles of those name the first it ever took
+/// from then on: no handle is another's again, and rows one after another leave one object of a pool
+/// between them. How many it let go of.
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn leaves_one<T: Clone>(kept: &mut [T], from: usize) -> usize {
+    let [one, rest @ ..] = kept else {
+        return 0;
+    };
+    let past = rest.get_mut(from.saturating_sub(1)..).unwrap_or_default();
+    past.fill(one.clone());
+    past.len()
+}
+
 /// Where a bench's calls go.
 enum On<'a> {
     Paper(&'a mut Stated),
@@ -196,6 +247,28 @@ impl Bench<'_> {
                     sites.device_gap(name, needs.clone());
                 }
             }
+        }
+    }
+
+    /// [`Bench::row`] of a row that alone names what it makes, which a side may let go of once the row
+    /// has ended: so a case of many rows holds on a Mac the objects of one at a time. There the row
+    /// has an autorelease pool of its own too. Metal answers command buffers and encoders autoreleased,
+    /// and without a pool each stands until the program ends.
+    pub fn lone_row(&mut self, name: &str, run: impl FnOnce(&mut Self) -> Result<(), Abort>) {
+        #[cfg(target_os = "macos")]
+        objc2::rc::autoreleasepool(|_| self.row_let_go_of(name, run));
+        #[cfg(not(target_os = "macos"))]
+        self.row_let_go_of(name, run);
+    }
+
+    /// [`Bench::row`], and the side told where it begins and ends.
+    fn row_let_go_of(&mut self, name: &str, run: impl FnOnce(&mut Self) -> Result<(), Abort>) {
+        if let On::Side { side, .. } = &mut self.on {
+            side.lone_row_begins();
+        }
+        self.row(name, run);
+        if let On::Side { side, .. } = &mut self.on {
+            side.lone_row_ends();
         }
     }
 
@@ -998,6 +1071,41 @@ impl Bench<'_> {
     /// Whether the case runs on a side, whose answers [`Bench::read`] gives.
     pub fn has_a_side(&self) -> bool {
         matches!(self.on, On::Side { .. })
+    }
+
+    /// A row drawn by lot left `left`, where the answer worked out beside the device is `right`'s, or
+    /// none is: whether the two part, and the row may shrink itself to what the wrong answer needs.
+    ///
+    /// That draws the row many times over and keeps every try's objects. A Mac that records does not
+    /// do that, as its one GPU also draws its screen: there the row shows at `parted` where the two
+    /// part first and what each holds, and is drawn no more.
+    pub fn parted<T: PartialEq + Debug>(
+        &mut self,
+        left: &T,
+        right: impl FnOnce() -> Option<T>,
+    ) -> Option<Parted> {
+        self.parted_on(std::env::consts::OS, left, right)
+    }
+
+    /// [`Bench::parted`] on a machine of the operating system `os`.
+    pub(crate) fn parted_on<T: PartialEq + Debug>(
+        &mut self,
+        os: &str,
+        left: &T,
+        right: impl FnOnce() -> Option<T>,
+    ) -> Option<Parted> {
+        let On::Side { held, .. } = &mut self.on else {
+            return None;
+        };
+        let right = right().filter(|right| right != left)?;
+        if os != "macos" {
+            return Some(Parted(()));
+        }
+        if !held.iter().any(|node| node.name == PARTED) {
+            let lines = Value::Lines(parting(&format!("{left:x?}"), &format!("{right:x?}")));
+            held.push(Node::leaf(PARTED, Observed::value(lines)));
+        }
+        None
     }
 
     /// The first `length` bytes of `buffer`, which are zeros where there is no side.

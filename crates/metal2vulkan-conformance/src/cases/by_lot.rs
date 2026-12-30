@@ -1,6 +1,7 @@
 //! What the cases drawn by lot share: a chance order that is the same each time, the turns a row is
 //! made of, and the way a wrong answer shrinks to the turns it needs.
 
+use crate::scene::Parted;
 use metal2vulkan::metal::state::StencilDescriptor;
 use metal2vulkan::metal::{CompareFunction, StencilOperation};
 
@@ -45,8 +46,11 @@ pub(super) struct Turn<S, D> {
 
 /// The fewest of `turns` that are `sound` and that `differs` still answers true for: a draw, an
 /// encoder's beginning and a setter are taken away one at a time, over and over, until each that is
-/// left is needed.
+/// left is needed. `_parted` says that the row may be drawn that often ([`Bench::parted`]).
+///
+/// [`Bench::parted`]: crate::scene::Bench::parted
 pub(super) fn shrunk<S: Clone, D: Clone, E>(
+    _parted: Parted,
     turns: Vec<Turn<S, D>>,
     sound: impl Fn(&[Turn<S, D>]) -> bool,
     mut differs: impl FnMut(&[Turn<S, D>]) -> Result<bool, E>,

@@ -1,6 +1,7 @@
 use super::super::by_lot::{shrunk, Lot};
 use super::lot::{Draw, Form, Kind, Row, Set, Turn, KINDS, TEXEL};
 use super::ROWS;
+use crate::scene::Parted;
 use std::convert::Infallible;
 
 fn rows() -> Vec<Row> {
@@ -99,7 +100,7 @@ fn a_device_that_keeps_a_slot_answers_a_row_wrong() {
             }
             parted += 1;
             let sound = |turns: &[Turn]| row.answers(turns).is_some();
-            let smallest = shrunk(row.turns.clone(), sound, |fewer| {
+            let smallest = shrunk(Parted::of_a_test(), row.turns.clone(), sound, |fewer| {
                 Ok::<_, Infallible>(wrong(fewer))
             });
             let Ok(smallest) = smallest;

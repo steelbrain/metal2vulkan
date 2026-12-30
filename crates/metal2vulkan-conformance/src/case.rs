@@ -949,6 +949,18 @@ side! { pub trait Side {
         crate::record::sw_vers()
     };
 
+    /// A row begins that alone names what it makes ([`crate::scene::Bench::lone_row`]): how many
+    /// objects the side holds that such a row's end lets go of.
+    unwatched fn lone_row_begins(&mut self) -> usize {
+        0
+    };
+
+    /// The row [`Side::lone_row_begins`] began has ended: how many of the objects made since the side
+    /// let go of. The Metal side does; one that keeps them until the case ends has nothing to do.
+    unwatched fn lone_row_ends(&mut self) -> usize {
+        0
+    };
+
     /// A library of the shader's AIR, from whichever of its forms the side reads
     /// ([`ShaderSource`]).
     required fn library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle>;

@@ -2,6 +2,7 @@ use super::super::by_lot::{shrunk, Lot};
 use super::answers::{sound, Targets};
 use super::lot::{drawn, turns, Fragment, Kit, Set, Turn};
 use super::{samples, ROWS};
+use crate::scene::Parted;
 use metal2vulkan::metal::{
     CompareFunction, CullMode, DepthClipMode, PrimitiveType, StencilOperation, Winding,
 };
@@ -202,7 +203,7 @@ fn a_wrong_answer_shrinks_to_the_setter_the_device_never_saw() {
             }
             parted += 1;
             let sound = |turns: &[Turn]| sound(kit, turns);
-            let smallest = shrunk(turns.clone(), sound, |turns| {
+            let smallest = shrunk(Parted::of_a_test(), turns.clone(), sound, |turns| {
                 assert!(offsets_have_buffers(turns), "{name}: {turns:?}");
                 Ok::<_, Infallible>(wrong(turns))
             });

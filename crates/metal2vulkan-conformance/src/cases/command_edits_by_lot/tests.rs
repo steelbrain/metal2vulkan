@@ -1,6 +1,7 @@
 use super::super::by_lot::{shrunk, Lot};
 use super::lot::{Edit, Range, Row, Turn};
 use super::{KINDS, OWN};
+use crate::scene::Parted;
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 
@@ -107,7 +108,7 @@ fn a_device_that_leaves_out_an_edit_answers_a_row_wrong() {
             }
             parted += 1;
             let sound = |turns: &[Turn]| row.answers(turns).is_some();
-            let smallest = shrunk(row.turns.clone(), sound, |fewer| {
+            let smallest = shrunk(Parted::of_a_test(), row.turns.clone(), sound, |fewer| {
                 Ok::<_, Infallible>(wrong(fewer))
             });
             let Ok(smallest) = smallest;

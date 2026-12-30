@@ -307,7 +307,7 @@ fn drawn_texels(texels: &[Vec<u32>]) -> Vec<String> {
 
 fn rows(b: &mut Bench<'_>) {
     for at in 0..ROWS {
-        b.row(&format!("draws-{at}"), |b| {
+        b.lone_row(&format!("draws-{at}"), |b| {
             let row = Row::new(&mut Lot::of_row(at));
             let objects = Objects::new(b, &row)?;
             let texels = objects.texels(b, &row.turns)?;
@@ -317,13 +317,13 @@ fn rows(b: &mut Bench<'_>) {
             let wrong = |texels: &[Vec<u32>], turns: &[Turn]| {
                 row.answers(turns).is_some_and(|right| right != texels)
             };
-            if !b.has_a_side() || !wrong(&texels, &row.turns) {
+            let Some(parted) = b.parted(&texels, || row.answers(&row.turns)) else {
                 return Ok(());
-            }
+            };
             let sound = |turns: &[Turn]| {
                 turns.iter().any(|turn| turn.drawn.is_some()) && row.answers(turns).is_some()
             };
-            let smallest = shrunk(row.turns.clone(), sound, |fewer| {
+            let smallest = shrunk(parted, row.turns.clone(), sound, |fewer| {
                 Ok(wrong(&objects.texels(b, fewer)?, fewer))
             })?;
             let texels = objects.texels(b, &smallest)?;

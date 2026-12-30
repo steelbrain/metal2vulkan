@@ -209,6 +209,8 @@ pub struct MetalSide {
     /// The AIR of each library a case gave as AIR this suite decodes, by its handle.
     airs: BTreeMap<u32, Library>,
     pipelines: Vec<Retained<ProtocolObject<dyn MTLComputePipelineState>>>,
+    /// How many objects of each pool there were as the last lone row began ([`Side::lone_row_begins`]).
+    lone_row: [usize; 8],
     function_tables: Vec<Retained<ProtocolObject<dyn MTLVisibleFunctionTable>>>,
     intersection_tables: Vec<Retained<ProtocolObject<dyn MTLIntersectionFunctionTable>>>,
     /// The acceleration structures the case has made, each before the ones its instances name.
@@ -307,6 +309,7 @@ struct PlaneAt {
 /// pair, and the state is kept so it outlives its own reflection. It is `None` for a state whose
 /// creation was not asked for one, which is every state but
 /// [`Side::render_pipeline_with_reflection`]'s.
+#[derive(Clone)]
 struct RenderPipeline {
     state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     reflection: Option<Retained<MTLRenderPipelineReflection>>,
@@ -921,6 +924,7 @@ impl MetalSide {
             libraries: Vec::new(),
             airs: BTreeMap::new(),
             pipelines: Vec::new(),
+            lone_row: [0; 8],
             function_tables: Vec::new(),
             intersection_tables: Vec::new(),
             accelerations: Vec::new(),
@@ -2822,6 +2826,33 @@ impl Side for MetalSide {
             lossless_compression: self.device.supportsFamily(MTLGPUFamily::Apple1),
             host: None,
         }
+    }
+
+    fn lone_row_begins(&mut self) -> usize {
+        self.lone_row = [
+            self.buffers.len(),
+            self.textures.len(),
+            self.heaps.len(),
+            self.command_buffers.len(),
+            self.command_buffers_indirect.len(),
+            self.samplers.len(),
+            self.pipelines.len(),
+            self.render_pipelines.len(),
+        ];
+        self.lone_row.iter().sum()
+    }
+
+    fn lone_row_ends(&mut self) -> usize {
+        let [buffers, textures, heaps, buffers_of_commands, commands, samplers, kernels, renders] =
+            self.lone_row;
+        crate::scene::leaves_one(&mut self.buffers, buffers)
+            + crate::scene::leaves_one(&mut self.textures, textures)
+            + crate::scene::leaves_one(&mut self.heaps, heaps)
+            + crate::scene::leaves_one(&mut self.command_buffers, buffers_of_commands)
+            + crate::scene::leaves_one(&mut self.command_buffers_indirect, commands)
+            + crate::scene::leaves_one(&mut self.samplers, samplers)
+            + crate::scene::leaves_one(&mut self.pipelines, kernels)
+            + crate::scene::leaves_one(&mut self.render_pipelines, renders)
     }
 
     fn library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle> {

@@ -630,15 +630,16 @@ fn commands(b: &mut Bench<'_>, kinds: Kinds) {
 
 fn a_row(b: &mut Bench<'_>, row: u32, kinds: Kinds) {
     let kinds = kinds.of_row(row);
-    b.row(&format!("encoders-{row}"), |b| {
+    b.lone_row(&format!("encoders-{row}"), |b| {
         let turns = turns(row, kinds);
         let sound = |turns: &[Turn]| Held::behind(kinds, turns).ok();
         let held = sound(&turns).expect("every encoder of a row is sound");
         let left = Table::new(b, row, kinds)?.left(b, &turns, &held)?;
         b.shows_value("held", Value::Lines(lines(kinds, &left, hashed)));
-        if b.has_a_side() && left != right(&held) {
+        if let Some(parted) = b.parted(&left, || Some(right(&held))) {
             // Each asks new objects, whose memory holds nothing of the last.
             let smallest = shrunk(
+                parted,
                 turns,
                 |fewer| sound(fewer).is_some(),
                 |fewer| {
