@@ -1,12 +1,18 @@
 # The lavapipe image's pin, read by scripts/lavapipe-image/lavapipe-image: the Arch Linux bootstrap
-# tarball and its sha256, the one Arch Linux Archive date its packages come from, and the exact
-# version of each package it installs. The conformance ledger's venue line
-# (crates/metal2vulkan-conformance/known-gaps-rt.tsv) names the Mesa and LLVM these carry, and moves
-# with this file in one commit.
+# tarball and its sha256, the one Arch Linux Archive date its packages come from but those of
+# `later`, and the exact version of each package it installs. The conformance ledger's venue line
+# (crates/metal2vulkan-conformance/known-gaps-rt.tsv) names the Mesa, LLVM, loader and layers these
+# carry, and moves with this file in one commit.
 date=2026-10-05
 bootstrap=https://archive.archlinux.org/iso/2026.10.01/archlinux-bootstrap-2026.10.01-x86_64.tar.zst
 bootstrap_sha256=0c9c97b7a58a8a023c9e07f84cb307a9e8006e65d8fc4c17b83ddc8010b45c10
 # name=version, as `pacman -Q` prints them. vulkan-swrast is lavapipe (Mesa); vulkan-tools is
 # vulkaninfo, which reads the device's name and driver; python runs scripts/qualify-public-cases
 # and runner.py; elfutils is eu-stack, which runner.py runs on a test nextest terminates.
-packages="vulkan-swrast=1:26.2.4-1 llvm-libs=23.1.1-1 llvm=23.1.1-1 vulkan-icd-loader=1.4.363.0-1 vulkan-validation-layers=1.4.363.0-1 spirv-tools=1:1.4.363.0-1 vulkan-tools=1.4.363.0-1 python=3.14.7-1 elfutils=0.196-1"
+packages="vulkan-swrast=1:26.2.4-1 llvm-libs=23.1.1-1 llvm=23.1.1-1 vulkan-icd-loader=1.4.363.0-1 vulkan-validation-layers=1.4.370.0-1 spirv-tools=1:1.4.363.0-1 vulkan-tools=1.4.363.0-1 python=3.14.7-1 elfutils=0.196-1"
+# Packages of a later date than `date`, a line each: its SHA-256 and its own URL in the archive's
+# packages/, which keeps every version, with its signature beside it. The validation layers:
+# 1.4.363.0 waits for itself for ever where a command pool is destroyed or reset while another
+# thread destroys a buffer its commands named by address (Vulkan-ValidationLayers issue 13655).
+# 1.4.370.0 is the first release without it, and the archive's dates that hold it hold another Mesa.
+later="9601d0e3afed463c1bc5e2bfdc6868116eaaf7d7c9fb810e6dc26dd1e4b3288c https://archive.archlinux.org/packages/v/vulkan-validation-layers/vulkan-validation-layers-1.4.370.0-1-x86_64.pkg.tar.zst"

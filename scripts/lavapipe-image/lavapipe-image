@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The lavapipe image: the CPU Vulkan ICD that CI's device-executing steps run on (the device tests,
 # the conformance replay and public case qualification), and the lab's replica of CI with them.
-# It is Arch Linux: the bootstrap tarball, and the packages of one Arch Linux Archive date, all
-# named in ./pin. The tarball is checked against the pin's sha256, and every package against the
-# signatures that the bootstrap's own keyring verifies.
+# It is Arch Linux: the bootstrap tarball, the packages of one Arch Linux Archive date, and those
+# the pin takes later than that date by their own URLs, all named in ./pin. The tarball and the later
+# packages are checked against the pin's sha256s, and every package against the signatures that the
+# bootstrap's own keyring verifies.
 #
 #   lavapipe-image ensure
 #       Build the pinned image unless it exists. Then print the pin, the packages the image holds
@@ -63,10 +64,11 @@
 #
 # Every download is `curl -A curl` of an exact URL on archive.archlinux.org: the tarball, and the
 # date's package databases and packages, which pacman fetches through the same command
-# (XferCommand). Downloads are kept in the directory LAVAPIPE_IMAGE_CACHE names, else under
-# ~/.cache/m2v-lavapipe-image (CI caches that one, keyed on ./pin), so a run whose pin has not
-# moved downloads nothing. The fetched tree lives there and in the container runtime's own store,
-# and never on the host build's path: the tests are built on the host and only run in the image.
+# (XferCommand), and the later packages with their signatures. Downloads are kept in the directory
+# LAVAPIPE_IMAGE_CACHE names, else under ~/.cache/m2v-lavapipe-image (CI caches that one, keyed on
+# ./pin), so a run whose pin has not moved downloads nothing. The fetched tree lives there and in
+# the container runtime's own store, and never on the host build's path: the tests are built on the
+# host and only run in the image.
 # Linux x86-64 only; the container runtime is docker, else podman.
 #
 # Every container is held to the share of the job that runs it, since the container runtime runs
@@ -155,7 +157,10 @@ Server = https://archive.archlinux.org/repos/${date//-//}/\$repo/os/\$arch
 [extra]
 Server = https://archive.archlinux.org/repos/${date//-//}/\$repo/os/\$arch
 EOF
-    for entry in $packages; do names+=("${entry%%=*}"); done
+    # The date's packages: those the pin takes by their own URLs are not the date's.
+    for entry in $packages; do
+        case " ${later:-}" in */"${entry%%=*}"/*) ;; *) names+=("${entry%%=*}") ;; esac
+    done
     base=m2v-lavapipe-base:$tag
     container=m2v-lavapipe-build-$tag
     # What an interrupted build left: its container (stopped here) and its base image.
@@ -171,8 +176,8 @@ EOF
         -v "$cache/pkg:/var/cache/pacman/pkg" -v "$sync:/var/lib/pacman/sync" \
         -v "$cache/pacman.conf:/etc/pacman.conf:ro" \
         "$base" bash -euc '
-            owner=$1
-            shift
+            owner=$1 later=$2
+            shift 2
             pacman-key --init >/dev/null 2>&1
             pacman-key --populate archlinux >/dev/null 2>&1
             if [ ! -s /var/lib/pacman/sync/core.db ] || [ ! -s /var/lib/pacman/sync/extra.db ]; then
@@ -187,9 +192,28 @@ EOF
                 echo "lavapipe-image: pacman could not fetch or install the pin'\''s packages from the archive; nothing was tested" >&2
                 exit 1
             }
+            while read -r sum url <&3; do
+                [ -n "$url" ] || continue
+                f=/var/cache/pacman/pkg/${url##*/}
+                for part in "$f" "$f.sig"; do
+                    [ -s "$part" ] || {
+                        curl -A curl -fsSL --retry 3 -C - -o "$part.part" "${url%/*}/${part##*/}" &&
+                            mv "$part.part" "$part"
+                    }
+                done
+                [ "$(sha256sum <"$f" | cut -c1-64)" = "$sum" ] || {
+                    rm -f "$f" "$f.sig"
+                    echo "lavapipe-image: ${f##*/} is not the pin'\''s sha256 $sum; nothing was tested" >&2
+                    exit 1
+                }
+                pacman-key --verify "$f.sig" "$f" && pacman -U --noconfirm "$f" || {
+                    echo "lavapipe-image: could not verify or install ${f##*/}; nothing was tested" >&2
+                    exit 1
+                }
+            done 3<<<"$later"
             yes | pacman -Sc >/dev/null
             chown -R "$owner" /var/cache/pacman/pkg /var/lib/pacman/sync
-        ' bash "$(id -u):$(id -g)" "${names[@]}"
+        ' bash "$(id -u):$(id -g)" "${later:-}" "${names[@]}"
     "$runtime" commit "$container" "$image" >/dev/null
     "$runtime" rm "$container" >/dev/null
     "$runtime" rmi "$base" >/dev/null
