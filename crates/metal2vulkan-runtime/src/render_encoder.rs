@@ -495,13 +495,7 @@ impl Facts {
         }
         self.attachments = !draws.fetched.is_empty()
             || !draws.in_place_colors.is_empty()
-            || odd
-                && odd_slots(draws, tables).any(|(table, slot, _)| {
-                    tables[table].texture(slot).is_some_and(|texture| {
-                        let bytes = texture.texel_bytes_in();
-                        pass.targets().any(|t| bytes.meet(&t.texture))
-                    })
-                });
+            || odd && meets_target(draws, tables, pass);
         self.images = declared.all.images;
         self.turn = None;
         self.host = draws.writes_unbound || declared.all.host_write;
@@ -532,6 +526,17 @@ impl Facts {
         }
         Ok(())
     }
+}
+
+/// Whether an odd texture a draw of `draws` reads through its slots, with `tables` bound, has a byte
+/// of an attachment of `pass`.
+fn meets_target(draws: &Draws, tables: &[Tables; TABLES], pass: &Pass) -> bool {
+    odd_slots(draws, tables).any(|(table, slot, _)| {
+        tables[table].texture(slot).is_some_and(|texture| {
+            let bytes = texture.texel_bytes_in();
+            pass.targets().any(|t| bytes.meet(&t.texture))
+        })
+    })
 }
 
 /// The stage whose slots the argument table `table` of a render encoder holds.
@@ -780,22 +785,33 @@ impl ShadowRead {
     }
 }
 
-/// The Vulkan buffer and offset fixed-function vertex input fetches vertex buffer `index` at:
-/// `buffer` from `offset`, rounded down to the binding's alignment (`mask`, [`DrawBinding::mask`]).
+/// The Vulkan buffer and offset fixed-function vertex input fetches vertex buffer `index` at
+/// ([`vertex_place`]).
 fn vertex_range(
     index: u32,
     buffer: &Arc<BufferInner>,
     (offset, mask): (u64, u64),
 ) -> Result<(vk::Buffer, u64), Error> {
-    if offset >= buffer.length() {
-        return Err(Error::Refused(Refusal::VertexBufferOffset {
+    vertex_place(buffer, (offset, mask)).ok_or_else(|| {
+        Error::Refused(Refusal::VertexBufferOffset {
             index,
             offset,
             length: buffer.length(),
-        }));
-    }
-    let (reached, at) = buffer.device_range();
-    Ok((reached, (at + offset) & !mask))
+        })
+    })
+}
+
+/// `buffer` from `offset`, rounded down to the vertex binding's alignment (`mask`,
+/// [`DrawBinding::mask`]). None past its end.
+#[inline(always)]
+fn vertex_place(
+    buffer: &Arc<BufferInner>,
+    (offset, mask): (u64, u64),
+) -> Option<(vk::Buffer, u64)> {
+    (offset < buffer.length()).then(|| {
+        let (reached, at) = buffer.device_range();
+        (reached, (at + offset) & !mask)
+    })
 }
 
 fn update_offset(bound: &mut u64, offset: u64, dirty: &mut u32, slot: usize) {
@@ -8059,13 +8075,24 @@ impl RenderCommandEncoder {
         // An odd texture at a slot that no function of the state names asks nothing. Of one over a
         // buffer the facts say whether an attachment of the pass lies over the same bytes, and the
         // copies between the two are asked for after.
-        let odd = (self.base.as_ref()).is_some_and(|base| {
-            odd_slots(&base.inner.compiled.draws, &self.tables).any(|(table, slot, _)| {
-                !(self.tables[table].texture(slot)).is_some_and(|t| t.plain() || t.plain_over())
-            })
-        });
+        let bound = self.tables.iter().any(|table| table.odd != 0);
+        let draws = (self.base.as_ref()).map(|base| &base.inner.compiled.draws);
+        // Of a content that reads no texture as storage, so none of its slots is asked where no odd
+        // texture is bound.
+        let short = draws.is_some_and(|draws| draws.taken.is_some());
+        let odd = (bound || !short)
+            && draws.is_some_and(|draws| {
+                odd_slots(draws, &self.tables).any(|(table, slot, _)| {
+                    !(self.tables[table].texture(slot)).is_some_and(|t| t.plain() || t.plain_over())
+                })
+            });
         if self.primitives.0 == vk::PrimitiveTopology::POINT_LIST || odd {
             return Ok(false);
+        }
+        if short {
+            if let Some(again) = self.look_once(patches, bound) {
+                return Ok(again);
+            }
         }
         self.bind_content(false)?;
         let Some(state) = &self.pipeline else {
@@ -8097,6 +8124,172 @@ impl RenderCommandEncoder {
             return Ok(self.handles_stand());
         }
         Ok(true)
+    }
+
+    /// The facts and the push bytes of a draw of the pipeline state set, one of `patches` or not,
+    /// found in one look at each slot it takes ([`Bindings`](crate::render::Bindings)): what
+    /// [`bind_content`](Self::bind_content), [`find_facts`](Self::find_facts),
+    /// [`check_facts`](Self::check_facts) and [`fill`](Self::fill) would find, where they would
+    /// draw through the state's own content; and whether the draw goes on as one of the last
+    /// one's kind ([`facts_again`](Self::facts_again)). The caller found whether an odd texture is
+    /// `bound`, and that none the state takes asks more than its ID but one over a buffer with no
+    /// device copy, which asks whether an attachment lies over the same bytes.
+    ///
+    /// None where those are to find them: what the encoder holds may ask more, such an attachment
+    /// does, a buffer is bound where the state does not take it, which they refuse or draw through
+    /// another content, or the ring takes no memory. What was written by then they write anew.
+    // Out of line, with no error of its own: `draw_again` holds nothing for it.
+    #[inline(never)]
+    fn look_once(&mut self, patches: bool, bound: bool) -> Option<bool> {
+        let (Some(state), Some(base)) = (&self.pipeline, &self.base) else {
+            return None;
+        };
+        let compiled = &state.inner.compiled;
+        let draws = &compiled.draws;
+        let (Some(taken), Some(layout)) = (&draws.taken, &draws.offsets) else {
+            return None;
+        };
+        // The content held is the state's own, which is made for nothing bound, and nothing the
+        // encoder holds asks for another or sends a texture's ID elsewhere: no texture the device
+        // holds that a handle may reach asks for a content of its own.
+        let lives = || {
+            let through = draws.through_handles().at_border(self.border);
+            let aliased = self.declared.all.alias_write.is_some();
+            Kinds::reached(&self.core.counters, through, aliased) != Kinds::default()
+        };
+        let own = state.is(base)
+            && self.fold == Fold::default()
+            && draws.patches == patches
+            && !self.earlier.any
+            && self.moved.is_empty()
+            && !(compiled.past_slots && lives())
+            && !(bound && meets_target(draws, &self.tables, &self.pass));
+        debug_assert!(
+            !self.unsized_memory,
+            "an object function's memory of no length set"
+        );
+        if !own {
+            return None;
+        }
+        debug_assert!(
+            self.chroma == Chroma::own(base.extended()) && self.folded == self.fold,
+            "a state's own content made for what is bound"
+        );
+        let past = compiled.looks_again && compiled.past_slots;
+        let building = recording(&mut self.building);
+        let (facts, push) = (&mut self.facts, &mut self.push);
+        self.push_filled = false;
+        facts.vertex.clear();
+        for binding in &draws.bindings {
+            let BindingStride::Static(stride) = binding.stride else {
+                return None;
+            };
+            let unset = (binding.binding, vk::Buffer::null(), 0, u64::from(stride));
+            facts.vertex.push(unset);
+        }
+        push.clear();
+        push.extend_from_slice(&taken.push);
+        let mut managed = self.declared.all.managed;
+        let mut nil = 0;
+        for &(table, slot) in &taken.buffers {
+            let (table, slot) = (usize::from(table), u32::from(slot));
+            let tables = &self.tables[table];
+            let held = &tables.buffers[slot as usize];
+            let address = match held {
+                Bound::Buffer { buffer, offset, .. } => {
+                    managed |= buffer.held().1.is_some();
+                    buffer.gpu_address().wrapping_add(*offset)
+                }
+                Bound::Bytes(placed, ..) => placed.address,
+                Bound::Empty => 0,
+            };
+            for &used in layout.uses(table, slot) {
+                match (used, held) {
+                    (OffsetUse::Address { at, mask }, _) => {
+                        let address = match held {
+                            Bound::Empty => {
+                                nil = self.core.ring.nil(&self.core).ok()?;
+                                nil
+                            }
+                            Bound::Buffer { .. } if address & mask != 0 => return None,
+                            _ => address,
+                        };
+                        let word = address_word(address).to_le_bytes();
+                        push[at..at + 8].copy_from_slice(&word);
+                    }
+                    (OffsetUse::Bounds(at), _) => {
+                        push[at..at + 8].copy_from_slice(&tables.bounds(slot));
+                    }
+                    (OffsetUse::Vertex { binding, mask }, Bound::Buffer { buffer, offset, .. }) => {
+                        let range = vertex_place(buffer, (*offset, mask))?;
+                        (facts.vertex[binding].1, facts.vertex[binding].2) = range;
+                    }
+                    (OffsetUse::Vertex { binding, .. }, Bound::Bytes(placed, ..)) => {
+                        let range = (placed.buffer, placed.offset);
+                        (facts.vertex[binding].1, facts.vertex[binding].2) = range;
+                    }
+                    (OffsetUse::Vertex { .. }, Bound::Empty) => return None,
+                }
+            }
+        }
+        let zero = match taken.zero.is_empty() {
+            true => 0,
+            false => self.core.ring.zero(&self.core).ok()?,
+        };
+        let ids = &state.inner.numbered.ids;
+        let mut put = |at: u16, word: &[u8]| {
+            push[usize::from(at)..][..word.len()].copy_from_slice(word);
+        };
+        for &at in &taken.zero {
+            put(at, &zero.to_le_bytes());
+        }
+        for &(at, which) in &taken.constexprs {
+            let index = ids.get(usize::from(which)).copied().unwrap_or(0);
+            put(at, &index.to_le_bytes());
+        }
+        for &(at, table, slot) in &taken.textures {
+            let id = (self.tables[usize::from(table)].texture(slot.into()))
+                .map_or(0, |t| t.gpu_resource_id().to_bits());
+            put(at, &id.to_le_bytes());
+        }
+        for &(at, table, slot) in &taken.sizes {
+            put(
+                at,
+                &self.tables[usize::from(table)]
+                    .texture_size(slot.into())
+                    .to_le_bytes(),
+            );
+        }
+        for &(at, table, slot) in &taken.samplers {
+            put(
+                at,
+                &self.tables[usize::from(table)]
+                    .sampler_id(slot.into())
+                    .to_le_bytes(),
+            );
+        }
+        // The state writes no memory, and neither it nor a texture bound reads an attachment.
+        (facts.placed, facts.apart, facts.turn) = (None, None, None);
+        (facts.managed, facts.images) = (managed, self.declared.all.images);
+        (facts.attachments, facts.host) = (false, self.declared.all.host_write);
+        facts.nil = (nil, zero, 0);
+        (building.last_draw.vertex, building.last_draw.push) = (None, None);
+        building.again.overs = None;
+        if draws.reads_unbound {
+            building.note_reads_unbound();
+        }
+        if compiled.looks_again && !self.past_slots_again() {
+            return Some(false);
+        }
+        (self.facts.held, self.push_filled) = (true, true);
+        if self.facts.host {
+            self.building().wrote_host();
+        }
+        if past {
+            self.settled = Settled::Past;
+            return Some(self.handles_stand());
+        }
+        Some(true)
     }
 
     /// The index buffers `reads` names of a draw of patches behind another, whose addresses the push

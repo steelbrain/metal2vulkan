@@ -1002,11 +1002,11 @@ pub(crate) mod on_device {
         (Change::Empty, [404, 404]),
         (Change::Repeated, [510, 510]),
         (Change::Scissor, [780, 780]),
-        (Change::State, [2_533, 2_533]),
-        (Change::StateClamped, [2_700, 2_700]),
-        (Change::StateOver, [3_920, 3_920]),
-        (Change::StateInPlace, [3_454, 3_454]),
-        (Change::StateMixed, [3_903, 3_903]),
+        (Change::State, [2_112, 2_112]),
+        (Change::StateClamped, [2_295, 2_295]),
+        (Change::StateOver, [2_970, 2_970]),
+        (Change::StateInPlace, [2_516, 2_516]),
+        (Change::StateMixed, [2_971, 2_971]),
         (Change::OffsetsMixed, [1_275, 1_275]),
     ];
 

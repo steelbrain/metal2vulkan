@@ -347,6 +347,8 @@ impl Tables {
     /// Buffer slot `slot`'s bounds (`FieldValue::BufferBounds`): its buffer's bytes before the
     /// bind offset and its length; 0 and the bytes' length for a copy, 0 and 0 where none is
     /// bound.
+    // Inlined: as `OffsetLayout::uses`.
+    #[inline(always)]
     pub(crate) fn bounds(&self, slot: u32) -> [u8; 8] {
         match self.buffers.get(slot as usize) {
             Some(Bound::Buffer { buffer, offset, .. }) => bounds(buffer.length(), *offset),

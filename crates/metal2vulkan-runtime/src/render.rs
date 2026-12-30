@@ -330,6 +330,8 @@ impl OffsetLayout {
         table * BUFFER_SLOTS as usize + slot as usize
     }
 
+    // Inlined: each draw behind a moved buffer asks it for each.
+    #[inline(always)]
     pub(crate) fn uses(&self, table: usize, slot: u32) -> &[OffsetUse] {
         let index = Self::index(table, slot);
         &self.uses[self.starts[index]..self.starts[index + 1]]
@@ -552,6 +554,92 @@ impl BindingStride {
     }
 }
 
+/// What a draw takes of what is bound where the pipeline state before it was another, slot by slot,
+/// of a content whose draws take nothing else: its push range holds the addresses and the bounds of
+/// buffers, the IDs of textures it only reads and of samplers, textures' sizes, and words that are
+/// the state's ([`Draws::taken`]). So such a draw looks once at each buffer, for its alignment, its
+/// memory and its places together. A field of the content is in one of the lists, once.
+pub(crate) struct Bindings {
+    /// The push range, with the content's own words in it.
+    pub(crate) push: Box<[u8]>,
+    /// Where the zero range's address goes ([`FieldValue::ZeroAddress`]).
+    pub(crate) zero: Vec<u16>,
+    /// Where the ID of each constexpr sampler of the state's goes, and which it is
+    /// ([`FieldValue::ConstexprSampler`]).
+    pub(crate) constexprs: Vec<(u16, u16)>,
+    /// Each buffer slot a function or a vertex binding takes, whose places [`OffsetLayout::uses`]
+    /// gives.
+    pub(crate) buffers: Vec<(u8, u8)>,
+    /// Each texture slot's ID's place, and that of each texture's size.
+    pub(crate) textures: Vec<SlotPlace>,
+    pub(crate) sizes: Vec<SlotPlace>,
+    /// Each sampler slot's ID's place.
+    pub(crate) samplers: Vec<SlotPlace>,
+}
+
+/// A place of the push range, and the table and the slot what goes there is of.
+type SlotPlace = (u16, u8, u8);
+
+impl Bindings {
+    /// That of the content of `draws`; none where a draw of it may ask more: a field of another
+    /// kind, one in a parameter block, a stride each bind sets, or a texture looked at for more
+    /// than its ID.
+    fn of(draws: &Draws) -> Option<Bindings> {
+        if !draws.plain || draws.asks_textures || draws.strides || draws.reaches_commands {
+            return None;
+        }
+        let mut taken = Bindings {
+            push: vec![0; draws.push_len.next_multiple_of(4) as usize].into(),
+            zero: Vec::new(),
+            constexprs: Vec::new(),
+            buffers: Vec::new(),
+            textures: Vec::new(),
+            sizes: Vec::new(),
+            samplers: Vec::new(),
+        };
+        for &(place, table, value) in &draws.fields {
+            let DrawPlace::Push(at) = place else {
+                return None;
+            };
+            let (at, table) = (u16::try_from(at).ok()?, table as u8);
+            let of = |slot: u32| Some((at, table, u8::try_from(slot).ok()?));
+            match value {
+                // Among the buffers its functions use.
+                FieldValue::BufferAddress { .. } | FieldValue::BufferBounds(_) => {}
+                FieldValue::ZeroAddress => taken.zero.push(at),
+                FieldValue::ConstexprSampler(which) => {
+                    taken.constexprs.push((at, u16::try_from(which).ok()?));
+                }
+                FieldValue::TextureId(slot) => taken.textures.push(of(slot)?),
+                FieldValue::TextureSize(slot) => taken.sizes.push(of(slot)?),
+                FieldValue::SamplerId(slot) => taken.samplers.push(of(slot)?),
+                FieldValue::Word(word) => {
+                    let at = usize::from(at);
+                    (taken.push.get_mut(at..at + 4)?).copy_from_slice(&word.to_le_bytes());
+                }
+                _ => return None,
+            }
+        }
+        let used = draws.buffers.iter().map(|&(table, slot, _)| (table, slot));
+        let named = (draws.addresses.slots.iter()).map(|&(table, slot, _)| (table, slot));
+        let fetched = draws.bindings.iter().map(|binding| (VERTEX, binding.index));
+        for (table, slot) in used.chain(named).chain(fetched) {
+            let slot = u8::try_from(slot)
+                .ok()
+                .filter(|&slot| u32::from(slot) < BUFFER_SLOTS)?;
+            taken.buffers.push((table as u8, slot));
+        }
+        taken.buffers.sort_unstable();
+        taken.buffers.dedup();
+        // A slot whose bounds alone it reads is one a function uses.
+        debug_assert!(draws.fields.iter().all(|&(_, table, value)| match value {
+            FieldValue::BufferBounds(slot) => taken.buffers.contains(&(table as u8, slot as u8)),
+            _ => true,
+        }));
+        Some(taken)
+    }
+}
+
 /// The fields of a content ([`Draws::fields`]) that hold an address a draw looks at where its
 /// bindings or its pipeline state changed, apart from the rest: a draw that reads many textures
 /// has few of them.
@@ -766,6 +854,8 @@ pub(crate) struct Draws {
     pub(crate) offsets: Option<Box<OffsetLayout>>,
     /// Where such a draw's push range holds its textures' and its sampler states' IDs.
     pub(crate) ids: Option<Box<IdLayout>>,
+    /// What a draw takes of what is bound, where it takes nothing else.
+    pub(crate) taken: Option<Box<Bindings>>,
     /// A field is a storage texture's level count or first level element
     /// ([`FieldValue::TextureLevels`], [`FieldValue::TextureLevelBase`]).
     pub(crate) pushes_levels: bool,
@@ -889,6 +979,7 @@ impl Draws {
             addresses: _,
             offsets: _,
             ids: _,
+            taken: _,
             pushes_levels: _,
             blocks: _,
             spills: _,
@@ -2939,6 +3030,7 @@ fn draws(
         offsets,
         pushes_levels,
         ids,
+        taken: None,
         blocks,
         spills: !pushed,
         first_instance_zero: divided && !nonzero_first_instance,
@@ -2987,6 +3079,7 @@ fn draws(
         && !(draws.writes_unbound || draws.unbound_storage || draws.writes_memory)
         && !(draws.planes || draws.inputs || draws.records || mesh)
         && !pipeline.graphics.rasterizer_discard;
+    draws.taken = Bindings::of(&draws).map(Box::new);
     Ok((draws, (numbered, constexprs)))
 }
 
