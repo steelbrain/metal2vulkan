@@ -997,7 +997,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "33547d0baf60da2a46b16204dc6f1d31de70d90b28dff2fc31ec6e82795ae636"
+                          "hex": "1f0c68407c74e6e18251462f8e41b6d2c2e4ac6fe4f4ea1f7ca7b0f07960b8d0"
                         }
                       }
                     },
@@ -2357,7 +2357,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "e4ce2943b79d9eba36c0e8b7c53d7034b8ee275502bb462db0bbe1d36fd9835f"
+                          "hex": "f117c24f221241691148f9ed55ce8203d16aacf9a27ff8f7bbfe138625b43f19"
                         }
                       }
                     },
@@ -5477,7 +5477,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "6e41d431ca1b62fd74f462b2b8f876280723ba40d1bdb53e5b1a784a065cae06"
+                          "hex": "2920f2b387993224ff226aceb652d5193c19dcba6e85bf454a62802536b7fe1b"
                         }
                       }
                     },
@@ -6877,7 +6877,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "9bbd89dd45e78e8002b7af3cf4a5cc4d150fbb545a7f3b6f5dd6185edb095665"
+                          "hex": "4a3814254698b47b66d1a59791354f0d570abc635735884800b15f984929665c"
                         }
                       }
                     },
@@ -8397,7 +8397,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "cd37daba7a60a743f062aeb7ac3e829b871d738edef361cb9f7cfe40f18aab6b"
+                          "hex": "6c43e83eef13df7b4228da8d655a61c7d5f2e1057267ff1b7e2de8731f3e866a"
                         }
                       }
                     },
@@ -10127,7 +10127,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "49eddaefddc67410f15ad0002baf0affc8a1e89600d2c4333f284910e911e3f8"
+                          "hex": "d830e0f5744b406c4187f49f99519cb8345798bee604a6adfe50e7d52a62e8f7"
                         }
                       }
                     },
@@ -11557,7 +11557,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "0437831f5b8d0d3101e79e001534ee0d15b2209a96549e8a8f175fb717e4fe3a"
+                          "hex": "32cc3fe4a7f88beac4ff85ca010b60e7c6edc8299d4fe1dc955c67ac64b4fcfe"
                         }
                       }
                     },
@@ -12877,7 +12877,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "0a7c2e06eec2d376607ea8cb32a3c3abe9dd9e27324b3e6d2385e968830f06cb"
+                          "hex": "40bf981015860861561709e22de0a9bfac673d943a465e96a0b4e36c6413902a"
                         }
                       }
                     },
@@ -15737,7 +15737,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a2227add165c5bc44342e8af2befe5294a0fedb859c5a1f1430d4423bf256a89"
+                          "hex": "19898fb1f94a48258a972ff0ab4a69179fbe9876eea97ac2f8bfe7b032e97db9"
                         }
                       }
                     },
@@ -17427,7 +17427,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "abb8c0d567ccd5287782f4e7bd3dae16a65a4440d4f16c3a3001a773dc9eb721"
+                          "hex": "fe9f8dcf707b5e0d181441bd4bfd4abc495a440ba90c1b48d492a64d96a9aa4c"
                         }
                       }
                     },
@@ -18677,7 +18677,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "90882cf7121e95e914cf9540ba44c4927735117cf45b599090dc8d7608937e31"
+                          "hex": "1553bd87c466b8969349a23855c5a0a6a0a0e5ac41cf90ec805a39858a027ac0"
                         }
                       }
                     },
@@ -21517,7 +21517,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "320d1fa51d55e16bfb6c07fbb3651db4f431c4430c929124dfb80b34ab1d5a6f"
+                          "hex": "04240e1a0cd3f5b863612f2b8aea481b11d921238a3920cf20e757394180e4a4"
                         }
                       }
                     },
@@ -24277,7 +24277,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "58abc9f1e094685aff92c14f70e22f908fb077ee4e98343456af648468a417aa"
+                          "hex": "933fa5041fc3db3c9922194b2c97ead72c59a05c8199f0d0f6b3b365b7f965ce"
                         }
                       }
                     },
@@ -25907,7 +25907,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "d5ebba390877a7cf317e9e79d1e47e54b85e5a1f38863de96829bcb9ebfdbee5"
+                          "hex": "36ffbaa14fcc3e08e807950fc117530f3207808ffccfffd1d79e45ee5ed7d994"
                         }
                       }
                     },
@@ -28957,7 +28957,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "4c7fd13adcd8836f8a28d599aafff76c3c804ad1b030c0df4f4a1a792e378951"
+                          "hex": "2df9e6f16cfb8721ec753ae8aa494fc0bc93b9e3c8d21cd2af748bef17f89a5a"
                         }
                       }
                     },
@@ -30377,7 +30377,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "ae28eaabe7add7ba58b9dece5bb6253aa927058ac17dd00d1e11d53604d38914"
+                          "hex": "7a8301312235824f067585042a848c57325896db86fe19ef9958c9a9b39528b1"
                         }
                       }
                     },
@@ -31897,7 +31897,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "f88bec06a8501f7d5ca8daee1d1076bdfc2b413aa5a16fbe2453996c6bcd51a0"
+                          "hex": "7dfa6bbf335ea288981032a7f6324030793162b7df4d5745d000ed1a4508c0d3"
                         }
                       }
                     },
@@ -33327,7 +33327,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "682142f396840a09da80b79e9f3310a348919f080ae641a30db1ca42cadbbcdd"
+                          "hex": "dc59b3dd8dca8cb5a0955fc383e12611f423e1d54f8c5aea2fea5bd20a8e20c7"
                         }
                       }
                     },
@@ -34537,7 +34537,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "6ac4af0a318a3585dc26fa08147c511af757b7a3d4373a87def2a94b18252147"
+                          "hex": "2404571bc100a3f21d8f9d1045a8e786bcae438f20655b037888fcfb3a71f7bd"
                         }
                       }
                     },
@@ -34827,7 +34827,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "082ab2b69e778e51d09a4f37cd870356e2e81e7fa4f33d53938a92526ba1ca69"
+                          "hex": "cb093749e48692550e43cf980d7a53c8681622a85fee5c1a3432289f1ffcc8c6"
                         }
                       }
                     },
@@ -36027,7 +36027,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "ad6c302a225ef3c94e1fc2841d815508e1d5f53d26f235afcb7a00b4508d2109"
+                          "hex": "f3612fd1718a6fdd4ad30d525dc2c258275b5f9bff3cf8018bce79747d64e0bf"
                         }
                       }
                     },
@@ -36227,7 +36227,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "87851f71fe15049c9207f27ba439e7e0e7bd16790f9d6cbb2b8e6ec2adc0ec64"
+                          "hex": "e55651b02aaf248c715da73f2ea38ba435bd1b021cb9818c894ed4671c60fbed"
                         }
                       }
                     },
@@ -37797,7 +37797,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "7adce0531b2b4bd37147a4ea2668c7f9954d4b6dd1cb0f8c765dff2088941b7e"
+                          "hex": "447f24b18a085b07058fbf1efb7af95e5d8cd4f3d8f045a8753f7aa5193dcef6"
                         }
                       }
                     },
@@ -38977,7 +38977,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "9fd36b5fd57e20b523585d7fe65868a61b32dcb8747aca7317c4c6d72134300a"
+                          "hex": "2f1bb3ba7813f1a5b7375e76c02b110a57c183a6567039a73376a8dc753e8bde"
                         }
                       }
                     },
@@ -38987,7 +38987,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "cb3a8dd4629fd2ae84317bb1314bd6896f9bf704bdf0b440054a316c4380f40a"
+                          "hex": "e78625274dc67e3e386d2bafc853299ab5e509089bfca0f48fdfaaab7c745eb4"
                         }
                       }
                     },
@@ -38997,7 +38997,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "dd4e5488e0f83111aa9d7590f9422534467a9697363869266e01a95db9a23a85"
+                          "hex": "03a7893b8c70cf265c6f3ebdeb95b0155ad5eadb8049f9ffebd3363ece2ba27f"
                         }
                       }
                     },
@@ -39007,132 +39007,22 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "24f3a262f3b2189dfb234565bfa8c9eb03ce2174b54d26bea3c1138901a46159"
+                          "hex": "cb3a8dd4629fd2ae84317bb1314bd6896f9bf704bdf0b440054a316c4380f40a"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/53:compute-pipeline-with-constants",
+                      "name": "encoders-26/53:render-pipeline",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "09c6e28a03a78a5f4594cda37dc2b7762b823ef0c7f1ce7bb0450d23e92bf289"
+                          "hex": "67452cf629f2a1ed27ad8db7df8a1d2c62d9458a213683003939fd74ef2764d1"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/54:render-pipeline",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "e9ee5190306d745ef6e15a6652d9773027c36a7bada52aea814c88c1562953a4"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/55:depth-stencil-state",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "576f2c26a751d6212f8201aa331b5e6a5f44095862d785a165d7e7ccf66d910d"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/56:render-pipeline",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "448203167c0ebf00860632848e80870081a0b3d5ced8e78ab068a6e3c28fe13d"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/57:render-pipeline",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "2f1bb3ba7813f1a5b7375e76c02b110a57c183a6567039a73376a8dc753e8bde"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/58:render-pipeline",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "02a1c98eebd14619789e2e30ea149afd7aafa3ef173032dbb5222f58571f901f"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/59:render-pipeline",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "b4d1fa63b3c24488fab7c098ee6194ff69caff2c8519561d12a269d7fed3bb34"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/60:render-pipeline",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "c3689d7e76d0e112261513bda8d422b2aceddd1ef9da9fcc060f2d819f3d8984"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/61:depth-stencil-state",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "f72103d5dcb337daedfadca15fa637d14b028a20cbc1025cd2e2b2cbbefe6ff9"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/62:render-pipeline",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "297cf9f0174ffa30d6774e1b1a3ce77565875c362b7504a677eb0a9e92077506"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/63:depth-stencil-state",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "fd92223808c860b7d360cffa75ea7e5a861f0096321dfab9b3a518e2707a034c"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/64:render-pipeline",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "8c17eb6cb6ed1dc2b9645afaa8a73e3cd09734200b14522b09e96b45ed0b1be0"
-                        }
-                      }
-                    },
-                    {
-                      "name": "encoders-26/65:depth-stencil-state",
+                      "name": "encoders-26/54:depth-stencil-state",
                       "observed": {
                         "value": "absent",
                         "digest": {
@@ -39142,182 +39032,292 @@
                       }
                     },
                     {
-                      "name": "encoders-26/66:render-pipeline",
+                      "name": "encoders-26/55:render-pipeline",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "e441ac57be7427025b7f4cf150ed7cd30b6b2c1aaad88b2e7a13e253cba8043c"
+                          "hex": "cc73eb6474c5c024a3570a746772f10535266573a21fc1967e4bb776990a9021"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/67:compute-pipeline-with-constants",
+                      "name": "encoders-26/56:depth-stencil-state",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "d41f35be754b35a604f1e072121fdcd7fdaba01abed1d897b76518284298ec89"
+                          "hex": "448540c0f1d48631903355337502c3cee24c72005793ccb6d60cf46b5e9937d4"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/68:compute-pipeline-with-constants",
+                      "name": "encoders-26/57:render-pipeline",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "29cbbe19500c7a20dde3a469d174d388dc4605418eea297357bb6baa1a5734ba"
+                          "hex": "67452cf629f2a1ed27ad8db7df8a1d2c62d9458a213683003939fd74ef2764d1"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/69:compute-pipeline-with-constants",
+                      "name": "encoders-26/58:depth-stencil-state",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "d6edaea74b33f982a3b1970715da2ca8d5c36d2239604aa58e73e199cbcd47dd"
+                          "hex": "fd92223808c860b7d360cffa75ea7e5a861f0096321dfab9b3a518e2707a034c"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/70:compute-pipeline-with-constants",
+                      "name": "encoders-26/59:render-pipeline",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "3baf057825f46643979e146ac6c37a859c30697b93dc05131254213aa742a52c"
+                          "hex": "9496addb2da10c2952a0e01909633f76c21cb423593e6b62406f69ada2584cd1"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/71:render-on-queues",
+                      "name": "encoders-26/60:depth-stencil-state",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "14593d89a5ad5bfe0b2f7b44822ea4cee02737a69ece9256fa17a23babe6a2cb"
+                          "hex": "9943881c301def51f336bf033612c7f68bccd078fb8455ba0ea6195d7f0d3e0f"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/72:zeroed",
+                      "name": "encoders-26/61:depth-stencil-state",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
+                          "hex": "9aec1d7c60dc620f1c71128d3f844cc77e8e3bcb9540729b60d136399e26ea16"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/73:render",
+                      "name": "encoders-26/62:render-pipeline",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "77432e9fcc99c53235cb093914dc15cbb207010d3711dde1d734af19dde7b23a"
+                          "hex": "654688a4eda94381b01ba1a268c969d19812c373e2f411810df9ff730f233627"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/74:zeroed",
+                      "name": "encoders-26/63:render-pipeline",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                          "hex": "3b17522c64ae8f31050acc37e9c7689cd7228530b5ae15a200de36dc41f13292"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/75:render",
+                      "name": "encoders-26/64:depth-stencil-state",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "be3bda0d55d152220da203856c8eec4290f69b80a8872f8c014a658d403110af"
+                          "hex": "a35a2bfafb5f86b66da8f690c61b3f17fff4ff65114691af6a818aa08e132c1d"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/76:zeroed",
+                      "name": "encoders-26/65:render-pipeline",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
+                          "hex": "fe6713bf418cc01f56e1437e8a6d8e6543694de728c9b19e7b94b3dba82ad5de"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/77:render",
+                      "name": "encoders-26/66:depth-stencil-state",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "77432e9fcc99c53235cb093914dc15cbb207010d3711dde1d734af19dde7b23a"
+                          "hex": "76b27648f1e84f7441228ef09e5dc4e6323398df1a865049717790f00fef81d5"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/78:zeroed",
+                      "name": "encoders-26/67:render-pipeline",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
+                          "hex": "bfe5ed6e8790691992846611c3c3dcbdf8b474011595473b6b180c28cb045e10"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/79:render",
+                      "name": "encoders-26/68:depth-stencil-state",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "39858882eac8b19a9a226335e7397a3b64fe18cfec432563fef3ce61ab0beba2"
+                          "hex": "291234725679d01e14bccfd0b5b42c8951e110cb14520fb21f550747ea6f3164"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/80:zeroed",
+                      "name": "encoders-26/69:render-pipeline",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                          "hex": "b481cbcd6171da993a8b0944318ed0b62959c643dfcd35b0acf6b0560f2eed90"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/81:render",
+                      "name": "encoders-26/70:depth-stencil-state",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8e13721552d9af31d7ea600346efa0020508e3ca8f34e5e317006cf306297316"
+                          "hex": "113029f820ec7f986a892f2d42ebeca77dea067d48529d952d92725756e16bbc"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/82:zeroed",
+                      "name": "encoders-26/71:compute-pipeline-with-constants",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                          "hex": "ff345bb147a89e74fbd174cc4da21b36171d1b430e74404094d37afd7213eb66"
                         }
                       }
                     },
                     {
-                      "name": "encoders-26/83:render",
+                      "name": "encoders-26/72:compute-pipeline-with-constants",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "56241ba6a5e69c50686fe42f85de488e8280d7303578d08eadb9481203bcacb0"
+                          "hex": "c57703d1df4557aec03d58e6ca1c8155aad6edfb7abc3161735b00352bb5ecad"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/73:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "24f3a262f3b2189dfb234565bfa8c9eb03ce2174b54d26bea3c1138901a46159"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/74:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "368f518417f8131a8b526adb006db305093773302c2aff57db63f8aed6e84ba3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/75:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "37aa782f35e0f3139ff52dd0365cc7830cf4d5df0a3d2596a72a09ba56c6547a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/76:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e8667207ae94cd78a82ee7c3ac2839b1067358c951e49a39eef2cc5610a8246b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/77:depth-stencil-state",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a626ebcdb30895ba6dfc1bf76d788aaed3bd2d0f859bebca882f7139c235faf7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/78:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "47ca7028f106e112f3b124613fedfc9de5fc4a23efbb30e173e8fd712f44237f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/79:depth-stencil-state",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d4296d95958f550984c4e1a04eebcc7e735e1c36e398d737ea4296a7285c4b95"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/80:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec08d870ad02b59a89f19e3dcb5e2812730d8c06f0ec984dd628e3940d401d46"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/81:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "297cf9f0174ffa30d6774e1b1a3ce77565875c362b7504a677eb0a9e92077506"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/82:depth-stencil-state",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ee9b533071c4eab28b34867fcd74cbb6a72fc126711c3017f68f579ac62fa665"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/83:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eecf6e31e1474faa2fd33cb0eaf327063a97ebe959ba49ddae8e2ff4bc7c98ef"
                         }
                       }
                     },
@@ -39327,7 +39327,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a06f129fc52abf6085679d7cd71dc41ec7580c7f5f73efef6d02dde22bb00994"
+                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
                         }
                       }
                     },
@@ -39337,7 +39337,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8a2d698a39d230adaf5522464ae2c1100b8a818a49d0b1da0d77ecdb462dcbeb"
+                          "hex": "77432e9fcc99c53235cb093914dc15cbb207010d3711dde1d734af19dde7b23a"
                         }
                       }
                     },
@@ -39347,7 +39347,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a06f129fc52abf6085679d7cd71dc41ec7580c7f5f73efef6d02dde22bb00994"
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
                         }
                       }
                     },
@@ -39357,7 +39357,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a693b0e1d792558ccdf005114c1b8910c6b54be951c8e05188e2ee8a43be89b1"
+                          "hex": "be3bda0d55d152220da203856c8eec4290f69b80a8872f8c014a658d403110af"
                         }
                       }
                     },
@@ -39367,7 +39367,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
                         }
                       }
                     },
@@ -39377,7 +39377,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "be3bda0d55d152220da203856c8eec4290f69b80a8872f8c014a658d403110af"
+                          "hex": "77432e9fcc99c53235cb093914dc15cbb207010d3711dde1d734af19dde7b23a"
                         }
                       }
                     },
@@ -39387,7 +39387,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
                         }
                       }
                     },
@@ -39397,7 +39397,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "5a613119bf3d8fa83fa770dd048e378f2ce78ac01757636c01e8145c5bd7bcc7"
+                          "hex": "39858882eac8b19a9a226335e7397a3b64fe18cfec432563fef3ce61ab0beba2"
                         }
                       }
                     },
@@ -39407,7 +39407,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
                         }
                       }
                     },
@@ -39417,7 +39417,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8bc2b361175da7d61636af841490fd50232b7fc4572202b604ed82b3e6e94816"
+                          "hex": "8e13721552d9af31d7ea600346efa0020508e3ca8f34e5e317006cf306297316"
                         }
                       }
                     },
@@ -39427,7 +39427,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
                         }
                       }
                     },
@@ -39437,7 +39437,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "c30e9ea670dc18e053c8d6b7ae12ad932db5a59b23b30dfbd0f1b0aa8f464d3e"
+                          "hex": "56241ba6a5e69c50686fe42f85de488e8280d7303578d08eadb9481203bcacb0"
                         }
                       }
                     },
@@ -39447,7 +39447,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "b1b0bee5378188f5250138bcce25855f2617f9c55b20b9628e13d367c47404a9"
+                          "hex": "a06f129fc52abf6085679d7cd71dc41ec7580c7f5f73efef6d02dde22bb00994"
                         }
                       }
                     },
@@ -39457,7 +39457,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "c518f651e3ae07e90a7166fa4043a009dcb6284719ba1b32d67e9e44a2e8a1fa"
+                          "hex": "8a2d698a39d230adaf5522464ae2c1100b8a818a49d0b1da0d77ecdb462dcbeb"
                         }
                       }
                     },
@@ -39467,7 +39467,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "b1b0bee5378188f5250138bcce25855f2617f9c55b20b9628e13d367c47404a9"
+                          "hex": "a06f129fc52abf6085679d7cd71dc41ec7580c7f5f73efef6d02dde22bb00994"
                         }
                       }
                     },
@@ -39477,7 +39477,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "aeeb8f5b75ee15b900ab37e31acde679d24f39819b039bd1122f565022ed5b51"
+                          "hex": "a693b0e1d792558ccdf005114c1b8910c6b54be951c8e05188e2ee8a43be89b1"
                         }
                       }
                     },
@@ -39487,7 +39487,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
                         }
                       }
                     },
@@ -39497,7 +39497,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "77432e9fcc99c53235cb093914dc15cbb207010d3711dde1d734af19dde7b23a"
+                          "hex": "be3bda0d55d152220da203856c8eec4290f69b80a8872f8c014a658d403110af"
                         }
                       }
                     },
@@ -39507,7 +39507,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
                         }
                       }
                     },
@@ -39517,7 +39517,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "39858882eac8b19a9a226335e7397a3b64fe18cfec432563fef3ce61ab0beba2"
+                          "hex": "5a613119bf3d8fa83fa770dd048e378f2ce78ac01757636c01e8145c5bd7bcc7"
                         }
                       }
                     },
@@ -39527,7 +39527,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
                         }
                       }
                     },
@@ -39537,7 +39537,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8e13721552d9af31d7ea600346efa0020508e3ca8f34e5e317006cf306297316"
+                          "hex": "8bc2b361175da7d61636af841490fd50232b7fc4572202b604ed82b3e6e94816"
                         }
                       }
                     },
@@ -39547,7 +39547,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
                         }
                       }
                     },
@@ -39557,7 +39557,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "56241ba6a5e69c50686fe42f85de488e8280d7303578d08eadb9481203bcacb0"
+                          "hex": "c30e9ea670dc18e053c8d6b7ae12ad932db5a59b23b30dfbd0f1b0aa8f464d3e"
                         }
                       }
                     },
@@ -39567,7 +39567,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a06f129fc52abf6085679d7cd71dc41ec7580c7f5f73efef6d02dde22bb00994"
+                          "hex": "b1b0bee5378188f5250138bcce25855f2617f9c55b20b9628e13d367c47404a9"
                         }
                       }
                     },
@@ -39577,7 +39577,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8a2d698a39d230adaf5522464ae2c1100b8a818a49d0b1da0d77ecdb462dcbeb"
+                          "hex": "c518f651e3ae07e90a7166fa4043a009dcb6284719ba1b32d67e9e44a2e8a1fa"
                         }
                       }
                     },
@@ -39587,7 +39587,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a06f129fc52abf6085679d7cd71dc41ec7580c7f5f73efef6d02dde22bb00994"
+                          "hex": "b1b0bee5378188f5250138bcce25855f2617f9c55b20b9628e13d367c47404a9"
                         }
                       }
                     },
@@ -39597,7 +39597,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a693b0e1d792558ccdf005114c1b8910c6b54be951c8e05188e2ee8a43be89b1"
+                          "hex": "aeeb8f5b75ee15b900ab37e31acde679d24f39819b039bd1122f565022ed5b51"
                         }
                       }
                     },
@@ -39737,7 +39737,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "df5214c5a2715b5829c736ae377d52cb6192ecb5959adf179b0bc82b39f196be"
+                          "hex": "77432e9fcc99c53235cb093914dc15cbb207010d3711dde1d734af19dde7b23a"
                         }
                       }
                     },
@@ -39757,7 +39757,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "2e3e16ebbfa12ac71b221fc9ac2191b29c6b8a41983f7caf592d9d6dcdc6f03d"
+                          "hex": "39858882eac8b19a9a226335e7397a3b64fe18cfec432563fef3ce61ab0beba2"
                         }
                       }
                     },
@@ -39777,7 +39777,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "73a81b418824329b7e6d35540a78b92cfedebb9c4c9eb38eac1f7261e9727802"
+                          "hex": "8e13721552d9af31d7ea600346efa0020508e3ca8f34e5e317006cf306297316"
                         }
                       }
                     },
@@ -39797,7 +39797,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "e8128282435ac86f35ec66629a36b5145c225ff25e953372a6a898aabcd35a2c"
+                          "hex": "56241ba6a5e69c50686fe42f85de488e8280d7303578d08eadb9481203bcacb0"
                         }
                       }
                     },
@@ -39807,7 +39807,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                          "hex": "a06f129fc52abf6085679d7cd71dc41ec7580c7f5f73efef6d02dde22bb00994"
                         }
                       }
                     },
@@ -39817,7 +39817,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "69c83d2e5b9e4ac471db4f8db92dd373e19acbc8ac8d8a05349ef9b7fd414e58"
+                          "hex": "8a2d698a39d230adaf5522464ae2c1100b8a818a49d0b1da0d77ecdb462dcbeb"
                         }
                       }
                     },
@@ -39827,7 +39827,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                          "hex": "a06f129fc52abf6085679d7cd71dc41ec7580c7f5f73efef6d02dde22bb00994"
                         }
                       }
                     },
@@ -39837,7 +39837,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "69c83d2e5b9e4ac471db4f8db92dd373e19acbc8ac8d8a05349ef9b7fd414e58"
+                          "hex": "a693b0e1d792558ccdf005114c1b8910c6b54be951c8e05188e2ee8a43be89b1"
                         }
                       }
                     },
@@ -39847,7 +39847,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
                         }
                       }
                     },
@@ -39857,7 +39857,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "69c83d2e5b9e4ac471db4f8db92dd373e19acbc8ac8d8a05349ef9b7fd414e58"
+                          "hex": "df5214c5a2715b5829c736ae377d52cb6192ecb5959adf179b0bc82b39f196be"
                         }
                       }
                     },
@@ -39867,12 +39867,132 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                          "hex": "fef02424157f106b48d04276276c15ebba9c516e6024d4f82ea2f648af3e09c8"
                         }
                       }
                     },
                     {
                       "name": "encoders-26/139:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e3e16ebbfa12ac71b221fc9ac2191b29c6b8a41983f7caf592d9d6dcdc6f03d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/140:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/141:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "73a81b418824329b7e6d35540a78b92cfedebb9c4c9eb38eac1f7261e9727802"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/142:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/143:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e8128282435ac86f35ec66629a36b5145c225ff25e953372a6a898aabcd35a2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/144:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/145:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "69c83d2e5b9e4ac471db4f8db92dd373e19acbc8ac8d8a05349ef9b7fd414e58"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/146:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/147:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "69c83d2e5b9e4ac471db4f8db92dd373e19acbc8ac8d8a05349ef9b7fd414e58"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/148:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/149:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "69c83d2e5b9e4ac471db4f8db92dd373e19acbc8ac8d8a05349ef9b7fd414e58"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/150:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "encoders-26/151:render",
                       "observed": {
                         "value": "absent",
                         "digest": {
@@ -42027,7 +42147,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "5d8936b26fa11dd67d8d5469b27003accfc6f2a9ff8856e715749394c770996a"
+                          "hex": "5bcedab077712dd7ff20bc9231fc48ec19f0224dede3c7066b8b138a93638fe4"
                         }
                       }
                     },
@@ -43527,7 +43647,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "646eef12386ed1d374fb5ee218f15af7a24aba8c2ba79fa6bc83f5bfb29a8f44"
+                          "hex": "9ca4585a017f820cb63fd60683fa863069ce3177e7cfb0288779e79dddc1f6f0"
                         }
                       }
                     },
@@ -48670,40 +48790,40 @@
                       "observed": {
                         "value": {
                           "lines": [
-                            "Image { texture: 3, level: 0, slice: 0 } 6504adeac850e6a8",
-                            "Image { texture: 4, level: 0, slice: 0 } 031677f1935d5465",
-                            "Image { texture: 0, level: 0, slice: 0 } b362700231f29b25",
+                            "Image { texture: 3, level: 0, slice: 0 } 2a4262682f0a172c",
+                            "Image { texture: 4, level: 0, slice: 0 } bed67eae87b6d325",
+                            "Image { texture: 0, level: 0, slice: 0 } 51d88627df287325",
                             "Image { texture: 0, level: 0, slice: 1 } 51d88627df287325",
-                            "Image { texture: 0, level: 1, slice: 0 } d80ac658736bb725",
-                            "Image { texture: 0, level: 1, slice: 1 } 7ee88845cf0ad815",
+                            "Image { texture: 0, level: 1, slice: 0 } fa0a6e92935d5101",
+                            "Image { texture: 0, level: 1, slice: 1 } d80ac658736bb725",
                             "Image { texture: 0, level: 2, slice: 0 } b9b23f3a46fd0825",
-                            "Image { texture: 0, level: 2, slice: 1 } b9b23f3a46fd0825",
-                            "Image { texture: 1, level: 0, slice: 0 } 868a8483cb44acf1",
+                            "Image { texture: 0, level: 2, slice: 1 } 880add0b0f1ff35d",
+                            "Image { texture: 1, level: 0, slice: 0 } 7a81be039f00b2c2",
                             "Image { texture: 1, level: 0, slice: 1 } 28c31cf8df2ec325",
                             "Image { texture: 1, level: 1, slice: 0 } 7da144b97d054b25",
-                            "Image { texture: 1, level: 1, slice: 1 } 1a9c6bdfb7bdc169",
-                            "Image { texture: 1, level: 2, slice: 0 } 2334f4c9aeb31d73",
-                            "Image { texture: 1, level: 2, slice: 1 } 40ad64adf93a6fe1",
-                            "Image { texture: 2, level: 0, slice: 0 } fa3b04f7e5cf3312",
-                            "Image { texture: 2, level: 0, slice: 1 } 99556dd084a7e7e7",
+                            "Image { texture: 1, level: 1, slice: 1 } 7da144b97d054b25",
+                            "Image { texture: 1, level: 2, slice: 0 } ad6c68cc80a5f43d",
+                            "Image { texture: 1, level: 2, slice: 1 } 626dc8697ecf3fb3",
+                            "Image { texture: 2, level: 0, slice: 0 } 0188192599de344f",
+                            "Image { texture: 2, level: 0, slice: 1 } 51d88627df287325",
                             "Image { texture: 2, level: 1, slice: 0 } d80ac658736bb725",
-                            "Image { texture: 2, level: 1, slice: 1 } d80ac658736bb725",
-                            "Image { texture: 2, level: 2, slice: 0 } c507416a561b58d6",
-                            "Image { texture: 2, level: 2, slice: 1 } 1318256c45ea5607",
+                            "Image { texture: 2, level: 1, slice: 1 } 5d8eeff7c0f62bec",
+                            "Image { texture: 2, level: 2, slice: 0 } e25f028061c23d83",
+                            "Image { texture: 2, level: 2, slice: 1 } 880c8858e3883a74",
                             "Image { texture: 5, level: 0, slice: 0 } 51d88627df287325",
-                            "Image { texture: 5, level: 0, slice: 1 } 51d88627df287325",
+                            "Image { texture: 5, level: 0, slice: 1 } 4be0e96f82481525",
                             "Image { texture: 5, level: 1, slice: 0 } d80ac658736bb725",
-                            "Image { texture: 5, level: 1, slice: 1 } d80ac658736bb725",
+                            "Image { texture: 5, level: 1, slice: 1 } c383d2a0b2cd5f27",
                             "Image { texture: 5, level: 2, slice: 0 } b9b23f3a46fd0825",
                             "Image { texture: 5, level: 2, slice: 1 } b9b23f3a46fd0825",
-                            "Image { texture: 6, level: 0, slice: 0 } 84f5f8d9f53dad65",
-                            "Image { texture: 6, level: 0, slice: 1 } 51d88627df287325",
+                            "Image { texture: 6, level: 0, slice: 0 } 51d88627df287325",
+                            "Image { texture: 6, level: 0, slice: 1 } 5383d919f6d4d1e5",
                             "Image { texture: 7, level: 0, slice: 0 } 51d88627df287325",
-                            "Image { texture: 7, level: 0, slice: 1 } 61c640b6a7a09885",
-                            "buffer 0 6350f8d66c0a4655",
-                            "buffer 1 617b2fd86235c5c0",
-                            "buffer 2 c46d2c313e2195f7",
-                            "buffer 3 c23e08d3c6c87507"
+                            "Image { texture: 7, level: 0, slice: 1 } ee69b5eb320caf85",
+                            "buffer 0 95383f9184e98f25",
+                            "buffer 1 1211b4392f598681",
+                            "buffer 2 acc0001fa0bb8601",
+                            "buffer 3 da7f7a6f29d0b4ce"
                           ]
                         }
                       }
@@ -48997,7 +49117,7 @@
       "validated": {
         "stopped": {
           "call": "render_on_queues",
-          "message": "End Encoding Validation\nunused fragment binding in render encoder at Buffer index 0.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nEnd Encoding Validation\nunused fragment binding in render encoder at Buffer index 0.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nEnd Encoding Validation\nunused fragment binding in render encoder at Buffer index 0."
+          "message": "End Encoding Validation\nendEncoding without encoding GPU work."
         }
       }
     }

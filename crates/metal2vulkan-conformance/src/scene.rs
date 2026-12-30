@@ -27,8 +27,8 @@ use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::pipeline_facts::ComputeStateSpec;
 use crate::recording::ShaderRef;
 use crate::render::{
-    CommitsAt, Dispatch, MeshPipelineSpec, Plane, Queued, ReadAt, Released, RenderPipelineSpec,
-    RenderStep, RenderWork, StageFunction, TargetSpec,
+    CommitsAt, Dispatch, MeshPipelineSpec, OnQueue, Plane, Queued, ReadAt, Released,
+    RenderPipelineSpec, RenderStep, RenderWork, StageFunction, TargetSpec,
 };
 use crate::texture::TextureRequest;
 use crate::texture_views::ViewRequest;
@@ -942,7 +942,7 @@ impl Bench<'_> {
     /// ([`Side::render_on_queues`]): a piece the side refused ends the row, and so does a status other
     /// than `Completed`.
     pub fn render_on_queues(&mut self, queued: &[Queued]) -> Result<(), Abort> {
-        self.queued(queued, CommitsAt::AfterTheLast)
+        self.queued(&on_queues(queued), CommitsAt::AfterTheLast)
     }
 
     /// [`Bench::render_on_queues`] with each command buffer committed as soon as it is encoded: what
@@ -951,25 +951,27 @@ impl Bench<'_> {
     /// ([`RenderWork::SetEvent`]) once it is written. A command buffer may wait for one before it,
     /// or for such a value, alone.
     pub fn render_as_encoded(&mut self, queued: &[Queued]) -> Result<(), Abort> {
-        self.queued(queued, CommitsAt::AsEncoded)
+        self.queued(&on_queues(queued), CommitsAt::AsEncoded)
     }
 
     /// [`Bench::render_on_queues`] with each command buffer's place taken first, in their order, and
     /// their work encoded and committed from the last to the first ([`CommitsAt::FromTheLast`]).
     pub fn render_from_the_last(&mut self, queued: &[Queued]) -> Result<(), Abort> {
-        self.queued(queued, CommitsAt::FromTheLast)
+        self.queued(&on_queues(queued), CommitsAt::FromTheLast)
     }
 
-    fn queued(&mut self, queued: &[Queued], commits: CommitsAt) -> Result<(), Abort> {
+    /// Command buffers of any number of queues, committed as `commits` says
+    /// ([`Side::render_on_queues`]).
+    pub fn queued(&mut self, queued: &[OnQueue<'_>], commits: CommitsAt) -> Result<(), Abort> {
         let mut words = match commits {
             CommitsAt::AfterTheLast => Vec::new(),
             CommitsAt::AsEncoded => b"committed-as-encoded".to_vec(),
             CommitsAt::FromTheLast => b"committed-from-the-last".to_vec(),
         };
-        for Queued { other, work } in queued {
-            words.push(u8::from(*other));
+        for OnQueue { queue, work } in queued {
+            words.push(*queue as u8);
             words.extend((work.len() as u32).to_le_bytes());
-            for piece in work {
+            for piece in *work {
                 piece_words(piece, &mut words);
             }
         }
@@ -1207,6 +1209,11 @@ fn plane_words(over: &PlaneTexture) -> Vec<u8> {
     words
 }
 
+/// Each of `queued` as the sides take it.
+fn on_queues(queued: &[Queued]) -> Vec<OnQueue<'_>> {
+    queued.iter().map(Queued::on_queue).collect()
+}
+
 /// The words `piece` fingerprints as: its call, and everything it states but the handles.
 fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
     words.extend(piece.call().as_bytes());
@@ -1285,6 +1292,11 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
         RenderWork::WaitForEvent(value)
         | RenderWork::SignalEvent(value)
         | RenderWork::SetEvent(value) => {
+            words.extend(value.to_le_bytes());
+        }
+        RenderWork::WaitForEventAt { event, value }
+        | RenderWork::SignalEventAt { event, value } => {
+            words.extend((*event as u32).to_le_bytes());
             words.extend(value.to_le_bytes());
         }
         RenderWork::Compute { dispatching, steps } => {

@@ -2,6 +2,9 @@
 
 use super::blocks::{along, decoded, word_of_a_block};
 use super::deep::{beside, FAR};
+use super::places::Holders;
+use super::queues::{Touched, Unit};
+use super::stores::{Stage, Stores};
 use super::*;
 
 /// The shader's `numbers`.
@@ -128,6 +131,12 @@ pub(super) struct Held {
     packed: Vec<(Image, Vec<Option<[u32; 4]>>)>,
     /// The images the last pass that rendered them did not store.
     dropped: Vec<Image>,
+    /// What the draws of the last pass read and stored, in a row whose vertex functions store.
+    pub(super) stores: Stores,
+    /// Whether a command so far uses each buffer, in a row of several queues.
+    used: [bool; BUFFERS],
+    /// What holds each place of a heap, in a row whose resources take them by turns.
+    pub(super) holders: Holders,
 }
 
 /// The words a buffer has first: any, or two 16-bit floats each that are whole numbers, so that
@@ -185,8 +194,14 @@ impl Held {
                 .map(|image| (image, vec![None; (along(image) * along(image)) as usize]))
                 .collect(),
             dropped: Vec::new(),
+            stores: Stores::default(),
+            used: [false; BUFFERS],
+            holders: Holders::default(),
             buffers: (0..BUFFERS)
-                .map(|buffer| first_words(kinds, buffer).into_iter().map(Some).collect())
+                .map(|buffer| match (kinds.places, buffer) {
+                    (Some(_), PRIVATE | UNDER) => vec![None; WORDS as usize],
+                    _ => first_words(kinds, buffer).into_iter().map(Some).collect(),
+                })
                 .collect(),
         }
     }
@@ -280,6 +295,20 @@ impl Held {
         encoder: &Encoder,
         commands: &[Command],
     ) -> Result<(), Undefined> {
+        self.takes_places(encoder, commands)?;
+        if self.kinds.queues {
+            // The host writes as a command buffer is encoded, whatever another queue is at.
+            match encoder {
+                Encoder::Host { buffer, .. } if self.used[*buffer] => return Err(Undefined),
+                Encoder::Anew(Object::Buffer) => self.used[SHARED] = false,
+                _ => {}
+            }
+            for unit in Touched::of(encoder, commands).all() {
+                if let Unit::Buffer(buffer) = unit {
+                    self.used[buffer] = true;
+                }
+            }
+        }
         match encoder {
             Encoder::Pass {
                 level,
@@ -319,8 +348,19 @@ impl Held {
         (targets, deep): (&[Option<Target>; 3], Option<&Deep>),
         draws: &[Command],
     ) -> Result<(), Undefined> {
+        let colors = (targets.iter().flatten()).map(|target| (target.into.image, target.load));
+        let planes =
+            (deep.iter().flat_map(|deep| deep.planes())).map(|(image, kept)| (image, kept.load));
+        for (image, load) in colors.chain(planes) {
+            self.attaches(image, load)?;
+        }
         self.begins(level, (targets, deep));
-        (draws.iter()).try_for_each(|draw| self.draw((targets, deep), draw))?;
+        for command in draws {
+            match command {
+                Command::Draw { .. } => self.draw((targets, deep), command)?,
+                command => self.command(command)?,
+            }
+        }
         let side = SIDE >> level;
         let colors = (targets.iter().flatten()).map(|target| (target.into.image, target.stored));
         let planes = (deep.iter())
@@ -340,7 +380,9 @@ impl Held {
     /// last pass did not store, which Metal's validation names, whatever wrote it since.
     pub(super) fn loads(&self, image: Image, load: LoadAction) -> LoadAction {
         match load {
-            LoadAction::Load if self.dropped.contains(&image) => LoadAction::Clear,
+            LoadAction::Load if self.dropped.contains(&image) || !self.loadable(image) => {
+                LoadAction::Clear
+            }
             load => load,
         }
     }
@@ -352,6 +394,7 @@ impl Held {
         (targets, deep): (&[Option<Target>; 3], Option<&Deep>),
     ) {
         let side = SIDE >> level;
+        self.stores = Stores::default();
         for (image, kept) in deep.iter().flat_map(|deep| deep.planes()) {
             let begins = match kept.load {
                 LoadAction::Load => continue,
@@ -378,6 +421,7 @@ impl Held {
     ) -> Result<(), Undefined> {
         let Command::Draw {
             from,
+            told: tells,
             salt,
             blend,
             masked,
@@ -386,9 +430,11 @@ impl Held {
             tests,
         } = *draw
         else {
-            unreachable!("a pass has draws alone")
+            unreachable!("a draw")
         };
+        let salt = salt + tells.map_or(Ok(0), |tells| self.told(tells))?;
         for (x, y) in area.texels() {
+            self.reads(from, Stage::Fragment, x, y)?;
             let n = numbers(self.found(from, x, y)?, salt);
             let passes = match (tests, deep) {
                 (Some(tests), Some(deep)) => tests.meet(self, deep, x, y),
@@ -428,6 +474,27 @@ impl Held {
         }
     }
 
+    /// The step of a dispatch at `x`, `y`, or of a draw whose vertex function stores.
+    pub(super) fn step(
+        &mut self,
+        (from, into): (At, At),
+        salt: u32,
+        x: u32,
+        y: u32,
+    ) -> Result<(), Undefined> {
+        let n = numbers(self.found(from, x, y)?, salt);
+        match into {
+            At::Place | At::Own(_) | At::Sampled(_) => unreachable!("a step writes memory"),
+            At::Texels(Bound { image, .. }) => {
+                self.put(image, x, y, Some(told(image.format(), n)));
+            }
+            At::Words(buffer, first) => {
+                self.buffers[buffer][(first + y * SIDE + x) as usize] = Some(word(n));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn command(&mut self, command: &Command) -> Result<(), Undefined> {
         match *command {
             Command::Draw { .. } => unreachable!("a draw is a pass's"),
@@ -437,21 +504,21 @@ impl Held {
                 into,
                 area,
             } => {
+                self.writes_at(into, area)?;
                 for (x, y) in area.texels() {
-                    let n = numbers(self.found(from, x, y)?, salt);
-                    match into {
-                        At::Place | At::Own(_) | At::Sampled(_) => {
-                            unreachable!("a dispatch writes memory")
-                        }
-                        At::Texels(Bound { image, .. }) => {
-                            self.put(image, x, y, Some(told(image.format(), n)));
-                        }
-                        At::Words(buffer, first) => {
-                            self.buffers[buffer][(first + y * SIDE + x) as usize] = Some(word(n));
-                        }
-                    }
+                    self.step((from, into), salt, x, y)?;
                 }
             }
+            Command::Store {
+                from,
+                salt,
+                into,
+                area,
+            } => {
+                self.writes_at(into, area)?;
+                self.store((from, into), salt, area)?;
+            }
+            Command::Barrier { of, before } => self.barrier(of, before),
             Command::Bytes { from, into, count } => {
                 for n in 0..count {
                     let word = self.buffers[from.0][(from.1 + n) as usize];
@@ -505,6 +572,9 @@ impl Held {
                 area,
                 inward,
             } => {
+                if inward {
+                    self.writes(image, area)?;
+                }
                 let (format, wide) = (image.format(), wide(image.format()));
                 for (x, y) in area.texels() {
                     let [column, row] = [x - area.origin[0], y - area.origin[1]];
@@ -553,6 +623,7 @@ impl Held {
                     planes.push((beside(from.image), beside(into.image)));
                 }
                 for (from, into) in planes {
+                    self.writes(into, Area { origin, ..area })?;
                     for (x, y) in area.texels() {
                         let texel = self.texel(from, x, y);
                         let [column, row] = [x - area.origin[0], y - area.origin[1]];
@@ -573,6 +644,7 @@ impl Held {
                         level: level - 1,
                         ..into
                     };
+                    self.writes(into, Area::whole(into))?;
                     for (x, y) in Area::whole(into).texels() {
                         let four = [(0, 0), (1, 0), (0, 1), (1, 1)]
                             .map(|(right, down)| self.texel(from, 2 * x + right, 2 * y + down));

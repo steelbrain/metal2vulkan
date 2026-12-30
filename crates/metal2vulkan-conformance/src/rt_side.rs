@@ -558,6 +558,8 @@ pub struct RtSide<'a> {
     queue: Option<rt::CommandQueue>,
     /// The queue [`Side::other_queue`] changes places with, once a case asked for one.
     other_queue: Option<rt::CommandQueue>,
+    /// The queues past those two, once a call of [`Side::render_on_queues`] names one.
+    more_queues: Vec<rt::CommandQueue>,
     libraries: Vec<rt::Library>,
     pipelines: Vec<rt::ComputePipelineState>,
     function_tables: Vec<rt::VisibleFunctionTable>,
@@ -635,6 +637,7 @@ impl<'a> RtSide<'a> {
             on,
             queue: None,
             other_queue: None,
+            more_queues: Vec::new(),
             libraries: Vec::new(),
             pipelines: Vec::new(),
             function_tables: Vec::new(),
@@ -2347,12 +2350,12 @@ impl Side for RtSide<'_> {
 
     fn render_on_queues(
         &mut self,
-        queued: &[crate::render::Queued],
+        queued: &[crate::render::OnQueue<'_>],
         commits: crate::render::CommitsAt,
     ) -> Answer<Vec<crate::case::PassOutcome>> {
         for queued in queued {
-            Residency::hold(self.residency.work(&queued.work));
-            self.hears(|heard| heard.work("render_on_queues", &queued.work));
+            Residency::hold(self.residency.work(queued.work));
+            self.hears(|heard| heard.work("render_on_queues", queued.work));
         }
         self.run_on_queues(queued, commits)
     }

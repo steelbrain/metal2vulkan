@@ -95,7 +95,7 @@ use crate::queue_slots::QueueSlots;
 use crate::ray_tracing::{AccelerationSpec, IntersectionEntry, IntersectionTable, TRIANGLE};
 use crate::render::{
     let_go, Blend, BlitStep, BufferRows, ColorState, CommitsAt, Dispatch, MeshPipelineSpec,
-    NewFunctions, NewPipelines, Plane, Queued, Released, RenderPass, RenderPipelineSpec,
+    NewFunctions, NewPipelines, OnQueue, Plane, Released, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, StageFunction, StageLinked, StepResource, TargetSpec, TexelPlace,
     VertexStride,
 };
@@ -203,6 +203,8 @@ pub struct MetalSide {
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     /// The queue [`Side::other_queue`] changes places with, once a case asked for one.
     other_queue: Option<Retained<ProtocolObject<dyn MTLCommandQueue>>>,
+    /// The queues past those two, once a call of [`Side::render_on_queues`] names one.
+    more_queues: Vec<Retained<ProtocolObject<dyn MTLCommandQueue>>>,
     libraries: Vec<Retained<ProtocolObject<dyn MTLLibrary>>>,
     /// The AIR of each library a case gave as AIR this suite decodes, by its handle.
     airs: BTreeMap<u32, Library>,
@@ -915,6 +917,7 @@ impl MetalSide {
             device,
             queue,
             other_queue: None,
+            more_queues: Vec::new(),
             libraries: Vec::new(),
             airs: BTreeMap::new(),
             pipelines: Vec::new(),
@@ -7230,37 +7233,48 @@ impl Side for MetalSide {
         // Metal's encoder methods answer nothing, so no piece of this side's program can refuse. A
         // refusal of ours then compares against Metal's answer and reads as a refusal.
         let refused = vec![None; work.len()];
-        self.encode_work(&command_buffer, work, None)?;
+        self.encode_work(&command_buffer, work, &[])?;
         Ok(self.finished(command_buffer, refused))
     }
 
     fn render_on_queues(
         &mut self,
-        queued: &[Queued],
+        queued: &[OnQueue<'_>],
         commits: CommitsAt,
     ) -> Answer<Vec<PassOutcome>> {
         for queued in queued {
-            Residency::hold(self.residency.work(&queued.work));
+            Residency::hold(self.residency.work(queued.work));
         }
-        let event = (self.device.newSharedEvent())
-            .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+        let events = (0..OnQueue::events(queued))
+            .map(|_| {
+                (self.device.newSharedEvent())
+                    .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let mut made = Vec::new();
         let mut enqueued = Vec::new();
-        for Queued { other, work } in queued {
-            if *other {
-                self.other_queue()?;
-            }
-            let command_buffer = command_buffer_of(&self.queue);
-            if *other {
-                self.other_queue()?;
-            }
-            let command_buffer = command_buffer?;
+        for OnQueue { queue, work } in queued {
+            let command_buffer = match *queue {
+                0 => command_buffer_of(&self.queue)?,
+                1 => {
+                    self.other_queue()?;
+                    let command_buffer = command_buffer_of(&self.queue);
+                    self.other_queue()?;
+                    command_buffer?
+                }
+                more => {
+                    while self.more_queues.len() < more - 1 {
+                        self.more_queues.push(new_queue(&self.device)?);
+                    }
+                    command_buffer_of(&self.more_queues[more - 2])?
+                }
+            };
             if commits == CommitsAt::FromTheLast {
                 command_buffer.enqueue();
                 enqueued.push((command_buffer, work));
                 continue;
             }
-            self.encode_work(&command_buffer, work, Some(&event))?;
+            self.encode_work(&command_buffer, work, &events)?;
             if commits == CommitsAt::AsEncoded {
                 command_buffer.commit();
             }
@@ -7274,7 +7288,7 @@ impl Side for MetalSide {
             }
         }
         for (command_buffer, work) in enqueued.into_iter().rev() {
-            self.encode_work(&command_buffer, work, Some(&event))?;
+            self.encode_work(&command_buffer, work, &events)?;
             command_buffer.commit();
             made.insert(0, (command_buffer, work.len()));
         }
@@ -11089,9 +11103,12 @@ impl MetalSide {
         &mut self,
         command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
         work: &[RenderWork],
-        event: Option<&ProtocolObject<dyn MTLSharedEvent>>,
+        events: &[Retained<ProtocolObject<dyn MTLSharedEvent>>],
     ) -> Answer<()> {
-        let no_event = || Failure::named("NoEvent", "a command buffer of `render` names none");
+        let event = |at: usize| {
+            let no_event = || Failure::named("NoEvent", "a command buffer of `render` names none");
+            (events.get(at)).ok_or_else(no_event)
+        };
         for piece in work {
             match piece {
                 RenderWork::Pass(pass) => self.encode_pass(command_buffer, pass)?,
@@ -11269,16 +11286,23 @@ impl MetalSide {
                     blit.endEncoding();
                 }
                 RenderWork::WaitForEvent(value) => {
-                    let event = event.ok_or_else(no_event)?;
-                    command_buffer
-                        .encodeWaitForEvent_value(ProtocolObject::from_ref(event), *value);
+                    let event = ProtocolObject::from_ref(&**event(0)?);
+                    command_buffer.encodeWaitForEvent_value(event, *value);
                 }
                 RenderWork::SignalEvent(value) => {
-                    let event = event.ok_or_else(no_event)?;
-                    command_buffer.encodeSignalEvent_value(ProtocolObject::from_ref(event), *value);
+                    let event = ProtocolObject::from_ref(&**event(0)?);
+                    command_buffer.encodeSignalEvent_value(event, *value);
+                }
+                RenderWork::WaitForEventAt { event: at, value } => {
+                    let event = ProtocolObject::from_ref(&**event(*at)?);
+                    command_buffer.encodeWaitForEvent_value(event, *value);
+                }
+                RenderWork::SignalEventAt { event: at, value } => {
+                    let event = ProtocolObject::from_ref(&**event(*at)?);
+                    command_buffer.encodeSignalEvent_value(event, *value);
                 }
                 RenderWork::SetEvent(value) => {
-                    event.ok_or_else(no_event)?.setSignaledValue(*value);
+                    event(0)?.setSignaledValue(*value);
                 }
                 RenderWork::Compute { dispatching, steps } => {
                     let pass = ComputePass {
@@ -11408,7 +11432,7 @@ impl MetalSide {
                     let encoded = self.encode_work(
                         command_buffer,
                         std::slice::from_ref(&*fenced.command),
-                        None,
+                        &[],
                     );
                     self.fencing = None;
                     encoded?;

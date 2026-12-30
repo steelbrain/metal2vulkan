@@ -3355,6 +3355,39 @@ pub struct Queued {
     pub work: Vec<RenderWork>,
 }
 
+impl Queued {
+    /// The same, as the sides take it.
+    pub fn on_queue(&self) -> OnQueue<'_> {
+        OnQueue {
+            queue: usize::from(self.other),
+            work: &self.work,
+        }
+    }
+}
+
+/// One command buffer of [`crate::case::Side::render_on_queues`]: the number of its queue, of which 0
+/// is the device's own, and its work.
+#[derive(Clone, Copy, Debug)]
+pub struct OnQueue<'a> {
+    pub queue: usize,
+    pub work: &'a [RenderWork],
+}
+
+impl OnQueue<'_> {
+    /// How many shared events the work of `queued` names, one at least.
+    pub fn events(queued: &[Self]) -> usize {
+        let named = queued
+            .iter()
+            .flat_map(|queued| queued.work)
+            .map(|piece| match piece {
+                RenderWork::WaitForEventAt { event, .. }
+                | RenderWork::SignalEventAt { event, .. } => event + 1,
+                _ => 1,
+            });
+        named.max().unwrap_or(1)
+    }
+}
+
 /// When a call of several command buffers commits them ([`crate::case::Side::render_on_queues`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitsAt {
@@ -3592,6 +3625,11 @@ pub enum RenderWork {
     /// `setSignaledValue:` of the same event by the host, made at this place of the list, as
     /// [`RenderWork::EncodeCommand`]'s calls are.
     SetEvent(value: u64) => "setSignaledValue",
+    /// `encodeWaitForEvent:value:` of the call's shared event of that number, of which
+    /// [`RenderWork::WaitForEvent`] takes the first.
+    WaitForEventAt { event: usize, value: u64 } => "encodeWaitForEvent",
+    /// `encodeSignalEvent:value:` of the same.
+    SignalEventAt { event: usize, value: u64 } => "encodeSignalEvent",
     /// One compute dispatch.
     Dispatch(value: Dispatch) => "dispatchThreads",
     /// `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:`.

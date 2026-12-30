@@ -7,13 +7,13 @@
 //! one by one, which is what Metal's range call is.
 
 use super::compute::usage;
-use super::{keep, on_a_thread, waited_for, RtSide, WAIT};
+use super::{keep, on_a_thread, waited_for, RtSide, QUEUE_COMMAND_BUFFERS, WAIT};
 use crate::case::{Answer, Failure, Handle, PassOutcome, Side};
 use crate::compute_pass::{ComputePass, ComputeStep, PassResource, USAGE_READ, USAGE_WRITE};
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::render::{
     let_go, AttachmentPlace, BlitStep, BufferRows, CommitsAt, MeshPipelineSpec, NewFunctions,
-    NewPipelines, Queued, Released, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
+    NewPipelines, OnQueue, Released, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     ScissorBox, StageFunction, StageLinked, StepResource, TargetSpec, TexelPlace, ViewportRect,
 };
 use crate::transcript::{Negative, Value};
@@ -634,7 +634,7 @@ impl RtSide<'_> {
         let queue = self.queue()?.clone();
         let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
         self.pieces_wait(written_behind(work));
-        let encoded = self.encode_list(&queue, &mut command_buffer, work, None);
+        let encoded = self.encode_list(&queue, &mut command_buffer, work, &[]);
         {
             self.ahead_of_the_commits()?;
             command_buffer.commit().map_err(of_rt)?;
@@ -645,21 +645,32 @@ impl RtSide<'_> {
     /// [`crate::case::Side::render_on_queues`].
     pub(super) fn run_on_queues(
         &mut self,
-        queued: &[Queued],
+        queued: &[OnQueue<'_>],
         commits: CommitsAt,
     ) -> Answer<Vec<PassOutcome>> {
-        let event = self.on.device.new_shared_event().map_err(of_rt)?;
+        let events = (0..OnQueue::events(queued))
+            .map(|_| self.on.device.new_shared_event().map_err(of_rt))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut made = Vec::new();
         let mut enqueued = Vec::new();
-        for Queued { other, work } in queued {
-            if *other {
-                self.other_queue()?;
-            }
-            let queue = self.queue().cloned();
-            if *other {
-                self.other_queue()?;
-            }
-            let queue = queue?;
+        for OnQueue { queue, work } in queued {
+            let queue = match *queue {
+                0 => self.queue()?.clone(),
+                1 => {
+                    self.other_queue()?;
+                    let queue = self.queue().cloned();
+                    self.other_queue()?;
+                    queue?
+                }
+                more => {
+                    while self.more_queues.len() < more - 1 {
+                        let room = QUEUE_COMMAND_BUFFERS + self.room_of_the_cuts();
+                        let queue = self.on.device.new_command_queue(room).map_err(of_rt)?;
+                        self.more_queues.push(queue);
+                    }
+                    self.more_queues[more - 2].clone()
+                }
+            };
             let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
             self.pieces_wait(match commits {
                 CommitsAt::FromTheLast => {
@@ -672,7 +683,7 @@ impl RtSide<'_> {
                     (queued.iter()).any(|queued| queued.work.iter().any(written_by_the_host))
                 }
             });
-            let encoded = self.encode_list(&queue, &mut command_buffer, work, Some(&event));
+            let encoded = self.encode_list(&queue, &mut command_buffer, work, &events);
             if commits == CommitsAt::AsEncoded {
                 self.ahead_of_the_commits()?;
                 command_buffer.commit().map_err(of_rt)?;
@@ -690,9 +701,8 @@ impl RtSide<'_> {
         }
         for (queue, mut command_buffer, work) in enqueued.into_iter().rev() {
             // Whole: a piece's place would lie behind every one enqueued already.
-            let refused = self.kept_whole(|side| {
-                side.encode_work(&queue, &mut command_buffer, work, Some(&event))
-            });
+            let refused = self
+                .kept_whole(|side| side.encode_work(&queue, &mut command_buffer, work, &events));
             command_buffer.commit().map_err(of_rt)?;
             let encoded = Encoded {
                 refused,
@@ -711,11 +721,11 @@ impl RtSide<'_> {
         queue: &rt::CommandQueue,
         command_buffer: &mut rt::CommandBuffer,
         work: &[RenderWork],
-        event: Option<&rt::SharedEvent>,
+        events: &[rt::SharedEvent],
     ) -> Encoded {
         let first = self.pieces_so_far();
         let refused = on_a_thread(self.encodes_elsewhere(), || {
-            self.encode_work(queue, command_buffer, work, event)
+            self.encode_work(queue, command_buffer, work, events)
         });
         Encoded {
             refused,
@@ -786,9 +796,12 @@ impl RtSide<'_> {
         queue: &rt::CommandQueue,
         command_buffer: &mut rt::CommandBuffer,
         work: &[RenderWork],
-        event: Option<&rt::SharedEvent>,
+        events: &[rt::SharedEvent],
     ) -> Vec<Option<Failure>> {
-        let no_event = || Failure::named("NoEvent", "a command buffer of `render` names none");
+        let event = |at: usize| {
+            let no_event = || Failure::named("NoEvent", "a command buffer of `render` names none");
+            (events.get(at)).ok_or_else(no_event)
+        };
         let mut refused = Vec::with_capacity(work.len());
         for (at, piece) in work.iter().enumerate() {
             self.parts_a_change(|| self.changes_what_ran(work, at));
@@ -924,7 +937,7 @@ impl RtSide<'_> {
                 RenderWork::Fenced(fenced) => {
                     self.fencing = Some((fenced.fence, fenced.waits, fenced.updates));
                     let command = std::slice::from_ref(&*fenced.command);
-                    let encoded = self.encode_work(queue, command_buffer, command, None);
+                    let encoded = self.encode_work(queue, command_buffer, command, &[]);
                     self.fencing = None;
                     encoded.into_iter().flatten().next().map_or(Ok(()), Err)
                 }
@@ -1042,14 +1055,20 @@ impl RtSide<'_> {
                     blit.end_encoding();
                     encoded
                 })(),
-                RenderWork::WaitForEvent(value) => (event.ok_or_else(no_event)).and_then(|event| {
+                RenderWork::WaitForEvent(value) => event(0).and_then(|event| {
                     (command_buffer.encode_wait_for_event(event.as_event(), *value)).map_err(of_rt)
                 }),
-                RenderWork::SignalEvent(value) => (event.ok_or_else(no_event)).and_then(|event| {
+                RenderWork::SignalEvent(value) => event(0).and_then(|event| {
+                    (command_buffer.encode_signal_event(event.as_event(), *value)).map_err(of_rt)
+                }),
+                RenderWork::WaitForEventAt { event: at, value } => event(*at).and_then(|event| {
+                    (command_buffer.encode_wait_for_event(event.as_event(), *value)).map_err(of_rt)
+                }),
+                RenderWork::SignalEventAt { event: at, value } => event(*at).and_then(|event| {
                     (command_buffer.encode_signal_event(event.as_event(), *value)).map_err(of_rt)
                 }),
                 RenderWork::SetEvent(value) => {
-                    (event.ok_or_else(no_event)).map(|event| event.set_signaled_value(*value))
+                    event(0).map(|event| event.set_signaled_value(*value))
                 }
                 RenderWork::Dispatch(dispatch) => (|| {
                     let state =
