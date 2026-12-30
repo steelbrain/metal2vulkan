@@ -416,21 +416,27 @@ const SETTINGS: [(&str, bool); 5] = [
     ("-fmetal-math-mode=relaxed", false),
 ];
 
-/// What each function of `source` gives with `options`: its compiled module and interface, or the
-/// refusal. `None` where Apple's compiler does not take the source.
+/// What the compiler driver says where the compiler itself died, by a signal, on a source.
+const COMPILER_DIED: &str = "frontend command failed";
+
+/// A function's compiled module and interface, or the refusal.
+type Translated = Result<(RelocatableModule, StageInterface), String>;
+
+/// What each function of `source` gives with `options`, or the words of Apple's compiler where it
+/// does not take the source.
 fn translated(
     source: &Path,
     options: &[&str],
     p: &DeviceProfile,
-) -> Option<Vec<(String, Result<(RelocatableModule, StageInterface), String>)>> {
+) -> Result<Vec<(String, Translated)>, String> {
     let bitcode = match metal_compile(source, options) {
         Ok(bitcode) => bitcode,
         Err(AssembleError::Missing(why)) => panic!("{why}"),
-        Err(AssembleError::Rejected(_)) => return None,
+        Err(AssembleError::Rejected(why)) => return Err(why),
     };
     let library = match Library::from_air(&bitcode) {
         Ok(library) => library,
-        Err(e) => return Some(vec![("the library".to_owned(), Err(e.to_string()))]),
+        Err(e) => return Ok(vec![("the library".to_owned(), Err(e.to_string()))]),
     };
     let compiled = library.functions().map(|f| {
         let name = f.name.to_owned();
@@ -439,12 +445,15 @@ fn translated(
             .map_err(|e| e.to_string());
         (name, result)
     });
-    Some(compiled.collect())
+    Ok(compiled.collect())
 }
 
 /// Each of our Metal sources, compiled with each of [`SETTINGS`], keeps every function that
-/// translates without the setting. Ignored: Apple's compiler runs thousands of times, minutes on
-/// half the cores of a Mac, which leaves the rest to who sits at it.
+/// translates without the setting. A source on which Apple's compiler dies under one of them says
+/// so, `// metal-dies-with: SETTING: why`, and is passed over under it where the compiler did die;
+/// whatever else the compiler does not take is a failure in its own words. Ignored: Apple's compiler
+/// runs thousands of times, minutes on half the cores of a Mac, which leaves the rest to who sits at
+/// it.
 ///
 ///   cargo nextest run -p metal2vulkan --all-features --run-ignored only every_compiler_setting
 #[test]
@@ -485,14 +494,36 @@ fn a_function_translates_under_every_compiler_setting() {
                     if stated("// metal-fast-math:") == Some("off") {
                         options.push("-fno-fast-math");
                     }
-                    let Some(plain) = translated(source, &options, &p) else {
+                    let dies = stated("// metal-dies-with:").and_then(|v| v.split(':').next());
+                    let Ok(mut plain) = translated(source, &options, &p) else {
+                        eprintln!("not taken without a setting: {}", source.display());
                         continue;
                     };
+                    plain.retain(|(_, r)| r.is_ok());
+                    if plain.is_empty() {
+                        continue;
+                    }
                     for (setting, same) in SETTINGS {
                         let mut with = options.clone();
                         with.push(setting);
-                        let built = translated(source, &with, &p).unwrap_or_default();
-                        for (name, plain) in plain.iter().filter(|(_, r)| r.is_ok()) {
+                        let built = match translated(source, &with, &p) {
+                            Ok(built) => built,
+                            Err(why) if dies == Some(setting) && why.contains(COMPILER_DIED) => {
+                                eprintln!("the compiler dies: {} {setting}", source.display());
+                                continue;
+                            }
+                            Err(why) => {
+                                let said = (why.lines()).find(|l| l.contains("error:"));
+                                let line = format!(
+                                    "{} {setting}: Apple's compiler does not take it: {}",
+                                    source.display(),
+                                    said.unwrap_or(&why)
+                                );
+                                broken.lock().expect("the list").push(line);
+                                continue;
+                            }
+                        };
+                        for (name, plain) in &plain {
                             held.fetch_add(1, Ordering::Relaxed);
                             let built = built.iter().find(|(n, _)| n == name || n == "the library");
                             let why = match built {

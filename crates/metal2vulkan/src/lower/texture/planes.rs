@@ -37,7 +37,9 @@
 //! coordinate by as many luma texels, and converts the sampled codes in floats with nothing
 //! rounded, or takes the sampled codes' values as they are ([`sampled_texel`]):
 //! `PrecisionNote::PlaneSampleConversion` (it filters each plane, where Metal filters its own
-//! texels, each converted).
+//! texels, each converted). A texel of the chroma plane covers two luma texels of a halved axis, so
+//! over an odd size the plane reaches one luma texel past the texture, and its coordinate is the
+//! texture's scaled by the texels the texture has over those the plane covers, 1 of an even size.
 //!
 //! **A gather** ([`gathered`]) without a comparison reads Metal's texel at each of the four texels
 //! of its footprint, `floor(u w - 1/2)` and the texel after it on each axis moved by any texel
@@ -1283,10 +1285,10 @@ fn texel_index(
 }
 
 /// One axis of a sample of a texture held as its planes (module docs, **Addressing**): whether
-/// it clamps to the edge, the coordinate each plane is sampled at, the texel a nearest sample
-/// reads, whether that texel is past the edge where the texture's texels there are the border
-/// colour, and the weight of a linear sample's taps within the texture where they may not all be,
-/// on the luma plane's grid and on the chroma plane's.
+/// it clamps to the edge, the coordinate each plane is sampled at (its own), the texel a nearest
+/// sample reads, whether that texel is past the edge where the texture's texels there are the
+/// border colour, and the weight of a linear sample's taps within the texture where they may not
+/// all be, on the luma plane's grid and on the chroma plane's.
 struct Addressed {
     clamp: Flag,
     luma: SValue,
@@ -1298,47 +1300,68 @@ struct Addressed {
 
 /// [`Addressed`] of the coordinate `u` (an `f32`, normalized, any texel offset moved into it) on
 /// an axis `axis` of `n` luma texels (a `u32`, and `nf` as an `f32`) and `nc` chroma texels (an
-/// `f32`), of a texture whose chroma plane is subsampled where `subsampled` and whose texels are
-/// its codes where `codes`.
+/// `f32`), each of two luma texels where `halved`, of a texture whose chroma plane is subsampled
+/// where `subsampled` and whose texels are its codes where `codes`.
 fn addressed(
     fb: &mut FunctionBuilder<'_>,
     axis: Axis,
     (subsampled, codes): (Flag, Flag),
     u: SValue,
-    (n, nf, nc): (SValue, SValue, SValue),
+    (n, nf): (SValue, SValue),
+    (nc, halved): (SValue, Flag),
 ) -> BResult<Addressed> {
     let f = fb.f32_ty()?;
     let kf = |fb: &mut FunctionBuilder<'_>, v: f32| lanes(fb, f, &[u64::from(v.to_bits())]);
     let class = class(fb, axis, (subsampled, codes))?;
     let half = kf(fb, 0.5)?;
     let one = kf(fb, 1.0)?;
-    // The coordinate of a plane of `m` texels within its edge texels' centres.
-    let within = |fb: &mut FunctionBuilder<'_>, m: SValue| -> BResult<SValue> {
+    // The coordinate `u` of a plane of `m` texels within its edge texels' centres.
+    let within = |fb: &mut FunctionBuilder<'_>, u: SValue, m: SValue| -> BResult<SValue> {
         let lo = fb.binary(BinOp::FDiv, half, m)?;
         let hi = fb.binary(BinOp::FSub, one, lo)?;
         fb.glsl(GlslOp::FClamp, &[u, lo, hi])
     };
-    let luma = match class.clamp {
-        Flag::Known(false) => u,
-        clamp => {
-            let c = within(fb, nf)?;
-            either(fb, clamp, 1, |_| Ok(c), |_| Ok(u))?
+    // The chroma plane's coordinate at the texture's: the same, or where the plane halves the axis
+    // that times `n / 2 nc`, written `1 - (n & 1) / 2 nc`: exactly 1 of an even `n`, however the
+    // device divides.
+    let scale = match halved {
+        Flag::Known(false) => None,
+        halved => {
+            let unit = fb.u32_value(1)?;
+            let past = fb.binary(BinOp::BitwiseAnd, n, unit)?;
+            let past = fb.convert(ConvOp::ConvertUToF, past, f)?;
+            let covered = fb.binary(BinOp::FAdd, nc, nc)?;
+            let past = fb.binary(BinOp::FDiv, past, covered)?;
+            let scale = fb.binary(BinOp::FSub, one, past)?;
+            Some(either(fb, halved, 1, |_| Ok(scale), |_| Ok(one))?)
         }
     };
-    let chroma = match class.clamp {
-        Flag::Known(false) => u,
+    let on_chroma = |fb: &mut FunctionBuilder<'_>, u: SValue| match scale {
+        None => Ok(u),
+        Some(scale) => fb.binary(BinOp::FMul, u, scale),
+    };
+    let own = on_chroma(fb, u)?;
+    let (luma, chroma) = match class.clamp {
+        Flag::Known(false) => (u, own),
         clamp => {
-            let c = within(fb, nc)?;
-            either(fb, clamp, 1, |_| Ok(c), |_| Ok(u))?
+            // Metal clamps to the edge texel, whose chroma is its own: the texture's clamped
+            // coordinate on the plane, within the plane's edge texels' centres.
+            let c = within(fb, u, nf)?;
+            let on = on_chroma(fb, c)?;
+            let on = within(fb, on, nc)?;
+            (
+                either(fb, clamp, 1, |_| Ok(c), |_| Ok(u))?,
+                either(fb, clamp, 1, |_| Ok(on), |_| Ok(own))?,
+            )
         }
     };
     // The nearest texel `floor(u n)`.
     let t = fb.binary(BinOp::FMul, u, nf)?;
     let i = fb.glsl(GlslOp::Floor, &[t])?;
     let (at, outside) = texel_index(fb, (axis, class), i, (n, nf))?;
-    // The weight within a plane of `m` texels of a linear sample's two taps `floor(u m - 1/2)` and
-    // the one after, weighted `1 - f` and `f`.
-    let inside = |fb: &mut FunctionBuilder<'_>, m: SValue| -> BResult<SValue> {
+    // The weight within a plane of `m` texels of a linear sample's two taps at its coordinate `u`,
+    // `floor(u m - 1/2)` and the one after, weighted `1 - f` and `f`.
+    let inside = |fb: &mut FunctionBuilder<'_>, u: SValue, m: SValue| -> BResult<SValue> {
         let t = fb.binary(BinOp::FMul, u, m)?;
         let t = fb.binary(BinOp::FSub, t, half)?;
         let i0 = fb.glsl(GlslOp::Floor, &[t])?;
@@ -1360,13 +1383,13 @@ fn addressed(
     let weight = match class.lone {
         Flag::Known(false) => None,
         lone => {
-            let w = inside(fb, nf)?;
+            let w = inside(fb, u, nf)?;
             let w = either(fb, lone, 1, |_| Ok(w), |_| Ok(one))?;
             // A 4:4:4 texture's chroma taps are its luma taps.
             let wc = match subsampled {
                 Flag::Known(false) => w,
                 _ => {
-                    let wc = inside(fb, nc)?;
+                    let wc = inside(fb, own, nc)?;
                     either(fb, lone, 1, |_| Ok(wc), |_| Ok(one))?
                 }
             };
@@ -1526,16 +1549,21 @@ pub(crate) fn sampled(
     };
     let subsampled = held.flag(fb, |f| f.subsampling.halved() != [false, false], |_| true)?;
     let codes_read = held.flag(fb, reads_codes, |_| true)?;
+    let [s_half, t_half] = [
+        held.flag(fb, |f| f.subsampling.halved()[0], |_| true)?,
+        held.flag(fb, |f| f.subsampling.halved()[1], |_| true)?,
+    ];
     let [s_axis, t_axis] = flags.axes;
-    let along = |fb: &mut FunctionBuilder<'_>, axis: Axis, lane: u32| -> BResult<Addressed> {
+    let along = |fb: &mut FunctionBuilder<'_>, axis: Axis, lane: u32, half| -> BResult<Addressed> {
         let c = fb.composite_extract(moved, &[lane])?;
         let n = fb.composite_extract(size, &[lane])?;
         let nf = fb.composite_extract(luma_size, &[lane])?;
         let nc = fb.composite_extract(chroma_size, &[lane])?;
-        addressed(fb, axis, (subsampled, codes_read), c, (n, nf, nc))
+        let chroma = (nc, half);
+        addressed(fb, axis, (subsampled, codes_read), c, (n, nf), chroma)
     };
-    let s = along(fb, s_axis, 0)?;
-    let t = along(fb, t_axis, 1)?;
+    let s = along(fb, s_axis, 0, s_half)?;
+    let t = along(fb, t_axis, 1, t_half)?;
     let k = pick_f(fb, flags.white, 1.0, 0.0)?;
     let nearest = |fb: &mut FunctionBuilder<'_>| -> BResult<SValue> {
         let at = fb.composite_construct(uv2, &[s.at, t.at])?;

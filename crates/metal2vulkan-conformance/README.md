@@ -107,6 +107,14 @@ printed, and whether it ended, ended with a refused call, or stopped at one; wha
 would have done after that call has not run. `undeclared CASE: CODE` names a note the run announced
 and the case does not declare: beside a recording it is a difference.
 
+`layer CASE: CALL: KIND: PLACE` names a word Metal's validation layer would say of the case's first
+call that earns one: a state set to the value it has, a slot set and not used, a pass's own stored
+attachment bound to the draw that writes it, and the other kinds the last lines list. They are read
+from what the case tells its encoders, on any device, so that a case can be mended before a Mac is
+asked. `layer CASE: CALL is not followed` names a call that makes encoders of its own, which are not
+read. No line says that a case is clean: the last one names the kinds of word that are not known, and
+the validation layer's own run on the Mac decides.
+
 ```sh
 conformance vary --cpu render 37              # one row of option-pairs-render.tsv
 ```
@@ -252,7 +260,9 @@ and in how many looks at them, and the words, and does not fail for it. A word t
 difference of another shape, is a gap at once, and `replay` prints what each run answered. A third such case in one replay fails all three, and so does the case on any other venue. A picture's word
 is a sum over a tile, so nothing here judges which colour its texels held; `lost_writes` says what that
 could hide. The replay's last line on such a venue is the count, 0 included, and a venue whose driver is of
-another version than the rows' is named above it, so that somebody looks again.
+another version than the rows' is named above it, so that somebody looks again. The tests that replay the
+cases another way (`cut_work`, `moved_blocks`, `second_process`) judge the same, each its part of the cases,
+by replays of the same way (`part`).
 
 One answer is the host's and no verdict: the translator's deadline, 20 seconds of wall time, met by a
 thread the host held up (an error of `Retry::Later`, which the runtime keeps nowhere). `replay` runs such a
@@ -513,6 +523,7 @@ one.
 | `cut_work` | Every case replayed with its work cut into more command buffers than it made |
 | `moved_blocks` | Every case replayed with its Shared buffers' memory moved ahead of each commit |
 | `second_process` | Every case replayed in a second process, over the first one's cache directory |
+| `part` | What the replays of those three come to beside the recordings and the known gaps |
 | `late` | The translations the host held up past the translator's deadline, and the one more run their case gets |
 | `lost_writes` | The colour writes a driver loses now and then, and which difference passes for one |
 | `record`, `replay` | Taking Metal's answer, and comparing a run against it |
@@ -591,6 +602,7 @@ one.
 | `ycbcr_bytes` | What a kernel reads through a view of a `420f`, an `xf20` and a `444f` surface's texture in the sRGB twin of its format, and through one as a 2D array of its slice; and the copies of such a texture's bytes: `getBytes:`, `replaceRegion:`, blits with a buffer, which move the luma plane, and blits between two such textures | run on Metal; a surface's texture needs an IOSurface |
 | `ycbcr_minify` | Where a minified 10-bit YCbCr texture's linear footprint puts the switch, along each axis | carried; a YCbCr texture needs an IOSurface |
 | `ycbcr_plane_samples` | What a kernel's `read()` of each texel and its `sample()` under six sampler states answer of an `RGB8_420_2P` texture over a `420f` surface and of `RGB8_444_2P` and `YCBCR8_444_2P` ones over `444f` surfaces, the formats the runtime holds as their planes, over noise codes, and a linear sample's over a smooth gradient; the same of `YCBCR10_420_2P` over an `xf20` and an `x420` surface and of `YCBCR8_420_2P` over a `420v` and a `420f` surface; a linear and a nearest sample under mirrored repeat and under mirror clamp to edge over each of those surface sets, from three texels before the texture to three past it; their gathers of each component; and a gather of an ordinary texture through an argument buffer while such a texture lives | run on Metal |
+| `ycbcr_layouts` | What a kernel's and a draw's `read()` of each texel and nearest and linear `sample()`, and a kernel's `gather()`, answer of `YCBCR10_422_2P`, `YCBCR8_422_2P` and `YCBCR10_444_2P` textures and of their `_sRGB` twins, over surfaces of noise codes of even and odd sizes, the 10-bit formats under each range and matrix; and a kernel's samples past the edges under each address mode | run on Metal |
 | `ycbcr_plane_targets` | What a render pass leaves in the two planes of an `RGB8_420_2P` texture over a `420f` surface and of an `RGB8_444_2P` texture over a `444f` surface, made for rendering: a clear and a load, with and without a solid draw through a scissor, a draw of a colour past `[0, 1]`, beside a smaller attachment and beside none, past one 32-pixel step and inside it, every byte of the surface read back after the pass; a sweep of 2 x 2 groups drawn one texel at a time, whose chroma means land on chosen fractions of a code; and whether Metal makes such a texture of an odd size, of each usage | run on Metal |
 | `two_plane_usages` | Whether Metal makes an `RGB8_420_2P` and a `YCBCR8_420_2P` texture over a `420f` surface, and an `RGB8_444_2P` and a `YCBCR8_444_2P` one over a `444f` surface, for shader read, write and render target together, for write and render target, for render target alone and for write alone, and the ten-bit 4:2:0 ones over an `xf20` surface for shader read and write; the usage each answers; and what a kernel's `read()`, a kernel's `write()` and a pass's draw leave in it | run on Metal |
 | `extended_range_multiply` | What a multiply blend (`DestinationColor` and `Zero`) leaves in both planes of an `RGB10A8_2P_XR10` target over three clears, for masks inside `[0, 1]`, at its ends and past them, with alpha multiplied, with alpha kept, and under a write mask | run on Metal |

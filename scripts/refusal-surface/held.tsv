@@ -48,7 +48,7 @@ feature	InterfaceComponents	lacks eight-colors-one-of-two-planes-drawn
 feature	UnmatchedVarying	none
 feature	VertexStepRate	host ?
 feature	VertexInputLayout	metal
-feature	Tessellation	case tessellation-control-point-steps
+feature	Tessellation	no-oracle	What a program can reach is a post-tessellation attribute that steps per vertex, or a patch's that steps per control point. Metal's validation layer forbids the first ('MTLVertexStepFunctionPerVertex not allowed with postTessellationVertexFunction', an Apple M3 Max, macOS 27.0.1); Metal documents the second for a control point's attributes alone, and no page says which element a patch reads there
 feature	MeshShading	lacks draw-facts-mesh-layers
 feature	TileShading	case drawn-cfit-fragment-tile-memory
 feature	Imageblocks	case drawn-fragment-imageblock-views

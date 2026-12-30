@@ -2,7 +2,9 @@
 //! ([`Device::take_buffer_block`](crate::Device::take_buffer_block)), under a device cfg on every
 //! device of the cfg's kind: a heap in one is refused on every device; under the driver-bug row
 //! `AliasCompression` a Private one is of a memory type of its own, apart from every block an image
-//! may lie in, where the device has such a type on the Private type's heap; and a capture carries
+//! may lie in, where the device has such a type on the Private type's heap, and
+//! [`Device::keeps_buffer_blocks_apart`](crate::Device::keeps_buffer_blocks_apart) says so there
+//! alone; and a capture carries
 //! the word to its replay, one kept without it a block for anything.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -179,7 +181,7 @@ mod on_device {
     /// counted nowhere, and one in any other Private block is, under one cause: its heap's, else
     /// its block's, or, where the device has no such type, that. Where the row does not apply (on a
     /// driver without it) the two kinds share allocations, the pool holds no unit more and no
-    /// texture is counted.
+    /// texture is counted. The device's public answer is the one its blocks show.
     #[test]
     fn a_device_of_the_row_keeps_the_blocks_for_buffers_alone_apart() {
         let answers = |name: &str, device: &Device| {
@@ -194,8 +196,12 @@ mod on_device {
                 .contains(&DriverBug::AliasCompression)
                 && on(types.ring) == on(types.private);
             assert_eq!(core.buffer_memory, apart.then_some(types.ring), "{name}");
+            let kept = device.keeps_buffer_blocks_apart();
+            assert_eq!(kept, apart, "{name}: the public answer");
             let of = [Store::Private, Store::Buffers].map(|store| core.store_type(store));
             assert_eq!(of[0], types.private, "{name}: images' memory");
+            let own = if kept { types.ring } else { types.private };
+            assert_eq!(of[1], own, "{name}: buffers' memory");
             println!(
                 "buffer blocks: {name}: row {row}, apart {apart}, memory types: anything {}, \
                  buffers alone {}",
@@ -213,7 +219,7 @@ mod on_device {
             (device.grant_indices(IndexClass::Texture, 4096, 4)).expect("a grant");
             let private = |buffers| take(name, device, buffers, MemoryClass::Private, LEN);
             let (any, buffers) = (private(false), private(true));
-            assert_eq!(any.allocation != buffers.allocation, apart, "{name}");
+            assert_eq!(any.allocation != buffers.allocation, kept, "{name}");
             let placed = (device.new_heap_buffer(heap(&any), 0, any.len))
                 .unwrap_or_else(|error| panic!("{name}: a heap's buffer: {error}"));
             let shared = take(name, device, true, MemoryClass::Shared, LEN);

@@ -261,6 +261,7 @@ pub mod mesh_clip_distances;
 pub mod mesh_commands;
 pub mod mesh_depth_bias;
 pub mod mesh_draws;
+pub mod mesh_draws_beside_a_plane;
 pub mod mesh_frames;
 pub mod mesh_ids_and_indices;
 pub mod mesh_lines;
@@ -523,6 +524,7 @@ pub mod xr10_surface_planes;
 pub mod ycbcr_bytes;
 pub mod ycbcr_converted_targets;
 pub mod ycbcr_gathers;
+pub mod ycbcr_layouts;
 pub mod ycbcr_minify;
 pub mod ycbcr_plane_samples;
 pub mod ycbcr_plane_targets;
@@ -739,6 +741,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(two_plane_usages::all()),
         boxed(ycbcr_minify::all()),
         ycbcr_gathers::all(),
+        ycbcr_layouts::all(),
         ycbcr_plane_samples::all(),
         ycbcr_plane_targets::all(),
         ycbcr_ten_bit_codes::all(),
@@ -928,6 +931,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         one_level_filters::all(),
         slot_argument_samplers::all(),
         padded_plane_handles::all(),
+        mesh_draws_beside_a_plane::all(),
         render_chains::boxed(),
         compute_render_chains::boxed(),
         draw_state_changes::boxed(),

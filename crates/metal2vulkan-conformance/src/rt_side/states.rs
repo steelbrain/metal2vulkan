@@ -90,7 +90,7 @@ impl RtSide<'_> {
         let state = (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.pipelines, state))
+        Ok(self.keep_kernel(&descriptor, state))
     }
 
     /// [`crate::case::Side::compute_pipeline_with_descriptor`]: the runtime's state of the
@@ -118,7 +118,7 @@ impl RtSide<'_> {
         let state = (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.pipelines, state))
+        Ok(self.keep_kernel(&descriptor, state))
     }
 
     /// [`crate::case::Side::queue_slots`]: the probe both sides run, on a queue of the runtime's

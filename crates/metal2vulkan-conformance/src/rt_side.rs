@@ -39,6 +39,7 @@ use crate::empty_command_buffers::{
     Alone, Behind, EmptyCommandBuffers, ARRIVAL, EMPTY, FILL, FILL_BYTES,
 };
 use crate::event_orders::Status;
+use crate::layer_says::{Heard, Texels};
 use crate::render::StepResource;
 use crate::residency::Residency;
 use crate::transcript::{Negative, Value};
@@ -609,6 +610,8 @@ pub struct RtSide<'a> {
     argument_encoders: Vec<argument_encoders::ArgumentEncoder>,
     /// What the case's argument buffers name, which each pass must declare.
     residency: Residency,
+    /// What the case's encoders are told, where [`RtSide::listening`] asked for it.
+    heard: Option<Heard>,
     /// Each surface a texture of the case lies over ([`Side::surface_texture`]).
     surfaces: Vec<rt::Surface>,
     /// Each texture over a surface's planes the case made ([`Side::plane_texture`],
@@ -656,6 +659,7 @@ impl<'a> RtSide<'a> {
             rate_maps: Vec::new(),
             argument_encoders: Vec::new(),
             residency: Residency::default(),
+            heard: None,
             surfaces: Vec::new(),
             plane_buffers: Vec::new(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -663,6 +667,86 @@ impl<'a> RtSide<'a> {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             read_while_running: None,
         }
+    }
+
+    /// This side, which keeps what the case's encoders are told ([`crate::layer_says`]).
+    pub fn listening(mut self) -> Self {
+        self.heard = Some(Heard::default());
+        self
+    }
+
+    /// What the case's encoders were told, of a side that listens.
+    pub fn heard(&self) -> Option<&Heard> {
+        self.heard.as_ref()
+    }
+
+    /// Has a side that listens hear what `tell` tells it, with the textures it names.
+    fn hears(&mut self, tell: impl FnOnce(&mut Heard)) {
+        let Some(heard) = &mut self.heard else { return };
+        let from = heard.encoders.len();
+        tell(heard);
+        let textures = &self.textures;
+        heard.textures(from, |at| {
+            let of = textures.get(at as usize)?.descriptor();
+            let faces = match of.texture_type {
+                rt::TextureType::Cube | rt::TextureType::CubeArray => 6,
+                _ => 1,
+            };
+            Some(Texels {
+                usage: u64::from(of.usage.as_raw()),
+                format: of.pixel_format,
+                levels: of.mipmap_level_count,
+                slices: of.depth.max(faces * of.array_length),
+                swizzled: of.swizzle != rt::TextureSwizzleChannels::DEFAULT,
+            })
+        });
+    }
+
+    /// Keeps `state`, the pipeline of `descriptor`.
+    fn keep_kernel(
+        &mut self,
+        descriptor: &rt::ComputePipelineDescriptor,
+        state: rt::ComputePipelineState,
+    ) -> Handle {
+        let handle = keep(&mut self.pipelines, state);
+        if let Some(heard) = &mut self.heard {
+            if let Ok(held) = descriptor.reflection(&metal2vulkan::Budget::standard()) {
+                heard.kernel(handle, held.bindings());
+            }
+        }
+        handle
+    }
+
+    /// Keeps `state`, the pipeline whose descriptor's reflection is `reflection`'s.
+    fn keep_drawing(
+        &mut self,
+        reflection: impl FnOnce(
+            &metal2vulkan::Budget,
+        ) -> Result<
+            metal2vulkan::reflection::RenderPipelineReflection,
+            metal2vulkan::error::Error,
+        >,
+        fetched: Option<&rt::VertexDescriptor>,
+        colors: &[Option<rt::ColorAttachmentDescriptor>],
+        state: rt::RenderPipelineState,
+    ) -> Handle {
+        let handle = keep(&mut self.render_pipelines, state);
+        if let Some(heard) = &mut self.heard {
+            if let Ok(held) = reflection(&metal2vulkan::Budget::standard()) {
+                let writes = colors.iter().map(|color| {
+                    color
+                        .as_ref()
+                        .is_some_and(|color| color.write_mask.as_raw() != 0)
+                });
+                let fetched: Vec<_> = (fetched.iter())
+                    .flat_map(|of| of.attributes.values())
+                    .filter(|of| of.format != metal2vulkan::metal::VertexFormat::Invalid)
+                    .map(|of| of.buffer_index)
+                    .collect();
+                heard.drawing(handle, &held, &fetched, writes.collect());
+            }
+        }
+        handle
     }
 
     /// Ahead of a draw of `encoder`, whose open pass is `command_buffer`'s, of `queue`: nothing, but
@@ -1157,7 +1241,7 @@ impl Side for RtSide<'_> {
         let state = (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.pipelines, state))
+        Ok(self.keep_kernel(&descriptor, state))
     }
 
     fn compute_pipeline_with_constants(
@@ -1175,7 +1259,7 @@ impl Side for RtSide<'_> {
         let state = (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.pipelines, state))
+        Ok(self.keep_kernel(&descriptor, state))
     }
 
     fn compute_pipeline_with_constants_and_stage_input(
@@ -1196,7 +1280,7 @@ impl Side for RtSide<'_> {
         let state = (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.pipelines, state))
+        Ok(self.keep_kernel(&descriptor, state))
     }
 
     fn argument_buffer_length(
@@ -1321,7 +1405,7 @@ impl Side for RtSide<'_> {
         let state = (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.pipelines, state))
+        Ok(self.keep_kernel(&descriptor, state))
     }
 
     fn function_table(
@@ -1386,7 +1470,7 @@ impl Side for RtSide<'_> {
         let state = (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.pipelines, state))
+        Ok(self.keep_kernel(&descriptor, state))
     }
 
     fn static_threadgroup_memory_length(&mut self, pipeline: Handle) -> Answer<u64> {
@@ -1829,6 +1913,15 @@ impl Side for RtSide<'_> {
     ) -> Answer<Handle> {
         let next = Handle(self.textures.len() as u32);
         self.residency.views(next, of);
+        if let Some(heard) = &mut self.heard {
+            let first = |at: u64| u32::try_from(at).unwrap_or(u32::MAX);
+            heard.views(
+                next,
+                of,
+                first(request.first_level),
+                first(request.first_slice),
+            );
+        }
         use crate::texture_views::ViewCall;
         let texture = self.held_texture(of)?;
         let range = |first: u64, count: u64, what: &str| -> Answer<std::ops::Range<u32>> {
@@ -1927,6 +2020,7 @@ impl Side for RtSide<'_> {
         threadgroups: [u32; 3],
         threads: [u32; 3],
     ) -> Answer<Handle> {
+        self.hears(|heard| heard.dispatch("dispatch", pipeline, bindings));
         Residency::hold(self.residency.dispatch(bindings));
         self.encode(pipeline, bindings, |encoder| {
             encoder.dispatch_threadgroups(threadgroups, threads)
@@ -2002,7 +2096,7 @@ impl Side for RtSide<'_> {
         let state = (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.pipelines, state))
+        Ok(self.keep_kernel(&descriptor, state))
     }
 
     /// One level of Shared storage in the role's usage, at the next texture index where a shader
@@ -2041,6 +2135,11 @@ impl Side for RtSide<'_> {
     fn texture(&mut self, request: &crate::texture::TextureRequest<'_>) -> Answer<Handle> {
         let next = Handle(self.textures.len() as u32);
         self.residency.lies(next, request.over);
+        if let (Some(heard), Some(crate::texture::Over::View { texture })) =
+            (&mut self.heard, request.over)
+        {
+            heard.views(next, texture, 0, 0);
+        }
         use crate::texture::Over;
         let format = PixelFormat::try_from(request.format).map_err(|problem| {
             Failure::named(
@@ -2160,6 +2259,7 @@ impl Side for RtSide<'_> {
         grid: [u32; 3],
         threads: [u32; 3],
     ) -> Answer<Handle> {
+        self.hears(|heard| heard.dispatch("dispatch_threads", pipeline, bindings));
         Residency::hold(self.residency.dispatch(bindings));
         /// One region call: a region, or the buffer and offset an indirect one reads.
         enum Set {
@@ -2217,6 +2317,9 @@ impl Side for RtSide<'_> {
     }
 
     fn depth_stencil_state(&mut self, spec: &rt::DepthStencilDescriptor) -> Answer<Handle> {
+        if let Some(heard) = &mut self.heard {
+            heard.depth_state(spec);
+        }
         let state = self.on.device.new_depth_stencil_state(spec);
         Ok(keep(&mut self.depth_stencils, state))
     }
@@ -2238,6 +2341,7 @@ impl Side for RtSide<'_> {
 
     fn render(&mut self, work: &[crate::render::RenderWork]) -> Answer<crate::case::PassOutcome> {
         Residency::hold(self.residency.work(work));
+        self.hears(|heard| heard.work("render", work));
         self.run_render(work)
     }
 
@@ -2248,6 +2352,7 @@ impl Side for RtSide<'_> {
     ) -> Answer<Vec<crate::case::PassOutcome>> {
         for queued in queued {
             Residency::hold(self.residency.work(&queued.work));
+            self.hears(|heard| heard.work("render_on_queues", &queued.work));
         }
         self.run_on_queues(queued, commits)
     }
@@ -2257,6 +2362,7 @@ impl Side for RtSide<'_> {
         pass: &crate::compute_pass::ComputePass<'_>,
     ) -> Answer<crate::compute_pass::ComputePassOutcome> {
         Residency::hold(self.residency.compute(pass.steps));
+        self.hears(|heard| heard.compute("compute_pass", pass.steps));
         self.run_compute_pass(pass)
     }
 
@@ -2591,6 +2697,7 @@ impl Side for RtSide<'_> {
         steps: &[crate::case::MeshStep],
     ) -> Answer<crate::case::PassOutcome> {
         Residency::hold(self.residency.mesh(steps));
+        self.hears(|heard| heard.mesh("mesh_pass", steps));
         self.run_mesh_pass(targets, depth, steps)
     }
 

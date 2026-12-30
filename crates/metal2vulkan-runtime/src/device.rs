@@ -1756,11 +1756,21 @@ impl Device {
     /// ([`Refusal::BuffersOnlyBlock`]) whether or not the driver has the fault.
     /// [`BlockInfo::buffers_only`](crate::BlockInfo::buffers_only) answers it, and
     /// [`BlockCaptureInfo::buffers_only`](crate::BlockCaptureInfo::buffers_only) carries it to a
-    /// replay.
+    /// replay. [`Device::keeps_buffer_blocks_apart`] says whether it changes the block's memory.
     ///
     /// Err: as [`Device::take_block`].
     pub fn take_buffer_block(&self, class: MemoryClass, len: u64) -> Result<Block, Error> {
         self.take_for(class, len, Holds::Buffers)
+    }
+
+    /// No Metal counterpart: whether a Private block taken for buffers alone
+    /// ([`Device::take_buffer_block`]) is of another memory type than one taken for anything, in
+    /// allocations of its own: true on a device whose driver has the fault that call names and
+    /// whose host-visible device memory is of the Private memory's heap, for the device's life.
+    /// False on every other device: there both calls take the same memory, so a consumer that keeps
+    /// blocks of its own for reuse needs none apart for buffers.
+    pub fn keeps_buffer_blocks_apart(&self) -> bool {
+        self.shared.core.buffer_memory.is_some()
     }
 
     /// A block of `class` for `len` bytes that the consumer places what `holds` says in

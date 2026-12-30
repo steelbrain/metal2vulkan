@@ -488,7 +488,12 @@ impl RtSide<'_> {
         let state = (on.device)
             .new_mesh_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.render_pipelines, state))
+        Ok(self.keep_drawing(
+            |budget| descriptor.reflection(budget),
+            None,
+            &descriptor.color_attachments,
+            state,
+        ))
     }
 
     /// One command of a blit encoder.
@@ -581,7 +586,12 @@ impl RtSide<'_> {
         let state = (on.device)
             .new_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.render_pipelines, state))
+        Ok(self.keep_drawing(
+            |budget| descriptor.reflection(budget),
+            descriptor.vertex_descriptor.as_ref(),
+            &descriptor.color_attachments,
+            state,
+        ))
     }
 
     /// The descriptor `spec` states.

@@ -2410,12 +2410,14 @@ fn a_pass_renders_only_the_ycbcr_formats_whose_store_is_matched() {
             assert_eq!(m.emulation, emulation, "{stem} {pf:?}");
             assert_eq!(color_output_components(pf), Some(3), "{pf:?}");
             // A pass's image holds red, green and blue as `half`s, which the function rounds: to
-            // nearest even, and into 10-bit codes but a twin's toward zero; a packed format's pass
-            // is refused.
+            // nearest even, and into 10-bit codes toward zero; a packed format's pass is refused.
             let half = Some(match pf {
                 P::YCBCR104202P
                 | P::YCBCR104222P
                 | P::YCBCR104442P
+                | P::YCBCR104202PSRGB
+                | P::YCBCR104222PSRGB
+                | P::YCBCR104442PSRGB
                 | P::RGB104202P
                 | P::RGB104222P
                 | P::RGB104442P => ChannelWrite::HalfTowardZero,

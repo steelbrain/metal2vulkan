@@ -13,8 +13,9 @@
 //! dma-buf into a sparse buffer, or whose host makes none, is skipped by name.
 
 use crate::case::{Answer, Failure};
-use crate::cut_work::{cases_of, differs, named, PARTS, VENUE};
+use crate::cut_work::{cases_of, named, PARTS, VENUE};
 use crate::known_gaps;
+use crate::part::Part;
 use crate::replay::replay;
 use crate::rt_side::{RtDevice, RtSide};
 use metal2vulkan_runtime as rt;
@@ -282,7 +283,7 @@ fn replayed_moved(part: usize) {
     }
     let granule = device.device().dma_buf_granule().expect("asked above");
     let ledger = known_gaps::ledger().unwrap_or_else(|why| panic!("{why}"));
-    let mut wrong = Vec::new();
+    let mut held = Part::default();
     let mut all = 0;
     for (_, case) in cases_of(part, &ledger, &device) {
         if LEFT_OUT.contains(&case.name()) {
@@ -293,23 +294,22 @@ fn replayed_moved(part: usize) {
             continue;
         }
         println!("{}", case.name());
-        MOVES.set(Some(Moves::new(granule).expect("a page")));
-        let mut side = RtSide::new(&device);
-        let replayed = replay(case.as_ref(), &mut side);
-        drop(side);
-        let moves = MOVES.take().expect("set above");
-        println!(
-            "    {} moved, {} calls refused in flight, {} longer",
-            moves.moved, moves.in_flight, moves.longer
-        );
-        all += moves.moved;
-        match replayed {
-            Ok(replayed) => wrong.extend(differs(&replayed, &ledger)),
-            Err(why) => wrong.push(why.to_string()),
-        }
+        let mut moved = || {
+            MOVES.set(Some(Moves::new(granule).expect("a page")));
+            let replayed = replay(case.as_ref(), &mut RtSide::new(&device));
+            let moves = MOVES.take().expect("set above");
+            println!(
+                "    {} moved, {} calls refused in flight, {} longer",
+                moves.moved, moves.in_flight, moves.longer
+            );
+            all += moves.moved;
+            replayed
+        };
+        let replayed = moved();
+        held.takes(replayed, &ledger, moved);
     }
     println!("part {part}: {all} blocks moved");
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    held.holds(&ledger);
     assert!(all != 0 || named().is_some(), "nothing was moved");
 }
 

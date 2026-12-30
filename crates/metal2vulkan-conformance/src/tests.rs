@@ -4500,6 +4500,85 @@ fn a_lost_colour_write_is_counted_and_nothing_else_passes_for_one() {
     assert!(parse("a-case\tRADV\tloses\tcase/out\tMesa 26.3.2\tthe driver's own").is_err());
 }
 
+/// The bug class: the replays of a part of the cases with their work cut held a lost colour write
+/// against the ledger's `divergent` rows alone, so a card whose `loses` row names the case turned them
+/// red. They judge it as a whole replay does: a word or two of a case that is listed for the card are
+/// known and counted where the replays after show them no more; three words, a card no row names, a
+/// word that differs again and a third such case are not.
+#[test]
+fn a_part_of_the_cases_judges_a_lost_colour_write_as_a_whole_replay_does() {
+    use crate::known_gaps::parse;
+    use crate::part::Part;
+    use crate::replay::ReplayError;
+    const DEVICE: &str = "a card (RADV NAVI31)";
+    const RIGHT: [u32; 4] = [0; 4];
+    let names = ["lost-one", "lost-two", "lost-three"];
+    let row =
+        |case: &str| format!("{case}\tRADV NAVI31\tloses\tcase/*\tMesa 26.3.2\tthe driver's own");
+    let ledger = parse(&names.map(row).join("\n")).unwrap();
+    // What a case of four words answers where Metal has zeros.
+    let replayed = |name: &'static str, ours: [u32; 4], device: &'static str| {
+        let case = WordsCase::new(name, 4);
+        let metal = case.transcript(words(&RIGHT), "Completed", &[]);
+        replay_against(
+            &case,
+            &mut StubSide::new(words(&ours)).on(device),
+            &recording_of(&case, metal, 3),
+        )
+    };
+    // The part of one case that answers `first`, then `later` each time, and how often it was replayed
+    // again.
+    let part = |name, first: [u32; 4], later: [u32; 4], device| {
+        let (mut part, mut again) = (Part::default(), 0);
+        part.takes(replayed(name, first, device), &ledger, || {
+            again += 1;
+            replayed(name, later, device)
+        });
+        (part, again)
+    };
+
+    for few in [[7, 0, 0, 0], [7, 0, 0, 9]] {
+        let (held, again) = part("lost-one", few, RIGHT, DEVICE);
+        assert_eq!(again, crate::lost_writes::AGAIN);
+        let (wrong, lost) = held.came_to(&ledger);
+        assert!(wrong.is_empty(), "{few:?}: {wrong:?}");
+        assert!(lost.contains("\nlost colour write: lost-one on "), "{lost}");
+        assert!(lost.ends_with("\n1 lost colour write\n"), "{lost}");
+    }
+    for (first, device) in [([7, 8, 9, 0], DEVICE), ([7, 0, 0, 0], "another card")] {
+        let (held, again) = part("lost-one", first, RIGHT, device);
+        let (wrong, lost) = held.came_to(&ledger);
+        assert_eq!((again, wrong.len()), (0, 1), "{device}: {wrong:?}");
+        assert_eq!(lost, "");
+    }
+    // A fault of ours repeats.
+    let (wrong, lost) = (part("lost-one", [7, 0, 0, 0], [7, 0, 0, 0], DEVICE).0).came_to(&ledger);
+    assert_eq!(wrong.len(), 1, "{wrong:?}");
+    assert!(lost.contains("not a lost colour write: lost-one"), "{lost}");
+    assert!(lost.ends_with("\n0 lost colour writes\n"), "{lost}");
+
+    // Two cases of a part may lose one, and no third; what else is wrong stays wrong beside them.
+    let of = |names: &[&'static str]| {
+        let mut all = Part::default();
+        for name in names {
+            all.extend(part(name, [7, 0, 0, 0], RIGHT, DEVICE).0);
+        }
+        all
+    };
+    of(&names[..2]).holds(&ledger);
+    assert_eq!(of(&names).came_to(&ledger).0.len(), 3);
+    let mut all = of(&names[..2]);
+    all.fails("a case hung".to_owned());
+    let (case, why) = ("lost-one".to_owned(), "none".to_owned());
+    all.takes(Err(ReplayError::NoRecording { case, why }), &ledger, || {
+        unreachable!("a case that could not be replayed is not replayed again")
+    });
+    assert_eq!(
+        all.came_to(&ledger).0,
+        ["a case hung", "lost-one: no recording (none)"]
+    );
+}
+
 /// The committed ledger parses, every row names a gap, and each row's case is a real case.
 ///
 /// A row whose case has been renamed away would otherwise read as "no longer held" forever, or
