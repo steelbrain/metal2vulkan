@@ -11,8 +11,8 @@ use crate::air::intrinsics::{AirIntrinsic, InterpolateAt};
 use crate::air::ir::{ArgIdx, Callee, InstKind, Type, TypeId as AirTypeId, Value};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit, VkProperty};
 use crate::error::{
-    Attachment, Capability, DescriptorError, Error, Feature, FormatCause, ImageblockCause,
-    LowerFamily, MetalAnswer, StageIoCause, TessellationCause, Unsupported,
+    Attachment, Capability, DescriptorError, Error, Feature, ImageblockCause, LowerFamily,
+    MetalAnswer, StageIoCause, TessellationCause, Unsupported,
 };
 use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_interface};
 use crate::lower::arith::{FloatFmt, Form, Held};
@@ -1032,22 +1032,14 @@ fn rotated_second(
     lanes: [FactorLane; 4],
 ) -> Result<RotatedSecond, Error> {
     second_output(cx, attachment)?;
-    // For RGBX with three components, all four lanes of the second output carry implicit alpha 1.
-    let declared = if form.lanes == 3
-        && matches!(cx.inputs.held(attachment).form, ColorForm::XChannel)
-        && lanes == [FactorLane::Output(3); 4]
-    {
-        Form { lanes: 4, ..form }
-    } else {
-        form
-    };
+    // A lane of a channel the first output lacks is no input a pipeline derives.
     if lanes
         .iter()
-        .any(|l| matches!(l, FactorLane::Output(m) if *m >= declared.lanes))
+        .any(|l| matches!(l, FactorLane::Output(m) if *m >= form.lanes))
     {
         return Err(refuse(StageIoCause::RotatedFactorLane));
     }
-    let io = color_type(cx, attachment, declared);
+    let io = color_type(cx, attachment, form);
     let key = VaryingKey::color(attachment, 1);
     let deco = IoDecor {
         index: Some(1),
@@ -2013,6 +2005,15 @@ pub fn entry(cx: &mut SelectCx<'_>, form: super::StencilForm) -> Result<(), Erro
         {
             let held = cx.inputs.held(attachment);
             let float = cx.stage == Stage::Fragment && link.form.float_fmt().is_some();
+            // Metal makes no pipeline of an output of fewer than four lanes to any format held in
+            // one of these forms (`metal::format::color_output_components`).
+            let four = matches!(held.form, ColorForm::Rotated { .. } | ColorForm::XChannel);
+            if float && four && link.form.lanes < 4 {
+                return Err(Error::InvalidDescriptor(DescriptorError::ColorAttachment {
+                    index: attachment,
+                    metal: MetalAnswer::NilWithError,
+                }));
+            }
             if let (
                 true,
                 ColorForm::Rotated {
@@ -2021,10 +2022,6 @@ pub fn entry(cx: &mut SelectCx<'_>, form: super::StencilForm) -> Result<(), Erro
                 },
             ) = (float, held.form)
             {
-                if link.form.lanes != 4 {
-                    let refused = Unsupported::format_use(FormatCause::RotatedOutput);
-                    return Err(refused.at_attachment(Attachment::Color(attachment)).into());
-                }
                 (rotated, alpha_red) = (true, alpha_in_red);
                 // A blend not exact by construction may round apart from Metal's.
                 if index == 0 && inexact {
@@ -2038,14 +2035,8 @@ pub fn entry(cx: &mut SelectCx<'_>, form: super::StencilForm) -> Result<(), Erro
                 };
             }
             // An output to an RGBX attachment Metal renders into stores its green in the fourth
-            // channel as Metal does (`ColorForm::XChannel`): it holds three or four lanes.
+            // channel as Metal does (`ColorForm::XChannel`).
             if let (true, ColorForm::XChannel) = (float, held.form) {
-                if link.form.lanes < 3 {
-                    return Err(Error::InvalidDescriptor(DescriptorError::ColorAttachment {
-                        index: attachment,
-                        metal: MetalAnswer::NilWithError,
-                    }));
-                }
                 x_channel = true;
                 cx.families.stage_io.interface.hold(attachment).form = ColorForm::XChannel;
             }
@@ -2452,20 +2443,6 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
                         super::extended_unorm_color::plan(cx, attachment, index, f)?.unwrap_or(io)
                     }
                 },
-            };
-            // An RGBX attachment's three-component output (`float3`, `half3`) is declared with
-            // four, its fourth its green one (`ColorForm::XChannel`).
-            let declared = match declared.components {
-                3 if cx.stage == Stage::Fragment
-                    && matches!(cx.inputs.held(attachment).form, ColorForm::XChannel)
-                    && f.float_fmt().is_some() =>
-                {
-                    IoType {
-                        components: 4,
-                        ..declared
-                    }
-                }
-                _ => declared,
             };
             let key = VaryingKey::color(attachment, index);
             let deco = IoDecor {

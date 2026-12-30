@@ -2386,10 +2386,6 @@ fn rotated_second(
 ) -> BResult<SValue> {
     use crate::pipeline::lower_inputs::FactorLane;
     if s.lanes == [FactorLane::Output(3); 4] {
-        let form = s.link.form;
-        if form.lanes == 3 {
-            return ops::splat(fb, Form { lanes: 4, ..form }, one_bits(form));
-        }
         return fb.vector_shuffle(first, first, &[3; 4]);
     }
     // `(0, 1, 0, 0)`, whose first two lanes the shuffle below reads as 4 and 5.

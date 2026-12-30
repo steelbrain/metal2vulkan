@@ -516,14 +516,6 @@ impl StageIo {
         let IoRole::Color { attachment, index } = v.role else {
             return v.ty;
         };
-        // An RGBX attachment Metal renders into (`ColorForm::XChannel`) whose Metal output has
-        // three components (`float3`, `half3`) is declared with four, its fourth its green one.
-        if matches!(self.held(attachment).form, ColorForm::XChannel) && v.ty.components == 3 {
-            return IoType {
-                components: 4,
-                ..v.ty
-            };
-        }
         if index != 0 {
             return v.ty;
         }

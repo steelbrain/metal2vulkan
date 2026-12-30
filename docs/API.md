@@ -1494,9 +1494,10 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   into their RGBA twins (`ColorForm::XChannel`). Stores and clears copy green to X (another X of a
   texel no draw covers stays: the runtime README's known gaps of textures); a mask of
   alpha alone writes nothing. A blend reads destination alpha as one. Where it needs source
-  alpha, a second output supplies it (`dualSrcBlend` and the attachment limit); a three-component
-  source supplies one. A read of the attachment gives alpha one: the element's view holds one there,
-  and a read in place puts one over X. The translator refuses a blend by the blend color's channels,
+  alpha, a second output supplies it (`dualSrcBlend` and the attachment limit). An output of fewer
+  than four components is the descriptor's error, as Metal makes no pipeline of it. A read of the
+  attachment gives alpha one: the element's view holds one there, and a read in place puts one over
+  X. The translator refuses a blend by the blend color's channels,
   by a second output of the function's own or, on the two float formats, by the saturated source
   alpha (`FormatCause::XChannelBlend`), alpha to coverage over color 0
   (`FormatCause::XChannelCoverage`) and a logic operation (`PrivateRenderState(LogicOperation)`).

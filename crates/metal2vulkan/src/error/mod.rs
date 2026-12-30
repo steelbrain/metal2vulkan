@@ -1026,9 +1026,6 @@ pub enum FormatCause {
     /// Alpha to coverage over such an attachment 0: Vulkan's coverage reads the output's alpha,
     /// which holds Metal's blue.
     RotatedCoverage,
-    /// A fragment output of fewer than four channels to such an attachment, or to one that holds
-    /// Metal's alpha in red (`A8Unorm`).
-    RotatedOutput,
     /// A fragment function reads (`[[color(n)]]`) such an attachment, whose texels its view gives
     /// in the image's order.
     RotatedRead,
