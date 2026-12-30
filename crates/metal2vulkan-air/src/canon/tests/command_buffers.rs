@@ -7,7 +7,7 @@ use crate::intrinsics::IndirectCommand;
 
 /// `kernel k(device void* data [[buffer(0)]], device void* out [[buffer(1)]])`, its body built by
 /// `body` (before the `ret`), and its entry point taking `params`.
-pub(super) fn module(
+fn module(
     params: Vec<ParamBinding>,
     body: impl FnOnce(&mut FunctionBuilder<'_>),
 ) -> (Module, EntryPoint) {
@@ -50,12 +50,12 @@ fn draw(f: &mut FunctionBuilder<'_>, cmd: Value) {
     void_call(f, Callee::Air { decl, op }, &args);
 }
 
-pub(super) fn void_call(f: &mut FunctionBuilder<'_>, callee: Callee, args: &[Value]) {
+fn void_call(f: &mut FunctionBuilder<'_>, callee: Callee, args: &[Value]) {
     f.push_void(InstKind::call(callee, args));
 }
 
 /// The pointer at byte 16 of `data`, a member no layout of the entry describes.
-pub(super) fn loaded_handle(f: &mut FunctionBuilder<'_>) -> Value {
+fn loaded_handle(f: &mut FunctionBuilder<'_>) -> Value {
     let i8t = f.module().int(8);
     let i64t = f.module().int(64);
     let dev = f.module().ptr(AddrSpace::Device);
@@ -73,7 +73,7 @@ pub(super) fn loaded_handle(f: &mut FunctionBuilder<'_>) -> Value {
 }
 
 /// The pointer the first word of `data` holds as an integer.
-pub(super) fn handle_from_integer(f: &mut FunctionBuilder<'_>) -> Value {
+fn handle_from_integer(f: &mut FunctionBuilder<'_>) -> Value {
     let i64t = f.module().int(64);
     let dev = f.module().ptr(AddrSpace::Device);
     let word = load(f, i64t, arg(0));

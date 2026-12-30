@@ -26,10 +26,6 @@ pub struct PipelineInterface {
     /// copy indirect commands; `false` is proven.
     #[cfg_attr(feature = "serde", serde(default))]
     pub reaches_command_buffers: bool,
-    /// The stages whose function may write a texture (`StageInterface::writes_textures`), in the
-    /// pipeline's stage order: a stage not listed writes no texture, which is proven.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub texture_writing_stages: Vec<Stage>,
     /// Some stage's function may read a resource through something other than its bound slots
     /// (`StageInterface::reads_unbound_resources`); `false` is proven of every function of the
     /// pipeline.
@@ -379,18 +375,6 @@ pub struct StageInterface {
     /// of `metal2vulkan-air`). Only such a function can encode, reset or copy indirect commands.
     #[cfg_attr(feature = "serde", serde(default))]
     pub reaches_command_buffers: bool,
-    /// The function may write a texture, of the entry its function constants specialized;
-    /// `false` only where the function provably writes none. It is `true` where the function
-    /// takes a texture declared `access::write` or `access::read_write`, as an argument or as a
-    /// member of a buffer it takes at any depth of the buffer's argument-buffer layouts,
-    /// whatever the body does with it; and where the body calls a texture operation that stores
-    /// a texel (a `write`, an imageblock slice written to a texture, or an atomic other than a
-    /// load) through any handle, an argument buffer's, a heap's or a resource ID included, or
-    /// makes a call it cannot see into (`Entry::may_write_textures` of `metal2vulkan-air`).
-    /// Color attachment outputs, imageblock and tile stores, and stores to the bytes of a
-    /// buffer a texture views are not texture writes.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub writes_textures: bool,
     /// The function may read a resource through something other than its bound slots, of the
     /// entry its function constants specialized; `false` only where it provably reads none so.
     /// A bound slot is a buffer, texture or sampler argument, an element of a buffer-table
@@ -420,7 +404,6 @@ pub struct StageInterface {
     /// texture write, an imageblock slice written to a texture, or a texture atomic other than a
     /// load. An intersection and a call the entry cannot see into count too. A read through a handle
     /// declared `access::read_write` is none, and neither is the declaration: narrower than
-    /// [`writes_textures`](Self::writes_textures) and
     /// [`unbound_storage_textures`](Self::unbound_storage_textures). `false` is proven; an
     /// interface that does not state it writes them.
     #[cfg_attr(

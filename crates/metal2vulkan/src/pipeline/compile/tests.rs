@@ -3008,47 +3008,6 @@ fn the_interface_states_whether_the_function_takes_a_command_buffer() {
     }
 }
 
-/// The interface states whether the function may write a texture, from its AIR: a fragment
-/// function's `read_write` texture it writes (`rog_texture`), an argument buffer's texture array
-/// (`argument_buffer_array_write`), a heap's texture (`a4_heap_textures`), and texture atomics
-/// (`trh_texture_atomic`) count; a fragment function or a kernel that writes only a buffer
-/// (`rog_buffer`, `a3_rog_buffer_rmw`), and ones that only read or sample textures
-/// (`argument_buffer_read`, `sample_fragment`), do not. A standalone kernel's pipeline lists its
-/// stage where the function writes.
-#[test]
-fn the_interface_states_whether_the_function_writes_textures() {
-    let p = crate::pipeline::testing::profile("lavapipe").expect("profile");
-    for (stem, entry, writes) in [
-        ("fragment_rog", "rog_texture", true),
-        ("handles", "argument_buffer_array_write", true),
-        ("a4_heap_textures", "a4_heap_textures", true),
-        ("trh_texture_atomic", "trh_texture_atomic", true),
-        ("fragment_rog", "rog_buffer", false),
-        ("a3_rog_buffer_rmw", "a3_rog_buffer_rmw", false),
-        ("handles", "argument_buffer_read", false),
-        ("sampling", "sample_fragment", false),
-    ] {
-        let bc = engine_fixture(stem);
-        let a = crate::pipeline::testing::compile(&bc, entry, &p)
-            .unwrap_or_else(|e| panic!("{entry}: {e}"));
-        assert_eq!(a.interface.writes_textures, writes, "{entry}");
-        if a.interface.stage == crate::pipeline::sym::Stage::Kernel {
-            let linked = crate::pipeline::link::link(
-                &[&*a],
-                &crate::pipeline::link::LinkInputs::standalone(),
-                &p,
-            )
-            .unwrap_or_else(|e| panic!("{entry}: link: {e}"));
-            let stages = if writes {
-                vec![crate::pipeline::sym::Stage::Kernel]
-            } else {
-                Vec::new()
-            };
-            assert_eq!(linked.interface.texture_writing_stages, stages, "{entry}");
-        }
-    }
-}
-
 /// The interface states whether the function reads or writes a resource through anything but
 /// its bound slots, and whether it reaches one so for any use, from its AIR and memory plan.
 /// Through bound slots alone, which reach nothing more: textures selected between two arguments

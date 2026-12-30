@@ -446,7 +446,6 @@ mod serde_round_trips {
             slots,
             push: Vec::new(),
             reaches_command_buffers: true,
-            texture_writing_stages: vec![Stage::Vertex, Stage::Fragment],
             reads_unbound_resources: true,
             unbound_reading_stages: vec![Stage::Fragment],
             writes_unbound_resources: false,

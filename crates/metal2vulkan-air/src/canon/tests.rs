@@ -57,7 +57,6 @@ mod static_sums;
 mod static_unknown;
 mod static_vectors;
 mod table_copies;
-mod texture_writes;
 mod unbound_immediates;
 mod undefined_parts;
 mod unobserved;

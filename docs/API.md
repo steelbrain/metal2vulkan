@@ -1964,8 +1964,8 @@ for dependency in &pipeline.dependencies {
   takes two pipelines. Other bound values (a slot's presence, a sampler's word) are
   specialization constants. A buffer slot's storage view reads at its residual, its range from
   the buffer's start, so the bytes before a bind offset stay reachable.
-- `interface.reaches_command_buffers` and `interface.texture_writing_stages` say, provably, which
-  pipelines may touch an indirect command buffer and which stages may write a texture.
+- `interface.reaches_command_buffers` says, provably, which pipelines may touch an indirect command
+  buffer.
 - `interface.writes_memory` says, provably, whether a pipeline's functions write memory another
   invocation or a later command can read: a store to a buffer or through a device address, a
   texture write, or an atomic update. A compute pipeline without it has no effect a program can

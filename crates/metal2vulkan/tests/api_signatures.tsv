@@ -2489,7 +2489,6 @@ field	metal2vulkan::pipeline::PipelineInterface.reaches_unbound_handles	pub reac
 field	metal2vulkan::pipeline::PipelineInterface.reads_unbound_resources	pub reads_unbound_resources: bool
 field	metal2vulkan::pipeline::PipelineInterface.slots	pub slots: BTreeMap<SlotRef, SlotInterface>
 field	metal2vulkan::pipeline::PipelineInterface.stage_in	pub stage_in: Vec<crate::pipeline::stage_io::StageInFetch>
-field	metal2vulkan::pipeline::PipelineInterface.texture_writing_stages	pub texture_writing_stages: Vec<Stage>
 field	metal2vulkan::pipeline::PipelineInterface.unbound_reading_stages	pub unbound_reading_stages: Vec<Stage>
 field	metal2vulkan::pipeline::PipelineInterface.unbound_storage_textures	pub unbound_storage_textures: bool
 field	metal2vulkan::pipeline::PipelineInterface.writes_memory	pub writes_memory: bool
@@ -5931,7 +5930,6 @@ macro-template	metal2vulkan::vk_enum!	( $(#[$meta:meta])* $name:ident($raw:ty) =
 macro-template	metal2vulkan::vk_flags!	( $(#[$meta:meta])* $name:ident($raw:ty) = $vk:literal { $($konst:ident = $value:literal, $vkname:literal;)* } aliases { $($alias:literal => $target:ident;)* } ) => { $(#[$meta])* #[repr(transparent)] #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)] #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[cfg_attr(feature = "serde", serde(transparent))] pub struct $name($raw); impl $name { $( #[doc = concat!("`", $vkname, "`.")] pub const $konst: $name = $name($value); )* pub const VK_NAME: &'static str = $vk; pub const KNOWN: &'static [($name, &'static str)] = &[$(($name::$konst, $vkname)),*]; const ALIASES: &'static [(&'static str, $name)] = &[$(($alias, $name::$target)),*]; pub const fn empty() -> $name { $name(0) } pub const fn from_raw(raw: $raw) -> $name { $name(raw) } pub const fn as_raw(self) -> $raw { self.0 } pub const fn known_bits() -> $name { let mut bits: $raw = 0; let mut i = 0; while i < Self::KNOWN.len() { let v = Self::KNOWN[i].0 .0; if v.count_ones() == 1 { bits |= v; } i += 1; } $name(bits) } pub fn name(self) -> Option<&'static str> { Self::KNOWN.iter().find(|(v, _)| *v == self).map(|(_, n)| *n) } } $crate::flags::flag_ops!($name); };
 method	metal2vulkan-air::Decoded::code	pub fn code(&self) -> Decoded
 method	metal2vulkan-air::Entry::may_encode_indirect_commands	pub fn may_encode_indirect_commands(&self) -> bool
-method	metal2vulkan-air::Entry::may_write_textures	pub fn may_write_textures(&self) -> bool
 method	metal2vulkan-air::abi::AirAbi::check_container	pub fn check_container(&mut self, m: &Module, f: &LibraryFunction<'_>, meter: &mut Meter) -> Result<(), Error>
 method	metal2vulkan-air::abi::AirAbi::control_point_fetches	pub fn control_point_fetches(&self) -> impl Iterator<Item = FuncId> + '_
 method	metal2vulkan-air::abi::AirAbi::reaches_function_tables	pub fn reaches_function_tables(&self, ep: &EntryPoint) -> bool
@@ -5939,7 +5937,6 @@ method	metal2vulkan-air::abi::AirAbi::struct_info	pub fn struct_info(&self, r: S
 method	metal2vulkan-air::abi::AirAbi::visible_function_stubs	pub fn visible_function_stubs(&self) -> impl Iterator<Item = (FuncId, &VisibleSymbol)> + '_
 method	metal2vulkan-air::abi::EntryPoint::is_control_point_function	pub fn is_control_point_function(&self, f: FuncId) -> bool
 method	metal2vulkan-air::abi::EntryPoint::reaches_command_buffers	pub fn reaches_command_buffers(&self, structs: &[StructInfo]) -> bool
-method	metal2vulkan-air::abi::EntryPoint::takes_writable_textures	pub fn takes_writable_textures(&self, structs: &[StructInfo]) -> bool
 method	metal2vulkan-air::abi::Half::to_f32	pub fn to_f32(self) -> f32
 method	metal2vulkan-air::abi::Interpolation::is_interpolant	pub fn is_interpolant(self) -> bool
 method	metal2vulkan-air::abi::Member::handle	pub fn handle(&self) -> Option<AbiHandle>

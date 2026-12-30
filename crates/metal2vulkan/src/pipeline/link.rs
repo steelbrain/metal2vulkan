@@ -1151,9 +1151,6 @@ fn pipeline_interface(ifaces: &[&StageInterface]) -> PipelineInterface {
             out.slots.insert(*slot, *s);
         }
         out.reaches_command_buffers |= i.reaches_command_buffers;
-        if i.writes_textures {
-            out.texture_writing_stages.push(i.stage);
-        }
         out.reads_unbound_resources |= i.reads_unbound_resources;
         if i.reads_unbound_resources {
             out.unbound_reading_stages.push(i.stage);

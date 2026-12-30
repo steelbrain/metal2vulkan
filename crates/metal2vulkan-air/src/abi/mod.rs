@@ -378,26 +378,6 @@ impl EntryPoint {
         self.reaches_role(structs, |r| matches!(r, ParamRole::CommandBuffer(_)))
     }
 
-    /// Whether the entry takes a texture it may write: one declared `access::write` or
-    /// `access::read_write` (`air.write`, `air.read_write`), as a parameter or as a member of a
-    /// buffer it takes, at any depth of the buffer's `air.struct_type_info` layouts `structs` (an
-    /// argument buffer's texture member, an array of them included). It is what the metadata
-    /// states, whatever the body does with the texture; a body that writes a texture whose handle
-    /// no metadata names (one it loads from bytes no layout describes, a resource ID) is not
-    /// counted here: [`crate::canon::Entry::may_write_textures`] counts it too. Linear in the
-    /// layouts.
-    pub fn takes_writable_textures(&self, structs: &[StructInfo]) -> bool {
-        self.reaches_role(structs, |r| {
-            matches!(
-                r,
-                ParamRole::Texture(TextureArg {
-                    access: Access::Write | Access::ReadWrite,
-                    ..
-                })
-            )
-        })
-    }
-
     /// Whether a parameter of the entry, or a member of a buffer it takes at any depth of the
     /// buffer's layouts `structs` (an `air.indirect_argument` member's role), has a role `wanted`
     /// accepts. Each layout is visited once.

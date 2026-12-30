@@ -397,26 +397,6 @@ impl Entry {
     pub fn may_encode_indirect_commands(&self) -> bool {
         self.ep.reaches_command_buffers(&self.structs) || calls_commands(&self.module, &self.ep)
     }
-
-    /// Whether the entry may write a texture: `false` only where its metadata names no texture
-    /// it takes with write access and its body proves it writes none.
-    ///
-    /// It is `true` where the metadata names a texture it takes declared `access::write` or
-    /// `access::read_write`, as a parameter or as a member of a buffer it takes at any depth
-    /// (`EntryPoint::takes_writable_textures`, whatever the body does with it), and where the
-    /// body calls a texture operation that stores a texel (a `write`, an imageblock slice
-    /// written to a texture, or an atomic other than a load) on any handle: a parameter, an
-    /// argument buffer's or a heap's handle, a resource ID, or one the body selects or loads,
-    /// since the operation is the only way to a texture's texels whatever the handle's origin. A call the walk cannot see into counts too, as for
-    /// [`Entry::may_encode_indirect_commands`]: an indirect call, an intrinsic outside the closed
-    /// set, or a call to a declaration other than the entry's control-point functions. Writes to
-    /// the bytes of a buffer a texture views, color attachment outputs, and imageblock or tile
-    /// stores are no texture operation and are not counted. Linear in the module's
-    /// instructions, each visited once.
-    pub fn may_write_textures(&self) -> bool {
-        self.ep.takes_writable_textures(&self.structs)
-            || calls(&self.module, &self.ep, writes_texture)
-    }
 }
 
 /// Whether a function body of `module` makes a call that may reach an indirect command buffer
@@ -426,30 +406,6 @@ fn calls_commands(module: &Module, ep: &EntryPoint) -> bool {
     calls(module, ep, |op| {
         matches!(op, AirIntrinsic::IndirectCommand(_))
     })
-}
-
-/// Whether `op` stores a texel into a texture ([`Entry::may_write_textures`]): a `write`, an
-/// imageblock slice written to a texture, or a texture atomic other than a load (an atomic load
-/// only reads). Every texture operation is named, so a new one takes a decision here.
-fn writes_texture(op: &AirIntrinsic) -> bool {
-    use intrinsics::{AtomicOp, TexOp};
-    let AirIntrinsic::Texture(t) = op else {
-        return false;
-    };
-    match t.op {
-        TexOp::Write | TexOp::WriteImageblockSlice => true,
-        TexOp::Atomic(a) => a != AtomicOp::Load,
-        TexOp::Sample { .. }
-        | TexOp::SampleGrad { .. }
-        | TexOp::Gather { .. }
-        | TexOp::Read
-        | TexOp::BlockRead
-        | TexOp::Fence
-        | TexOp::Query(_)
-        | TexOp::IsNull
-        | TexOp::GetNull
-        | TexOp::CalculateLod { .. } => false,
-    }
 }
 
 /// Whether a function body of `module` calls an `air.*` intrinsic `wanted` accepts, or makes a

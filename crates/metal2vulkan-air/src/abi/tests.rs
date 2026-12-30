@@ -6960,15 +6960,6 @@ fn reach_buffer(index: u32, layout: Option<u32>) -> BufferArg {
     }
 }
 
-/// A texture at slot `index` declared with `access`.
-fn reach_texture(index: u32, access: Access) -> ParamRole {
-    ParamRole::Texture(TextureArg {
-        location: reach_slot(index),
-        access,
-        raster_order_group: None,
-    })
-}
-
 /// A struct member of kind `kind`, of struct layout `layout`.
 fn reach_member(layout: Option<u32>, kind: MemberKind) -> Member {
     Member {
@@ -7099,83 +7090,6 @@ fn an_entry_reaches_a_command_buffer_through_its_arguments_at_any_depth() {
         assert_eq!(
             ep.reaches_command_buffers(&structs),
             reaches,
-            "{:?}",
-            ep.params
-        );
-    }
-}
-
-/// An entry takes a texture it may write through a parameter declared `access::write` or
-/// `access::read_write`, or such a member of an argument buffer at any depth (a pointer member's
-/// layout, a struct member's); a texture declared `access::read` or `access::sample` does not
-/// count, nor does a writable one in a layout no buffer of the entry takes.
-#[test]
-fn an_entry_takes_a_writable_texture_through_its_arguments_at_any_depth() {
-    let structs = vec![
-        // 0: a writable texture member.
-        StructInfo {
-            members: vec![reach_member(
-                None,
-                reach_indirect(reach_texture(0, Access::ReadWrite)),
-            )],
-        },
-        // 1: a pointer member to layout 0.
-        StructInfo {
-            members: vec![reach_member(
-                None,
-                reach_indirect(ParamRole::ArgumentBuffer(reach_buffer(0, Some(0)))),
-            )],
-        },
-        // 2: a struct member of layout 0.
-        StructInfo {
-            members: vec![reach_member(
-                Some(0),
-                MemberKind::IndirectStruct { first_id: 0 },
-            )],
-        },
-        // 3: read and sampled texture members, and a pointer member to itself.
-        StructInfo {
-            members: vec![
-                reach_member(None, reach_indirect(reach_texture(0, Access::Read))),
-                reach_member(None, reach_indirect(reach_texture(1, Access::Sample))),
-                reach_member(
-                    None,
-                    reach_indirect(ParamRole::ArgumentBuffer(reach_buffer(1, Some(3)))),
-                ),
-            ],
-        },
-    ];
-    let out = ParamRole::Buffer(reach_buffer(0, None));
-    for (roles, takes) in [
-        (vec![out.clone(), reach_texture(0, Access::Write)], true),
-        (vec![out.clone(), reach_texture(0, Access::ReadWrite)], true),
-        (vec![out.clone(), reach_texture(0, Access::Read)], false),
-        (vec![out.clone(), reach_texture(0, Access::Sample)], false),
-        (
-            vec![
-                out.clone(),
-                ParamRole::ArgumentBuffer(reach_buffer(1, Some(0))),
-            ],
-            true,
-        ),
-        (vec![ParamRole::Buffer(reach_buffer(1, Some(1)))], true),
-        (
-            vec![ParamRole::ArgumentBuffer(reach_buffer(1, Some(2)))],
-            true,
-        ),
-        (
-            vec![
-                out.clone(),
-                ParamRole::ArgumentBuffer(reach_buffer(1, Some(3))),
-            ],
-            false,
-        ),
-        (vec![out], false),
-    ] {
-        let ep = reach_entry(roles);
-        assert_eq!(
-            ep.takes_writable_textures(&structs),
-            takes,
             "{:?}",
             ep.params
         );

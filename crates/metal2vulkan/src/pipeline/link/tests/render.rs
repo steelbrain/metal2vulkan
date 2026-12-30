@@ -1429,29 +1429,6 @@ fn the_graphics_state_states_a_vertex_function_that_writes_memory() {
     assert!(!pure.vertex_writes_memory);
 }
 
-/// The pipeline's interface lists each stage whose function may write a texture, in stage order,
-/// and only those.
-#[test]
-fn the_interface_lists_the_stages_that_write_textures() {
-    let p = profile("lavapipe").expect("profile");
-    let r = RenderLinkInputs::new();
-    let stages = |vertex: bool, fragment: bool| {
-        let mut vs = iface(Stage::Vertex, vec![], vec![]);
-        vs.writes_textures = vertex;
-        let mut fs = iface(Stage::Fragment, vec![], vec![]);
-        fs.writes_textures = fragment;
-        let (va, fa) = (artifact(vs, None), artifact(fs, None));
-        link(&[&va, &fa], &LinkInputs::Render(Box::new(r.clone())), &p)
-            .expect("link")
-            .interface
-            .texture_writing_stages
-    };
-    assert_eq!(stages(false, false), Vec::<Stage>::new());
-    assert_eq!(stages(false, true), vec![Stage::Fragment]);
-    assert_eq!(stages(true, false), vec![Stage::Vertex]);
-    assert_eq!(stages(true, true), vec![Stage::Vertex, Stage::Fragment]);
-}
-
 /// The pipeline's interface lists each stage whose function may read a resource beyond its bound
 /// slots, in stage order, and only those.
 #[test]

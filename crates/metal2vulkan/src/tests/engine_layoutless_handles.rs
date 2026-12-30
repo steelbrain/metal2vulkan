@@ -125,12 +125,12 @@ fn asks(op: Op) -> bool {
 fn facts(a: &FunctionArtifact) -> String {
     let i = &a.interface;
     format!(
-        "writes_textures {} reads_unbound {} writes_unbound {} unbound_storage {} \
+        "reads_unbound {} writes_unbound {} unbound_storage {} unbound_texture_writes {} \
          unbound_handles {} samplers {:?} float_images {}",
-        i.writes_textures,
         i.reads_unbound_resources,
         i.writes_unbound_resources,
         i.unbound_storage_textures,
+        i.writes_unbound_textures,
         i.reaches_unbound_handles,
         i.numbered_samplers,
         i.handle_float_images
