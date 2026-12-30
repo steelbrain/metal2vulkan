@@ -3527,13 +3527,17 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     reaches the host. A draw that reads through an address outside its slots and declared
     resources may reach any buffer, so it takes back every such texture, but for the attachments
     of its own pass: Metal orders its read after what earlier draws rendered only by a memory
-    barrier, so it takes those back only after one. Where one command writes the texture and, by
-    an address, other texels' bytes of the same rows, the texture's image stands and what it wrote
-    by the address is lost: a command's writes past its slots name no bytes. Metal reads Shared
-    memory when the command buffer executes; every member of a group was committed before the group was submitted and none
-    has been seen complete, so a CPU write between two members' commits races an uncompleted command
-    buffer, and Metal does not define which bytes it sees; the bytes at the group's execution are
-    one of the allowed outcomes.
+    barrier, so it takes those back only after one. Where one command may write the texture and
+    writes, by an address, bytes of the same rows, the texture's image stands and what it wrote by
+    the address is lost: a command's writes past its slots name no bytes. It may write the texture
+    where one of its functions writes it at a slot, or where the encoder declares the texture
+    written (`use_resource`) and one of them can write a texture through a handle, whether or not it
+    did. A function that writes no texture leaves the texture as it was, whatever is declared, and
+    so does each command of an indirect command buffer whose own state's functions write none. Metal
+    reads Shared memory when the command buffer executes; every member of a group was committed
+    before the group was submitted and none has been seen complete, so a CPU write between two
+    members' commits races an uncompleted command buffer, and Metal does not define which bytes it
+    sees; the bytes at the group's execution are one of the allowed outcomes.
     A guest that waits for a completion before writing has, by that fact, a command buffer not in
     a held group. A Managed buffer without a device copy is copied in as often, though Metal's
     contract asks the program to name each host write (`didModifyRange:`): a Mac with one copy of
@@ -5031,17 +5035,18 @@ same colour with the larger mantissas.
   - a read over a Shared buffer in host memory on a device without unified memory, where the
     texel-buffer read of host memory measured slower than the copy and the image read;
   - on a device that gives a Managed buffer a device copy (one without unified memory), a slot
-    that writes a texture over it keeps the copy. The texture's image takes its copies in only at
-    Metal's Managed events (below), so after a write as rows, a later command of the same command
-    buffer that uses the image would read its older texels; a copy in inside the command buffer
-    is not built. A slot that reads it takes the rows and reads the device copy, so its command
-    buffer takes no copy in of the image for it;
+    that writes a texture over it keeps the copy: it writes the texture's image, which goes back
+    to the device copy before the next command that reaches the buffer. A slot that reads it takes
+    the rows and reads the device copy, so its command buffer takes no copy in of the image for it;
   - on such a device, each `did_modify_range` capture copies in every texture over the ranges it
     names, those kernels reach as rows included (`Metrics::over_copies_captured`), as the capture
     cannot tell whether a later command buffer uses the image. A capture that leaves the copy in to the first command buffer
     after it that uses the image is not built;
   - a texture a function reaches through a handle (an argument buffer, declared through
-    `use_resource`): a handle reads its image, with its copies, whatever the kernel's slots take.
+    `use_resource`): a handle reads and writes its image, with its copies, whatever the kernel's
+    slots take. So a command that may write such a texture and writes its rows' bytes by an
+    address loses the second (above), though a program that writes the one or the other, by what
+    it finds as it runs, loses nothing on Metal, where the two are the same bytes.
 - A command buffer that wrote such a texture over a Managed buffer's device copy and is
   never committed leaves the texture's entry with the buffer until the buffer is released.
 - A `replace_region` on a Managed texture made after a commit and before the GPU reaches that

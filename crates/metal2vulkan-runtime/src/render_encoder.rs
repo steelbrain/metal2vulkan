@@ -10002,7 +10002,7 @@ impl RenderCommandEncoder {
         let past = [
             commands || draws.reads_unbound,
             commands || draws.writes_unbound,
-            commands || draws.unbound_storage,
+            draws.writes_handles,
         ];
         let named = declared_through(&self.declared.all.each, past);
         self.facts.turn = Some(building.managed_turn);
@@ -10297,10 +10297,15 @@ impl RenderCommandEncoder {
         };
         let building = recording(&mut self.building);
         let draws = &state.inner.compiled.draws;
-        let storage = commands || draws.unbound_storage;
         let written = || {
             let declared = self.declared.all.written();
-            slots(draws, &self.tables, declared, true, (true, storage))
+            slots(
+                draws,
+                &self.tables,
+                declared,
+                true,
+                (true, draws.writes_handles),
+            )
         };
         match commands {
             true if !building.copies_over() => building.overs_untracked(),

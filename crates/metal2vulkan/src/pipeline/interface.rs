@@ -49,6 +49,14 @@ pub struct PipelineInterface {
     /// of every function of the pipeline.
     #[cfg_attr(feature = "serde", serde(default))]
     pub unbound_storage_textures: bool,
+    /// Some stage's function may write a texture through something other than its bound slots
+    /// (`StageInterface::writes_unbound_textures`); `false` is proven of every function of the
+    /// pipeline. An interface that does not state it writes them.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default = "crate::pipeline::interface::unproven")
+    )]
+    pub writes_unbound_textures: bool,
     /// Some stage's function may reach a resource through something other than its bound slots,
     /// for any use (`StageInterface::reaches_unbound_handles`); `false` is proven of every
     /// function of the pipeline. An interface that does not state it reaches beyond them.
@@ -96,7 +104,7 @@ pub struct PipelineInterface {
     pub handle_samplers: bool,
 }
 
-/// The value of a reach fact an interface does not state: unproven, so it reaches.
+/// The value of a reach fact an interface does not state: unproven, so it holds.
 #[cfg(feature = "serde")]
 fn unproven() -> bool {
     true
@@ -407,6 +415,19 @@ pub struct StageInterface {
     /// into count too. `false` is proven.
     #[cfg_attr(feature = "serde", serde(default))]
     pub unbound_storage_textures: bool,
+    /// The function may write a texture through something other than its bound slots, as
+    /// [`writes_unbound_resources`](Self::writes_unbound_resources) states for every resource: a
+    /// texture write, an imageblock slice written to a texture, or a texture atomic other than a
+    /// load. An intersection and a call the entry cannot see into count too. A read through a handle
+    /// declared `access::read_write` is none, and neither is the declaration: narrower than
+    /// [`writes_textures`](Self::writes_textures) and
+    /// [`unbound_storage_textures`](Self::unbound_storage_textures). `false` is proven; an
+    /// interface that does not state it writes them.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default = "crate::pipeline::interface::unproven")
+    )]
+    pub writes_unbound_textures: bool,
     /// The function may reach a resource through something other than its bound slots, for any
     /// use, of the entry its function constants specialized; `false` only where its IR proves
     /// that no operation takes a resource's handle (a texture, a sampler, an acceleration

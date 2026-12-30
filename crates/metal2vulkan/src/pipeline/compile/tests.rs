@@ -3061,7 +3061,8 @@ fn the_interface_states_whether_the_function_writes_textures() {
 /// atomic, which reads and writes (`rd_tally_fragment`). Through the resource ID of an argument
 /// buffer's visible-function table: its words (`argument_table_dispatch`). Of these, the argument buffer's textures
 /// reached through their storage images: the write, and a read of an `access::read_write`
-/// texture (`abt_frag_storage`); a sample of one is not (`abt_frag_sample`). Reaching one with no
+/// texture (`abt_frag_storage`), which writes no texture; a sample of one is not
+/// (`abt_frag_sample`). Reaching one with no
 /// read or write of its texels (`unbound_handles`): a bound texture sampled with an argument
 /// buffer's sampler, and an argument buffer's texture queried, tested for null, merged with the
 /// null texture and tested, fenced, and its level of detail calculated. A standalone kernel's
@@ -3069,52 +3070,69 @@ fn the_interface_states_whether_the_function_writes_textures() {
 #[test]
 fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
     let p = crate::pipeline::testing::profile("lavapipe").expect("profile");
-    // Entry, then reads, writes, storage textures and any reach beyond the bound slots.
-    for (stem, entry, (reads, writes, storage, handles)) in [
-        ("handles", "select_read", (false, false, false, false)),
-        ("handles", "select_null_write", (false, false, false, false)),
-        ("handles", "array_read", (false, false, false, false)),
-        ("handles", "sampler_select", (false, false, false, false)),
-        ("resident_draws", "rd_touch", (false, false, false, false)),
+    // Entry, then reads, writes, storage textures, texture writes and any reach beyond the bound
+    // slots.
+    for (stem, entry, (reads, writes, storage, texels, handles)) in [
+        (
+            "handles",
+            "select_read",
+            (false, false, false, false, false),
+        ),
+        (
+            "handles",
+            "select_null_write",
+            (false, false, false, false, false),
+        ),
+        ("handles", "array_read", (false, false, false, false, false)),
+        (
+            "handles",
+            "sampler_select",
+            (false, false, false, false, false),
+        ),
+        (
+            "resident_draws",
+            "rd_touch",
+            (false, false, false, false, false),
+        ),
         (
             "a3_rog_buffer_rmw",
             "a3_rog_buffer_rmw",
-            (false, false, false, false),
+            (false, false, false, false, false),
         ),
         (
             "handles",
             "argument_buffer_read",
-            (true, false, false, true),
+            (true, false, false, false, true),
         ),
         (
             "handles",
             "argument_buffer_array_write",
-            (false, true, true, true),
+            (false, true, true, true, true),
         ),
         (
             "abt_descriptor_sets",
             "abt_frag_storage",
-            (true, false, true, true),
+            (true, false, true, false, true),
         ),
         (
             "abt_descriptor_sets",
             "abt_frag_sample",
-            (true, false, false, true),
+            (true, false, false, false, true),
         ),
         (
             "ob2_loaded_pointer",
             "ob2_loaded_pointer",
-            (true, true, false, true),
+            (true, true, false, false, true),
         ),
         (
             "resident_draws",
             "rd_tally_fragment",
-            (true, true, false, true),
+            (true, true, false, false, true),
         ),
         (
             "uni_argument_tables",
             "argument_table_dispatch",
-            (true, false, false, true),
+            (true, false, false, false, true),
         ),
     ] {
         let bc = engine_fixture(stem);
@@ -3124,9 +3142,10 @@ fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
             a.interface.reads_unbound_resources,
             a.interface.writes_unbound_resources,
             a.interface.unbound_storage_textures,
+            a.interface.writes_unbound_textures,
             a.interface.reaches_unbound_handles,
         );
-        assert_eq!(facts, (reads, writes, storage, handles), "{entry}");
+        assert_eq!(facts, (reads, writes, storage, texels, handles), "{entry}");
         if a.interface.stage == crate::pipeline::sym::Stage::Kernel {
             let linked = crate::pipeline::link::link(
                 &[&*a],
@@ -3138,11 +3157,12 @@ fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
                 linked.interface.reads_unbound_resources,
                 linked.interface.writes_unbound_resources,
                 linked.interface.unbound_storage_textures,
+                linked.interface.writes_unbound_textures,
                 linked.interface.reaches_unbound_handles,
             );
             assert_eq!(
                 linked_facts,
-                (reads, writes, storage, handles),
+                (reads, writes, storage, texels, handles),
                 "{entry}: pipeline"
             );
         }
@@ -3173,8 +3193,14 @@ fn an_operation_through_a_handle_from_memory_reaches_beyond_the_bound_slots() {
         let memory = crate::memory::plan::analyze_memory(&e, &p, m)
             .unwrap_or_else(|e| panic!("{entry}: memory: {e}"));
         let u = super::unbound::unbound(&e, &memory);
-        let facts = (u.reads, u.writes, u.storage_textures, u.handles);
-        assert_eq!(facts, (false, false, false, true), "{entry}");
+        let facts = (
+            u.reads,
+            u.writes,
+            u.storage_textures,
+            u.texture_writes,
+            u.handles,
+        );
+        assert_eq!(facts, (false, false, false, false, true), "{entry}");
     }
 }
 

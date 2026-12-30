@@ -1979,13 +1979,20 @@ for dependency in &pipeline.dependencies {
   declared with `useResource` or `useHeap`. With each slot's `access`, they are what a compute
   encoder needs to place a barrier only on a hazard. A post-tessellation vertex function's fetch
   of a control point reads its stage-in buffers, which are bound slots: it counts toward none of
-  these facts, nor the two below.
+  these facts, nor the three below.
 - `interface.unbound_storage_textures` says, provably, whether a pipeline's functions may reach
   a texture through its storage image through anything but their bound slots: a texture write or
   atomic, or a read the operation does not declare `access::sample` or `access::read`, through a
   texture they load from memory or make from an integer (an argument buffer's texture,
   a resource ID), or an intersection or a call the function cannot see into. A runtime that
   gives some textures no storage image needs it to find such an access to one.
+- `interface.writes_unbound_textures` says, provably, whether one of those accesses writes a
+  texture: a texture write, an atomic other than a load, or an intersection or a call the function cannot see into. A
+  read through a texture declared `access::read_write` is none, whatever else the function writes,
+  and an interface that does not state the fact (one deserialized without it) writes them.
+  `useResource` declares what a function may reach, so a runtime that keeps some textures' texels
+  apart from the bytes they lie over needs it to know that a dispatch left a texture declared
+  written as it was.
 - `interface.reaches_unbound_handles` says, provably, whether a pipeline's functions may reach a
   resource through anything but their bound slots for any use, not only a read or a write: an
   operation of any kind that takes a resource's handle (a texture, a sampler, an acceleration

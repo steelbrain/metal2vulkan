@@ -707,6 +707,8 @@ pub(crate) struct Draws {
     /// than its slots (`PipelineInterface::unbound_storage_textures`): an argument buffer's
     /// `access::write` or `access::read_write` texture, a resource ID.
     pub(crate) unbound_storage: bool,
+    /// Whether a function may write a texture so (`PipelineInterface::writes_unbound_textures`).
+    pub(crate) writes_handles: bool,
     /// Whether a draw looks at what is bound to its texture slots for more than their IDs: it
     /// writes one, reads one as storage, samples one through a bicubic filter or names one's levels,
     /// or [`unbound_storage`](Self::unbound_storage).
@@ -833,6 +835,8 @@ impl Draws {
             constant_data: _,
             buffers: _,
             queried: _,
+            // Each such write goes through a storage image, which `unbound_storage` names.
+            writes_handles: _,
             texel_buffers: _,
             usages: _,
             extended_slots: _,
@@ -2859,6 +2863,7 @@ fn draws(
         inputs: reads_input_attachments(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources,
         unbound_storage: translated.unbound_storage_textures,
+        writes_handles: translated.writes_unbound_textures,
         reaches_unbound: translated.reaches_unbound_handles,
         writes_memory: translated.writes_memory,
         slots_alone: false,

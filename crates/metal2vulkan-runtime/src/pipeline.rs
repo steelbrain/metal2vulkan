@@ -1057,6 +1057,9 @@ pub(crate) struct Interface {
     /// is not one of its bound slots (`PipelineInterface::unbound_storage_textures`): an
     /// argument buffer's `access::write` or `access::read_write` texture, a resource ID.
     pub(crate) unbound_storage: bool,
+    /// Whether the kernel may write a texture so (`PipelineInterface::writes_unbound_textures`): a
+    /// texture it only reads through a handle that may write one is none.
+    pub(crate) writes_handles: bool,
     /// Whether the kernel may reach a resource through something other than its bound slots, for
     /// any use (`PipelineInterface::reaches_unbound_handles`): a command buffer that dispatches it
     /// holds every release committed after it until it retires (`crate::command::Gpu::unbound`).
@@ -2579,6 +2582,7 @@ pub(crate) fn interface(
         writes_unbound: translated.writes_unbound_resources || writes_records,
         writes_records: writes_records && !translated.writes_unbound_resources,
         unbound_storage: translated.unbound_storage_textures,
+        writes_handles: translated.writes_unbound_textures,
         reaches_unbound: translated.reaches_unbound_handles,
         has_effects: translated.writes_memory,
         push_len,

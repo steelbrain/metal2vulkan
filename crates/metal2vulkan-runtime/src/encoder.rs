@@ -2522,7 +2522,7 @@ impl ComputeCommandEncoder {
                 let beyond = [
                     interface.reads_unbound || past.is_some(),
                     interface.writes_unbound || past.is_some(),
-                    interface.unbound_storage,
+                    interface.writes_handles,
                 ];
                 let declared = declared_through(accesses.declared, beyond);
                 let sides = building.managed_before(through.chain(declared));
@@ -4350,7 +4350,7 @@ impl<const COMMANDS: bool> Accesses<'_, COMMANDS> {
         written: bool,
     ) -> impl Iterator<Item = (Reached<'b>, Access)> + 'b {
         let kept = move |access: Access| !written || access.writes();
-        let storage = COMMANDS || interface.unbound_storage;
+        let storage = interface.writes_handles;
         let slots = (interface.buffers.iter())
             .filter(move |&&(_, access)| buffers && kept(access))
             .filter_map(move |&(slot, access)| {

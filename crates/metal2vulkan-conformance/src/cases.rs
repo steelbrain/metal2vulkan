@@ -523,6 +523,7 @@ pub mod wide_int_attributes;
 pub mod wide_points;
 pub mod word_texels;
 pub mod words_and_slots;
+pub mod words_beside_texels;
 pub mod worked_words;
 pub mod write_after_read;
 pub mod written_arguments;
@@ -1002,6 +1003,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([bicubic_texel_classes::BicubicTexelClasses]),
         boxed(written_buffers::all()),
         boxed(argument_turns::all()),
+        boxed(words_beside_texels::all()),
         boxed(reading_passes::all()),
         boxed(pipelines_made_or_not::all()),
         boxed(color_hand_overs::all()),

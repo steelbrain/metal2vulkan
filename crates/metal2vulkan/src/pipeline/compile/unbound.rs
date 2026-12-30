@@ -1,6 +1,7 @@
 //! What a function reads and writes through anything but its bound slots, decided from the
 //! specialized entry's AIR and its memory plan: `StageInterface::reads_unbound_resources`,
-//! `StageInterface::writes_unbound_resources` and `StageInterface::unbound_storage_textures`.
+//! `StageInterface::writes_unbound_resources`, `StageInterface::unbound_storage_textures` and
+//! `StageInterface::writes_unbound_textures`.
 //!
 //! A bound slot is what the encoder sets: a buffer, texture or sampler argument, an element of a
 //! buffer-table argument, and the words of an argument buffer bound at a buffer index. An access
@@ -29,7 +30,9 @@
 //! image are storage accesses: a write, an atomic, and a read or block read the operation does
 //! not declare `access::sample` or `access::read` (one that declares no access counts). An
 //! intersection and a call the entry cannot see into are storage accesses too; an indirect
-//! command buffer's operations and the other ray tracing operations touch no texture.
+//! command buffer's operations and the other ray tracing operations touch no texture. Of these
+//! storage accesses, all but the reads and an atomic load write a texture
+//! (`StageInterface::writes_unbound_textures`).
 //!
 //! What the function reaches beyond its bound slots, for any use
 //! (`StageInterface::reaches_unbound_handles`), is wider than its accesses: an operation of any
@@ -65,6 +68,8 @@ pub(super) struct Unbound {
     pub(super) writes: bool,
     /// Some access through such a texture reaches it through its storage image.
     pub(super) storage_textures: bool,
+    /// Some access writes such a texture.
+    pub(super) texture_writes: bool,
     /// Some operation takes a resource's handle or a buffer pointer that may come from something
     /// other than a bound slot, for any use (see the module).
     pub(super) handles: bool,
@@ -75,6 +80,7 @@ impl Unbound {
         reads: true,
         writes: true,
         storage_textures: true,
+        texture_writes: true,
         handles: true,
     };
 
@@ -189,6 +195,8 @@ pub(super) fn unbound(e: &air::Entry, memory: &MemoryPlan) -> Unbound {
                             let storage_read = matches!(t.op, TexOp::Read | TexOp::BlockRead)
                                 && !matches!(t.access, Some(Access::Sample | Access::Read));
                             out.storage_textures |= handle && (writes || storage_read);
+                            let stores = writes && t.op != TexOp::Atomic(AtomicOp::Load);
+                            out.texture_writes |= handle && stores;
                         }
                         AirIntrinsic::IndirectCommand(_)
                         | AirIntrinsic::AccelerationStructure(_) => {
@@ -277,5 +285,182 @@ fn named_constant(e: &air::Entry, mut c: ConstId) -> bool {
             })) => c = *base,
             _ => return false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unbound;
+    use crate::air::ir::{Callee, InstKind, Module};
+    use crate::air::Entry;
+    use crate::library::FunctionConstantValues;
+    use crate::memory::plan::analyze_memory;
+    use crate::pipeline::compile::LinkedSource;
+    use crate::pipeline::testing::{llvm_assemble_text, meter, profile, specialized_entry};
+    use std::sync::Arc;
+
+    /// Kernel `k` with `body`. `%r` is an argument buffer whose struct declares an
+    /// `access::read_write` texture and a `device uint *`; `%s` is an `access::read_write` texture
+    /// at texture index 0. The body finds the handle in `%t`, the address in `%p`, the thread's
+    /// position in `%i` and in `%at`, and the neutral sampler in `%n`. The visible functions
+    /// `writer` and `reader` take a texture and a position: one writes a texel, one reads it.
+    fn text(body: &str) -> String {
+        format!(
+            r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+%struct.T = type {{ ptr addrspace(1) }}
+%struct.Both = type {{ %struct.T, ptr addrspace(1) }}
+
+define void @k(ptr addrspace(2) %r, ptr addrspace(1) %s, i32 %i) {{
+entry:
+  %pt = getelementptr inbounds %struct.Both, ptr addrspace(2) %r, i64 0, i32 0, i32 0
+  %t = load ptr addrspace(1), ptr addrspace(2) %pt, align 8
+  %pp = getelementptr inbounds %struct.Both, ptr addrspace(2) %r, i64 0, i32 1
+  %p = load ptr addrspace(1), ptr addrspace(2) %pp, align 8
+  %n = tail call ptr addrspace(2) @air.get_read_sampler()
+  %at = insertelement <2 x i32> zeroinitializer, i32 %i, i64 0
+{body}  ret void
+}}
+
+define void @writer(ptr addrspace(1) %t, <2 x i32> %at) {{
+  tail call void @air.write_texture_2d.u.v4i32(ptr addrspace(1) %t, <2 x i32> %at, <4 x i32> zeroinitializer, i32 0, i32 3)
+  ret void
+}}
+
+define void @reader(ptr addrspace(1) %t, <2 x i32> %at) {{
+  %n = tail call ptr addrspace(2) @air.get_read_sampler()
+  %v = tail call {{ <4 x i32>, i8 }} @air.read_texture_2d.u.v4i32(ptr addrspace(1) %t, ptr addrspace(2) %n, <2 x i32> %at, <2 x i32> zeroinitializer, i32 0, i32 3)
+  ret void
+}}
+
+declare ptr addrspace(2) @air.get_read_sampler()
+declare {{ <4 x i32>, i8 }} @air.read_texture_2d.u.v4i32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
+declare void @air.write_texture_2d.u.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32>, i32, i32)
+declare <4 x i32> @air.atomic_fetch_max_explicit_texture_2d.u.v4i32(ptr addrspace(1), <2 x i32>, <2 x i32>, <4 x i32>, i32, i32)
+declare <4 x i32> @air.atomic_load_explicit_texture_2d.u.v4i32(ptr addrspace(1), <2 x i32>, <2 x i32>, i32, i32)
+declare void @writer.MTL_VISIBLE_FN_REF(ptr addrspace(1), <2 x i32>) section "air.externally_defined"
+declare void @reader.MTL_VISIBLE_FN_REF(ptr addrspace(1), <2 x i32>) section "air.externally_defined"
+
+!air.kernel = !{{!0}}
+!air.visible = !{{!1, !2}}
+!air.visible_function_references = !{{!3, !4}}
+!air.version = !{{!20}}
+!air.language_version = !{{!21}}
+!0 = !{{ptr @k, !5, !6}}
+!1 = !{{ptr @writer, !5, !13}}
+!2 = !{{ptr @reader, !5, !13}}
+!3 = !{{!"air.visible_function_reference", ptr @writer.MTL_VISIBLE_FN_REF, !"writer"}}
+!4 = !{{!"air.visible_function_reference", ptr @reader.MTL_VISIBLE_FN_REF, !"reader"}}
+!5 = !{{}}
+!6 = !{{!7, !8, !9}}
+!7 = !{{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !10, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Both", !"air.arg_name", !"r"}}
+!8 = !{{i32 1, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<uint, read_write>", !"air.arg_name", !"s"}}
+!9 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}}
+!10 = !{{i32 0, i32 8, i32 0, !"texture2d<uint, read_write>", !"t", !"air.indirect_argument", !11, i32 8, i32 8, i32 0, !"uint", !"p", !"air.indirect_argument", !12}}
+!11 = !{{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<uint, read_write>", !"air.arg_name", !"t"}}
+!12 = !{{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"p"}}
+!13 = !{{!14, !15}}
+!14 = !{{i32 0, !"air.visible_input", !"air.arg_type_name", !"__metal_texture_2d_t", !"air.arg_name", !"t"}}
+!15 = !{{i32 1, !"air.visible_input", !"air.arg_type_name", !"uint2", !"air.arg_name", !"at"}}
+!20 = !{{i32 2, i32 8, i32 0}}
+!21 = !{{!"Metal", i32 4, i32 0, i32 0}}
+"#
+        )
+    }
+
+    /// Stores the first component of the read `%v` through the argument buffer's address.
+    const STORES: &str = "  %w = extractvalue { <4 x i32>, i8 } %v, 0\n  %x = extractelement <4 x i32> %w, i64 0\n  store i32 %x, ptr addrspace(1) %p, align 4\n";
+
+    /// A read of the texture `%{t}` into `%v`.
+    fn read(t: &str) -> String {
+        format!("  %v = tail call {{ <4 x i32>, i8 }} @air.read_texture_2d.u.v4i32(ptr addrspace(1) %{t}, ptr addrspace(2) %n, <2 x i32> %at, <2 x i32> zeroinitializer, i32 0, i32 3)\n")
+    }
+
+    /// A write of a texel of the texture `%{t}`.
+    fn write(t: &str) -> String {
+        format!("  tail call void @air.write_texture_2d.u.v4i32(ptr addrspace(1) %{t}, <2 x i32> %at, <4 x i32> zeroinitializer, i32 0, i32 3)\n")
+    }
+
+    /// Kernel `k` of `body` as a compile specializes it, its visible functions linked.
+    fn entry(name: &str, body: &str) -> Entry {
+        let bc = llvm_assemble_text(&text(body));
+        let none = FunctionConstantValues::defaults();
+        let linked = ["writer", "reader"].map(|f| LinkedSource::new(f, &bc, &none));
+        specialized_entry(&bc, "k", &none, &linked, &mut meter())
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+    }
+
+    /// Whether a function writes a texture through anything but its bound slots is what its body
+    /// does, not what its argument buffer declares, which holds an `access::read_write` texture in
+    /// every row: a read through that handle writes none, whatever else the kernel writes, nor does
+    /// a write of the texture at a slot, a visible function that only reads, or an atomic load. A
+    /// write behind a branch does, as do an atomic update and a visible function that writes.
+    #[test]
+    fn a_texture_is_written_through_a_handle_where_the_body_writes_it() {
+        let p = profile("lavapipe").expect("profile");
+        let call = |f: &str| {
+            format!(
+                "  tail call void @{f}.MTL_VISIBLE_FN_REF(ptr addrspace(1) %t, <2 x i32> %at)\n"
+            )
+        };
+        let max = "  %a = tail call <4 x i32> @air.atomic_fetch_max_explicit_texture_2d.u.v4i32(ptr addrspace(1) %t, <2 x i32> %at, <2 x i32> zeroinitializer, <4 x i32> zeroinitializer, i32 0, i32 3)\n";
+        let load = "  %a = tail call <4 x i32> @air.atomic_load_explicit_texture_2d.u.v4i32(ptr addrspace(1) %t, <2 x i32> %at, <2 x i32> zeroinitializer, i32 0, i32 3)\n  %b = extractelement <4 x i32> %a, i64 0\n  store i32 %b, ptr addrspace(1) %p, align 4\n";
+        let branch = format!(
+            "  %c = icmp eq i32 %i, 3\n  br i1 %c, label %then, label %done\nthen:\n{}  br label %done\ndone:\n",
+            write("t")
+        );
+        for (name, body, writes) in [
+            ("a read through the handle", read("t") + STORES, false),
+            ("a write through the handle", write("t"), true),
+            ("a write behind a branch", branch, true),
+            ("an atomic update", max.to_owned(), true),
+            ("an atomic load", load.to_owned(), false),
+            ("a write at a slot", write("s"), false),
+            (
+                "a read through the handle beside a write at a slot",
+                read("t") + STORES + &write("s"),
+                false,
+            ),
+            ("a visible function that writes", call("writer"), true),
+            ("a visible function that reads", call("reader"), false),
+        ] {
+            let e = entry(name, &body);
+            let memory = analyze_memory(&e, &p, &mut meter())
+                .unwrap_or_else(|e| panic!("{name}: memory: {e}"));
+            let u = unbound(&e, &memory);
+            assert_eq!(u.texture_writes, writes, "{name}");
+            // A write through a handle is one of the wider facts too.
+            assert!(!writes || (u.writes && u.storage_textures), "{name}");
+        }
+    }
+
+    /// A function handed a texture that the entry cannot see into may write it. Specializing
+    /// refuses such an entry, so the test makes one of a read: the same call, of a function with
+    /// no body.
+    #[test]
+    fn a_function_with_no_body_may_write_the_texture_it_is_handed() {
+        let p = profile("lavapipe").expect("profile");
+        let mut e = entry("a read", &(read("t") + STORES));
+        let m = &mut meter();
+        let memory = analyze_memory(&e, &p, m).expect("memory");
+        assert!(!unbound(&e, &memory).texture_writes);
+        let mut parts = e.module.into_parts();
+        let function = parts.funcs.get_mut(e.func).expect("the kernel");
+        let body = Arc::make_mut(function.body.as_mut().expect("a body"));
+        let mut changed = 0;
+        for inst in body.insts.values_mut() {
+            if let InstKind::Call(call) = &mut inst.kind {
+                if let Callee::Air { decl, op } = call.callee {
+                    if matches!(op, crate::air::intrinsics::AirIntrinsic::Texture(_)) {
+                        call.callee = Callee::Direct(decl);
+                        changed += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(changed, 1);
+        e.module = Module::new(parts, m).expect("a module");
+        assert!(unbound(&e, &memory).texture_writes);
     }
 }

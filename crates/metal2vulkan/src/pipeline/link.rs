@@ -1160,6 +1160,7 @@ fn pipeline_interface(ifaces: &[&StageInterface]) -> PipelineInterface {
         }
         out.writes_unbound_resources |= i.writes_unbound_resources;
         out.unbound_storage_textures |= i.unbound_storage_textures;
+        out.writes_unbound_textures |= i.writes_unbound_textures;
         out.reaches_unbound_handles |= i.reaches_unbound_handles;
         out.writes_memory |= i.writes_memory;
         out.numbered_samplers

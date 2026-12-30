@@ -451,6 +451,7 @@ mod serde_round_trips {
             unbound_reading_stages: vec![Stage::Fragment],
             writes_unbound_resources: false,
             unbound_storage_textures: false,
+            writes_unbound_textures: false,
             reaches_unbound_handles: false,
             writes_memory: true,
             numbered_samplers: vec![
@@ -504,18 +505,21 @@ mod serde_round_trips {
     }
 
     /// An interface that does not state whether its functions reach a resource beyond their bound
-    /// slots reaches beyond them: the field reads `true` where it is missing, for a pipeline's
-    /// interface and a function's.
+    /// slots, or write a texture so, does it: each field reads `true` where it is missing, for a
+    /// pipeline's interface and a function's.
     #[test]
     fn an_interface_without_its_reach_fact_reaches_beyond_its_slots() {
         let mut stated = serde_json::to_value(PipelineInterface::default()).expect("serializes");
         let fields = stated.as_object_mut().expect("an object");
-        assert_eq!(
-            fields.remove("reaches_unbound_handles"),
-            Some(serde_json::Value::Bool(false))
-        );
+        for fact in ["reaches_unbound_handles", "writes_unbound_textures"] {
+            assert_eq!(
+                fields.remove(fact),
+                Some(serde_json::Value::Bool(false)),
+                "{fact}"
+            );
+        }
         let read: PipelineInterface = serde_json::from_value(stated).expect("deserializes");
-        assert!(read.reaches_unbound_handles);
+        assert!(read.reaches_unbound_handles && read.writes_unbound_textures);
     }
 
     /// Slot-keyed maps are pair sequences; a repeated key is rejected so the encoding stays

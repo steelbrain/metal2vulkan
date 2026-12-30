@@ -3658,6 +3658,7 @@ fn stage_interface(
         reads_unbound_resources: unbound.reads,
         writes_unbound_resources: unbound.writes,
         unbound_storage_textures: unbound.storage_textures,
+        writes_unbound_textures: unbound.texture_writes,
         reaches_unbound_handles: unbound.handles,
         numbered_samplers,
         own_pixel_textures,

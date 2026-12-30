@@ -2494,6 +2494,7 @@ field	metal2vulkan::pipeline::PipelineInterface.unbound_reading_stages	pub unbou
 field	metal2vulkan::pipeline::PipelineInterface.unbound_storage_textures	pub unbound_storage_textures: bool
 field	metal2vulkan::pipeline::PipelineInterface.writes_memory	pub writes_memory: bool
 field	metal2vulkan::pipeline::PipelineInterface.writes_unbound_resources	pub writes_unbound_resources: bool
+field	metal2vulkan::pipeline::PipelineInterface.writes_unbound_textures	pub writes_unbound_textures: bool
 field	metal2vulkan::pipeline::PipelineLayout.push_constants	pub push_constants: Vec<PushConstantRange>
 field	metal2vulkan::pipeline::PipelineLayout.sets	pub sets: Vec<DescriptorSetLayout>
 field	metal2vulkan::pipeline::PlacedField.field	pub field: PushField

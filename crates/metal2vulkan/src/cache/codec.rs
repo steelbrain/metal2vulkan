@@ -1047,7 +1047,7 @@ codec_struct! {
     StageInterface {
         stage, slots, push, descriptors, spec, io, tessellation, writes_memory, payload, reaches_command_buffers, writes_textures,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
-        reaches_unbound_handles, numbered_samplers, own_pixel_textures,
+        writes_unbound_textures, reaches_unbound_handles, numbered_samplers, own_pixel_textures,
         private_bytes, handle_float_images, handle_float_writes, handle_texel_reads, handle_samplers, in_place_colors,
         in_place_textures, mesh_outputs,
     }
@@ -1232,7 +1232,7 @@ codec_struct! {
         slots, push,
         reaches_command_buffers, texture_writing_stages,
         reads_unbound_resources, unbound_reading_stages, writes_unbound_resources,
-        unbound_storage_textures,
+        unbound_storage_textures, writes_unbound_textures,
         reaches_unbound_handles, writes_memory, numbered_samplers, stage_in, handle_float_images,
         handle_float_writes, handle_texel_reads, handle_samplers,
     }

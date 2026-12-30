@@ -66,6 +66,7 @@ mod cube_reads;
 mod cube_views;
 mod d3d11;
 mod d3d11_reads;
+mod declared_images;
 mod deep_threadgroups;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod depth_copies;

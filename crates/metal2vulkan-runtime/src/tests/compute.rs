@@ -90,6 +90,7 @@ pub(crate) mod on_device {
             writes_unbound: false,
             writes_records: false,
             unbound_storage: false,
+            writes_handles: false,
             reaches_unbound: false,
             reaches_textures: false,
             has_effects: true,
