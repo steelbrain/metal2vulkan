@@ -89,6 +89,40 @@ pub(super) fn pointee_type(name: &str) -> Option<DataType> {
     }
 }
 
+/// The types `MTLDataType` has a value of their own for that [`plain_member_type`] refuses: what
+/// Metal answers for a member of one was not recorded.
+const UNRECORDED_MEMBERS: [&str; 6] = [
+    "acceleration_structure",
+    "intersection_function_table",
+    "compute_pipeline_state",
+    "render_pipeline_state",
+    "depth_stencil_state",
+    "tensor",
+];
+
+/// The `MTLDataType` of a member that a structure AIR describes as plain data names by its type
+/// alone: no argument index, and no members of its own. Such a structure is a function's by a
+/// reference to an array of no length (`constant T (&)[]`), and of a pointer or a resource in it
+/// AIR states no more than its place, its eight bytes and the name of the type it leads to. Metal
+/// takes the name for the member's own type: a `device ulong *` is `ULong`, as a `ulong` beside it
+/// is, a `visible_function_table` its own, and `None` a pointer to a structure, to an atomic or to
+/// `void`, a texture, a sampler, a command buffer, and an array of textures or of samplers (the
+/// conformance case `reflection-arrays-of-holders`). Any other name is a structure's, which is the
+/// program's own: [`data_type`] names every number `MTLDataType` holds, and AIR writes an
+/// enumeration as the number it is made of. `None` for a type whose answer was not recorded.
+pub(super) fn plain_member_type(name: &str) -> Option<DataType> {
+    let element = array_element(name);
+    if element != name {
+        let recorded = element == "sampler" || texture(element).is_some();
+        return recorded.then_some(DataType::None);
+    }
+    match name.split_once('<').map_or(name, |(ty, _)| ty) {
+        "visible_function_table" => Some(DataType::VisibleFunctionTable),
+        ty if UNRECORDED_MEMBERS.contains(&ty) => None,
+        _ => Some(data_type(name).unwrap_or(DataType::None)),
+    }
+}
+
 /// A texture argument's or member's type: its texture type, component type, and whether it is a
 /// depth texture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

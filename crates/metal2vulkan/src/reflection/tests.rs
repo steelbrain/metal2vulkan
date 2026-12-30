@@ -4,6 +4,7 @@
 //! on an M3 Max and an M4), rendered in the probe's format.
 
 mod encoder;
+mod plain_members;
 mod self_pointing;
 mod unnamed;
 mod unset_descriptors;

@@ -2,7 +2,9 @@
 //! `air.struct_type_info` layout, as Metal's answers state them (the module docs list the rules
 //! and their measurements).
 
-use super::types::{array_element, data_type, pointee_type, texture, NO_POINTEE};
+use super::types::{
+    array_element, data_type, plain_member_type, pointee_type, texture, NO_POINTEE,
+};
 use super::{
     ArrayBody, Binding, BindingKind, BufferBinding, MemberBody, ObjectPayloadBinding, PointerBody,
     StructBody, TextureBinding, TextureReferenceType, ThreadgroupBinding, TypeDetail,
@@ -672,8 +674,15 @@ impl Cx<'_> {
             MemberKind::Plain => {
                 let (dt, detail) = match m.layout {
                     Some(r) => (DataType::Struct, reached.place(r, false)),
-                    None => (data_type(&type_name).ok_or_else(gap)?, TypeDetail::Plain),
+                    None => (
+                        plain_member_type(&type_name).ok_or_else(gap)?,
+                        TypeDetail::Plain,
+                    ),
                 };
+                // A C array of what has no data type was not recorded.
+                if m.array_len > 0 && dt == DataType::None {
+                    return Err(gap());
+                }
                 let (dt, detail) = array_of(m, dt, detail, 0, u64::from(m.size));
                 Ok(MemberBody {
                     name,

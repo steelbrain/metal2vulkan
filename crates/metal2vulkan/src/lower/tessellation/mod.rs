@@ -122,7 +122,7 @@ fn not_implemented(cause: TessellationCause) -> Error {
     Unsupported::tessellation(cause).into()
 }
 
-/// The element index a pulled patch attribute reads.
+/// The element index a pulled attribute of a patch or of its control points reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Element {
     /// The patch index (`PerPatch`).
@@ -577,8 +577,9 @@ fn pulled_read(
     fetch::decode_notes(cx, encoding, form);
     let element = match (kind, step_function) {
         (Kind::ControlPoint, VertexStepFunction::PerPatchControlPoint) => Element::ControlPoint,
-        (Kind::Patch, VertexStepFunction::PerPatch) => Element::Patch,
-        (Kind::Patch, VertexStepFunction::PerInstance) => match step_rate {
+        // A control point's attribute of such a layout is one element for all of its patch's.
+        (Kind::Patch | Kind::ControlPoint, VertexStepFunction::PerPatch) => Element::Patch,
+        (Kind::Patch | Kind::ControlPoint, VertexStepFunction::PerInstance) => match step_rate {
             0 => {
                 return Err(Error::InvalidDescriptor(DescriptorError::VertexStepRate {
                     step_rate,
@@ -884,6 +885,35 @@ fn load(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, input: Input) -> BRes
     fb.load(p, MemAccess::default())
 }
 
+/// The element a patch's attribute of step `element` reads, and each of its control points' alike:
+/// `None` for a constant step. The index it steps by is loaded here.
+fn patch_element(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    element: Element,
+) -> BResult<Option<SValue>> {
+    Ok(match element {
+        Element::Patch => Some(load(cx, fb, Input::Patch)?),
+        Element::Instance { rate } => {
+            let i = load(cx, fb, Input::Instance)?;
+            Some(match rate {
+                1 => i,
+                _ => {
+                    let base = load(cx, fb, Input::BaseInstance)?;
+                    let past = fb.binary(BinOp::ISub, i, base)?;
+                    let rate = fb.u32_value(rate)?;
+                    let steps = fb.binary(BinOp::UDiv, past, rate)?;
+                    fb.binary(BinOp::IAdd, base, steps)?
+                }
+            })
+        }
+        Element::None => None,
+        Element::ControlPoint => {
+            return Err(cx.fail("a control-point read planned as a patch input"))
+        }
+    })
+}
+
 /// The value of read `r` at element `element` (`None` for a constant step), fetched in the open
 /// block.
 fn fetch_at(
@@ -923,26 +953,7 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
         let Some(v) = cx.plan.values.id(Value::Arg(ArgIdx::new(param))) else {
             return Err(cx.fail(format!("patch input {param} is out of range")));
         };
-        let element = match r.element {
-            Element::Patch => Some(load(cx, fb, Input::Patch)?),
-            Element::Instance { rate } => {
-                let i = load(cx, fb, Input::Instance)?;
-                Some(match rate {
-                    1 => i,
-                    _ => {
-                        let base = load(cx, fb, Input::BaseInstance)?;
-                        let past = fb.binary(BinOp::ISub, i, base)?;
-                        let rate = fb.u32_value(rate)?;
-                        let steps = fb.binary(BinOp::UDiv, past, rate)?;
-                        fb.binary(BinOp::IAdd, base, steps)?
-                    }
-                })
-            }
-            Element::None => None,
-            Element::ControlPoint => {
-                return Err(cx.fail("a control-point read planned as a patch input"))
-            }
-        };
+        let element = patch_element(cx, fb, r.element)?;
         let x = fetch_at(cx, fb, &r, element)?;
         cx.hold(v, x);
     }
@@ -1051,7 +1062,8 @@ pub fn emit(
         return Err(cx.fail("a control-point struct that is not a composite"));
     };
     // Control point `k`'s element, as the control stage hands it: component `k % 4` of element
-    // `k / 4`, `k` at most `N - 1` (the module docs). A field on a `Constant` layout reads none.
+    // `k / 4`, `k` at most `N - 1` (the module docs). A field on a layout of another
+    // step reads one element for all of its patch's.
     let per_point = members
         .iter()
         .flatten()
@@ -1073,8 +1085,13 @@ pub fn emit(
     let mut values = Vec::with_capacity(members.len());
     for (m, part) in members.iter().zip(parts.iter()) {
         let x = match (m, element) {
-            (Some(r), _) if r.element == Element::None => fetch_at(cx, fb, r, None)?,
-            (Some(r), Some(e)) => fetch_at(cx, fb, r, Some(e))?,
+            (Some(r), Some(e)) if r.element == Element::ControlPoint => {
+                fetch_at(cx, fb, r, Some(e))?
+            }
+            (Some(r), _) => {
+                let own = patch_element(cx, fb, r.element)?;
+                fetch_at(cx, fb, r, own)?
+            }
             _ => {
                 let Some(t) = arith::spirv_type(fb.module(), part)? else {
                     return Err(cx.fail("a control-point member without a lowered type"));

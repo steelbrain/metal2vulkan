@@ -11,7 +11,8 @@
 //!   which a later state of it shares, and forgets that one once its states are gone; every gauge
 //!   reads 0 once the device is gone.
 
-use crate::kernel_map::Lru;
+use crate::counters::{Counters, Gauge};
+use crate::kernel_map::{Handles, Kinds, Lru};
 use std::time::{Duration, Instant};
 
 /// The map filled past its cap: the least recently used goes first, a lookup is a use, and a key
@@ -45,6 +46,43 @@ fn the_map_holds_its_cap_and_forgets_the_least_recently_used() {
     assert_eq!(map.len(), 3);
     assert_eq!(map.clear().len(), 3);
     assert_eq!(map.len(), 0);
+}
+
+/// Functions that reach nothing through a handle are asked for the map of the border a sampler of
+/// theirs reads past the edge of an extended-range texture at a slot, and for nothing else, while
+/// one of each kind lives that asks a content of those that do: so none of those is a reason to
+/// refuse a draw of a state that is not lowered again.
+#[test]
+fn a_border_at_a_slot_asks_for_nothing_a_handle_would() {
+    let counters = Counters::new();
+    for gauge in [
+        Gauge::ChromaTextures,
+        Gauge::TwoPlaneTextures,
+        Gauge::SrgbPlaneTextures,
+        Gauge::XrSrgbTextures,
+        Gauge::CodedTextures,
+        Gauge::ExtendedPlaneTextures,
+        Gauge::R10X6Textures,
+        Gauge::Rg10X12Textures,
+        Gauge::SwizzledTextureBuffers,
+    ] {
+        counters.rise_asking(gauge);
+    }
+    counters.rise(Gauge::BorderSamplers);
+    let none = Handles {
+        reads: false,
+        writes: false,
+        texels: false,
+        samplers: false,
+        border: true,
+    };
+    for (aliased, border) in [(false, false), (false, true), (true, false), (true, true)] {
+        assert_eq!(
+            none.kinds((&counters, aliased), true, || border),
+            (Kinds::default().borders(border), border),
+            "an alias declared written {aliased}, a border read {border}"
+        );
+    }
 }
 
 /// The idle trim forgets the entries whose last use was stamped at or before its time, a lookup

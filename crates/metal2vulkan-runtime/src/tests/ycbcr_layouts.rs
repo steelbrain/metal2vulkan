@@ -6,7 +6,8 @@
 //! - a kernel's read of every texel, its nearest sample at the texel's centre and its gather at
 //!   the corner of four texels are Metal's texels exactly, of an even and an odd size, under each
 //!   range and matrix; a linear sample at a texel's centre is that texel within what the device's
-//!   filter of the planes leaves;
+//!   filter of the planes leaves, of the 4:2:0 formats of an odd size too, under every kind of
+//!   address mode;
 //! - a twin's texels are those of the 4:2:0 twin of its depth over the same luma codes and a
 //!   chroma plane of one pair throughout, which no subsampling tells apart;
 //! - a kernel's write at a slot is refused by name and changes no byte;
@@ -27,9 +28,9 @@ mod on_device {
     use crate::tests::skips::skipped;
     use crate::tests::ycbcr_render::on_device::cleared;
     use crate::{
-        Buffer, Device, Error, Gap, IndexClass, MemoryClass, PixelFormat, SamplerDescriptor,
-        SamplerMinMagFilter, StorageElementCase, Texture, TextureBacking, TextureDescriptor,
-        TextureType, TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
+        Buffer, Device, Error, Gap, IndexClass, MemoryClass, PixelFormat, SamplerAddressMode,
+        SamplerDescriptor, SamplerMinMagFilter, StorageElementCase, Texture, TextureBacking,
+        TextureDescriptor, TextureType, TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
     };
 
     /// The bytes between rows of either plane, and the most rows a plane has.
@@ -95,7 +96,11 @@ mod on_device {
     fn bytes_of(pf: PixelFormat) -> bool {
         matches!(
             pf,
-            PixelFormat::YCBCR84222P | PixelFormat::YCBCR84222PSRGB | PixelFormat::YCBCR84202PSRGB
+            PixelFormat::YCBCR84222P
+                | PixelFormat::YCBCR84222PSRGB
+                | PixelFormat::YCBCR84202P
+                | PixelFormat::YCBCR84202PSRGB
+                | PixelFormat::RGB84202P
         )
     }
 
@@ -252,11 +257,8 @@ mod on_device {
                             let want = texel(x, y);
                             assert_eq!(bits(got[i]), bits(want), "{label}: read ({x}, {y})");
                             assert_eq!(bits(near[i]), bits(want), "{label}: nearest ({x}, {y})");
-                            // An odd width's chroma centres do not lie on the luma's.
-                            if width % 2 == 0 {
-                                for (got, want) in mixed[i].iter().zip(want) {
-                                    worst = worst.max((got - want).abs());
-                                }
+                            for (got, want) in mixed[i].iter().zip(want) {
+                                worst = worst.max((got - want).abs());
                             }
                         }
                         let corners: Vec<(u32, u32)> = (at.iter().copied())
@@ -280,6 +282,116 @@ mod on_device {
                 }
                 println!("PROBE {name}: {pf:?}: a linear sample at a centre within {worst}");
                 assert!(worst <= LINEAR, "{name}: {pf:?}: {worst}");
+            }
+        });
+    }
+
+    /// The most a linear sample at a texel's centre may be off Metal's texel where both axes of the
+    /// chroma plane are halved: the filter's fractions, a 256th off on each of them.
+    const ODD_LINEAR: f32 = 0.03;
+
+    /// A linear sample at each texel's centre of a texture of an odd size whose chroma plane is
+    /// halved is Metal's texel there, its chroma that texel's own, to the last column and row,
+    /// under a clamp to the edge, a repeat, which these formats clamp, and a border mode: the
+    /// chroma plane reaches past an odd size, and its coordinate is not the luma's.
+    #[test]
+    fn every_device_samples_a_halved_chroma_plane_of_an_odd_size_at_its_own_texels() {
+        // Each format, and whether its chroma plane's rows are halved too.
+        const HALVED: [(PixelFormat, bool); 6] = [
+            (PixelFormat::YCBCR84202P, true),
+            (PixelFormat::YCBCR104202P, true),
+            (PixelFormat::RGB84202P, true),
+            (PixelFormat::RGB104202P, true),
+            (PixelFormat::YCBCR84222P, false),
+            (PixelFormat::YCBCR104222P, false),
+        ];
+        let swizzled = library();
+        each_device(|name, _, device| {
+            if !holds(name, &device) {
+                return;
+            }
+            let _textures =
+                (device.grant_indices(IndexClass::Texture, 1, 1)).expect("a texture's index");
+            let _samplers =
+                (device.grant_indices(IndexClass::Sampler, 1, 3)).expect("three samplers' indices");
+            let samplers = [
+                SamplerAddressMode::ClampToEdge,
+                SamplerAddressMode::Repeat,
+                SamplerAddressMode::ClampToZero,
+            ]
+            .into_iter()
+            .zip(1..)
+            .map(|(mode, index)| {
+                let mut d = SamplerDescriptor::new();
+                d.min_filter = SamplerMinMagFilter::Linear;
+                d.mag_filter = SamplerMinMagFilter::Linear;
+                (d.s_address_mode, d.t_address_mode) = (mode, mode);
+                let sampler = device
+                    .new_sampler_state(&d, index)
+                    .expect("a linear sampler");
+                (mode, sampler)
+            })
+            .collect::<Vec<_>>();
+            let sample = kernel_state(&device, &swizzled, "fpv_swz_sample");
+            let (range, matrix, rows) = CONVERSIONS[0];
+            for (pf, rows_halved) in HALVED {
+                let bytes = surface(pf, |x, y, c| chroma(pf, x, y, c));
+                let buffer = buffer_of(name, &device, MemoryClass::Shared, &bytes);
+                for [width, height] in [[13, 5], [7, 6], [6, 7], [3, 3], [1, 1]] {
+                    let label = format!("{name}: {pf:?} {width}x{height}");
+                    let usage = TextureUsage::SHADER_READ;
+                    let texture = planes(&buffer, pf, [width, height], usage, (range, matrix))
+                        .unwrap_or_else(|error| panic!("{label}: {error}"));
+                    // The nearer pair of an axis and the farther one, clamped to `n` texels'.
+                    let pair = |t: u32, n: u32| match t % 2 {
+                        1 => [t / 2, (t / 2 + 1).min(n.div_ceil(2) - 1)],
+                        _ => [t / 2, (t / 2).saturating_sub(1)],
+                    };
+                    let filtered = |x: u32, y: u32, c: u32| {
+                        let [near, far] = pair(x, width);
+                        let row = |y| 3 * chroma(pf, near, y, c) + chroma(pf, far, y, c);
+                        match rows_halved {
+                            true => {
+                                let [close, off] = pair(y, height);
+                                (3 * row(close) + row(off) + 8) >> 4
+                            }
+                            false => (row(y) + 2) >> 2,
+                        }
+                    };
+                    let texel = |x, y| {
+                        let codes = [luma(pf, x, y), filtered(x, y, 0), filtered(x, y, 1)];
+                        match pf {
+                            PixelFormat::RGB84202P | PixelFormat::RGB104202P => {
+                                let most = if bytes_of(pf) { 255.0 } else { 1023.0 };
+                                let [y, cb, cr] = codes.map(|code| code as f32 / most);
+                                [cr, y, cb, 1.0]
+                            }
+                            _ => converted(pf, (range, rows), codes),
+                        }
+                    };
+                    let at: Vec<(u32, u32)> = (0..height)
+                        .flat_map(|y| (0..width).map(move |x| (x, y)))
+                        .collect();
+                    let centres: Vec<_> = (at.iter())
+                        .map(|&(x, y)| {
+                            let of = |t: u32, n: u32| (t as f32 + 0.5) / n as f32;
+                            point(of(x, width), of(y, height))
+                        })
+                        .collect();
+                    for (mode, sampler) in &samplers {
+                        let got = run(&label, &device, (&sample, &texture, sampler), &centres);
+                        for (got, &(x, y)) in got.iter().zip(&at) {
+                            let want = texel(x, y);
+                            let off = (got.iter().zip(want))
+                                .map(|(got, want)| (got - want).abs())
+                                .fold(0.0, f32::max);
+                            assert!(
+                                off <= ODD_LINEAR,
+                                "{label} {mode:?} ({x}, {y}): {got:?} against {want:?}"
+                            );
+                        }
+                    }
+                }
             }
         });
     }

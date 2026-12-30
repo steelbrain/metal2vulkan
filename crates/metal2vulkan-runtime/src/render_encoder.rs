@@ -3151,9 +3151,7 @@ impl RenderCommandEncoder {
         };
         extended |= reached.maps();
         chroma.kinds = chroma.kinds.extended(extended).srgb_planes(srgb_planes);
-        // What a slot asks, a function the consumer compiled was refused above.
-        let handles = || draws.through_handles().any() && !base.lowers_every_stage();
-        if reached != Kinds::default() && handles() {
+        if reached != Kinds::default() && !base.lowers_every_stage() {
             if reached.pairs() {
                 return Err(compiled_function());
             }
@@ -3163,7 +3161,8 @@ impl RenderCommandEncoder {
             if reached.srgb() {
                 return Err(crate::texture::undecoded_xr_srgb(None));
             }
-            if let Some(pixel_format) = live_padded_plane(&self.core.counters) {
+            let padded = || live_padded_plane(&self.core.counters);
+            if let Some(pixel_format) = reached.padded().then(padded).flatten() {
                 return Err(crate::texture::unconverted(pixel_format));
             }
             if let (true, Some(gap)) = (reached.aliased(), self.declared.all.alias_write) {

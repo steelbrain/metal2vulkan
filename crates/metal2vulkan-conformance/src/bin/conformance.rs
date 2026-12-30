@@ -40,7 +40,9 @@
 //!
 //! `replay --alone` runs the runtime's side of each case once and prints its answers beside no
 //! recording ([`run::alone`]): the way a case runs on lavapipe before a Mac records it. A note
-//! nothing declares is printed as `undeclared CASE: CODE`.
+//! nothing declares is printed as `undeclared CASE: CODE`, and a word Metal's validation layer would
+//! say of the case as `layer CASE: CALL: KIND: PLACE`
+//! ([`metal2vulkan_conformance::layer_says`]).
 //!
 //! `replay --built DIR` gives the runtime's side the builds `DIR` holds of the fixtures
 //! ([`fixture::take_builds_from`]), such as those for an older macOS, against the same recordings;

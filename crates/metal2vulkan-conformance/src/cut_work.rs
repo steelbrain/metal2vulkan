@@ -10,7 +10,9 @@
 //! indirect commands and a later change of them on the GPU: the runtime refuses the change while a
 //! command buffer not committed yet executes or copies them, as it does of any program's. The answers
 //! are compared with the same recordings, and with the same ledger of known gaps, as the whole
-//! passes'.
+//! passes'. Where that lists the case and the card as one that loses a colour write now and then
+//! ([`crate::lost_writes`]), a case that differs so is judged as in a whole replay, by replays cut the
+//! same way.
 //!
 //! In the same way a program's command buffer of several encoders is what its encoders are, each in
 //! a command buffer of its own, committed one behind the other, however many of them one
@@ -29,9 +31,10 @@
 
 use crate::case::{Answer, Case, Failure};
 use crate::device::Venues;
-use crate::known_gaps::{self, Expectation, KnownGap};
+use crate::known_gaps::{self, KnownGap};
+use crate::part::Part;
 use crate::render::RenderStep;
-use crate::replay::{replay, Replayed};
+use crate::replay::{replay, ReplayError, Replayed};
 use crate::rt_side::{waited_for, RtDevice, RtSide, WAIT};
 use metal2vulkan_devtools::waits::{brought, process_cpu, HANGS};
 use metal2vulkan_runtime as rt;
@@ -397,7 +400,7 @@ pub(crate) fn cases_of<'a>(
 struct Outcome {
     cuts: u32,
     elsewhere: u32,
-    wrong: Vec<String>,
+    held: Part,
 }
 
 /// What a thread that replays a part tells of it.
@@ -440,41 +443,41 @@ fn replays(ahead: Ahead, part: usize, from: usize, tell: &mpsc::Sender<Told>) {
     let ledger = known_gaps::ledger().unwrap_or_else(|why| panic!("{why}"));
     for (at, case) in cases_of(part, &ledger, &device).filter(|(at, _)| *at >= from) {
         let _ = tell.send(Told::Begins(at, case.name()));
-        let mut side = RtSide::new(&device);
-        side.cuts = Some(Cuts::new(ahead));
-        let replayed = replay(case.as_ref(), &mut side);
-        let cuts = side.cuts.take().expect("set above");
-        let _ = tell.send(Told::Ended(outcome(
-            case.name(),
-            &cuts,
-            replayed.map_err(|why| why.to_string()),
-            &ledger,
-        )));
+        let cut = || {
+            let mut side = RtSide::new(&device);
+            side.cuts = Some(Cuts::new(ahead));
+            let replayed = replay(case.as_ref(), &mut side);
+            (replayed, side.cuts.take().expect("set above"))
+        };
+        let (replayed, cuts) = cut();
+        let ended = outcome(case.name(), &cuts, replayed, &ledger, || cut().0);
+        let _ = tell.send(Told::Ended(ended));
     }
 }
 
-/// The [`Outcome`] of the case `name`, `replayed` with `cuts`: nothing of one that nothing cut.
+/// The [`Outcome`] of the case `name`, `replayed` with `cuts`: nothing of one that nothing cut. `again`
+/// replays it cut the same way.
 fn outcome(
     name: &str,
     cuts: &Cuts,
-    replayed: Result<Replayed, String>,
+    replayed: Result<Replayed, ReplayError>,
     ledger: &[KnownGap],
+    again: impl FnMut() -> Result<Replayed, ReplayError>,
 ) -> Outcome {
     let made = cuts.made();
     if made.cuts + made.elsewhere == 0 && made.kept.is_empty() {
         return Outcome::default();
     }
     println!("{name}: {} cuts, kept whole {:?}", made.cuts, made.kept);
-    let mut wrong: Vec<String> =
-        Vec::from_iter(made.unfinished().map(|why| format!("{name}: {why}")));
-    match replayed {
-        Ok(replayed) => wrong.extend(differs(&replayed, ledger)),
-        Err(why) => wrong.push(why),
+    let mut held = Part::default();
+    if let Some(why) = made.unfinished() {
+        held.fails(format!("{name}: {why}"));
     }
+    held.takes(replayed, ledger, again);
     Outcome {
         cuts: made.cuts,
         elsewhere: made.elsewhere,
-        wrong,
+        held,
     }
 }
 
@@ -494,7 +497,7 @@ fn replayed_cut(ahead: Ahead, part: usize) {
                 Ok(Told::Ended(one)) => {
                     all.cuts += one.cuts;
                     all.elsewhere += one.elsewhere;
-                    all.wrong.extend(one.wrong);
+                    all.held.extend(one.held);
                 }
                 Err(ends) => {
                     let how = match ends {
@@ -505,7 +508,7 @@ fn replayed_cut(ahead: Ahead, part: usize) {
                         },
                     };
                     let (at, name) = now.unwrap_or_else(|| panic!("the device {how}"));
-                    all.wrong.push(format!("{name} {how}"));
+                    all.held.fails(format!("{name} {how}"));
                     from = Some(at + 1);
                     break;
                 }
@@ -515,10 +518,10 @@ fn replayed_cut(ahead: Ahead, part: usize) {
     let Outcome {
         cuts,
         elsewhere,
-        wrong,
+        held,
     } = all;
     println!("{cuts} cuts in all, {elsewhere} lists elsewhere");
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    held.holds(&known_gaps::ledger().unwrap_or_else(|why| panic!("{why}")));
     if named().is_some() {
         return;
     }
@@ -528,20 +531,6 @@ fn replayed_cut(ahead: Ahead, part: usize) {
         ahead == Ahead::Elsewhere,
         "{elsewhere} lists"
     );
-}
-
-/// What `replayed` holds that `ledger` does not. A gap that the case's plain replay has and this one
-/// has not is printed alone.
-pub(crate) fn differs(replayed: &Replayed, ledger: &[KnownGap]) -> Vec<String> {
-    (known_gaps::against(std::slice::from_ref(replayed), ledger).into_iter())
-        .filter_map(|found| match found {
-            Expectation::NoLongerHeld { .. } => {
-                println!("{}: {found}", replayed.case);
-                None
-            }
-            _ => Some(found.to_string()),
-        })
-        .collect()
 }
 
 /// A test of each part of the cases, cut `$ahead`.
