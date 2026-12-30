@@ -57,7 +57,7 @@
 //! multisample resolve filters by its raw ordinal on the Metal side, and reaches the runtime's
 //! descriptor unchanged. There is no second spelling to keep in step.
 
-use crate::case::{Answer, Failure, Handle};
+use crate::case::{Answer, ArgumentSlot, Failure, Handle};
 use crate::compute_pass::{ComputeStep, Dispatching};
 use crate::function_facts::ConstantValue;
 use crate::steps::{calls, steps};
@@ -3663,6 +3663,13 @@ pub enum RenderWork {
         offset: u64,
         bytes: Vec<u8>,
     } => "didModifyRange",
+    /// The arguments `slots` written by the host into a buffer from its first byte, as
+    /// [`RenderWork::ModifyBuffer`] writes bytes: a resource ID or an address is that of the object
+    /// its handle names here, behind each [`RenderWork::Release`] before it.
+    WriteArguments {
+        buffer: Handle,
+        slots: Vec<ArgumentSlot>,
+    } => "gpuResourceID",
     /// `replaceRegion:mipmapLevel:withBytes:bytesPerRow:` of `size` texels at `origin` of a 2D
     /// texture's level 0, called at this place of the list: after the pieces before it are encoded
     /// and before the command buffer is committed.

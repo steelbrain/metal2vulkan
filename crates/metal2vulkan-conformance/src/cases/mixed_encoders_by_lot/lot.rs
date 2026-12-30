@@ -15,6 +15,14 @@ impl At {
         self.is_laid() && matches!(told, Some((At::Words(UNDER, _), _)))
     }
 
+    /// Whether it reads the bytes under [`LAID`] as texels, or as words; `None` for other bytes.
+    pub(super) fn is_under(self) -> Option<bool> {
+        match self {
+            At::Words(UNDER, _) => Some(false),
+            _ => self.is_laid().then_some(true),
+        }
+    }
+
     /// Whether it is texels of [`LAID`].
     pub(super) fn is_laid(self) -> bool {
         matches!(self, At::Texels(bound) if bound.image == Image::LAID)
@@ -120,6 +128,8 @@ pub(super) struct Apart<'a> {
     pub(super) deep: Option<&'a Deep>,
     /// The stage that reads, in a pass whose vertex functions store.
     pub(super) stage: Option<Stage>,
+    /// How no draw reads the bytes under a texture any more: as texels, or as words.
+    pub(super) turned: Option<bool>,
 }
 
 impl Apart<'_> {
@@ -151,6 +161,7 @@ impl Apart<'_> {
         };
         apart
             && !left_out
+            && (self.turned.is_none() || self.turned != from.is_under())
             && (area.texels()).all(|(x, y)| held.found(from, x, y).is_ok())
             && ordered()
     }
@@ -280,6 +291,8 @@ pub(super) fn a_pass(lot: &mut Lot, held: &Held) -> (Encoder, Vec<Command>) {
     let side = SIDE >> level;
     let mut among = Among::default();
     let mut commands = Vec::new();
+    // How the last draw that read the bytes under a texture did, and how one before it did.
+    let mut under = [None; 2];
     for at in 0..draws {
         let apart = Apart {
             written: &written,
@@ -287,6 +300,7 @@ pub(super) fn a_pass(lot: &mut Lot, held: &Held) -> (Encoder, Vec<Command>) {
             own: &own,
             deep: deep.as_ref(),
             stage: Some(Stage::Fragment),
+            turned: None,
         };
         if held.kinds.barriers {
             among.stores(lot, &mut held, &apart, &mut commands);
@@ -310,6 +324,11 @@ pub(super) fn a_pass(lot: &mut Lot, held: &Held) -> (Encoder, Vec<Command>) {
             own: &own,
             deep: deep.as_ref(),
             stage: Some(Stage::Fragment),
+            turned: match held.kinds.one_table() {
+                Some(true) => under[0].map(|way: bool| !way),
+                Some(false) => under[1],
+                None => None,
+            },
         };
         let mut from = None;
         let mut told = None;
@@ -326,6 +345,9 @@ pub(super) fn a_pass(lot: &mut Lot, held: &Held) -> (Encoder, Vec<Command>) {
             true => At::Place,
             false => a_source(lot, &held, &apart, area),
         });
+        if from.is_under().is_some() && from.is_under() != under[0] {
+            under = [from.is_under(), under[0]];
+        }
         let draw = Command::Draw {
             from,
             // The fragment function that takes what its vertex function read reads these alone.

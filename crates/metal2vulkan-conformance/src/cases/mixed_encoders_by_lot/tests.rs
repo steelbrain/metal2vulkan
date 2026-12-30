@@ -194,6 +194,37 @@ fn the_rows_of_barriers_store_and_read_behind_them() {
     }
 }
 
+/// The rows of tables find each kind of what a step reads and writes there.
+#[test]
+fn the_rows_of_tables_reach_each_kind() {
+    let met = reached(TABLES);
+    let steps = (0..8).flat_map(|kind| ["draw", "kernel"].map(|step| format!("{step} of {kind}")));
+    let into = (1..8).map(|kind| format!("kernel into {kind}"));
+    all_met(&met, steps.chain(into).chain(["keeps true".to_owned()]));
+    // No pass turns back to how it read the bytes under a texture first, and none with one table
+    // turns at all; some pass turns once.
+    let mut turned = 0;
+    let rows = (0..ROWS).flat_map(|row| {
+        let kinds = TABLES.of_row(row);
+        turns(row, kinds)
+            .into_iter()
+            .map(move |turn| (kinds.one_table(), turn))
+    });
+    for (one, turn) in rows {
+        let mut ways: Vec<bool> = (turn.sets.iter())
+            .filter_map(|command| match command {
+                Command::Draw { from, .. } => from.is_under(),
+                _ => None,
+            })
+            .collect();
+        ways.dedup();
+        let most = if one == Some(true) { 1 } else { 2 };
+        assert!(ways.len() <= most, "{turn:?}");
+        turned += u32::from(ways.len() == 2);
+    }
+    assert!(turned > 0, "no pass reads the bytes both ways");
+}
+
 /// Behind the barriers of a row, the runtime does each of the two things it does at one: it ends the
 /// rendering around a barrier where a draw stored, and orders a read of a target inside it.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]

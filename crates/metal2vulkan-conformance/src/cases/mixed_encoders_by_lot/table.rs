@@ -5,9 +5,10 @@ use super::deep::{formats, Deep, FAR};
 use super::held::{first_words, host_words};
 use super::places::{Fences, Placed};
 use super::queues::{Orders, Unit};
+use super::things::Things;
 use super::*;
 use crate::render::HeapPlace;
-use metal2vulkan::metal::RenderStages;
+use metal2vulkan::metal::{RenderStages, ResourceUsage};
 use std::mem::discriminant;
 
 /// What a render pipeline is made by.
@@ -52,6 +53,8 @@ pub(super) struct Table {
     fences: Fences,
     /// The depth and stencil states.
     pub(super) states: Vec<(DepthStencilDescriptor, Handle)>,
+    /// The tables in memory its steps find what they read and write in, where they do.
+    pub(super) things: Things,
 }
 
 /// The function constants of `source`, `target` and `keeps`.
@@ -216,6 +219,7 @@ impl Table {
             storing: Vec::new(),
             fences: Fences::default(),
             states: Vec::new(),
+            things: Things::default(),
         })
     }
 
@@ -237,6 +241,9 @@ impl Table {
     /// The fixture whose functions the row runs.
     fn fixture(&self) -> &'static str {
         match self.kinds {
+            Kinds {
+                tables: Some(_), ..
+            } => TABLE_FIXTURE,
             Kinds { blocks: true, .. } => BLOCK_FIXTURE,
             Kinds { barriers: true, .. } => BARRIER_FIXTURE,
             Kinds { own: true, .. } => OWN_FIXTURE,
@@ -282,6 +289,7 @@ impl Table {
         };
         let fragment = match made.source {
             _ if made.told > 0 => "drawn_told",
+            _ if self.kinds.tables.is_some() => "drawn_through",
             13.. => "drawn_of_samples",
             10.. => "drawn_of_targets",
             8 | 9 => "drawn_of_depths",
@@ -434,6 +442,7 @@ impl Table {
         }
         let [source, target] = made;
         let name = match source {
+            _ if self.kinds.tables.is_some() => "moved_through",
             13.. => "moved_of_samples",
             8.. => "moved_of_depths",
             _ => "moved",
@@ -554,6 +563,10 @@ impl Table {
         }
         let there = targets.map(|target| target.is_some());
         let mut steps = Vec::new();
+        let one_table = self.kinds.one_table();
+        if one_table == Some(true) {
+            self.begins_things(b)?;
+        }
         for draw in draws {
             let of = deep.map(|deep| deep.into.image.texture);
             let (from, told, salt, blend, masked, area, keeps, tests) = match *draw {
@@ -609,12 +622,29 @@ impl Table {
             // A pass of depths alone has no fragment function to read any of it.
             if there != [false; 3] {
                 let kept = keeps.map(|(buffer, first)| At::Words(buffer, first));
-                steps.push(RenderStep::FragmentBytes {
-                    bytes: self.step(from, salt, kept, [0; 2]),
-                    index: 0,
-                });
+                let mut bytes = self.step(from, salt, kept, [0; 2]);
+                // A draw that reads and writes nothing in memory has no table: Metal's validation
+                // layer names a binding that no draw takes.
+                let named = [Some(from), kept].into_iter().flatten();
+                let named =
+                    one_table.filter(|_| named.filter_map(|at| self.resource(at)).count() > 0);
+                if one_table.is_some() && named.is_none() {
+                    bytes.extend([0; 8]);
+                }
+                if let Some(one) = named {
+                    let (table, places) = self.finds(b, one, (from, kept))?;
+                    bytes.extend(places);
+                    steps.extend((self.things.says(one)).map(used_in_fragments));
+                    steps.push(RenderStep::FragmentBuffer {
+                        buffer: table,
+                        offset: 0,
+                        index: 1,
+                    });
+                }
+                steps.push(RenderStep::FragmentBytes { bytes, index: 0 });
                 let kind = from.kind();
                 match from {
+                    _ if one_table.is_some() => {}
                     At::Place | At::Own(_) => {}
                     At::Texels(bound) | At::Sampled(bound) => {
                         steps.push(RenderStep::FragmentTexture {
@@ -628,7 +658,7 @@ impl Table {
                         index: 1,
                     }),
                 }
-                if let Some((buffer, _)) = keeps {
+                if let Some((buffer, _)) = keeps.filter(|_| one_table.is_none()) {
                     steps.push(RenderStep::FragmentBuffer {
                         buffer: self.buffers[buffer],
                         offset: 0,
@@ -655,11 +685,16 @@ impl Table {
                 | RenderStep::VertexBuffer { index, .. }
                 | RenderStep::VertexBytes { index, .. } => Some(*index),
                 RenderStep::Draw { .. }
+                | RenderStep::UseResourceInStages { .. }
                 | RenderStep::BarrierScope { .. }
                 | RenderStep::BarrierResources { .. } => None,
                 _ => Some(0),
             })
         };
+        if one_table == Some(true) {
+            let used = self.things.says(false).map(used_in_fragments);
+            steps = used.chain(steps).collect();
+        }
         if children == 0 {
             return Ok(RenderWork::Pass(made.drawing(changing(steps))));
         }
@@ -693,6 +728,10 @@ impl Table {
         dispatches: &[Command],
     ) -> Result<RenderWork, Abort> {
         let mut steps = Vec::new();
+        let one_table = self.kinds.one_table();
+        if one_table == Some(true) {
+            self.begins_things(b)?;
+        }
         // What the dispatches since the last barrier read and wrote.
         let (mut read, mut written) = (Vec::new(), Vec::new());
         for (at, dispatch) in dispatches.iter().enumerate() {
@@ -725,12 +764,21 @@ impl Table {
             written.push(into);
             let pipeline = self.moving(b, [from.kind(), into.kind()])?;
             steps.push(ComputeStep::Pipeline(pipeline));
-            steps.push(ComputeStep::Bytes {
-                bytes: self.step(from, salt, Some(into), area.origin),
-                index: 0,
-            });
+            let mut bytes = self.step(from, salt, Some(into), area.origin);
+            if let Some(one) = one_table {
+                let (table, places) = self.finds(b, one, (from, Some(into)))?;
+                bytes.extend(places);
+                steps.extend((self.things.says(one)).map(used_in_kernels));
+                steps.push(ComputeStep::Buffer {
+                    buffer: table,
+                    offset: 0,
+                    index: 1,
+                });
+            }
+            steps.push(ComputeStep::Bytes { bytes, index: 0 });
             for (at, texture, buffer) in [(from, 0, 1), (into, 4, 2)] {
                 match at {
+                    _ if one_table.is_some() => {}
                     At::Place | At::Own(_) => {}
                     At::Texels(bound) | At::Sampled(bound) => steps.push(ComputeStep::Texture {
                         texture: self.bound(bound).0,
@@ -756,6 +804,12 @@ impl Table {
             ComputeStep::Pipeline(_) => Some(0),
             _ => None,
         });
+        let steps = match one_table {
+            Some(true) => (self.things.says(false).map(used_in_kernels))
+                .chain(steps)
+                .collect(),
+            _ => steps,
+        };
         let dispatching = match concurrent {
             true => Dispatching::Concurrent,
             false => Dispatching::Serial,
@@ -930,6 +984,7 @@ impl Table {
             let host = matches!(encoder, Encoder::Host { .. });
             if host && !queued.is_empty() {
                 self.committed(b, &queued)?;
+                self.things.through();
                 queued.clear();
             }
             if turn.begins || queued.is_empty() {
@@ -939,7 +994,8 @@ impl Table {
                 });
             }
             let work = self.work(b, turn)?;
-            (queued.last_mut().expect("one at least").work).extend(work);
+            let written = self.things.written();
+            (queued.last_mut().expect("one at least").work).extend(written.chain(work));
         }
         queued.retain(|queued| !queued.work.is_empty());
         if !queued.is_empty() {
@@ -993,6 +1049,33 @@ impl Table {
             }
         }
         Ok(left)
+    }
+}
+
+/// What a compute encoder says of a resource its functions find in a table.
+fn used_in_kernels((resource, usage): (PassResource, u64)) -> ComputeStep {
+    ComputeStep::UseResource { resource, usage }
+}
+
+/// What a pass says of a resource its fragment functions find in a table, of the usage a compute
+/// encoder says.
+fn used_in_fragments((resource, usage): (PassResource, u64)) -> RenderStep {
+    let usages = [
+        (USAGE_READ, ResourceUsage::READ),
+        (USAGE_WRITE, ResourceUsage::WRITE),
+    ];
+    RenderStep::UseResourceInStages {
+        resource: match resource {
+            PassResource::Buffer(buffer) => StepResource::Buffer(buffer),
+            PassResource::Texture(texture) => StepResource::Texture(texture),
+            PassResource::Commands(commands) => StepResource::Commands(commands),
+        },
+        usage: (usages.into_iter())
+            .filter(|(bit, _)| usage & bit != 0)
+            .map(|(_, usage)| usage)
+            .reduce(ResourceUsage::union)
+            .expect("a use reads or writes"),
+        stages: RenderStages::FRAGMENT,
     }
 }
 

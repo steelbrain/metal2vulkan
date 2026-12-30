@@ -4365,48 +4365,19 @@ impl Side for MetalSide {
     }
 
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {
-        let mut words = Vec::with_capacity(slots.len() * 8);
-        let mut named = Vec::new();
-        let mut commands = Vec::new();
-        for slot in slots {
-            let word = match *slot {
-                ArgumentSlot::Texture(handle) => {
-                    named.push(handle);
-                    self.held_texture(handle)?.gpuResourceID().to_raw()
-                }
-                ArgumentSlot::Commands(handle) => {
-                    commands.push(handle);
-                    self.held_commands(handle)?.gpuResourceID().to_raw()
-                }
-                ArgumentSlot::RenderPipeline(handle) => (self.render_pipelines)
-                    .get(handle.0 as usize)
-                    .ok_or_else(|| {
-                        Failure::named("NoSuchHandle", format!("render pipeline {}", handle.0))
-                    })?
-                    .state
-                    .gpuResourceID()
-                    .to_raw(),
-                ArgumentSlot::ComputePipeline(handle) => (self.pipelines)
-                    .get(handle.0 as usize)
-                    .ok_or_else(|| {
-                        Failure::named("NoSuchHandle", format!("compute pipeline {}", handle.0))
-                    })?
-                    .gpuResourceID()
-                    .to_raw(),
-                ArgumentSlot::Sampler(handle) => {
-                    self.held_sampler(handle)?.gpuResourceID().to_raw()
-                }
-                ArgumentSlot::Address { buffer, offset } => {
-                    self.held(buffer)?.gpuAddress() + offset
-                }
-                ArgumentSlot::Plain(word) => word,
-            };
-            words.extend(word.to_le_bytes());
-        }
+        let words = self.argument_words(slots)?;
         let buffer = self.buffer(&words)?;
         self.residency.holds(buffer, slots);
-        self.argument_residents.push((buffer, named));
-        (self.argument_commands).extend(commands.into_iter().map(|icb| (buffer, icb)));
+        let named = slots.iter().filter_map(|slot| match *slot {
+            ArgumentSlot::Texture(handle) => Some(handle),
+            _ => None,
+        });
+        self.argument_residents.push((buffer, named.collect()));
+        let commands = slots.iter().filter_map(|slot| match *slot {
+            ArgumentSlot::Commands(handle) => Some((buffer, handle)),
+            _ => None,
+        });
+        self.argument_commands.extend(commands);
         Ok(buffer)
     }
 
@@ -10147,6 +10118,45 @@ pub struct Made(pub Retained<ProtocolObject<dyn MTLCommandBuffer>>);
 unsafe impl Send for Made {}
 
 impl MetalSide {
+    /// The bytes of the arguments `slots`, eight each.
+    fn argument_words(&self, slots: &[ArgumentSlot]) -> Answer<Vec<u8>> {
+        let mut words = Vec::with_capacity(slots.len() * 8);
+        for slot in slots {
+            let word = match *slot {
+                ArgumentSlot::Texture(handle) => {
+                    self.held_texture(handle)?.gpuResourceID().to_raw()
+                }
+                ArgumentSlot::Commands(handle) => {
+                    self.held_commands(handle)?.gpuResourceID().to_raw()
+                }
+                ArgumentSlot::RenderPipeline(handle) => (self.render_pipelines)
+                    .get(handle.0 as usize)
+                    .ok_or_else(|| {
+                        Failure::named("NoSuchHandle", format!("render pipeline {}", handle.0))
+                    })?
+                    .state
+                    .gpuResourceID()
+                    .to_raw(),
+                ArgumentSlot::ComputePipeline(handle) => (self.pipelines)
+                    .get(handle.0 as usize)
+                    .ok_or_else(|| {
+                        Failure::named("NoSuchHandle", format!("compute pipeline {}", handle.0))
+                    })?
+                    .gpuResourceID()
+                    .to_raw(),
+                ArgumentSlot::Sampler(handle) => {
+                    self.held_sampler(handle)?.gpuResourceID().to_raw()
+                }
+                ArgumentSlot::Address { buffer, offset } => {
+                    self.held(buffer)?.gpuAddress() + offset
+                }
+                ArgumentSlot::Plain(word) => word,
+            };
+            words.extend(word.to_le_bytes());
+        }
+        Ok(words)
+    }
+
     /// The plane behind the texture `target`.
     fn held_plane(&self, target: Handle) -> Answer<(&crate::metal_surface::Surface, usize)> {
         self.planes
@@ -11381,6 +11391,20 @@ impl MetalSide {
                     // a shared or a managed buffer's contents, and no command running reads them.
                     unsafe {
                         let to = (buffer.contents().as_ptr().cast::<u8>()).add(range.location);
+                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
+                    }
+                    if buffer.storageMode() == MTLStorageMode::Managed {
+                        buffer.didModifyRange(range);
+                    }
+                }
+                RenderWork::WriteArguments { buffer, slots } => {
+                    let bytes = self.argument_words(slots)?;
+                    let buffer: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*buffer)?);
+                    let range = range_inside(&buffer, 0, bytes.len() as u64)?;
+                    // SAFETY: as in `ModifyBuffer`.
+                    unsafe {
+                        let to = buffer.contents().as_ptr().cast::<u8>();
                         std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
                     }
                     if buffer.storageMode() == MTLStorageMode::Managed {

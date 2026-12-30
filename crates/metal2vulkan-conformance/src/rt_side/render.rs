@@ -73,6 +73,7 @@ fn written_by_the_host(piece: &RenderWork) -> bool {
     matches!(
         piece,
         RenderWork::ModifyBuffer { .. }
+            | RenderWork::WriteArguments { .. }
             | RenderWork::ReplaceRegion { .. }
             | RenderWork::ReplaceSlice { .. }
             | RenderWork::EncodeCommand { .. }
@@ -894,6 +895,12 @@ impl RtSide<'_> {
                     let buffer = self.held(*buffer)?;
                     super::work::write_at(buffer, *offset, bytes)?;
                     (buffer.did_modify_range(*offset, bytes.len() as u64)).map_err(of_rt)
+                })(),
+                RenderWork::WriteArguments { buffer, slots } => (|| {
+                    let bytes = self.argument_words(slots)?;
+                    let buffer = self.held(*buffer)?;
+                    super::work::write_at(buffer, 0, &bytes)?;
+                    (buffer.did_modify_range(0, bytes.len() as u64)).map_err(of_rt)
                 })(),
                 RenderWork::ReplaceRegion {
                     texture,

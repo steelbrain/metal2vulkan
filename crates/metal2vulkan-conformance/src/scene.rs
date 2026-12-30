@@ -635,21 +635,7 @@ impl Bench<'_> {
 
     /// The argument buffer of `slots`, eight bytes each.
     pub fn arguments(&mut self, slots: &[ArgumentSlot]) -> Result<Handle, Abort> {
-        let mut words = Vec::new();
-        for slot in slots {
-            let (kind, word) = match *slot {
-                ArgumentSlot::Texture(_) => (0, 0),
-                ArgumentSlot::Sampler(_) => (1, 0),
-                ArgumentSlot::Address { buffer: _, offset } => (2, offset),
-                ArgumentSlot::Plain(word) => (3, word),
-                ArgumentSlot::Commands(_) => (4, 0),
-                ArgumentSlot::RenderPipeline(_) => (5, 0),
-                ArgumentSlot::ComputePipeline(_) => (6, 0),
-            };
-            words.push(kind);
-            words.extend(word.to_le_bytes());
-        }
-        self.make("argument-buffer", &words, Handle(0), |side| {
+        self.make("argument-buffer", &slot_words(slots), Handle(0), |side| {
             side.argument_buffer(slots)
         })
     }
@@ -1214,6 +1200,25 @@ fn on_queues(queued: &[Queued]) -> Vec<OnQueue<'_>> {
     queued.iter().map(Queued::on_queue).collect()
 }
 
+/// What the slots of an argument buffer say but for which objects they name.
+fn slot_words(slots: &[ArgumentSlot]) -> Vec<u8> {
+    let mut words = Vec::new();
+    for slot in slots {
+        let (kind, word) = match *slot {
+            ArgumentSlot::Texture(_) => (0, 0),
+            ArgumentSlot::Sampler(_) => (1, 0),
+            ArgumentSlot::Address { buffer: _, offset } => (2, offset),
+            ArgumentSlot::Plain(word) => (3, word),
+            ArgumentSlot::Commands(_) => (4, 0),
+            ArgumentSlot::RenderPipeline(_) => (5, 0),
+            ArgumentSlot::ComputePipeline(_) => (6, 0),
+        };
+        words.push(kind);
+        words.extend(word.to_le_bytes());
+    }
+    words
+}
+
 /// The words `piece` fingerprints as: its call, and everything it states but the handles.
 fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
     words.extend(piece.call().as_bytes());
@@ -1347,6 +1352,7 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             }
             words.extend(bytes);
         }
+        RenderWork::WriteArguments { buffer: _, slots } => words.extend(slot_words(slots)),
         RenderWork::ReplaceRegion {
             texture: _,
             origin,

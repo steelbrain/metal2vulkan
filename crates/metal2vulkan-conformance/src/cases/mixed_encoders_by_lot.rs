@@ -37,6 +37,15 @@
 //!   order that shared events alone state (`queues`).
 //! - `mixed-encoders-in-places-behind-fences-by-lot`: such rows whose textures and private buffers take
 //!   three places of an untracked heap by turns, in an order that fences alone state (`places`).
+//! - `mixed-encoders-of-tables-drawn-by-lot`: the first case's kinds again, where every draw and
+//!   every dispatch finds what it reads and writes in a table in memory, textures by their resource
+//!   IDs and buffers by their addresses. In two rows of four an encoder has one table and says first
+//!   that it uses each resource there; in the others each step has its own, and the encoder says so
+//!   before the first step that takes one. The host writes a table as the encoder is encoded, over
+//!   another's once that one is through. No pass turns back to how its draws read the bytes under a
+//!   texture first, as texels or as words, and none with one table turns at all: a Radeon needs a
+//!   barrier at each turn, and an encoder says once that it uses a resource (the runtime's README,
+//!   Known gaps of textures).
 //! - `words-read-behind-their-texels`: two draws alone, which read the same bytes of a buffer as a
 //!   texture's texels and as words (`behind`).
 //!
@@ -78,6 +87,7 @@ mod stores;
 mod table;
 #[cfg(test)]
 mod tests;
+mod things;
 
 use deep::{Deep, Tests};
 use held::Held;
@@ -87,7 +97,7 @@ use table::{hashed, lines, right, Table};
 
 use super::by_lot::{shrunk, Lot, Turn as AnyTurn};
 use crate::case::{Abort, Handle};
-use crate::compute_pass::{ComputeStep, Dispatching, PassResource};
+use crate::compute_pass::{ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE};
 use crate::degradation::Degradation;
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::heap_query::HeapSpec;
@@ -148,6 +158,10 @@ pub fn all() -> Vec<Scene> {
         })
         .announcing(FETCHES),
         // Row: none, core Metal
+        Scene::new("mixed-encoders-of-tables-drawn-by-lot", |b| {
+            commands(b, TABLES)
+        }),
+        // Row: none, core Metal
         Scene::new(
             "words-read-behind-their-texels",
             behind::words_behind_texels,
@@ -173,6 +187,8 @@ const OWN_FIXTURE: &str = "shader_programs/mixed_encoders_of_targets_by_lot";
 const BLOCK_FIXTURE: &str = "shader_programs/mixed_encoders_of_blocks_by_lot";
 /// Those of targets, and vertex functions that read and store.
 const BARRIER_FIXTURE: &str = "shader_programs/mixed_encoders_of_barriers_by_lot";
+/// Functions of the first that find what they read and write in a table in memory.
+const TABLE_FIXTURE: &str = "shader_programs/mixed_encoders_of_tables_by_lot";
 const ROWS: u32 = 32;
 const ENCODERS: u32 = 24;
 /// The texels along each side of a texture's first level.
@@ -248,13 +264,24 @@ struct Kinds {
     /// Resources that take places of an untracked heap by turns, ordered by fences alone, and the row
     /// that says which share one.
     places: Option<u32>,
+    /// Steps that find what they read and write in tables in memory, by resource IDs and addresses,
+    /// and the row that says how many an encoder has.
+    tables: Option<u32>,
 }
 
 impl Kinds {
+    /// Whether each encoder has one table for all its steps, whose resources it says it uses first,
+    /// or each step one of its own, whose resources it says it uses then; `None` where no step has
+    /// one.
+    fn one_table(self) -> Option<bool> {
+        self.tables.map(|row| row / 2 % 2 == 0)
+    }
+
     /// Those of a row.
     fn of_row(self, row: u32) -> Self {
         Self {
             places: self.places.map(|_| row),
+            tables: self.tables.map(|_| row),
             ..self
         }
     }
@@ -268,6 +295,11 @@ const COLORS: Kinds = Kinds {
     barriers: false,
     queues: false,
     places: None,
+    tables: None,
+};
+const TABLES: Kinds = Kinds {
+    tables: Some(0),
+    ..COLORS
 };
 const DEEP: Kinds = Kinds {
     deep: true,
