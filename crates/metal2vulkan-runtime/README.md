@@ -4039,18 +4039,25 @@ same colour with the larger mantissas.
   formats, at 2 bytes a texel and at 4, leaves wrong bytes: the driver takes it through a buffer it
   lays out for one sample (`copy_through_buffer`). It is not refused there. A copy between two
   textures of one format is right.
-- NVIDIA's Linux driver 615.71.09 writes the stencil of every level of a `Depth32Float_Stencil8` or
-  `Depth24Unorm_Stencil8` texture at level 0's place when a render pass writes it: one driver of one
-  card so far (an RTX 5080 Laptop GPU; an RTX 2080 and an RTX 3090 at 620.85.02 are right). After a
-  pass on a level past the first, by its clear or by a draw, level 0's texels from its corner to that
-  level's width and height hold the pass's stencil in place of their own (a quarter of level 0 after
-  one on level 1), until a pass writes them again; the level itself keeps what it held before the
-  pass, 0 in a new texture. A blit's copy and a function that reads or samples the stencil answer
-  that. A later pass's stencil test reads level 0's place too, whichever level it is on, so it finds
-  a level's own stencil only until a pass writes another's. The depths, every slice of a texture of
-  one level, `Stencil8`, a stencil that a copy into the level wrote, and level 0 beside passes on
-  other levels with no stencil attachment are right. No usage or creation flag of the image changes
-  it. Nothing is refused and nothing stands in.
+- On an RTX 5080, NVIDIA's driver writes and tests the stencil of a level past the first of a
+  `Depth32Float_Stencil8` or `Depth24Unorm_Stencil8` texture at level 0's place in a render pass,
+  beside a depth attachment or without one. Measured on an RTX 5080 Laptop GPU under Linux at
+  615.71.09, with programs of plain Vulkan; under Windows it is reported of an RTX 5080 at 621.47
+  and not measured here. An RTX 2080 at 620.85.02 is right, with those programs and in all 180
+  shapes of the test `every_device_tests_a_draw_against_the_stencil_copied_before_it`, and an RTX
+  3090 at 620.85.02 with one of the programs. No RTX 50 card was measured at 620.85.02 or later, and
+  none of the older cards at 615.71.09 or under Windows, so whether the card or the version decides
+  it is not known. After a pass on a level past the first, by its clear or by a draw, level 0's
+  texels from its corner to that level's width and height hold the pass's stencil in place of their
+  own (a quarter of level 0 after one on level 1), until a pass writes them again; the level itself
+  keeps what it held before the pass, 0 in a new texture. A blit's copy and a function that reads or
+  samples the stencil answer that. A pass's stencil test on a level past the first reads level 0's
+  place too, so it finds the level's own stencil only where a pass on that level wrote it and no
+  pass on another level has since, and never the stencil a blit copied into the level. The depths of
+  every level are right, and so are every slice of a texture of one level, `Stencil8` at every
+  level, a blit's copy and a function's read of a stencil that a copy into the level wrote, and
+  level 0 beside passes on other levels with no stencil attachment. No usage or creation flag of the
+  image changes it, and no Vulkan query tells it. Nothing is refused and nothing stands in.
 - Mesa's RADV reads the depths of some small levels from the wrong place on a Radeon RX 550 (26.3.2,
   GFX8): those of a `Depth32Float_Stencil8` texture that is a render target and has several levels,
   where a function reads them through a texture or a texture view of several levels. In the first
