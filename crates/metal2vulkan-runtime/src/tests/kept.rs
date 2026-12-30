@@ -3,7 +3,7 @@
 //! count; clearing releases every object, and frees a list grown past the bound, and the set of
 //! blocks a recording writes too. The address hasher spreads integer keys over a set's buckets.
 
-use crate::kept::{empty, Handle, Kept, KeptBy, Noting, KEPT_BOUND};
+use crate::kept::{empty, Before, Handle, Kept, KeptBy, Noting, KEPT_BOUND};
 use std::sync::{Arc, Barrier};
 
 /// A handle of an object and of its device, as the runtime's buffers, textures and sampler
@@ -119,6 +119,54 @@ fn an_object_that_notes_its_list_is_kept_once_by_each() {
             }
         }
         lists.iter_mut().for_each(Kept::clear);
+        assert_eq!(Arc::strong_count(&object), 1, "none after the clear");
+    }
+}
+
+/// An object a list holds apart is kept once, and each use after says that the list keeps it and it
+/// does not note it, until it is noted; the next recording starts again.
+#[test]
+fn an_object_held_apart_is_told_apart_until_it_is_noted() {
+    let object = Arc::new(Noted(KeptBy::default()));
+    let mut kept = Kept::<Arc<Noted>>::default();
+    for recording in 0..3 {
+        assert!(
+            kept.hold_apart(&object),
+            "recording {recording}: the first use"
+        );
+        assert!(
+            !kept.hold_apart(&object),
+            "recording {recording}: a later use"
+        );
+        assert_eq!(kept.hold_asked(&object), Before::Kept, "{recording}: apart");
+        assert_eq!(
+            kept.hold_asked(&object),
+            Before::Kept,
+            "{recording}: still apart"
+        );
+        kept.note(&object);
+        assert_eq!(
+            kept.hold_asked(&object),
+            Before::Noted,
+            "{recording}: noted"
+        );
+        assert!(
+            !kept.hold_apart(&object),
+            "{recording}: apart after the note"
+        );
+        assert_eq!(
+            kept.hold_asked(&object),
+            Before::Noted,
+            "{recording}: noted still"
+        );
+        assert_eq!(Arc::strong_count(&object), 2, "one reference");
+        kept.clear();
+        assert_eq!(
+            kept.hold_asked(&object),
+            Before::Not,
+            "{recording}: the next recording"
+        );
+        kept.clear();
         assert_eq!(Arc::strong_count(&object), 1, "none after the clear");
     }
 }

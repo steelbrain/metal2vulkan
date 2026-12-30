@@ -1403,13 +1403,13 @@ impl BlitCommandEncoder {
         into_image: bool,
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
-        let (vk_buffer, base) = buffer.device_range();
+        let vk_buffer = buffer.device_range().0;
         // A copy into the texture may write it whole.
         let reached = match into_image {
             true => texture.copied_into(&copy.placed, copy.unit.aspect),
             false => Reached::Texture(texture.object()),
         };
-        let span = Some((copy.offset - base, copy.buffer_span));
+        let span = Some((copy.buffer_offset, copy.buffer_span));
         let command = building.touch(&sides((texture, reached), (buffer, span), into_image))?;
         let (layout, access) = match into_image {
             true => (
@@ -1562,14 +1562,9 @@ impl BlitCommandEncoder {
                     run.source = source;
                 }
                 run.end = end;
-                if let Some(held) = self
-                    .building
-                    .as_deref_mut()
-                    .expect("an open encoder")
-                    .coherence()
-                {
-                    held.wrote(buffer.shared_span(span_offset, span_len, held.atom));
-                }
+                // The run stays open, which `parts` would close.
+                let building = self.building.as_deref_mut().expect("an open encoder");
+                building.wrote_more(buffer, span_offset, span_len);
                 return Ok(());
             }
         }
@@ -3007,7 +3002,8 @@ pub(crate) struct Lies {
 pub(crate) struct BufferCopy {
     pub(crate) placed: Placed,
     pub(crate) unit: CopyUnit,
-    /// The byte span reached from `offset`.
+    /// The first image's first byte in the buffer, and the byte span reached from there.
+    pub(crate) buffer_offset: u64,
     pub(crate) buffer_span: u64,
     /// The first image's first byte in the block.
     pub(crate) offset: u64,
@@ -3420,6 +3416,7 @@ pub(crate) fn buffer_copy(
     Ok(Some(BufferCopy {
         placed,
         unit,
+        buffer_offset: offset,
         buffer_span: span,
         offset: start,
         row_length,

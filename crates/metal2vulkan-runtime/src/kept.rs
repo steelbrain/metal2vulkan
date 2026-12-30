@@ -335,6 +335,18 @@ pub(crate) fn empty<T>(list: &mut Vec<T>, bound: usize) {
     }
 }
 
+/// How a list kept an object before it was asked to ([`Kept::hold_asked`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Before {
+    /// It did, and the object notes it.
+    Noted,
+    /// It did, and the object does not: another recording has kept it since, or this one held it
+    /// apart ([`Kept::hold_apart`]).
+    Kept,
+    /// It did not.
+    Not,
+}
+
 /// The objects of one kind a recording keeps, each once, in the order first used.
 pub(crate) struct Kept<T: Handle> {
     list: Vec<T::Kept>,
@@ -379,16 +391,17 @@ impl<T: Handle> Kept<T> {
         unsafe { Lent::of(object) }
     }
 
-    /// [`keep`](Self::keep), and whether the list did not keep `object` before.
+    /// [`keep`](Self::keep), and how the list kept `object` before.
     ///
     /// # Safety
     ///
     /// As [`keep`](Self::keep).
-    pub(crate) unsafe fn keep_first(&mut self, object: &T::Kept) -> (Lent<T>, bool) {
-        let first = self.hold_object(object);
+    #[inline(always)]
+    pub(crate) unsafe fn keep_asked(&mut self, object: &T::Kept) -> (Lent<T>, Before) {
+        let before = self.hold_asked(object);
         // SAFETY: the list keeps the object now, until it is cleared, past which the caller uses
         // no borrow.
-        (unsafe { Lent::of(object) }, first)
+        (unsafe { Lent::of(object) }, before)
     }
 
     /// Keeps `object` where it is not kept yet: whether it was not.
@@ -399,13 +412,39 @@ impl<T: Handle> Kept<T> {
     /// [`hold`](Self::hold) of an object itself.
     #[inline(always)]
     pub(crate) fn hold_object(&mut self, object: &T::Kept) -> bool {
+        self.hold_asked(object) == Before::Not
+    }
+
+    /// [`hold_object`](Self::hold_object), and how the list kept the object before.
+    #[inline(always)]
+    pub(crate) fn hold_asked(&mut self, object: &T::Kept) -> Before {
         // Relaxed: this list alone writes the number of its recording, behind keeping the object,
         // so whoever reads that number here reads what this recording did, on this thread or on one
         // that handed the recording over. Another list's write, at any moment and in any order,
         // leaves another number, which asks the set.
         match T::kept_by(object) {
-            Some(by) if by.0.load(Relaxed) == self.recording => false,
-            _ => self.hold_unnoted(object),
+            Some(by) if by.0.load(Relaxed) == self.recording => Before::Noted,
+            _ => match self.hold_unnoted(object) {
+                true => Before::Not,
+                false => Before::Kept,
+            },
+        }
+    }
+
+    /// [`hold_object`](Self::hold_object) of an object that is not to note it: whoever keeps it
+    /// again is told [`Before::Kept`], never [`Before::Noted`], until [`note`](Self::note).
+    pub(crate) fn hold_apart(&mut self, object: &T::Kept) -> bool {
+        let first = self.addresses.insert(T::address_of(object) as u64);
+        if first {
+            self.list.push(object.clone());
+        }
+        first
+    }
+
+    /// `object`, which the list keeps, notes it from here on.
+    pub(crate) fn note(&self, object: &T::Kept) {
+        if let Some(by) = T::kept_by(object) {
+            by.0.store(self.recording, Relaxed);
         }
     }
 
@@ -413,12 +452,9 @@ impl<T: Handle> Kept<T> {
     /// does not keep, or one another recording kept since.
     #[inline(never)]
     fn hold_unnoted(&mut self, object: &T::Kept) -> bool {
-        let first = self.addresses.insert(T::address_of(object) as u64);
+        let first = self.hold_apart(object);
         if first {
-            self.list.push(object.clone());
-            if let Some(by) = T::kept_by(object) {
-                by.0.store(self.recording, Relaxed);
-            }
+            self.note(object);
         }
         first
     }

@@ -17,16 +17,14 @@
 //!   `replace_region` and `get_bytes`.
 //!
 //! A texture over a Shared buffer counts as the whole buffer it lies over
-//! (`TextureObject::shared_range`), not only its own bytes in it. One in an image of its own needs
+//! (`TextureObject::shared_range`), not only its own bytes in it. A Shared buffer reached only
+//! through ranged blits counts as the byte spans those blits touch (`Building::keep_ranged`), up to
+//! [`SEPARATE`] of them apart; one more, or any non-ranged use (a shader binding, `use_resource`,
+//! an index or indirect buffer, or a multisample blit), counts as the whole buffer. One in an image of its own needs
 //! no rule of its own: the copy back that brings its image to its buffer is owed only by a command
 //! of the command buffer that wrote it, which names the texture, and is recorded in that command's
 //! segment, before the next command that reaches the buffer or at the segment's end
 //! (`crate::over`).
-//!
-//! A Shared buffer reached only through ranged blits (buffer copies, buffer-texture copies, fills
-//! and `copy_indirect_commands_to_buffer`) counts as the byte spans those blits touch
-//! (`Building::keep_ranged`); any non-ranged use (a shader binding, `use_resource`, an index or
-//! indirect buffer, or a multisample blit) counts as the whole buffer.
 //!
 //! Ranges are of the pool's Shared allocations and the runtime's own, which it maps whole, widened
 //! to whole multiples of the device's `nonCoherentAtomSize`: within a block, since a block starts
@@ -42,7 +40,7 @@ use crate::kept::AddressHasher;
 use crate::memory::{Memory, MemoryClass};
 use crate::times::host_time;
 use ash::vk;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
@@ -147,20 +145,64 @@ impl Writes {
     }
 }
 
+/// The most separate ranges [`Reached`] holds of one buffer, read or written.
+pub(crate) const SEPARATE: usize = 64;
+
+/// The bytes of one buffer that ranged accesses name, in order, no two ranges meeting: at most
+/// [`SEPARATE`].
+#[derive(Debug, Default)]
+struct Spans {
+    ranges: Vec<Range>,
+}
+
+impl Spans {
+    /// Puts `range` among them, made one with those it meets or touches: whether it has a place,
+    /// which one apart from [`SEPARATE`] others does not.
+    fn add(&mut self, range: Range) -> bool {
+        let ranges = &mut self.ranges;
+        let from = ranges.partition_point(|held| held.end < range.start);
+        let meeting = ranges[from..].partition_point(|held| held.start <= range.end);
+        if meeting == 0 {
+            let place = ranges.len() < SEPARATE;
+            if place {
+                ranges.insert(from, range);
+            }
+            return place;
+        }
+        let last = ranges[from + meeting - 1];
+        ranges[from].start = ranges[from].start.min(range.start);
+        ranges[from].end = last.end.max(range.end);
+        ranges.drain(from + 1..from + meeting);
+        true
+    }
+}
+
+/// What a command buffer reaches of one buffer through ranged accesses (`Building::keep_ranged`).
+#[derive(Debug, Default)]
+struct Reached {
+    /// The buffer is reached whole, by another use of it or by more separate reads than
+    /// [`SEPARATE`], and `reads` holds nothing.
+    whole: bool,
+    /// Its bytes read, where it is not.
+    reads: Spans,
+    /// The buffer is written whole, by more separate writes than [`SEPARATE`]: the command buffer's
+    /// writes hold it, and `writes` nothing.
+    written: bool,
+    /// Its bytes written, where it is not.
+    writes: Spans,
+}
+
 /// What a command buffer holds of Shared memory, only where the device's Shared type is not
 /// host-coherent ([`Coherence::recording`]): a device whose type is holds none, and its command
 /// buffers name no range.
 pub(crate) struct Recorded {
     /// The device's `nonCoherentAtomSize`, which its ranges widen to.
     pub(crate) atom: u64,
-    /// What its commands reach through ranged accesses, as they name it.
-    pub(crate) reads: Writes,
-    /// What its commands may write, as they name it.
+    /// What its commands may write, as they name it, but for ranged accesses' writes.
     pub(crate) writes: Writes,
-    /// Buffers kept only through ranged accesses (`Building::keep_ranged`), by buffer address
-    /// (`Handle::address_of`), each once. Any non-ranged keep removes the buffer so `Ranges::of`
-    /// reaches it whole.
-    pub(crate) ranged_buffers: HashSet<usize, BuildHasherDefault<AddressHasher>>,
+    /// What ranged accesses reach of each buffer they name, by the buffer's address
+    /// (`Handle::address_of`).
+    ranged: HashMap<usize, Reached, BuildHasherDefault<AddressHasher>>,
     /// What its commands reach, as its commit found it: each submission that carries a segment of
     /// it flushes it all first, and its retirement settles what they may write. `None` before its
     /// commit and where it reaches none.
@@ -168,25 +210,57 @@ pub(crate) struct Recorded {
 }
 
 impl Recorded {
-    /// A command may read `range`; nothing for `None`.
-    pub(crate) fn read(&mut self, range: Option<Range>) {
-        self.reads.add(range);
-    }
-
     /// A command may write `range`; nothing for `None`.
     pub(crate) fn wrote(&mut self, range: Option<Range>) {
         self.writes.add(range);
     }
 
-    /// The command buffer keeps `buffer` through a ranged access alone.
+    /// The command buffer keeps `buffer` first through a ranged access.
     pub(crate) fn ranged_buffer(&mut self, buffer: usize) {
-        self.ranged_buffers.insert(buffer);
+        self.ranged.entry(buffer).or_default();
     }
 
-    /// `buffer` is also kept whole, so it no longer follows the ranged-only rule.
-    pub(crate) fn whole_buffer(&mut self, buffer: usize) {
-        if !self.ranged_buffers.is_empty() {
-            self.ranged_buffers.remove(&buffer);
+    /// The command buffer reaches `buffer` whole: whether ranged accesses reach it too.
+    pub(crate) fn whole_buffer(&mut self, buffer: usize) -> bool {
+        let Some(reached) = self.ranged.get_mut(&buffer) else {
+            return false;
+        };
+        reached.whole = true;
+        reached.reads = Spans::default();
+        true
+    }
+
+    /// A ranged access may read `range` of `buffer`; nothing for `None`, nor where the command
+    /// buffer reaches the buffer whole, as it does from one range past [`SEPARATE`] on.
+    pub(crate) fn read_span(&mut self, buffer: usize, range: Option<Range>) {
+        let (Some(reached), Some(range)) = (self.ranged.get_mut(&buffer), range) else {
+            return;
+        };
+        if !reached.whole && !reached.reads.add(range) {
+            self.whole_buffer(buffer);
+        }
+    }
+
+    /// A ranged access may write `range` of `buffer`, `whole` of which is its whole range; nothing
+    /// for `None`. The buffer is written whole from one range past [`SEPARATE`] on.
+    pub(crate) fn wrote_span(
+        &mut self,
+        buffer: usize,
+        range: Option<Range>,
+        whole: impl FnOnce() -> Option<Range>,
+    ) {
+        let Some(range) = range else {
+            return;
+        };
+        // One that no ranged access kept first is reached whole.
+        let reached = self.ranged.entry(buffer).or_insert_with(|| Reached {
+            whole: true,
+            ..Reached::default()
+        });
+        if !reached.written && !reached.writes.add(range) {
+            reached.written = true;
+            reached.writes = Spans::default();
+            self.writes.add(whole());
         }
     }
 }
@@ -201,30 +275,34 @@ pub(crate) struct Ranges {
 }
 
 impl Ranges {
-    /// Of a recording: each buffer and texture it keeps (`kept`, with ranged-only buffers narrowed
-    /// to their recorded spans in `recorded`), each heap's block it keeps (`ByKind::blocks`:
-    /// written, where Shared), each block declared read (`ByKind::read_blocks`: reached, not
-    /// written), and what its commands may write (`recorded.writes`); where a command may write
-    /// through something other than its bound slots (`writes_unbound`), every texture over a Shared
-    /// buffer in an image of its own it keeps counts as written. `None` where it reaches no Shared
-    /// memory.
+    /// Of a recording: each buffer and texture it keeps (`kept`), a buffer that ranged accesses
+    /// alone reach at the bytes they name (`recorded`), each heap's block it keeps
+    /// (`ByKind::blocks`: written, where Shared), each block declared read
+    /// (`ByKind::read_blocks`: reached, not written), and what its commands may write
+    /// (`recorded`); where a command may write through something other than its bound slots
+    /// (`writes_unbound`), every texture over a Shared buffer in an image of its own it keeps
+    /// counts as written. `None` where it reaches no Shared memory.
     pub(crate) fn of(
         kept: &crate::kept::ByKind,
-        recorded: &mut Recorded,
+        recorded: &Recorded,
         writes_unbound: bool,
     ) -> Option<Ranges> {
         use crate::buffer::BufferObject;
         use crate::kept::Handle;
         use crate::texture::TextureObject;
         let atom = recorded.atom;
-        let mut written = std::mem::take(&mut recorded.writes.ranges);
+        let mut written = recorded.writes.ranges.clone();
         let heaps = (kept.blocks.iter())
             .filter_map(|block| Range::of_block(&block.memory, 0, block.memory.len, atom));
         written.extend(heaps);
-        let mut reached = std::mem::take(&mut recorded.reads.ranges);
-        let ranged = std::mem::take(&mut recorded.ranged_buffers);
+        let mut reached = Vec::new();
+        for spans in recorded.ranged.values() {
+            reached.extend_from_slice(&spans.reads.ranges);
+            written.extend_from_slice(&spans.writes.ranges);
+        }
         for buffer in kept.buffers.iter() {
-            if !ranged.contains(&<crate::Buffer as Handle>::address_of(buffer)) {
+            let ranged = (recorded.ranged).get(&<crate::Buffer as Handle>::address_of(buffer));
+            if ranged.is_none_or(|spans| spans.whole) {
                 reached.extend(buffer.shared_range(atom));
             }
         }
@@ -288,9 +366,8 @@ impl Coherence {
     pub(crate) fn recording(&self) -> Box<Recorded> {
         Box::new(Recorded {
             atom: self.atom,
-            reads: Writes::default(),
             writes: Writes::default(),
-            ranged_buffers: HashSet::default(),
+            ranged: HashMap::default(),
             reach: None,
         })
     }
@@ -453,42 +530,106 @@ fn bytes(ranges: &[Range]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ash::vk::Handle as _;
 
-    #[test]
-    fn ranged_buffer_tracking_promotes_on_whole_keep() {
-        let mut recorded = Recorded {
+    /// Bytes `start` to `end` of an allocation.
+    fn range((start, end): (u64, u64)) -> Range {
+        Range {
+            memory: vk::DeviceMemory::null(),
+            start,
+            end,
+        }
+    }
+
+    fn recorded() -> Recorded {
+        Recorded {
             atom: 64,
-            reads: Writes::default(),
             writes: Writes::default(),
-            ranged_buffers: HashSet::default(),
+            ranged: HashMap::default(),
             reach: None,
-        };
-        recorded.ranged_buffer(0x1000);
-        recorded.ranged_buffer(0x1000);
-        recorded.ranged_buffer(0x2000);
-        assert_eq!(recorded.ranged_buffers.len(), 2);
-        assert!(recorded.ranged_buffers.contains(&0x1000));
-        assert!(recorded.ranged_buffers.contains(&0x2000));
-        recorded.whole_buffer(0x1000);
-        assert_eq!(recorded.ranged_buffers.len(), 1);
-        assert!(!recorded.ranged_buffers.contains(&0x1000));
-        assert!(recorded.ranged_buffers.contains(&0x2000));
-        recorded.whole_buffer(0x3000);
-        assert_eq!(recorded.ranged_buffers.len(), 1);
-        assert!(recorded.ranged_buffers.contains(&0x2000));
+        }
+    }
 
-        let mem = vk::DeviceMemory::from_raw(1);
-        let read = Range::widened(mem, 32, 64, 4096, 64);
-        let write = Range::widened(mem, 512, 64, 4096, 64);
-        recorded.read(read);
-        recorded.wrote(write);
-        let built = Ranges::of(&crate::kept::ByKind::default(), &mut recorded, false)
-            .expect("recorded ranges");
-        assert_eq!(built.reached, vec![read.unwrap(), write.unwrap()]);
-        assert_eq!(built.written, vec![write.unwrap()]);
-        assert!(recorded.reads.ranges.is_empty());
-        assert!(recorded.writes.ranges.is_empty());
-        assert!(recorded.ranged_buffers.is_empty());
+    /// A buffer's ranges are held in order, one that meets or touches others made one with them.
+    #[test]
+    fn a_buffers_ranges_are_held_in_order_and_made_one_where_they_meet() {
+        let mut spans = Spans::default();
+        let mut holds = |add: (u64, u64), held: &[(u64, u64)]| {
+            assert!(spans.add(range(add)), "{add:?}");
+            let held: Vec<Range> = held.iter().copied().map(range).collect();
+            assert_eq!(spans.ranges, held, "after {add:?}");
+        };
+        holds((256, 320), &[(256, 320)]);
+        holds((0, 64), &[(0, 64), (256, 320)]);
+        holds((512, 576), &[(0, 64), (256, 320), (512, 576)]);
+        holds((256, 320), &[(0, 64), (256, 320), (512, 576)]);
+        holds((320, 384), &[(0, 64), (256, 384), (512, 576)]);
+        holds((192, 256), &[(0, 64), (192, 384), (512, 576)]);
+        holds((640, 704), &[(0, 64), (192, 384), (512, 576), (640, 704)]);
+        holds((128, 600), &[(0, 64), (128, 600), (640, 704)]);
+        holds((0, 1024), &[(0, 1024)]);
+    }
+
+    /// A buffer holds [`SEPARATE`] separate ranges read and as many written; one more makes it
+    /// reached whole, or written whole, and it holds no range of it from then on.
+    #[test]
+    fn a_buffer_of_more_separate_ranges_is_reached_or_written_whole() {
+        const BUFFER: usize = 0x1000;
+        let all = range((0, 1 << 20));
+        let nth = |n: usize| range((n as u64 * 128, n as u64 * 128 + 64));
+        let mut held = recorded();
+        held.ranged_buffer(BUFFER);
+        for n in 0..SEPARATE {
+            held.read_span(BUFFER, Some(nth(n)));
+            held.wrote_span(BUFFER, Some(nth(n)), || {
+                unreachable!("{n} ranges have a place")
+            });
+        }
+        let state = |held: &Recorded| {
+            let spans = &held.ranged[&BUFFER];
+            let counts = [spans.reads.ranges.len(), spans.writes.ranges.len()];
+            (spans.whole, spans.written, counts)
+        };
+        assert_eq!(state(&held), (false, false, [SEPARATE; 2]));
+        // One that meets those held has a place still.
+        held.read_span(BUFFER, Some(range((0, 192))));
+        assert_eq!(state(&held), (false, false, [SEPARATE - 1, SEPARATE]));
+        held.read_span(BUFFER, Some(nth(SEPARATE)));
+        assert_eq!(state(&held), (false, false, [SEPARATE; 2]));
+
+        for past in 1..200 {
+            held.read_span(BUFFER, Some(nth(SEPARATE + past)));
+            assert_eq!(state(&held), (true, false, [0, SEPARATE]), "{past} past");
+        }
+        assert!(held.writes.ranges.is_empty(), "nothing is written whole");
+        for past in 0..200 {
+            held.wrote_span(BUFFER, Some(nth(SEPARATE + past)), || Some(all));
+            assert_eq!(state(&held), (true, true, [0, 0]), "{past} past");
+        }
+        assert_eq!(held.writes.ranges, [all], "written whole once");
+        assert_eq!(held.ranged.len(), 1);
+    }
+
+    /// A buffer that ranged accesses reach is reached whole from its first whole use on; one that
+    /// they write after a whole use is written at their bytes, and reached whole.
+    #[test]
+    fn a_whole_use_makes_a_ranged_buffer_reached_whole() {
+        let mut held = recorded();
+        assert!(!held.whole_buffer(0x1000), "no ranged access reaches it");
+        held.ranged_buffer(0x1000);
+        held.read_span(0x1000, Some(range((0, 64))));
+        assert!(held.whole_buffer(0x1000) && held.ranged[&0x1000].whole);
+        held.ranged_buffer(0x1000);
+        held.read_span(0x1000, Some(range((0, 64))));
+        assert!(
+            held.ranged[&0x1000].whole,
+            "a later ranged access leaves it"
+        );
+        assert!(held.ranged[&0x1000].reads.ranges.is_empty());
+
+        held.read_span(0x2000, Some(range((0, 64))));
+        assert!(!held.ranged.contains_key(&0x2000), "kept whole first");
+        held.wrote_span(0x2000, Some(range((0, 64))), || unreachable!("one range"));
+        assert!(held.ranged[&0x2000].whole && !held.ranged[&0x2000].written);
+        assert_eq!(held.ranged[&0x2000].writes.ranges, [range((0, 64))]);
     }
 }
