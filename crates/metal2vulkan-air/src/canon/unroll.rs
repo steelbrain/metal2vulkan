@@ -35,7 +35,8 @@
 //! There are at most [`ROUNDS`] rounds. The body all rounds leave, folded, replaces the entry's
 //! only where it is no larger ([`live_size`]): where what the copies decide removes less than the
 //! copies add (a loop whose counter picks among a few cheap arms of a body it runs many times),
-//! the loops stay, as the module is what the driver compiles. Unrolling changes no operation: every instruction is copied
+//! the loops stay, as the module is what the driver compiles. Where the planned loops alone tell that
+//! the entry would come out larger ([`excerpt`]), no round runs. Unrolling changes no operation: every instruction is copied
 //! as it is, with its flags, and runs as many times as before, so what the program computes is the
 //! same. The ceilings bound only how large the copies may grow, which bounds the translation's
 //! time and memory; a loop past them stays a loop and computes the same answers.
@@ -43,6 +44,8 @@
 //! A value of the loop used after it is the last iteration's copy: the iteration that takes the
 //! exit. An exit block keeps the PHI entry of the edge that iteration takes, and a block only another
 //! exit reached is left unreachable, for SCCP to delete.
+
+use std::collections::BTreeSet;
 
 use crate::budget::Meter;
 use crate::error::Error;
@@ -54,6 +57,9 @@ use crate::ir::{GlobalId, Idx, Inst, InstId, InstKind, ModuleParts, Unroll, Valu
 use super::const_loads;
 use super::fold::Folder;
 use super::rewrite::{filled, invariant, scoped, unread_values};
+use super::{solve, Known};
+
+mod excerpt;
 
 /// The most iterations a loop is unrolled for.
 pub(super) const TRIPS: u32 = 64;
@@ -84,19 +90,70 @@ const NONE: u32 = u32::MAX;
 /// The size of `body` once nothing unobserved is left in it: its instructions but the values nothing
 /// with an effect reads ([`unread_values`]), and but unconditional branches and PHIs of one entry,
 /// which the copies of an unrolled loop leave where its blocks join and which go where blocks merge.
-pub(super) fn live_size(body: &Body, m: &mut Meter) -> Result<usize, Error> {
+fn live_size(body: &Body, m: &mut Meter) -> Result<usize, Error> {
     scoped(m, |m, held| {
         let unread = unread_values(body, m, held)?;
-        let live = body.insts.values().zip(&unread).filter(|(inst, &unread)| {
-            let copy = match &inst.kind {
-                InstKind::Br { .. } => true,
-                InstKind::Phi { incoming, .. } => incoming.len() == 1,
-                _ => false,
-            };
-            !unread && !copy
-        });
+        let live = (body.insts.values().zip(&unread))
+            .filter(|(inst, &unread)| !unread && counts(&inst.kind));
         Ok(live.count())
     })
+}
+
+/// Whether a live instruction of `kind` counts in [`live_size`].
+fn counts(kind: &InstKind) -> bool {
+    match kind {
+        InstKind::Br { .. } => false,
+        InstKind::Phi { incoming, .. } => incoming.len() != 1,
+        _ => true,
+    }
+}
+
+/// `body` with its loops unrolled for the branches their counters decide, in rounds with SCCP after
+/// each, and the unsupplied constants its copies read: `None` where no loop qualifies, and where the
+/// entry would come out larger (the module docs). `grown` counts the instructions its earlier
+/// rounds added.
+pub(super) fn smaller(
+    body: &Body,
+    parts: &mut ModuleParts,
+    known: Known<'_>,
+    grown: u64,
+    m: &mut Meter,
+) -> Result<Option<(Body, BTreeSet<u32>)>, Error> {
+    let Some((unrolled, reads)) = rounds(body, parts, (known, Some(known)), grown, m)? else {
+        return Ok(None);
+    };
+    if live_size(&unrolled, m)? <= live_size(body, m)? {
+        return Ok(Some((unrolled, reads)));
+    }
+    unrolled.release(m);
+    Ok(None)
+}
+
+/// What the rounds of unrolling for branches make of `body`, and the unsupplied constants its
+/// copies read: `None` where no loop qualifies and, with `judge`, where the first round's loops tell
+/// alone that the rest would be for nothing ([`round`]).
+fn rounds(
+    body: &Body,
+    parts: &mut ModuleParts,
+    (known, judge): (Known<'_>, Option<Known<'_>>),
+    mut grown: u64,
+    m: &mut Meter,
+) -> Result<Option<(Body, BTreeSet<u32>)>, Error> {
+    let mut reads = BTreeSet::new();
+    let mut trial: Option<Body> = None;
+    for _ in 0..ROUNDS {
+        let judge = judge.filter(|_| trial.is_none());
+        let current = trial.as_ref().unwrap_or(body);
+        let branches = (&mut grown, Decides::Branch);
+        let Some(unrolled) = round(current, parts, branches, judge, m)? else {
+            break;
+        };
+        let folded = solve(unrolled, parts, known, &mut reads, m)?;
+        if let Some(old) = trial.replace(folded) {
+            old.release(m);
+        }
+    }
+    Ok(trial.map(|trial| (trial, reads)))
 }
 
 /// One loop to unroll.
@@ -129,11 +186,14 @@ impl Plan {
 }
 
 /// One round of unrolling over `body` (module docs): the unrolled body, or `None` when no loop
-/// qualifies. `grown` counts the instructions the entry's rounds added so far.
+/// qualifies. `grown` counts the instructions the entry's rounds added so far. With `judge`, `None`
+/// too where the loops that qualify tell alone that the rounds would leave the entry larger
+/// ([`excerpt::larger`]).
 pub(super) fn round(
     body: &Body,
     parts: &mut ModuleParts,
     (grown, decides): (&mut u64, Decides),
+    judge: Option<Known<'_>>,
     m: &mut Meter,
 ) -> Result<Option<Body>, Error> {
     if *grown >= GROWTH || !has_back_edge(body) {
@@ -142,7 +202,8 @@ pub(super) fn round(
     let cfg = Cfg::build(body, m)?;
     let r = LoopForest::compute(&cfg, m).and_then(|forest| {
         let r = scoped(m, |m, held| {
-            unroll_in(body, parts, (&cfg, &forest), (grown, decides), m, held)
+            let of = (grown, decides, judge);
+            unroll_in(body, parts, (&cfg, &forest), of, m, held)
         });
         m.release(forest.ledger_bytes());
         r
@@ -216,11 +277,12 @@ fn unroll_in(
     body: &Body,
     parts: &mut ModuleParts,
     graphs: (&Cfg<BlockId>, &LoopForest<BlockId>),
-    (grown, decides): (&mut u64, Decides),
+    (grown, decides, judge): (&mut u64, Decides, Option<Known<'_>>),
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<Option<Body>, Error> {
     let cx = Cx::new(body, graphs, m, held)?;
+    let before = *grown;
     let forest = cx.forest;
     let mut inside = filled(m, held, body.insts.len(), false)?;
     let mut plans: Vec<Plan> = Vec::new();
@@ -253,6 +315,15 @@ fn unroll_in(
     }
     if plans.is_empty() {
         return Ok(None);
+    }
+    if let Some(known) = judge {
+        if excerpt::larger(&cx, &plans, parts, (known, before), m)? {
+            debug_assert!(
+                excerpt::whole_is_larger(body, parts, (known, before)),
+                "the loops alone say that unrolling makes the entry larger, and it does not"
+            );
+            return Ok(None);
+        }
     }
     build(&cx, &plans, &mut parts.consts, m, held).map(Some)
 }

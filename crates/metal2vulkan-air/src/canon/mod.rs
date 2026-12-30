@@ -822,7 +822,7 @@ pub fn specialize_dynamic(
     let mut grown = 0;
     for _ in 0..unroll::ROUNDS {
         let offsets = (&mut grown, unroll::Decides::Offset);
-        let Some(unrolled) = unroll::round(&body, &mut parts, offsets, m)? else {
+        let Some(unrolled) = unroll::round(&body, &mut parts, offsets, None, m)? else {
             break;
         };
         let folded = solve(unrolled, &mut parts, (&fcs, &name), &mut undefined_reads, m)?;
@@ -830,30 +830,11 @@ pub fn specialize_dynamic(
         body = folded;
     }
     // Loops whose trip count the constants decided, unrolled where their counters decide a branch
-    // of their body; SCCP after each round folds what the copies decide. The unrolled body is
-    // kept only where it comes out no larger than the loops it replaces (`unroll::live_size`).
-    let mut trial: Option<(Body, BTreeSet<u32>)> = None;
-    for _ in 0..unroll::ROUNDS {
-        let current = trial.as_ref().map_or(&body, |(b, _)| b);
-        let branches = (&mut grown, unroll::Decides::Branch);
-        let Some(unrolled) = unroll::round(current, &mut parts, branches, m)? else {
-            break;
-        };
-        let (old, mut reads) = trial.map_or_else(Default::default, |(b, reads)| (Some(b), reads));
-        let folded = solve(unrolled, &mut parts, (&fcs, &name), &mut reads, m)?;
-        if let Some(old) = old {
-            old.release(m);
-        }
-        trial = Some((folded, reads));
-    }
-    if let Some((unrolled, reads)) = trial {
-        if unroll::live_size(&unrolled, m)? <= unroll::live_size(&body, m)? {
-            body.release(m);
-            body = unrolled;
-            undefined_reads.extend(reads);
-        } else {
-            unrolled.release(m);
-        }
+    // of their body, and kept only where the entry comes out no larger.
+    if let Some((unrolled, reads)) = unroll::smaller(&body, &mut parts, known, grown, m)? {
+        body.release(m);
+        body = unrolled;
+        undefined_reads.extend(reads);
     }
     // Each private array of nested arrays allocated as far as its accesses reach, where the
     // constants bound every index of it.

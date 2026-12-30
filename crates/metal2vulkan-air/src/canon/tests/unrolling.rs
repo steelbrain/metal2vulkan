@@ -27,6 +27,28 @@ enum Ops {
     Run,
 }
 
+/// `n` operations on `v`, of type `i32t`, no two alike.
+fn chain(f: &mut FunctionBuilder<'_>, i32t: TypeId, v: Value, n: u64) -> Value {
+    (0..n).fold(v, |v, k| {
+        let step = f.module().const_int(i32t, 1000 + k);
+        f.bin([BinOp::Xor, BinOp::Add][(k % 2) as usize], v, step)
+    })
+}
+
+/// What the kernel of [`counted_among`] does besides its loop.
+#[derive(Clone, Copy)]
+enum Beside {
+    /// Nothing.
+    Nothing,
+    /// It applies this many operations to the accumulator before the loop.
+    Before(u64),
+    /// It applies this many operations to the accumulator after the loop, unless the product of the
+    /// opcodes the loop read is 9 to the number of its runs.
+    AfterProduct(u64),
+    /// It computes the factor of the loop's case 2 by this many operations.
+    Factor(u64),
+}
+
 /// The operations of the default arm of [`counted`]'s switch: more than [`unroll::TRIPS`] copies
 /// of one cheap case, so that a loop whose copies take the cheap cases is larger than its copies.
 const HEAVY: u64 = 80;
@@ -39,6 +61,17 @@ const CHEAP: [u32; 4] = [1, 2, 2, 1];
 /// other value applies [`HEAVY`] xors and adds. The accumulator starts from parameter 1's first
 /// word and is stored to parameter 0. `hints` go on the latch.
 fn counted(bound: Bound, ops: Ops, hints: Option<LoopHints>) -> Result<Entry, Error> {
+    counted_among(Beside::Nothing, bound, ops, hints).0
+}
+
+/// [`counted`]'s kernel with what `beside` says around its loop, and the work units its
+/// canonicalization took.
+fn counted_among(
+    beside: Beside,
+    bound: Bound,
+    ops: Ops,
+    hints: Option<LoopHints>,
+) -> (Result<Entry, Error>, u64) {
     let mut m = ModuleBuilder::new();
     let void = m.void();
     let i1 = m.int(1);
@@ -69,6 +102,11 @@ fn counted(bound: Bound, ops: Ops, hints: Option<LoopHints>) -> Result<Entry, Er
         f.block(),
     );
     let start = load(&mut f, i32t, arg(1));
+    let (start, factor) = match beside {
+        Beside::Before(n) => (chain(&mut f, i32t, start, n), five),
+        Beside::Factor(n) => (start, chain(&mut f, i32t, start, n)),
+        Beside::Nothing | Beside::AfterProduct(_) => (start, five),
+    };
     let limit = match n {
         Some(n) => n,
         None => load(&mut f, i32t, arg(2)),
@@ -88,6 +126,13 @@ fn counted(bound: Bound, ops: Ops, hints: Option<LoopHints>) -> Result<Entry, Er
         i32t,
         InstKind::Phi {
             incoming: Box::new([(start, entry)]),
+            fmf: FastMath::NONE,
+        },
+    );
+    let product = f.push(
+        i32t,
+        InstKind::Phi {
+            incoming: Box::new([(one, entry)]),
             fmf: FastMath::NONE,
         },
     );
@@ -113,7 +158,7 @@ fn counted(bound: Bound, ops: Ops, hints: Option<LoopHints>) -> Result<Entry, Er
     let a = f.bin(BinOp::Add, acc, three);
     f.br(latch);
     f.switch_to(mul);
-    let b = f.bin(BinOp::Mul, acc, five);
+    let b = f.bin(BinOp::Mul, acc, factor);
     f.br(latch);
     f.switch_to(other);
     let mut c = acc;
@@ -134,6 +179,10 @@ fn counted(bound: Bound, ops: Ops, hints: Option<LoopHints>) -> Result<Entry, Er
             fmf: FastMath::NONE,
         },
     );
+    let products = match beside {
+        Beside::AfterProduct(_) => f.bin(BinOp::Mul, product, code),
+        _ => product,
+    };
     let i1v = f.bin(BinOp::Add, i, one);
     let more = f.push(i1, InstKind::icmp(IntPredicate::Ult, i1v, limit));
     f.push_void(InstKind::CondBr {
@@ -143,12 +192,29 @@ fn counted(bound: Bound, ops: Ops, hints: Option<LoopHints>) -> Result<Entry, Er
         hints,
     });
     f.switch_to(exit);
-    store(&mut f, next, arg(0));
+    let last = match (beside, bound) {
+        (Beside::AfterProduct(n), Bound::Trips(trips)) => {
+            let [unlike, end] = [(); 2].map(|()| f.block());
+            let nines = u32::try_from(trips).map_or(0, |trips| 9u64.pow(trips));
+            let nines = f.module().const_int(i32t, nines);
+            let like = f.push(i1, InstKind::icmp(IntPredicate::Eq, products, nines));
+            f.cond_br(like, end, unlike);
+            f.switch_to(unlike);
+            let more = chain(&mut f, i32t, next, n);
+            f.br(end);
+            f.switch_to(end);
+            let incoming = Box::new([(next, exit), (more, unlike)]);
+            let fmf = FastMath::NONE;
+            f.push(i32t, InstKind::Phi { incoming, fmf })
+        }
+        _ => next,
+    };
+    store(&mut f, last, arg(0));
     f.ret(None);
     let k = f.finish();
     // The latch entries of the header's PHIs.
     let body = Arc::make_mut(m.func_mut(k).unwrap().body.as_mut().unwrap());
-    for (phi, back) in [(i, i1v), (acc, next)] {
+    for (phi, back) in [(i, i1v), (acc, next), (product, products)] {
         let Value::Inst(phi) = phi else {
             unreachable!()
         };
@@ -185,7 +251,9 @@ fn counted(bound: Bound, ops: Ops, hints: Option<LoopHints>) -> Result<Entry, Er
         })
         .into_iter()
         .collect();
-    specialize(module, &abi, &request(&constants), &mut meter())
+    let mut m = meter();
+    let entry = specialize(module, &abi, &request(&constants), &mut m);
+    (entry, m.work())
 }
 
 /// The operators the printed body applies, in order.
@@ -244,6 +312,126 @@ fn a_loop_whose_copies_would_be_larger_stays_a_loop() {
         assert!(text.contains("switch"), "{text}");
         assert_eq!(ops_of(&text).len() as u64, HEAVY + 3, "{text}");
     }
+}
+
+/// The loop's own copies are larger than it is, but what they give decides a branch after it, or
+/// what they no longer read costs more than they add: the entry is smaller with them, and the loop
+/// is unrolled.
+#[test]
+fn a_loop_whose_copies_make_the_rest_smaller_is_unrolled() {
+    let ops = Ops::Supplied([9, 9, 9, 9]);
+    for beside in [Beside::AfterProduct(400), Beside::Factor(400)] {
+        let (entry, _) = counted_among(beside, Bound::Trips(3), ops, None);
+        let text = body_text(&entry.unwrap());
+        assert!(!text.contains("switch"), "{text}");
+        assert_eq!(ops_of(&text).len() as u64, 3 * HEAVY, "{text}");
+    }
+    // As much code that the copies leave as it is changes nothing.
+    let (entry, _) = counted_among(Beside::Before(400), Bound::Trips(3), ops, None);
+    let text = body_text(&entry.unwrap());
+    assert!(text.contains("switch"), "{text}");
+}
+
+/// A kernel of `loops` loops one after another behind `around` operations, each of four runs whose
+/// counter decides a branch between two arms of [`HEAVY`] operations: its copies are twice as large
+/// as it is. `hints` go on each latch. The canonicalized body, and the work units it took.
+fn stepped(loops: usize, around: u64, hints: Option<LoopHints>) -> (String, u64) {
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let i1 = m.int(1);
+    let i32t = m.int(32);
+    let dev = m.ptr(AddrSpace::Device);
+    let [zero, one, four] = [0, 1, 4].map(|v| m.const_int(i32t, v));
+    let fty = m.fn_ty(void, &[dev, dev]);
+    let mut f = m.define("k", fty);
+    let start = load(&mut f, i32t, arg(1));
+    let mut acc = chain(&mut f, i32t, start, around);
+    let mut from = BlockId::new(0);
+    let mut backs = Vec::new();
+    for _ in 0..loops {
+        let [head, left, right, latch, out] = [(); 5].map(|()| f.block());
+        f.br(head);
+        f.switch_to(head);
+        let phi = |f: &mut FunctionBuilder<'_>, incoming: Vec<(Value, BlockId)>| {
+            let (incoming, fmf) = (incoming.into(), FastMath::NONE);
+            f.push(i32t, InstKind::Phi { incoming, fmf })
+        };
+        let i = phi(&mut f, vec![(zero, from)]);
+        let v = phi(&mut f, vec![(acc, from)]);
+        let second = f.push(i1, InstKind::icmp(IntPredicate::Eq, i, one));
+        f.cond_br(second, left, right);
+        let arms = [left, right].map(|b| {
+            f.switch_to(b);
+            let v = chain(&mut f, i32t, v, HEAVY);
+            f.br(latch);
+            (v, b)
+        });
+        f.switch_to(latch);
+        acc = phi(&mut f, arms.to_vec());
+        let next = f.bin(BinOp::Add, i, one);
+        let c = f.push(i1, InstKind::icmp(IntPredicate::Ult, next, four));
+        f.push_void(InstKind::CondBr {
+            c,
+            t: head,
+            f: out,
+            hints,
+        });
+        f.switch_to(out);
+        backs.extend([(i, next, latch), (v, acc, latch)]);
+        from = out;
+    }
+    store(&mut f, acc, arg(0));
+    f.ret(None);
+    let k = f.finish();
+    let insts = &mut Arc::make_mut(m.func_mut(k).unwrap().body.as_mut().unwrap()).insts;
+    for (phi, back, latch) in backs {
+        let Value::Inst(phi) = phi else {
+            unreachable!()
+        };
+        let InstKind::Phi { incoming, .. } = &mut insts.get_mut(phi).unwrap().kind else {
+            unreachable!()
+        };
+        let mut entries = incoming.to_vec();
+        entries.push((back, latch));
+        *incoming = entries.into_boxed_slice();
+    }
+    let module = m.finish().unwrap();
+    let abi = abi(vec![kernel(k, vec![buffer(0, 0), buffer(1, 1)])], vec![]);
+    let mut m = meter();
+    let entry = specialize(module, &abi, &request(&[]), &mut m).unwrap();
+    (body_text(&entry), m.work())
+}
+
+/// Loops that stay because their copies would be larger are tried alone: the code around them costs
+/// the trial the look at who reads them, not a copy of it in each round and SCCP over it. The trial
+/// itself is what the loops cost with it above what they cost where a hint forbids to unroll.
+#[test]
+fn loops_are_tried_without_the_code_around_them() {
+    const LOOPS: usize = 8;
+    let disabled = LoopHints {
+        unroll: Unroll::Disable,
+        must_progress: true,
+    };
+    let trial = |around: u64| {
+        let work = |hints| {
+            let (text, work) = stepped(LOOPS, around, hints);
+            let branches = |l: &&str| l.trim_start().starts_with("br ") && l.contains(',');
+            assert_eq!(text.lines().filter(branches).count(), 2 * LOOPS, "{text}");
+            work
+        };
+        work(None) - work(Some(disabled))
+    };
+    let (small, large) = (trial(1000), trial(9000));
+    assert!(
+        large - small <= 3 * 8000,
+        "8000 instructions more around the loops: {small} units, then {large}"
+    );
+    // The loops hold 160 operations each, their copies 320, looked at a few times in each round.
+    let copies = (LOOPS as u64) * 4 * HEAVY;
+    assert!(
+        small <= 3 * 1000 + 16 * copies,
+        "{small} units for {copies}"
+    );
 }
 
 #[test]
