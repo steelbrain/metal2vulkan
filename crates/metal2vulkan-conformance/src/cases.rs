@@ -486,6 +486,7 @@ pub mod two_plane_heap_blits;
 pub mod two_plane_samples;
 pub mod two_plane_usages;
 pub mod unmatched_varyings;
+pub mod unset_descriptors;
 pub mod updated_texels;
 pub mod usage_flags;
 pub mod ushort_grid;
@@ -876,6 +877,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(mip_chains::all()),
         boxed(less_used_forms::all()),
         boxed(pipeline_reflection::all()),
+        boxed(unset_descriptors::all()),
         boxed(managed_draws::all()),
         tiled_textures::all(),
         fresh_contents::all(),

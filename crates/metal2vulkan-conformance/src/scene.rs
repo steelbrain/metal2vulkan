@@ -557,6 +557,22 @@ impl Bench<'_> {
         })
     }
 
+    /// The compute pipeline of `fixture`'s kernel `entry` whose `stageInputDescriptor` is
+    /// `stage_input`.
+    pub fn kernel_fetching(
+        &mut self,
+        (fixture, entry): (&'static str, &str),
+        stage_input: &StageInput,
+    ) -> Result<Handle, Abort> {
+        let library = self.library(fixture)?;
+        self.runs(fixture, entry.to_owned());
+        let words = format!("{entry} {stage_input:?}");
+        let what = "compute-pipeline-fetching";
+        self.make(what, words.as_bytes(), Handle(0), |side| {
+            side.compute_pipeline_with_stage_input(library, entry, stage_input)
+        })
+    }
+
     /// The compute pipeline of `fixture`'s kernel `entry` whose descriptor sets
     /// `supportIndirectCommandBuffers`.
     pub fn kernel_for_commands(
