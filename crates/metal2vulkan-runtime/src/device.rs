@@ -737,8 +737,8 @@ impl Device {
     /// first staging region (16 MiB) is made by the first
     /// copy between a texture and the CPU, on its thread, and a further one (16 MiB, at most three)
     /// by a copy that finds no room in those made. After that the thread makes a class's next
-    /// allocation while the class holds no wholly free unit (16 MiB that no block holds) and the
-    /// device is in use.
+    /// allocation while the class holds no wholly free unit (16 MiB that no block holds), the
+    /// device is in use, and the last one it made with as many units in use was not freed unused.
     ///
     /// Err: [`Error::BelowFloor`] with every item the device lacks; [`Error::Vulkan`] where a
     /// Vulkan call fails; [`Error::Thread`]; [`Error::Translation`] where the translator takes no
@@ -1713,7 +1713,9 @@ impl Device {
     /// that is longer, whose rest later blocks share, which [`BlockMappings::map`] maps before the
     /// call returns. The block-maker thread makes a class's next allocation of 16 MiB off every
     /// caller's path while the class holds no wholly free unit, an allocation of 16 MiB that no
-    /// block holds, so a take of up to 16 MiB lands in memory made ahead once it has made it; a
+    /// block holds, so a take of up to 16 MiB lands in memory made ahead once it has made it. It
+    /// makes none with as many units in use as when it made one that was then freed unused, until a
+    /// take finds no room and makes the next unit in its own call. A
     /// small take that breaks the class's last whole unit sets off an allocation beside the
     /// consumer's next calls.
     ///
@@ -1850,7 +1852,8 @@ impl Device {
     /// committed), after [`BlockMappings::unmap`] of it, one at a time and whatever the device's
     /// queues are doing; a take that lands in an idle allocation before then ends its idle time.
     /// While the device is in use, each class keeps a reserve that it does not free, its wholly
-    /// free unit: the last idle 16 MiB allocation in the order the allocations were made. A long
+    /// free unit: the last idle 16 MiB allocation in the order the allocations were made, one that
+    /// held a block before one that never did. A long
     /// allocation, which a take longer than 16 MiB made for itself, is never the reserve. Once the
     /// device is quiet, with no command buffer in flight and no event for a second, the thread
     /// frees every idle allocation but the reserve of a class that holds a block, which it keeps

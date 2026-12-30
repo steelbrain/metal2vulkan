@@ -324,7 +324,11 @@ in its memory.
   keeps the blocks for buffers alone apart (above), a class of their own in what follows. After that
   the block-maker thread makes a class's next allocation of 16 MiB, off every caller's path, while
   the class holds no wholly free unit (an allocation of 16 MiB that no block holds), and at no other
-  time. So a take of up to 16 MiB lands in memory made ahead once the block-maker thread has made it,
+  time. It makes none while as many units hold a block as when it made the last one that the idle
+  rule (below) freed before any take landed in it: a program that gives a unit back and takes one
+  again, seconds apart, has none made and none freed for it. When the program then takes more than
+  those units hold, that take makes the next unit on its own thread, and the thread makes ahead
+  again. So a take of up to 16 MiB lands in memory made ahead once the block-maker thread has made it,
   and the trade is that a small take that breaks a class's last whole unit sets off an allocation
   beside the consumer's next calls. A take of up to 16 MiB that comes while that thread makes the next
   unit waits for it: an allocation of the take's own beside it would take longer, as a driver may
@@ -624,10 +628,12 @@ in its memory.
   frees between the allocations it makes, never beside one. While the device is in use, and
   through a quiet second while the class holds a block, each class keeps a reserve that the idle
   rule does not free: its last idle 16 MiB allocation in the
-  order the allocations were made, its wholly free unit, one that did not spill where it has one.
+  order the allocations were made, its wholly free unit, one that did not spill where it has one,
+  and one that held a block before one that never did.
   Takes land in the first allocation with
   room, so they reach the reserve last, and a class whose other idle allocations are due holds
-  that one wholly free unit and no other. A long allocation, which a take longer than 16 MiB made
+  that one wholly free unit and no other, or none while it needs no unit made ahead (above). A long
+  allocation, which a take longer than 16 MiB made
   for itself, is never the reserve. Idle long allocations of a class hold at most 256 MiB while the
   device is in use: past it the block-maker thread frees the oldest of them once the work
   committed before it went idle retired, whatever its age, one a pass, and never the newest, so a
@@ -2610,13 +2616,16 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 - On AMD cards under Linux (RADV, Mesa 26.3.2, Linux 7.3.8) a submit waits while the kernel moves
   pages together for an allocation of Shared memory. The kernel driver asks for a buffer's host
   memory in pages of 2 MiB while it holds what submissions take; where the free memory lies in
-  small pieces, the kernel compacts for them. Beside makes of 16 MiB, three runs of 10 a card, the
+  small pieces, the kernel compacts for them, and since Linux 7.3 it tries that again and again and
+  reclaims memory for it before the driver goes on to smaller pages. Beside makes of 16 MiB, three runs of 10 a card, the
   longest wait of a submit in each run was 16.3, 16.1 and 3.6 ms on an RX 7900 XTX and 12.8, 5.5 and
   40.1 ms on an RX 550. On a Radeon 780M it was 11.2 ms with the memory in pieces, and with whole
   memory no make took over 1.3 ms. A host short of memory makes it longer: in a consumer's session on
   a 780M, on a machine with 4 GiB free, one make of 16 MiB took 204 ms and held a submit for 198 ms,
   and the 13 command buffers committed behind it for up to as long. The block-maker thread makes a
-  class's next unit off every caller's path, which spares the takes and not the submits.
+  class's next unit off every caller's path, which spares the takes and not the submits. A program
+  that gives a unit back and takes one again meets no make for it (Memory blocks and buffers); one
+  that grows meets one for each unit.
 
   Having the kernel gather the large pages ahead of the call, outside the driver, made the makes
   faster and a consumer's game no smoother: as many frames over 20 ms on the RX 7900 XTX, a page
@@ -2624,9 +2633,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   large pages that are free would change nothing, since the driver finds those without compacting.
   A unit made as exportable memory is gathered under a lock of its own: on a Radeon 780M, makes that
   took up to 17 ms held a submit for 1.6 ms at most, where plain ones held it for up to 24 ms. It is
-  not built either, for every submission then locks and checks each such unit the device has: a
-  submission took 8 to 12 µs beside any number of plain blocks, 45 µs beside 100 exportable ones and
-  450 µs beside 1,000.
+  not built either. A take that waits for the unit would wait as long, and every submission then
+  locks and checks each such unit the device has: a submission took 8 to 12 µs beside any number of
+  plain blocks, 45 µs beside 100 exportable ones and 450 µs beside 1,000, so about 0.36 µs for each,
+  or 3 µs for a program whose Shared memory fills eight units.
   A unit in pieces of 1 MiB behind a sparse buffer held a submit for 0.8 ms at most on the first two
   cards. It is not built: an RTX 2080 and an RTX 5080 offer a sparse buffer no host-cached memory,
   and a linear texture over a buffer needs its bytes in one allocation.
@@ -2684,7 +2694,8 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   back to back took 680 and 756 ms, and nothing was presented for 1.49 s; one of 549 ms was met on
   an RX 7900 XTX. The runtime keeps its one unit length on every device, since a shorter unit would
   move makes onto the take path (a take longer than a unit allocates on the caller's thread), and it
-  keeps no memory to avoid the call.
+  keeps no memory to avoid the call; it makes no unit ahead that its last make showed the program
+  does not need (Memory blocks and buffers).
 - An allocation, a submission or a recording that fails for want of memory frees only the pool's idle
   allocations whose work completed, and what was given back with no work to wait for, before its
   second call, and an allocation waits for no work: memory that a command buffer in flight

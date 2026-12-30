@@ -12,7 +12,9 @@
 //! among them. A class that holds a block keeps its reserve through a quiet second, one unit and no
 //! more, so the take that ends the quiet makes nothing on its thread, and gives it back once it
 //! holds none; and the first staging region stays through a quiet second while the device holds a
-//! block of the pool, so the copy that ends the quiet makes no region.
+//! block of the pool, so the copy that ends the quiet makes no region. A program that gives units
+//! back and takes as many again, past the idle rule each time, has no unit made that no take lands
+//! in, and one that takes more makes the next unit itself.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -836,6 +838,130 @@ mod on_device {
                 "{name}: gauges after teardown"
             );
             println!("idle: {name}: one unit a class kept through a quiet second, none once idle");
+        });
+    }
+
+    /// What the pool did for `calls` with Shared units of 16 MiB, three of them held and the class's
+    /// wholly free unit made ahead: the units made ahead, those a take made or waited for, and the
+    /// allocations freed. `calls` is given a step of the idle rule: past the idle age and the idle
+    /// events, and to the end of the block-maker thread's pass.
+    fn units_of(
+        name: &str,
+        device: &Device,
+        calls: impl FnOnce(&mut Vec<Block>, &dyn Fn()),
+    ) -> (u64, u64, u64) {
+        let class = MemoryClass::Shared;
+        let core = device.core();
+        let pool = &core.pool;
+        pool.await_internals();
+        let clock = pool.hold_idle_clock();
+        let mut held = Vec::new();
+        for _ in 0..3 {
+            within("a unit made ahead", || pool.stocked(class));
+            held.push(take(name, device, class, class.block_len()));
+        }
+        within("each class's unit made ahead", || {
+            CLASSES.iter().all(|&class| pool.stocked(class))
+        });
+        pool.await_pass();
+        let counted = || {
+            let metrics = device.counters().metrics();
+            (
+                metrics.maker_makes.count,
+                metrics.take_makes.count + metrics.take_unit_waits.count,
+                metrics.allocations_freed,
+            )
+        };
+        let before = counted();
+        calls(&mut held, &|| {
+            clock.advance(2 * IDLE_AGE_NANOS);
+            pass_events(device, IDLE_EVENTS);
+            pool.await_pass();
+        });
+        let after = counted();
+        give_back(device, held);
+        drop(clock);
+        (after.0 - before.0, after.1 - before.1, after.2 - before.2)
+    }
+
+    /// A program that gives one unit back and takes one again, ten times, past the idle rule each
+    /// time: the first time frees the unit made ahead that no take had landed in, and after it
+    /// none is made and none freed. Under a rule that makes a unit whenever the class holds no
+    /// wholly free one, each time makes one and frees one.
+    #[test]
+    fn every_device_makes_no_unit_for_a_program_that_takes_back_the_one_it_gave() {
+        each_device_with(idle_clock_held, |name, _, device| {
+            let unit = MemoryClass::Shared.block_len();
+            let counts = units_of(name, &device, |held, step| {
+                for _ in 0..10 {
+                    give_back(&device, held.pop());
+                    step();
+                    held.push(take(name, &device, MemoryClass::Shared, unit));
+                    step();
+                }
+            });
+            println!("idle: {name}: one unit back and forth ten times: {counts:?}");
+            assert_eq!(
+                counts,
+                (0, 0, 1),
+                "{name}: the units made ahead, those a take made or waited for, and the frees, \
+                 over one unit given back and taken again ten times"
+            );
+        });
+    }
+
+    /// The same with two units given back and taken again: the first of the two takes leaves fewer
+    /// units in use than the program last needed, so one is made ahead for the second, and none
+    /// after it. No take makes one, and each time makes one and frees one, the first time the one
+    /// that was never used besides.
+    #[test]
+    fn every_device_makes_the_unit_ahead_that_a_program_taking_back_two_needs() {
+        each_device_with(idle_clock_held, |name, _, device| {
+            let unit = MemoryClass::Shared.block_len();
+            let counts = units_of(name, &device, |held, step| {
+                for _ in 0..10 {
+                    let both = [held.pop(), held.pop()];
+                    give_back(&device, both.into_iter().flatten());
+                    step();
+                    for _ in 0..2 {
+                        held.push(take(name, &device, MemoryClass::Shared, unit));
+                        step();
+                    }
+                }
+            });
+            println!("idle: {name}: two units back and forth ten times: {counts:?}");
+            assert_eq!(
+                counts,
+                (10, 0, 11),
+                "{name}: the units made ahead, those a take made or waited for, and the frees, \
+                 over two units given back and taken again ten times"
+            );
+        });
+    }
+
+    /// The trade: a program that gives one unit back, takes it again and then takes three more
+    /// finds none made ahead for the first of the three, which makes it on its own thread or waits
+    /// for it, and one for each of the others.
+    #[test]
+    fn every_device_makes_units_ahead_again_once_a_program_grows() {
+        each_device_with(idle_clock_held, |name, _, device| {
+            let unit = MemoryClass::Shared.block_len();
+            let counts = units_of(name, &device, |held, step| {
+                give_back(&device, held.pop());
+                step();
+                for _ in 0..4 {
+                    held.push(take(name, &device, MemoryClass::Shared, unit));
+                    step();
+                }
+            });
+            println!("idle: {name}: one unit back, then four taken: {counts:?}");
+            assert_eq!(
+                (counts.1, counts.2),
+                (1, 1),
+                "{name}: the takes that made a unit or waited for one, and the frees, over one \
+                 unit given back and four taken ({} units made ahead)",
+                counts.0
+            );
         });
     }
 

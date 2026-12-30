@@ -4467,7 +4467,8 @@ counted! {
     private_idle_age_nanos: u64,
     /// Bytes of the Shared reserve: the idle allocation made ahead of need that the idle rule does
     /// not free while the device is in use, nor once it is quiet while the class holds a block,
-    /// the class's wholly free unit, the last idle one of 16 MiB in the order made.
+    /// the class's wholly free unit, the last idle one of 16 MiB in the order made, one that held
+    /// a block before one that never did.
     /// Counted in [`shared_idle_bytes`](Self::shared_idle_bytes) too. Set by the block-maker
     /// thread in each of its passes, as
     /// [`shared_idle_age_nanos`](Self::shared_idle_age_nanos) is.
