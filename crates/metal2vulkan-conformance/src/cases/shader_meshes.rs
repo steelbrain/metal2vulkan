@@ -10,6 +10,7 @@
 //! | [`LAYERED`] | a primitive's `[[render_target_array_index]]` and `[[viewport_array_index]]` |
 //! | [`TYPED`] | vertex and primitive data of one to four lanes of numbers of 16 and of 32 bits, and a slice and a viewport named by `uchar`s |
 //! | [`BOOLS`] | vertex and primitive data of `bool`s of one to three lanes |
+//! | [`BYTES`] | flat data of one to four lanes of `char`s, `uchar`s and `bool`s, and `half`s at the centroid and at each sample, of a vertex function, of a mesh's vertices and of its primitive |
 //! | [`SIMD`] | each thread's sum, prefix sum, ballot and shuffles over its simdgroup and its quads |
 //! | [`SIZES`] | the width an object function and the height and level count a mesh function ask of a texture, another's and the pass's own attachment |
 //! | [`PROVOKING`] | the flat inputs and the heaviest barycentric weight of a mesh's shuffled triangles and lines, by `setProvokingVertexMode:` |
@@ -27,12 +28,12 @@ use crate::case::{Abort, Case, Handle};
 use crate::degradation::Degradation;
 use crate::function_facts::ConstantValue;
 use crate::render::{
-    ColorState, MeshPipelineSpec, PassColor, Plane, ReadAt, RenderPass, RenderStep, RenderWork,
-    StageFunction, TargetShape, TargetSpec, ViewportRect,
+    ColorState, MeshPipelineSpec, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec,
+    RenderStep, RenderWork, StageFunction, TargetShape, TargetSpec, ViewportRect,
 };
 use crate::scene::{Bench, Scene};
 use crate::transcript::{Element, Value};
-use metal2vulkan::metal::PixelFormat;
+use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
 /// The cases' names.
 pub const GATED: &str = "shader-mesh-gated-members";
@@ -40,6 +41,7 @@ pub const AMPLIFIED: &str = "shader-mesh-amplification-inputs";
 pub const LAYERED: &str = "shader-mesh-slices-and-viewports";
 pub const TYPED: &str = "shader-mesh-output-types";
 pub const BOOLS: &str = "shader-mesh-bools";
+pub const BYTES: &str = "shader-varyings-of-bytes";
 pub const SIMD: &str = "shader-mesh-simd-groups";
 pub const SIZES: &str = "shader-mesh-texture-sizes";
 pub const PROVOKING: &str = "shader-mesh-provoking-vertex";
@@ -55,6 +57,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(LAYERED, layered).announcing(&INTERPOLATED)),
         Box::new(Scene::new(TYPED, typed)),
         Box::new(Scene::new(BOOLS, bools)),
+        Box::new(Scene::new(BYTES, bytes).announcing(&INTERPOLATED)),
         Box::new(Scene::new(SIMD, simd)),
         Box::new(Scene::new(SIZES, sizes)),
         Box::new(Scene::new(PROVOKING, provoking).announcing(&INTERPOLATED)),
@@ -252,6 +255,61 @@ fn bools(b: &mut Bench<'_>) {
         )])?;
         b.shows_texels("words", target, SIDES, Element::U32, 4)
     });
+}
+
+fn bytes(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "forms/varyings_of_bytes";
+    const SIDES: [u32; 2] = [4, 4];
+    /// A vertex's first `char`, its first `uchar` and its truths, then the primitive's.
+    const DATA: [i32; 6] = [-60, 200, 0b10_1101_0010, -128, 246, 0b01_0110_1011];
+    let data = DATA.map(i32::cast_unsigned);
+    b.row("vertex", |b| {
+        let colors = [Some(WORDS)];
+        let spec = RenderPipelineSpec::new("hands_bytes", "shows_bytes", &colors);
+        let pipeline = b.pipeline(FIXTURE, &spec)?;
+        let buffer = b.words(&data)?;
+        let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, SIDES))?;
+        let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]);
+        b.render(&[RenderWork::Pass(pass.drawing(vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::VertexBuffer {
+                buffer,
+                offset: 0,
+                index: 0,
+            },
+            RenderStep::Draw {
+                primitive: PrimitiveType::Triangle,
+                first: 0,
+                count: 3,
+                instances: 1,
+            },
+        ]))])?;
+        b.shows_texels("words", target, SIDES, Element::U32, 4)
+    });
+    for (name, reads) in [
+        ("mesh", "shows_bytes"),
+        ("primitive-of-a-mesh", "shows_primitive"),
+    ] {
+        b.row(name, |b| {
+            let entry = StageFunction::named("meshes_bytes");
+            let reads = StageFunction::named(reads);
+            let pipeline =
+                b.mesh_pipeline_of(FIXTURE, &MeshPipelineSpec::new(entry, reads, &[WORDS]))?;
+            let buffer = b.words(&data)?;
+            let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, SIDES))?;
+            let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]);
+            b.render(&[RenderWork::Pass(pass.drawing(vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::MeshBuffer {
+                    buffer,
+                    offset: 0,
+                    index: 0,
+                },
+                mesh(3),
+            ]))])?;
+            b.shows_texels("words", target, SIDES, Element::U32, 4)
+        });
+    }
 }
 
 fn simd(b: &mut Bench<'_>) {

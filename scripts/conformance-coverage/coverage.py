@@ -1057,6 +1057,11 @@ def write_option_space(w, space) -> None:
         "property of the text, so a row of `words.tsv` says it, and it has its own column."
     )
     w(
+        "- **The types a shader spells.** A `char3` attribute, a buffer of `packed_half2`s or an "
+        "array of depth cubes is no value of an enumeration and in no column. The rows of "
+        "`fixture-kernels.jsonl` and `fixture-draws.jsonl` name the shaders that hold them."
+    )
+    w(
         "- **Combinations.** Every column here is per value. A type whose values are all compared "
         "says nothing about the pairs and triples of them, which is where most of the behaviour "
         "an implementation can get wrong lives."

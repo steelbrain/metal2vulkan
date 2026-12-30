@@ -150,6 +150,8 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     (
         Degradation::RestrictedDepthRange,
         &[
+            "fixture-forms-arrays-of-texture-shapes",
+            "fixture-forms-shapes-in-argument-buffers",
             "fixture-msf-compare-filter",
             "fixture-rows",
             "fixture-sampling",
@@ -160,9 +162,11 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         Degradation::RestrictedDepthUpload,
         &[
             "fixture-depth-fill",
+            "fixture-forms-arrays-of-texture-shapes",
             "fixture-forms-block-reads",
             "fixture-forms-level-queries",
             "fixture-forms-null-textures",
+            "fixture-forms-shapes-in-argument-buffers",
             "fixture-forms-texture-functions",
             "fixture-handles",
             "fixture-kernel-block-read",

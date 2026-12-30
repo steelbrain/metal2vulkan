@@ -1,0 +1,1269 @@
+{
+  "format": 1,
+  "case": "drawn-attributes-of-small-types",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_half",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_half",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_half2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_half2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_half3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_half3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_float3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_float3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_char",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_char",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_char2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_char2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_char3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_char3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_uchar",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_uchar",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_uchar2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_uchar2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_uchar3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_uchar3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_short",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_short",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_short2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_short2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_short3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_short3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_ushort",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_ushort",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_ushort2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_ushort2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_ushort3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_ushort3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_int2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_int2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "pulls_int3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "pulls_int3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:forms/attributes_of_small_types",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/attributes_of_small_types",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's half",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eba966e9ed2f69b71fe32b9bfd3ac1fb1f37f9bedea33dbae6e022eb3dd3fc46"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's half2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a09d473eed384bf9170fe32b612df8538df897f44829affd2a5a9585f2a1855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's half3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f59ff40aca874547a64d22a591ecf7ad37f38b8a7b7fb9aa3be4ea0a62c2807"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's float3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5fafea754b0a50c067c06c2a9e9214d44b54c80748bee25ed6462e88c4d75b25"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's char",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "88ec5c3bdf1a2e065d52a3a77009bbfcf8cf133d76ac369a46139dcabecc975e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's char2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8ec2a7c04639e60be1b3dbb0a45b4b54330cd51d48fe5d3de50029418ee82607"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's char3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e5d871ed45cf0c31d24a684dac37c14f8092ee87c6b390adfa783829452b3805"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's uchar",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1a997b3e1bf402660d995ac8c339995df9bfd3128b25444bf51664bd6adeb97f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's uchar2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b130883675543327681ced28c0e7ecb05a0f73cc1e18959d6dc313ae85a8a5c5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's uchar3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f134374a972f242607878d2161d1685e426b0d175014c437b4f4a00d6224cac4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's short",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5e16d1e67a92156742e9a4c2e95895103e8654f98f376981050b175e9c58e670"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's short2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d6ba9d69ad6d4f32571a7ea6542fefabfd4fb1d625ed537f77ad37012cf1d29"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's short3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d678b415f6e76ba67ad74354e71cb3eb7a6457427a7c24d1bcb07d4d39140304"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's ushort",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8b81919dfe17e34d0bd56cb9fabd7428307816dc07ba6275cec047295026b332"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's ushort2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e930b1914050d739bf324897db54f8de2967084ed5190773e293567a702b087d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's ushort3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "91418dcbcdefbfdd153e5931ab1351a8f6d1be5fb9e749d737807c844335fe33"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's int2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "535498e4f7f6e59371693239f52c3245e008e8bfd640fb2952c5a1e4374c86d7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's int3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ff70bb4616962d75f8935a2ca1b42e7b4cee2d9b15884d7492e7bc402254d57f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library forms/attributes_of_small_types",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a vertex function's half",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAvwAAAAAAAAAAAAAAAAAA4D8AAAAAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's half2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAvwAA4D8AAAAAAAAAAAAAAMAAABBAAAAAAAAAAAAAACDAAAAwQAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's half3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAvwAA4D8AAADAAAAAAAAAEEAAACDAAAAwQAAAAAAAAEDAAABQQAAAYMAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's float3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAvwAAYD8AAIC/AAAAAAAAkD8AAKC/AACwPwAAAAAAAMC/AADQPwAA4L8AAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's char",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAAAAAAAAAAAAAAAAAA4EAAAAAAAAAAAAAAAAAAAADBAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's char2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAA4EAAAAAAAAAAAAAAAMEAABBBAAAAAAAAAAAAACDBAAAwQQAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's char3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAA4EAAAADBAAAAAAAAEEEAACDBAAAwQQAAAAAAAEDBAABQQQAAYMEAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's uchar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAAAAAAAAAAAAAAAAA4EAAAAAAAAAAAAAAAAAAAABBAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's uchar2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAA4EAAAAAAAAAAAAAAAEEAABBBAAAAAAAAAAAAACBBAAAwQQAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's uchar3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAA4EAAAABBAAAAAAAAEEEAACBBAAAwQQAAAAAAAEBBAABQQQAAYEEAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's short",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAAAAAAAAAAAAAAAAAA4EAAAAAAAAAAAAAAAAAAAADBAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's short2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAA4EAAAAAAAAAAAAAAAMEAABBBAAAAAAAAAAAAACDBAAAwQQAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's short3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAA4EAAAADBAAAAAAAAEEEAACDBAAAwQQAAAAAAAEDBAABQQQAAYMEAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's ushort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAAAAAAAAAAAAAAAAA4EAAAAAAAAAAAAAAAAAAAABBAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's ushort2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAA4EAAAAAAAAAAAAAAAEEAABBBAAAAAAAAAAAAACBBAAAwQQAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's ushort3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAA4EAAAABBAAAAAAAAEEEAACBBAAAwQQAAAAAAAEBBAABQQQAAYEEAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's int2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAyQAAYEkAAAAAAAAAAAAAgMkAAJBJAAAAAAAAAAAAAKDJAACwSQAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function's int3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAyQAAYEkAAIDJAAAAAAAAkEkAAKDJAACwSQAAAAAAAMDJAADQSQAA4MkAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
