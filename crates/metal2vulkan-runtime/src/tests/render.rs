@@ -425,11 +425,9 @@ mod on_device {
                     [(2, 0), (0, 2)][round],
                     "{name}: device {round}'s lowerings"
                 );
-                assert_eq!(
-                    metrics.pipelines_created,
-                    forms(&device),
-                    "{name}: device {round}"
-                );
+                // With an on-disk cache store, finish() compiles only the default form until a
+                // draw observes the other form.
+                assert_eq!(metrics.pipelines_created, 1, "{name}: device {round}");
                 drop(made);
                 drop(device);
                 // The teardown ends once the reaper wrote what it was given.

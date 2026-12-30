@@ -17,7 +17,7 @@
 //! - No inputs: the subpass takes no input attachment and has no dependency. Every other pass
 //!   takes it, and a draw of it reads an attachment through the copy form.
 //!
-//! Each render pipeline content makes its `VkPipeline`s against both forms' objects of its
+//! Each render pipeline content can make its `VkPipeline`s against both forms' objects of its
 //! formats (`crate::render`), and a draw takes the one of its current rendering's form. So
 //! the object a pipeline is made against is a function of the attachments' formats and samples and
 //! of the form alone, which the pipeline state knows ([`Form`]): one `VkPipeline` of each form
@@ -440,7 +440,7 @@ pub(crate) struct Object {
     core: Arc<Core>,
     pass: vk::RenderPass,
     /// A second subpass holds the inputs for their stores.
-    separate: bool,
+    pub(crate) separate: bool,
     /// The subpass orders colour input attachment reads within a draw
     /// (`VK_SUBPASS_DESCRIPTION_RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_BIT_EXT`): a pipeline
     /// made against it that reads input attachments takes the blend flag that orders its reads
