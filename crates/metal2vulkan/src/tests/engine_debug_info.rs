@@ -443,6 +443,12 @@ fn made(source: &Path, options: &[&str], setting: Option<&str>) -> Result<Vec<u8
     })
 }
 
+/// The line that says why among the words of Apple's compiler, the first with `error:`; all of them
+/// where no line has it.
+fn said(words: &str) -> &str {
+    (words.lines().find(|line| line.contains("error:"))).unwrap_or(words)
+}
+
 /// What each function of `source` gives with `options`, or the words of Apple's compiler where it
 /// does not take the source.
 fn translated(
@@ -498,7 +504,7 @@ fn a_function_translates_under_every_compiler_setting() {
     sources.sort();
     let p = profile("amd-780m-radv").expect("profile");
     let (next, held) = (AtomicUsize::new(0), AtomicUsize::new(0));
-    let broken = Mutex::new(Vec::new());
+    let (untaken, broken) = (Mutex::new(Vec::new()), Mutex::new(Vec::new()));
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     let taken = match std::env::var_os("CI") {
         Some(_) => cores,
@@ -522,9 +528,14 @@ fn a_function_translates_under_every_compiler_setting() {
                         options.push("-fno-fast-math");
                     }
                     let dies = stated("// metal-dies-with:").and_then(|v| v.split(':').next());
-                    let Ok(mut plain) = translated(source, &options, None, &p) else {
-                        eprintln!("not taken without a setting: {}", source.display());
-                        continue;
+                    let mut plain = match translated(source, &options, None, &p) {
+                        Ok(plain) => plain,
+                        Err(why) => {
+                            let line = format!("{}: {}", source.display(), said(&why));
+                            eprintln!("not taken without a setting: {line}");
+                            untaken.lock().expect("the list").push(line);
+                            continue;
+                        }
                     };
                     plain.retain(|(_, r)| r.is_ok());
                     if plain.is_empty() {
@@ -540,11 +551,10 @@ fn a_function_translates_under_every_compiler_setting() {
                                 continue;
                             }
                             Err(why) => {
-                                let said = (why.lines()).find(|l| l.contains("error:"));
                                 let line = format!(
                                     "{} {setting}: Apple's compiler does not take it: {}",
                                     source.display(),
-                                    said.unwrap_or(&why)
+                                    said(&why)
                                 );
                                 broken.lock().expect("the list").push(line);
                                 continue;
@@ -575,7 +585,13 @@ fn a_function_translates_under_every_compiler_setting() {
         sources.len()
     );
     let least = compiled_elsewhere().map_or(5000, |_| 0);
-    assert!(held > least, "{held} functions compared");
+    let untaken = untaken.into_inner().expect("the list");
+    assert!(
+        held > least,
+        "{held} functions compared; {} sources not taken without a setting, the first: {}",
+        untaken.len(),
+        untaken.first().map_or("none", String::as_str)
+    );
     assert!(
         broken.is_empty(),
         "{}:\n{}",
