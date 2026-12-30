@@ -10,12 +10,15 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::buffer::BufferObject;
+    use crate::coherence::merge;
     use crate::command::LoopEvent;
     use crate::device::lock;
     use crate::readback::timestamps;
     use crate::tests::budget;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, each_device_with, finished, ran, PATIENCE,
+        each_device, each_device_in_both_forms, each_device_with, finished, not_coherent, ran,
+        PATIENCE,
     };
     use crate::tests::draw::on_device::{
         bytes_of, fixture, floats, library, loop_events, stage, state, texels_of, write,
@@ -1055,6 +1058,47 @@ mod on_device {
                 }
             });
         }
+    }
+
+    /// A copy that goes ahead of a rendering names the bytes it reads and those it writes, each at
+    /// its own offset, where the command buffer holds the state of a device whose Shared memory is
+    /// not host-coherent (`crate::coherence`); the buffer the draw takes its vertices from counts
+    /// whole. Read before any commit; nothing is committed.
+    #[test]
+    fn every_device_names_the_bytes_a_copy_ahead_reaches_of_memory_not_coherent() {
+        each_device(|name, instance, device| {
+            let coherence = not_coherent(instance, &device);
+            let scene = Scene::new(name, &device);
+            let (from, to) = (shared(&device, 16_384), shared(&device, 16_384));
+            let cb = scene.command_buffer();
+            (cb.building(|building| {
+                building.hold_coherence_for_test(coherence.recording());
+                Ok(())
+            }))
+            .expect("a command buffer that records");
+            scene.draw(&cb, true, &scene.staging, 0);
+            copy(&cb, &from, 1028, &to, 4100, 516);
+            let pair = cb.stamps_for_test().expect("a pair of timestamps");
+            assert!(pair.ahead, "{name}: the copy goes ahead of the draw");
+            let reach = (cb.building(|building| Ok(building.reach_for_test())))
+                .expect("a command buffer that records")
+                .expect("Shared memory reached");
+            let span = |buffer: &Buffer, at, len| {
+                (buffer.shared_span(at, len, coherence.atom)).expect("bytes of Shared memory")
+            };
+            let written = vec![span(&to, 4100, 516)];
+            let mut reached = vec![
+                span(&scene.staging, 0, u64::MAX),
+                span(&from, 1028, 516),
+                written[0],
+            ];
+            merge(&mut reached);
+            assert_eq!(
+                (&reach.reached, &reach.written),
+                (&reached, &written),
+                "{name}"
+            );
+        });
     }
 
     /// A command buffer's GPU times span the copies that go ahead of its first segment: its start is

@@ -1283,13 +1283,13 @@ impl CommandBuffer {
         let Some(mut building) = taken else {
             return Ok(None);
         };
-        building.reach();
         let ended = building.finish();
         if ended.is_err() || building.gpu.is_empty() {
             // Its drop gives back what it took.
             self.state().building = Some(building);
             return ended.map(|()| None);
         }
+        building.reach();
         building.list_handed();
         building.wrote_named();
         core.counters.add(&mut building.tally);
@@ -1851,9 +1851,8 @@ impl CommandBuffer {
         // does not take; a sealed one's ended already.
         let deferred = !building.deferred.is_empty();
         if !sealed {
-            match deferred {
-                true => building.resume(),
-                false => building.reach(),
+            if deferred {
+                building.resume();
             }
             if let Err(error) = building.finish() {
                 self.state().building = Some(building);
@@ -1869,9 +1868,9 @@ impl CommandBuffer {
                 self.seal(building);
                 return Err(error);
             }
-            building.reach();
         }
         if deferred || !sealed {
+            building.reach();
             building.list_handed();
         }
         // The core, not a handle: the command buffer gives its handle up before another thread
@@ -2571,8 +2570,8 @@ impl Building {
         }
     }
 
-    /// At commit, before its commands end: what it reaches of Shared memory, where the Shared type
-    /// is not host-coherent; no command is recorded after it but its end's (`crate::coherence`).
+    /// At commit, once its commands end: what it reaches of Shared memory, where the Shared type
+    /// is not host-coherent (`crate::coherence`).
     fn reach(&mut self) {
         let gpu = &mut self.gpu;
         if let Some(held) = &mut gpu.coherence {

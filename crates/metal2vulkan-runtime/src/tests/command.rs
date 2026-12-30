@@ -279,6 +279,7 @@ fn a_draw_pushes_from_the_first_word_changed_to_the_last() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;
+    use crate::coherence::Coherence;
     use crate::device::{lock, Core};
     use crate::floor::{buffer_requirements, choose, BelowFloor};
     use crate::memory::{AheadHold, GateAt, IdleClockHold};
@@ -754,6 +755,18 @@ pub(crate) mod on_device {
     ) -> vk::PhysicalDeviceMemoryProperties {
         cached_types_incoherent(&mut memory);
         memory
+    }
+
+    /// The coherence state `device` would hold if its Shared type were not host-coherent, as
+    /// [`viewed`] reads it, with atoms of 64 bytes: what a command buffer given it
+    /// (`Building::hold_coherence_for_test`) records is what one of such a device does.
+    pub(crate) fn not_coherent(instance: &Instance, device: &Device) -> Coherence {
+        let (_, vk_instance) = instance.raw();
+        let physical = device.raw().physical_device;
+        // SAFETY: the device's physical device is one of the instance's.
+        let memory = unsafe { vk_instance.get_physical_device_memory_properties(physical) };
+        (Coherence::of(&viewed(memory), device.memory_types(), 64))
+            .expect("the view leaves the Shared type not coherent")
     }
 
     /// Runs `body` on `device` of `instance`, just made, once the block-maker thread's first work

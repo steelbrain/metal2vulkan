@@ -17,14 +17,17 @@
 //!   `replace_region` and `get_bytes`.
 //!
 //! A texture over a Shared buffer counts as the whole buffer it lies over
-//! (`TextureObject::shared_range`), not only its own bytes in it. A Shared buffer reached only
-//! through ranged blits counts as the byte spans those blits touch (`Building::keep_ranged`), up to
-//! [`SEPARATE`] of them apart; one more, or any non-ranged use (a shader binding, `use_resource`,
-//! an index or indirect buffer, or a multisample blit), counts as the whole buffer. One in an image of its own needs
+//! (`TextureObject::shared_range`), not only its own bytes in it. One in an image of its own needs
 //! no rule of its own: the copy back that brings its image to its buffer is owed only by a command
 //! of the command buffer that wrote it, which names the texture, and is recorded in that command's
 //! segment, before the next command that reaches the buffer or at the segment's end
 //! (`crate::over`).
+//!
+//! A Shared buffer reached only through ranged blits (buffer copies, buffer-texture copies, fills
+//! and `copy_indirect_commands_to_buffer`) counts as the byte spans those blits touch
+//! (`Building::keep_ranged`), up to [`SEPARATE`] of them apart; one more, or any non-ranged use (a
+//! shader binding, `use_resource`, an index or indirect buffer, or a multisample blit), counts as
+//! the whole buffer.
 //!
 //! Ranges are of the pool's Shared allocations and the runtime's own, which it maps whole, widened
 //! to whole multiples of the device's `nonCoherentAtomSize`: within a block, since a block starts

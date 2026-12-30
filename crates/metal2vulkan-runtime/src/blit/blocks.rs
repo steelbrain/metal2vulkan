@@ -157,9 +157,10 @@ impl BlitCommandEncoder {
             return Ok(());
         };
         let boxed = blocks.boxed(&copy.placed, 1);
-        let span = (copy.buffer_offset, copy.buffer_span);
+        let (vk_buffer, base) = buffer.device_range();
+        let span = (copy.offset - base, copy.buffer_span);
         // The stride of one row alone is not read, by Metal either.
-        let packed = boxed.packed(buffer.device_range().0, copy.offset);
+        let packed = boxed.packed(vk_buffer, copy.offset);
         let outside = match boxed.one_row() {
             true => packed,
             false => BlockRows {

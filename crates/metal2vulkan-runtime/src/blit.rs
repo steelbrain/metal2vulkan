@@ -1427,13 +1427,13 @@ impl BlitCommandEncoder {
         into_image: bool,
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
-        let vk_buffer = buffer.device_range().0;
+        let (vk_buffer, base) = buffer.device_range();
         // A copy into the texture may write it whole.
         let reached = match into_image {
             true => texture.copied_into(&copy.placed, copy.unit.aspect),
             false => Reached::Texture(texture.object()),
         };
-        let span = Some((copy.buffer_offset, copy.buffer_span));
+        let span = Some((copy.offset - base, copy.buffer_span));
         let command = building.touch(&sides((texture, reached), (buffer, span), into_image))?;
         let (layout, access) = match into_image {
             true => (
@@ -3039,8 +3039,7 @@ pub(crate) struct Lies {
 pub(crate) struct BufferCopy {
     pub(crate) placed: Placed,
     pub(crate) unit: CopyUnit,
-    /// The first image's first byte in the buffer, and the byte span reached from there.
-    pub(crate) buffer_offset: u64,
+    /// The byte span reached from `offset`.
     pub(crate) buffer_span: u64,
     /// The first image's first byte in the block.
     pub(crate) offset: u64,
@@ -3453,7 +3452,6 @@ pub(crate) fn buffer_copy(
     Ok(Some(BufferCopy {
         placed,
         unit,
-        buffer_offset: offset,
         buffer_span: span,
         offset: start,
         row_length,
