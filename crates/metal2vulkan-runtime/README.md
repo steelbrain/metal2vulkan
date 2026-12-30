@@ -9283,6 +9283,9 @@ cache is answered compile-required on both.
 - On a device without `shaderQuadControl` (Quad control, under Floor), a fragment function with
   group operations over other lanes is refused at creation (`SubgroupOperations`). Of the venues
   run, KosmicKrisp on the M3 Max and the UHD 630's Windows driver lack the feature.
+- On a device whose `subgroupSupportedStages` does not list the fragment stage, a fragment function
+  that calls `simdgroup_barrier` or `threadgroup_barrier` is refused at creation
+  (`SubgroupOperations`): Vulkan has no other wait between fragments.
 - On a device without `shaderResourceMinLod` (Min-LOD clamps, under Floor), a function that samples
   with a `min_lod_clamp` other than 0 is refused at creation (`MinLodClamp`). Of the venues run,
   the UHD 630's Windows driver alone lacks it.

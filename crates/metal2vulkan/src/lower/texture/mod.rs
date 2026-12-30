@@ -42,8 +42,9 @@
 //! of set 1's texel-buffer arrays.
 //!
 //! **Operations.** `read` is `OpImageFetch` on a sampled image and `OpImageRead` on a storage
-//! image; `write` is `OpImageWrite`; `get_*` are `OpImageQuery*`; `fence` is an image memory
-//! barrier; `is_null` tests the slot's resource ID's element for nil. Texels move between the
+//! image; `write` is `OpImageWrite`; `get_*` are `OpImageQuery*`; `fence` is no instruction, as
+//! program order orders a thread's own texels; `is_null` tests the slot's resource ID's element for
+//! nil. Texels move between the
 //! image's 32-bit `vec4` and AIR's held forms: a slot's `half` texels are the device's texels
 //! rounded to nearest even (`PrecisionNote::HalfTexelConversion`; a texture buffer's included), and
 //! a heap element's `half` texels are rounded exactly, half subnormals and the decoded NaN kept
@@ -681,7 +682,7 @@ pub enum TextureStrategy {
     /// A texture atomic.
     Atomic(TexAtomic),
     Query(QueryOp),
-    /// `fence`: an image memory barrier.
+    /// `fence`: nothing, as program order orders a thread's own texels.
     Fence,
     /// `is_null`: whether the slot's resource ID's element is nil.
     IsNull {

@@ -2,12 +2,12 @@
 //!
 //! - **Barriers** (`air.wg.barrier`, `air.simdgroup.barrier`). The execution scope is the one
 //!   `air::intrinsics::sync` decodes, the barrier's name in both AIR forms: a threadgroup barrier
-//!   is `OpControlBarrier(Workgroup, …)`, compute only (a threadgroup barrier in a render stage is
-//!   tile shading); a simdgroup barrier is `OpControlBarrier(Subgroup, …)` in any stage, and makes
-//!   the function's simd class cross-lane, so the subgroup tier pins 32 lanes, except where it is
-//!   the workgroup barrier ([`workgroup_scope`]): in a stage with a workgroup, a simdgroup barrier
-//!   whose memory scope reaches past the simdgroup (the threadgroup's, which MSL before 3.2 gives
-//!   every `simdgroup_barrier`, or the device's) is a threadgroup barrier in every respect here.
+//!   is `OpControlBarrier(Workgroup, …)`, but in a fragment function (below); a simdgroup barrier is
+//!   `OpControlBarrier(Subgroup, …)` in any stage, and makes the function's simd class cross-lane, so
+//!   the subgroup tier pins 32 lanes, except where it is the workgroup barrier
+//!   ([`workgroup_scope`]): in a stage with a workgroup, a simdgroup barrier whose memory scope
+//!   reaches past the simdgroup (the threadgroup's, which MSL before 3.2 gives every
+//!   `simdgroup_barrier`, or the device's) is a threadgroup barrier in every respect here.
 //!   Metal's `mem_flags` order the named memories among the threads of the barrier's memory scope,
 //!   its scope operand in both forms (`Subgroup`, `Workgroup`, a render stage's `Subgroup` too, or
 //!   `Device`, reported to the memory-model family as a fence's is; `thread_scope_thread` orders nothing another
@@ -22,6 +22,15 @@
 //!   `acq_rel`, `Acquire` or `Release` for MSL 4.1's `acquire` and `release`, and none for
 //!   `relaxed`, a pure execution barrier. A barrier that orders no memory takes its execution scope
 //!   as its memory scope. Barriers are tangled.
+//! - **A render stage's threadgroup.** The Metal Shading Language specification lets a fragment
+//!   function call `threadgroup_barrier` (table 6.12), and any function a fence of threadgroup scope
+//!   (6.16.3), and names nowhere which vertices or fragments a threadgroup holds. So both order the
+//!   memory they name among all threads (`Device` scope), a superset of any threadgroup. Vulkan has
+//!   no wait there wider than the subgroup's: the barrier is `OpControlBarrier(Subgroup, …)`, which
+//!   waits for the fragments of its simdgroup and for no other fragment (docs/API.md, Accepted
+//!   differences); a device without subgroups in the fragment stage refuses it. `mem_threadgroup`
+//!   names no memory there: a tile's is refused where the function reaches it
+//!   (`access::local::use_arena`). The specification lists no vertex function: refused.
 //! - **Simdgroup scope in a kernel, object or mesh function** ([`simdgroup_scope`]). Its simdgroup
 //!   is the subgroup, or a 32-lane cluster of it, only in the `Direct` and `Cluster32` tiers, and in
 //!   `Direct` only where the size is pinned (not under `SimdPlan::quad_free`). Elsewhere (that form,
@@ -30,10 +39,10 @@
 //!   orders a superset of the simdgroup's threads. In the `Emulated` tier every simdgroup barrier
 //!   is in workgroup-uniform control flow (`simd::workgroup`).
 //! - **Fences** (`air.atomic.fence`): `OpMemoryBarrier` at the Metal scope (simdgroup →
-//!   `Subgroup`, threadgroup → `Workgroup`, device and the legacy all-devices scope → `Device`,
-//!   the widest scope of one logical device) with the order (`seq_cst` is `AcquireRelease`, as in
-//!   Vulkan). A fence that orders nothing another invocation can observe (a relaxed order, no
-//!   memory flag, or thread scope) emits nothing.
+//!   `Subgroup`, threadgroup → `Workgroup`, or `Device` in a render stage (above), device and the
+//!   legacy all-devices scope → `Device`, the widest scope of one logical device) with the order
+//!   (`seq_cst` is `AcquireRelease`, as in Vulkan). A fence that orders nothing another invocation
+//!   can observe (a relaxed order, no memory flag, or thread scope) emits nothing.
 //! - **Sequentially consistent fences** ([`total_order`]). Vulkan has no sequentially consistent
 //!   order ("SequentiallyConsistent memory semantics is not supported and must not be used", the
 //!   Vulkan specification's memory model), and an acquire-release fence lets two threads that each
@@ -277,10 +286,11 @@ fn tile_shading() -> Error {
 
 /// `flags` as they name a `stage` function's memory: `mem_object_data` names an object or mesh
 /// function's payload, which `WorkgroupMemory` covers (`SPV_EXT_mesh_shader`), and no memory of any
-/// other stage.
+/// other stage; `mem_threadgroup` names no memory of a render stage (the module docs).
 fn stage_flags(stage: Stage, flags: MemFlags) -> MemFlags {
     MemFlags {
         object_data: flags.object_data && matches!(stage, Stage::Object | Stage::Mesh),
+        threadgroup: flags.threadgroup && stage.has_workgroup(),
         ..flags
     }
 }
@@ -331,26 +341,27 @@ fn select_barrier(
     (scope, memory): (ThreadScope, ThreadScope),
 ) -> Result<BarrierStrategy, Error> {
     // A render stage has no wider barrier: its simdgroup barrier keeps its own scope.
-    let scope = match cx.stage.has_workgroup() {
+    let of = match cx.stage.has_workgroup() {
         true => workgroup_scope(scope, memory),
         false => scope,
     };
-    let scope = match scope {
+    let scope = match of {
         ThreadScope::Threadgroup if cx.stage.has_workgroup() => Scope::Workgroup,
-        ThreadScope::Threadgroup => return Err(tile_shading()),
-        ThreadScope::Simdgroup => {
+        ThreadScope::Threadgroup if cx.stage != Stage::Fragment => return Err(tile_shading()),
+        // A fragment function's threadgroup barrier waits for its simdgroup (the module docs).
+        ThreadScope::Threadgroup | ThreadScope::Simdgroup => {
             cx.simd = with_simdgroup_barrier(cx.simd);
             Scope::Subgroup
         }
         _ => return Err(cx.invariant("a barrier scope decode does not produce")),
     };
-    // A threadgroup barrier in a render stage is refused above; subgroup-scope memory is valid
-    // in every stage. Threadgroup memory outside a workgroup stage is tile memory.
-    if !cx.stage.has_workgroup() && (flags.threadgroup || flags.threadgroup_imageblock) {
+    // A render stage's imageblock is its tile's.
+    if !cx.stage.has_workgroup() && flags.threadgroup_imageblock {
         return Err(tile_shading());
     }
     // Memory visible to the thread alone orders nothing another thread observes.
     let air_order = order;
+    let past_threadgroup = matches!(memory, ThreadScope::Device | ThreadScope::AllDevices);
     let order = match memory {
         ThreadScope::Thread => MemoryOrder::Relaxed,
         _ => fence_order(order),
@@ -364,8 +375,9 @@ fn select_barrier(
             ThreadScope::Threadgroup if cx.stage.has_workgroup() => Scope::Workgroup,
             // A render stage's simdgroup barrier, whose memory scope MSL before 3.2 writes so: the
             // threads it covers there are its simdgroup's.
-            ThreadScope::Threadgroup => Scope::Subgroup,
-            ThreadScope::Device | ThreadScope::AllDevices => {
+            ThreadScope::Threadgroup if of == ThreadScope::Simdgroup => Scope::Subgroup,
+            // The threadgroup of a fragment function is any fragments (the module docs).
+            ThreadScope::Threadgroup | ThreadScope::Device | ThreadScope::AllDevices => {
                 // Under the Vulkan memory model it needs `vulkanMemoryModelDeviceScope`.
                 crate::lower::sync::memory_model::note_device_scope(cx);
                 Scope::Device
@@ -376,8 +388,7 @@ fn select_barrier(
     // fence there, which adds to the device's fence word ([`total_order`]); within its execution
     // scope the barrier itself orders every participant, so one ordering memory no further adds
     // nothing.
-    let seq_cst =
-        air_order == AirOrder::SeqCst && memory == Scope::Device && order != MemoryOrder::Relaxed;
+    let seq_cst = past_threadgroup && air_order == AirOrder::SeqCst && memory == Scope::Device;
     if seq_cst {
         total_order(cx);
     }
@@ -406,10 +417,10 @@ fn select_fence(
         ThreadScope::Thread => return Ok(BarrierStrategy::NoFence),
         ThreadScope::Simdgroup => Scope::Subgroup,
         ThreadScope::Threadgroup if cx.stage.has_workgroup() => Scope::Workgroup,
-        ThreadScope::Threadgroup => return Err(tile_shading()),
-        ThreadScope::Device | ThreadScope::AllDevices => Scope::Device,
+        // A render stage's threadgroup is any of its threads (the module docs).
+        ThreadScope::Threadgroup | ThreadScope::Device | ThreadScope::AllDevices => Scope::Device,
     };
-    if !cx.stage.has_workgroup() && (flags.threadgroup || flags.threadgroup_imageblock) {
+    if !cx.stage.has_workgroup() && flags.threadgroup_imageblock {
         return Err(tile_shading());
     }
     if semantics(flags, order, BarrierModel::Glsl450) == Semantics::RELAXED {

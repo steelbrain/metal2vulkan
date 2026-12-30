@@ -4345,6 +4345,14 @@ named states the rule in full.
   `alphaToCoverageEnabled` nor the shading language's text says which it should be. Held by the
   conformance case `tests-of-samples-left-out`.
 
+- **A fragment function's `threadgroup_barrier` waits for the fragments of the caller's SIMD-group
+  alone.** A counter in device memory read behind the barrier may not hold the adds of fragments
+  outside the caller's SIMD-group. The Metal Shading Language specification has every thread of a
+  threadgroup that executes a fragment function reach the barrier before one goes on (table 6.12), and
+  names nowhere which fragments a threadgroup holds. Vulkan has no wait between fragments of different
+  subgroups. The memory it names is ordered among all fragments. On a device whose
+  `subgroupSupportedStages` does not list the fragment stage there is no wait at all, and the function
+  is refused (`SubgroupOperations`), as one with a `simdgroup_barrier` is.
 - **A fragment that fails its stencil test changes no color attachment.** Apple's page for
   `MTLStencilDescriptor.stencilFailureOperation` says it: "When the stencil test fails for a pixel,
   its incoming color, depth, or stencil values are discarded." An Apple M3 Max does otherwise in one

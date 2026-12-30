@@ -14,7 +14,7 @@ use crate::device::requirements::VkFeature;
 use crate::device::subgroup::OpBits;
 use crate::device::Device;
 use crate::device::DeviceProfile;
-use crate::error::{Capability, Error, Feature, LowerFamily, Needs};
+use crate::error::{Capability, Cause, Error, Feature, IdentityCause, LowerFamily, Needs};
 use crate::library::Library;
 use crate::lower::fragment::DiscardForm;
 use crate::metal::PixelFormat;
@@ -26,10 +26,10 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::testing::{
     compile, compile_with, description, device, engine_dir, engine_fixture, interlocked_coherence,
     link_and_validate, llvm_assemble, llvm_assemble_text, moltenvk_msl_compile, profile,
-    spirv_insts, typed_module, AssembleError, Scratch,
+    profile_without, spirv_insts, typed_module, AssembleError, Scratch,
 };
 use crate::spirv::ids::FuncId;
-use crate::spirv::ir::{ExecMode, Inst, Terminator, TypedModule};
+use crate::spirv::ir::{ExecMode, Inst, MemoryOrder, Scope, Terminator, TypedModule};
 use crate::spirv::testing::{committed_profiles, is_moltenvk_capture};
 
 /// What a module's discard lowering left behind.
@@ -2250,4 +2250,206 @@ define <{ float, float }> @colors(<4 x float> %pos) memory(none) {
         let a = compile(&bc, "colors", &p).expect("compile");
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
     }
+}
+
+/// A render stage's threadgroup barrier and fence (`lower::sync::barrier`): on every committed
+/// profile whose fragment stage has subgroups, and on one without `vulkanMemoryModelDeviceScope`,
+/// the module of `fw_barrier` with `threadgroup_barrier` in the place of its `simdgroup_barrier`
+/// (refused on the others, `runtime-floor` alone) holds one barrier of its simdgroup,
+/// which orders the memories it names at `Device` scope, waits alone where it names none of a
+/// fragment function's, and adds nothing to the device's fence word. Beside a coherent load, which
+/// selects the Vulkan memory model where the profile has that scope, the barrier also makes what it
+/// orders available and visible. With a fence of threadgroup scope there it is the module of a fence
+/// of the device's scope, also in a vertex function, and the functions of `stage_fences`, which fence
+/// buffers, textures and the threadgroup's memory, are made, but for the two that read and write a
+/// texture where the device does so with a format alone, which are refused without a fence too. Tile
+/// memory is refused, as a vertex function's threadgroup barrier is.
+#[test]
+fn a_render_stage_s_threadgroup_is_any_of_its_threads() {
+    let path = engine_dir().join("../shader_programs/fragment_words.air.ll");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let in_fragment = |call: &str| {
+        text.replace("@air.simdgroup.barrier(i32 1, i32 1)", call)
+            .replace(
+                "declare void @air.simdgroup.barrier(i32, i32)",
+                &declaration(call),
+            )
+    };
+    let entry =
+        "define <{ <4 x float>, <2 x float> }> @fw_cells(i32 noundef %0) local_unnamed_addr #0 {\n";
+    assert!(text.contains(entry), "the vertex function");
+    let in_vertex = |call: &str| {
+        let body = format!("{entry}  call void {call}\n");
+        text.replace(entry, &body) + "\n" + &declaration(call) + "\n"
+    };
+    let barrier = |flags: u32| format!("@air.wg.barrier(i32 {flags}, i32 1)");
+    let fence = |scope: u32| format!("@air.atomic.fence(i32 5, i32 5, i32 {scope})");
+    let made = |text: String| llvm_assemble_text(&text);
+    // Metal's flags, and whether they order the memory of buffers and of images here.
+    let barriers = [
+        (0, [false, false]),
+        (1, [true, false]),
+        (2, [false, false]),
+        (3, [true, false]),
+        (4, [false, true]),
+        (5, [true, true]),
+    ]
+    .map(|(flags, storage)| {
+        let what = format!("the barrier of flags {flags}");
+        (what, made(in_fragment(&barrier(flags))), storage)
+    });
+    let load = "load i32, i32 addrspace(1)* %14, align 4, !tbaa !37, !alias.scope !39";
+    let coherent = "@air.load.system_coherent.volatile.i32.p1i32(i32 addrspace(1)*";
+    let beside_coherent = in_fragment(&barrier(1))
+        .replace(load, &format!("tail call i32 {coherent} %14)"))
+        + &format!("\ndeclare i32 {coherent})\n");
+    let beside_coherent = made(beside_coherent);
+    let fences = [
+        (
+            "fw_barrier",
+            made(in_fragment(&fence(1))),
+            made(in_fragment(&fence(2))),
+        ),
+        (
+            "fw_cells",
+            made(in_vertex(&fence(1))),
+            made(in_vertex(&fence(2))),
+        ),
+    ];
+    let stage_fences =
+        std::fs::read_to_string(engine_dir().join("../shader_programs/stage_fences.air.ll"))
+            .expect("the fences' fixture");
+    // The same functions without their fences.
+    let unfenced: String = (stage_fences.lines())
+        .filter(|line| !(line.contains("call void @air.") && line.contains("fence")))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    assert_ne!(stage_fences, unfenced);
+    let (stage_fences, unfenced) = (made(stage_fences), made(unfenced));
+    let refused = [
+        ("fw_barrier", made(in_fragment(&barrier(8)))),
+        ("fw_cells", made(in_vertex(&barrier(1)))),
+    ];
+    let scope = VkFeature::VulkanMemoryModelDeviceScope;
+    let mut profiles = committed_profiles().expect("committed profiles");
+    for stem in ["runtime-floor", "nvidia-rtx5080-laptop"] {
+        let without = profile_without(stem, &[scope]).expect("the profile");
+        profiles.push((format!("{stem} without the scope"), without));
+    }
+    let mut vulkan_models = 0;
+    let mut waitless = Vec::new();
+    for (stem, p) in profiles {
+        let barrier_of = |bc: &[u8], what: &str| {
+            let a = compile(bc, "fw_barrier", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let (_, module) =
+                typed_module(bc, "fw_barrier", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let found: Vec<_> = (module.blocks().iter())
+                .flat_map(|b| &b.insts)
+                .filter_map(|n| match &n.inst {
+                    Inst::ControlBarrier { exec, mem, sem } => {
+                        Some((exec.scope, mem.scope, sem.sem))
+                    }
+                    Inst::MemoryBarrier { .. } | Inst::Atomic { .. } => {
+                        panic!("{what}: {:?}", n.inst)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let [(exec, mem, sem)] = found.as_slice() else {
+                panic!("{what}: {found:?}");
+            };
+            assert_eq!(*exec, Scope::Subgroup, "{what}");
+            (*mem, *sem)
+        };
+        // The wait is one for the simdgroup, so it needs subgroups in the fragment stage.
+        let waits = p.subgroups().fragment.supported;
+        if !waits {
+            for (what, bc, _) in &barriers {
+                let refused = compile(bc, "fw_barrier", &p).map(|_| ());
+                let Err(Error::Unsupported(u)) = &refused else {
+                    panic!("{stem}: {what}: {refused:?}");
+                };
+                assert_eq!(u.feature, Feature::SubgroupOperations, "{stem}: {what}");
+            }
+            waitless.push(stem.clone());
+        }
+        for (what, bc, storage) in barriers.iter().filter(|_| waits) {
+            let what = format!("{stem}: {what}");
+            let (mem, sem) = barrier_of(bc, &what);
+            let (order, of) = match storage.contains(&true) {
+                true => (MemoryOrder::AcquireRelease, Scope::Device),
+                false => (MemoryOrder::Relaxed, Scope::Subgroup),
+            };
+            let named = [sem.uniform_memory, sem.image_memory];
+            assert_eq!((mem, sem.order, named), (of, order, *storage), "{what}");
+            assert!(!sem.workgroup_memory && !sem.make_available, "{what}");
+        }
+        let fields = p.fields();
+        if waits && fields.vulkan_memory_model && fields.enabled.features.contains(&scope) {
+            let (mem, sem) = barrier_of(&beside_coherent, &stem);
+            assert_eq!(mem, Scope::Device, "{stem}");
+            assert!(sem.uniform_memory && sem.make_available && sem.make_visible);
+            vulkan_models += 1;
+        }
+        for (entry, threadgroup, device) in &fences {
+            let of = |bc: &[u8]| {
+                compile(bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}'s fence: {e}"))
+            };
+            let a = of(threadgroup);
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
+            assert_eq!(a.module.words, of(device).module.words, "{stem}: {entry}");
+        }
+        for entry in [
+            "vertex_buffer",
+            "vertex_threadgroup",
+            "fragment_buffer",
+            "fragment_texture",
+            "fragment_both",
+            "fragment_threadgroup",
+        ] {
+            let refusal = match compile(&stage_fences, entry, &p) {
+                Ok(a) => {
+                    link_and_validate(&a, &p)
+                        .unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
+                    continue;
+                }
+                Err(e) => e,
+            };
+            // A device that reads or writes no storage image without a format refuses a function
+            // that does, with the fence and without it.
+            let images = &fields.images;
+            let formatless =
+                images.storage_read_without_format && images.storage_write_without_format;
+            let format = Some(Cause::Identity(IdentityCause::StorageTextureFormat));
+            let of_the_format = |e: &Error| matches!(e, Error::Unsupported(u) if u.cause == format);
+            assert!(
+                !formatless
+                    && ["fragment_texture", "fragment_both"].contains(&entry)
+                    && of_the_format(&refusal),
+                "{stem}: {entry}: {refusal}"
+            );
+            let without = compile(&unfenced, entry, &p).map(|_| ());
+            assert!(
+                matches!(&without, Err(e) if of_the_format(e)),
+                "{stem}: {entry} without its fence: {without:?}"
+            );
+        }
+        for (entry, bc) in &refused {
+            let refused = compile(bc, entry, &p).map(|_| ());
+            let tile =
+                matches!(&refused, Err(Error::Unsupported(u)) if u.feature == Feature::TileShading);
+            assert!(tile, "{stem}: {entry}: {refused:?}");
+        }
+    }
+    assert!(vulkan_models > 0, "no profile with the Vulkan memory model");
+    let floor = ["runtime-floor", "runtime-floor without the scope"];
+    assert_eq!(waitless, floor, "the profiles without the wait");
+}
+
+/// The declaration of the function that `call`, its name and its `i32` arguments, calls.
+fn declaration(call: &str) -> String {
+    let name = call.split('(').next().expect("a name");
+    let operands = vec!["i32"; call.split(',').count()].join(", ");
+    format!("declare void {name}({operands})")
 }

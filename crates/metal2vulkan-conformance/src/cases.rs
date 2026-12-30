@@ -424,6 +424,7 @@ pub mod split_passes;
 pub mod srgb_fetch;
 pub mod srgb_storage_fragment_writes;
 pub mod srgb_storage_writes;
+pub mod stage_fences;
 pub mod stage_frames;
 pub mod stage_in_regions;
 pub mod stage_in_unread;
@@ -599,6 +600,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(binary_archives::all()),
         boxed(bindings_by_lot::all()),
         boxed(stages_by_lot::all()),
+        boxed(stage_fences::all()),
         boxed(command_edits_by_lot::all()),
         boxed(payloads_by_lot::all()),
         boxed(command_state_orders::all()),
