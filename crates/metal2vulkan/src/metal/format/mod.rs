@@ -192,14 +192,16 @@ pub enum FormatEmulation {
     /// where `2^-10` adds up), and a `YCBCR8_420_2P` or `YCBCR8_444_2P` pass's as the nearest-even
     /// `half` of each `float` written there (fitted to the conformance cases
     /// `ycbcr-converted-targets-420f-601-float` and `-444f-601-float`, whose colours are finer
-    /// than a `half` holds); the other formats' tiles are not measured. `metal2vulkan-runtime`
+    /// than a `half` holds), and one of 10-bit codes as the nearest toward zero
+    /// (`write_conversion`; of its `_sRGB` twins not measured). `metal2vulkan-runtime`
     /// renders a texture held as its planes through such an image of its own and stores it into
     /// the texture's two planes at the pass's end: an `RGB8_444_2P` or `RGB8_420_2P` texture by
-    /// its draws ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)), a `YCBCR8_420_2P`, `YCBCR8_444_2P`
-    /// or `YCBCR10_420_2P` texture, or one of an `_sRGB` twin of these, by its store kernel
-    /// ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore)). Of the
-    /// others it holds `RGB10_420_2P`, `YCBCR8_422_2P`, `YCBCR10_422_2P` and `YCBCR10_444_2P` and
-    /// the `_sRGB` twins of these as their planes ([`plane_formats`]), whose reads it builds
+    /// its draws ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)), a `YCBCR8_420_2P`, `YCBCR8_422_2P`,
+    /// `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` texture, or one of
+    /// an `_sRGB` twin of a 4:2:0 or 4:4:4 one, by its
+    /// store kernel ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore)). Of the
+    /// others it holds `RGB10_420_2P` and the `_sRGB` twins of the 4:2:2 ones as their planes
+    /// ([`plane_formats`]), whose reads it builds
     /// and whose pass it refuses at its start, and it makes no texture of the rest. Admitted for
     /// a color attachment and its blend, which Vulkan requires of the format on every device.
     YCbCrRendered,
@@ -2053,21 +2055,24 @@ pub fn second_plane_attachments(formats: &[Option<PixelFormat>]) -> Vec<(u32, u3
 /// blends over `420v`, `420f`, `444v`, `444f` and `x420`, and a clear over `x444`).
 /// Such an attachment renders into `R16G16B16A16_SFLOAT` ([`FormatEmulation::YCbCrRendered`]),
 /// whose texels hold each red, green and blue written there as the `half` nearest to it, ties to
-/// even, as Metal's tile holds it: a fragment function's output (`write_conversion`), the
+/// even, as Metal's tile holds it: a fragment function's output (`write_conversion`: into 10-bit
+/// codes the nearest toward zero), the
 /// runtime's load of the planes ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)) and a clear's colour
 /// ([`ycbcr_clear`]), each rounded before the device's conversion, which is then exact; but a
 /// blend's result, which the device's fixed-function blending rounds into the `half` by its own
-/// rounding. Its store into the planes is built for five formats. `RGB8_444_2P` and
+/// rounding. Its store into the planes is built for eight formats and four twins. `RGB8_444_2P` and
 /// `RGB8_420_2P`: each channel the device's conversion of its `half`, clamped to `[0, 1]`, to
 /// its code, and an `RGB8_420_2P` chroma code the mean of the codes of its 2 x 2 group's
 /// channels, each clamped first, their sum rounded half up, as Metal stores it (an Apple M3 Max
 /// under macOS 27.0.1: the conformance cases `ycbcr-plane-targets-420-sweep` and `-clamp`)
 /// ([`PrecisionNote::DeviceColorConversion`](crate::pipeline::PrecisionNote::DeviceColorConversion),
-/// [`YCbCrDraw`](crate::pipeline::YCbCrDraw)). `YCBCR8_420_2P`, `YCBCR8_444_2P` and
-/// `YCBCR10_420_2P` under each range and matrix: each texel's codes by Metal's own rule, worked
+/// [`YCbCrDraw`](crate::pipeline::YCbCrDraw)). `YCBCR8_420_2P`, `YCBCR8_444_2P`,
+/// `YCBCR10_420_2P` and `YCBCR10_444_2P` under each range and matrix: each texel's codes by
+/// Metal's own rule, worked
 /// in integers ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore); an Apple M3
-/// Max under macOS 27.0.1: the conformance family `ycbcr-converted-targets`), each written as its
-/// plane's normalized value, which the device rounds to the code
+/// Max under macOS 27.0.1: the conformance family `ycbcr-converted-targets`, and for
+/// `YCBCR10_444_2P` the M4's passes above, whose codes `bind::ycbcr_store`'s tests hold), each
+/// written as its plane's normalized value, which the device rounds to the code
 /// ([`PrecisionNote::DeviceColorConversion`](crate::pipeline::PrecisionNote::DeviceColorConversion)),
 /// over the box a loaded
 /// pass's draws cover where Metal stores the 32 x 32 tiles they touch (`docs/API.md`'s accepted
@@ -2272,14 +2277,20 @@ pub(crate) enum WriteConversion {
 /// itself stores the device's conversion of the output (`Unmeasured`), which truncates a `half`
 /// output Metal rounds (`PrecisionNote::DeviceColorConversion`). `ARGB8Unorm` converts as
 /// `RGBA8Unorm` and stores the codes rotated. A two-plane YCbCr format a pass renders
-/// ([`ycbcr_renders`]) holds red, green and blue as `half`s rounded to nearest even
-/// (`ChannelWrite::FloatNearestEven`; a NaN a NaN, the device's encoding of it,
-/// `PrecisionNote::DeviceNanEncoding`, where what Metal's tile holds of one is not measured), and
-/// alpha as written: an Apple M3 Max under macOS 27.0.1 stores the 4:2:0 chroma codes of those
-/// `half`s at all 64 means of the conformance case `ycbcr-plane-targets-420-sweep`, 20 of them
-/// drawn between two codes where a `half` rounded toward zero stores the lower code, and at the
-/// two ties of `-420-draw`. A packed one's pass is refused (`Exact`). `None` for a format that is
-/// no color attachment.
+/// ([`ycbcr_renders`]) holds red, green and blue as `half`s, each a `float`'s rounded by the
+/// function itself: to nearest even (`ChannelWrite::FloatNearestEven`), and into the formats of
+/// 10-bit codes toward zero (`ChannelWrite::HalfTowardZero`; an Apple M4 under macOS 27.0.1:
+/// every code of `float` draws into `YCBCR10_420_2P`, `YCBCR10_422_2P` and `YCBCR10_444_2P` over
+/// `x420`, `xf20`, `x422`, `xf22`, `x444` and `xf44`, and nearest even of the same draw into
+/// `YCBCR8_444_2P` over `444v`, digests `bind::ycbcr_store`'s tests hold; an Apple M3 Max under
+/// the same: `RGB10_420_2P`, `RGB10_422_2P` and `RGB10_444_2P`), but for their `_sRGB` twins,
+/// whose draws of a `float` that is no `half` are not measured (a NaN a NaN, the device's encoding
+/// of it, `PrecisionNote::DeviceNanEncoding`, where what Metal's tile holds of one is not
+/// measured), and alpha as written: an Apple M3 Max under macOS 27.0.1 stores the 4:2:0 chroma
+/// codes of those `half`s at all 64 means of the conformance case `ycbcr-plane-targets-420-sweep`,
+/// 20 of them drawn between two codes where a `half` rounded toward zero stores the lower code, and
+/// at the two ties of `-420-draw`. A packed one's pass is refused (`Exact`). `None` for a format
+/// that is no color attachment.
 pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
     use ChannelWrite as C;
     use PixelFormat as P;
@@ -2298,17 +2309,22 @@ pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
         return Some(WriteConversion::Encoded);
     }
     // A two-plane YCbCr attachment a pass renders holds the function's red, green and blue as
-    // `half`s (`FormatEmulation::YCbCrRendered`), each the nearest even to the value as Metal's
-    // tile holds it, which the function rounds itself so the device's conversion is exact; the
-    // runtime's store into the planes converts them (`RGB8_444_2P`'s and `RGB8_420_2P`'s alone,
+    // `half`s (`FormatEmulation::YCbCrRendered`), each the nearest even to the value, or of 10-bit
+    // codes the nearest toward zero, as Metal's tile holds it, which the function rounds itself so
+    // the device's conversion is exact; the runtime's store into the planes converts them
+    // (`RGB8_444_2P`'s and `RGB8_420_2P`'s alone,
     // `pipeline::YCbCrDraw`, under the pass's note). A packed one's pass is refused
     // (`ycbcr_pass_refused`).
     if ycbcr_renders(pf) {
-        let nearest = Some(C::FloatNearestEven {
-            mantissa: 10,
-            signed: true,
+        let ten = ycbcr_format(pf).is_some_and(|f| f.bits == 10 && f.reads != YCbCrReads::Srgb);
+        let half = Some(match ten {
+            true => C::HalfTowardZero,
+            false => C::FloatNearestEven {
+                mantissa: 10,
+                signed: true,
+            },
         });
-        return Some(WriteConversion::Rules([nearest, nearest, nearest, None]));
+        return Some(WriteConversion::Rules([half, half, half, None]));
     }
     if ycbcr_pass_refused(pf) {
         return Some(WriteConversion::Exact);

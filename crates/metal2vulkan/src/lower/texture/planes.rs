@@ -53,8 +53,10 @@
 //! within the texture by their own converted values and the rest by the colour, a subsampled
 //! texture's chroma taps by their weight on the chroma plane's grid scaled to the luma taps'
 //! ([`converted_bordered`]). A 4:2:2 texture is addressed as a 4:2:0 one on both axes, the rows
-//! its chroma plane does not halve among them: Metal's answer past its edge under a repeating or a
-//! mirroring mode is not recorded (`docs/API.md`, the note of a plane's sample). A 4:4:4 converted
+//! its chroma plane does not halve among them (an Apple M4 and an Apple M3 Max alike, a probe of
+//! our own: nearest and linear samples at texel centres half the texture's size past each edge,
+//! over `422v` and `x422` surfaces, under each mode; of their `_sRGB` twins a packed one alone,
+//! over `pf22`). A 4:4:4 converted
 //! texture honours every other mode too, and a 4:4:4 texture's mirror modes mirror, where a
 //! subsampled one clamps to its edge under both. An implicit-level sample's level comes from the
 //! derivatives of the coordinate it takes.
@@ -2193,9 +2195,9 @@ mod tests {
     /// The addressing of each format under every mode. On an M4 Pro, nearest and linear
     /// samples two texels past either edge of an 8 x 4 4:2:0 surface still read the edge
     /// under both mirror modes, as under repeat. A converted format alone takes the border
-    /// colour under the two border modes. The rows of the 4:2:2 formats under the repeating and
-    /// mirroring modes are the 4:2:0 ones', not Metal's recorded answer (module docs,
-    /// **Addressing**).
+    /// colour under the two border modes. The rows of the 4:2:2 formats are the 4:2:0 ones' under
+    /// every mode, and `YCBCR10_444_2P`'s and its twin's `YCBCR8_444_2P`'s, as an M4 and an M3 Max
+    /// answered over `422v`, `x422` and `x444` surfaces (module docs, **Addressing**).
     #[test]
     fn each_two_plane_format_addresses_an_axis_past_its_edge_as_metal_does() {
         use super::{class, reads_codes, Axis, Flag};

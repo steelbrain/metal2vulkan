@@ -9647,15 +9647,10 @@ impl TextureInner {
         self.imaged().positions
     }
 
-    /// Whether its image has a depth aspect.
-    pub(crate) fn holds_depth(&self) -> bool {
-        self.imaged().aspects.contains(vk::ImageAspectFlags::DEPTH)
-    }
-
-    /// Whether passes may render the depth aspect of its image.
-    pub(crate) fn renders_depth(&self) -> bool {
+    /// Whether passes may render its image as a depth or stencil attachment.
+    pub(crate) fn renders_depth_or_stencil(&self) -> bool {
         let attached = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
-        self.holds_depth() && self.imaged().usage.contains(attached)
+        self.imaged().usage.contains(attached)
     }
 
     /// Its image, where its depth may still hold its making's clear to 0
@@ -14380,13 +14375,15 @@ impl Buffer {
     /// and store into them, both planes in one draw for `RGB8_444_2P`, and for `RGB8_420_2P` its
     /// luma plane and then its chroma plane, each pair the mean of the codes of its 2 x 2
     /// group's clamped blues and reds, rounded half up: copies Metal does not make, whose tile
-    /// renders the planes' texels itself. A render pass into a `YCBCR8_420_2P`, `YCBCR8_444_2P`
-    /// or `YCBCR10_420_2P` texture of `RenderTarget` usage (Metal's unknown usage included), a
-    /// 4:2:0 one of an even width and height, renders through such an image too: the pass's
-    /// begin draws the planes into it, each texel as a read of the texture gives it, where its load
-    /// action is `Load`, and its end stores it into the planes by one dispatch of the runtime's
-    /// store kernel (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`), each texel's codes by
-    /// Metal's rule, through each plane's storage view: such a texture's planes are made for
+    /// renders the planes' texels itself. A render pass into a `YCBCR8_420_2P`, `YCBCR8_422_2P`,
+    /// `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` texture of
+    /// `RenderTarget` usage (Metal's unknown usage
+    /// included), a 4:2:0 one of an even width and height and a 4:2:2 one of an even width, renders
+    /// through such an image too: the pass's begin draws the planes into it, each texel as a read
+    /// of the texture gives it, where its load action is `Load`, and its end stores it into the
+    /// planes by one dispatch of the runtime's store kernel
+    /// (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`), each texel's codes
+    /// by Metal's rule, through each plane's storage view: such a texture's planes are made for
     /// shader writes, and are never attachments. An explicit render target uses the counted copy
     /// for a plane whose linear tiling lacks storage, as a texture of `ShaderWrite` usage does
     /// whose planes a function writes. For unknown usage, where a plane's
@@ -14401,9 +14398,9 @@ impl Buffer {
     /// other view.
     ///
     /// The texture is made of any usage and answers it, as Metal's is. A render pass into one
-    /// whose usage has no `RenderTarget`, into `RGB10_420_2P`, `YCBCR8_422_2P`, `YCBCR10_422_2P`,
-    /// `YCBCR10_444_2P` or an `_sRGB` twin of these, into a converted 4:2:0 one of
-    /// an odd width or height or into a converted one whose planes take no store is
+    /// whose usage has no `RenderTarget`, into `RGB10_420_2P`
+    /// or an `_sRGB` twin of a 4:2:2 format, into a converted 4:2:2 one of an odd width, a 4:2:0
+    /// one of an odd width or height or into a converted one whose planes take no store is
     /// [`Gap::YCbCrPlanes`] at the pass's start. A shader's write through a slot leaves the texels
     /// of a 4:2:0 one as they are, as Metal's does, and stores the codes of an 8-bit 4:4:4 one's
     /// texel, or a view's, into both planes

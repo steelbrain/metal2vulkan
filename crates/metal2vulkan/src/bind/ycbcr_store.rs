@@ -6,7 +6,8 @@
 //! `444f`, `x420` and `xf20` surfaces under BT.601, BT.709 and BT.2020). A pass into a texture of
 //! `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` renders into a tile that holds each red,
 //! green and blue written there as the `half` nearest to it, ties to even, as the two-plane RGB
-//! formats' does (`metal::format::ycbcr_renders`), and its store writes each texel's codes:
+//! formats' does, or of 10-bit codes as the nearest toward zero where a fragment function wrote a
+//! `float` (`metal::format::ycbcr_renders`), and its store writes each texel's codes:
 //!
 //! - **Steps**: each channel's `half` is clamped to `[0, 1]`, a NaN 0, and taken to its step
 //!   `n = RoundEven(2048 h)`, an integer from 0 to 2048.
@@ -27,14 +28,22 @@
 //! A sweep of every step of each channel alone and of gray, the special values a store clamps and
 //! random colours, and a case of colours chosen where any other table that fits the sweeps stores
 //! another code (`-pin`), each over every range and matrix, leave this rule alone of those the
-//! cases were fitted to. Of a loaded pass, Metal stores only the 32 x 32 tiles a draw touches,
-//! each texel as its read, then this store, gives it; a loaded pass with no draw keeps its planes
-//! (`ycbcr-converted-targets-420v-601-load`).
+//! cases were fitted to. A 4:2:2 chroma pair is its 2 x 1 texels' by the 4:2:0 rule for two:
+//! `clamp((t + 2^f) >> (f + 1), 0, 2^b - 1)` of the two sums' `t`: every code of a draw over `422v`
+//! and of draws over `x422` and `xf22` (an Apple M4 under macOS 27.0.1, probes of our own:
+//! `tests::CASES`; `YCBCR8_422_2P` on an Apple M3 Max the same). `YCBCR10_444_2P` stores by the
+//! 10-bit rows, a pair a texel: every code of
+//! draws and clears over `x444` and `xf44` under BT.601 and BT.709 (an Apple M4 under macOS 27.0.1,
+//! a probe of our own: `tests::CASES`). Of a loaded pass, Metal stores only the 32 x 32 tiles a
+//! draw touches, each texel as its read, then this store, gives it; a loaded pass with no draw
+//! keeps its planes (`ycbcr-converted-targets-420v-601-load`).
 
 //!
 //! **The `_sRGB` twins** (the cases `ycbcr-converted-targets-*-srgb*`: every code of both planes of
-//! the sweep over `444v` under BT.601, `420f` under BT.709 and `x420` under BT.601). A pass into
-//! `YCBCR8_420_2P_sRGB`, `YCBCR8_444_2P_sRGB` or `YCBCR10_420_2P_sRGB` stores the codes of its
+//! the sweep over `444v` under BT.601, `420f` under BT.709 and `x420` under BT.601; of
+//! `YCBCR10_444_2P_sRGB` eight colours a pass cleared an `x444` surface to under BT.601, an Apple
+//! M3 Max, macOS 27.0.1, no sweep, load or blend). A pass into `YCBCR8_420_2P_sRGB`,
+//! `YCBCR8_444_2P_sRGB`, `YCBCR10_420_2P_sRGB` or `YCBCR10_444_2P_sRGB` stores the codes of its
 //! colours through the sRGB curve, by the same rows on steps of `1 / 8192` ([`encoded_rows`]):
 //!
 //! - **Linear step**: `x = RoundEven(8192 h)` of the clamped `half`, an integer from `1 / 8` up.
@@ -165,7 +174,7 @@ pub(crate) fn encoded_step(k: &[i32; 513], x: i32) -> i32 {
     }
 }
 
-/// The bits a 4:2:0 chroma row's texel sums keep below the code's unit before their mean (the
+/// The bits a subsampled chroma row's texel sums keep below the code's unit before their mean (the
 /// module docs): 6 at 8 bits, 4 at 10.
 pub(crate) fn mean_bits(bits: u32) -> u32 {
     match bits {

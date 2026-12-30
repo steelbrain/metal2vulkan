@@ -2395,12 +2395,13 @@ counted! {
     /// ([`plane_copies_in`](Self::plane_copies_in)), the in-pass barriers of in-place reads and
     /// of reads through the feedback loop at the fragments' own pixels
     /// ([`in_pass_barriers`](Self::in_pass_barriers)), and a two-plane RGB or converted
-    /// attachment's (`RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_444_2P` or
-    /// `YCBCR10_420_2P` held as its planes): the one after its load's draw into its image of
-    /// floats ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of the band past a
-    /// smaller attachment of the pass, each before the pass's rendering, the two that move a
-    /// two-plane RGB attachment's planes to the attachment layout and back around its store's
-    /// draws ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is
+    /// attachment's (`RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_422_2P`,
+    /// `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` held as its planes):
+    /// the one after its load's draw into its image of floats
+    /// ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of the
+    /// band past a smaller attachment of the pass, each before the pass's rendering, the two that
+    /// move a two-plane RGB attachment's planes to the attachment layout and back around its
+    /// store's draws ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is
     /// shader-read-only. A converted attachment's planes are at home in the general layout, where
     /// its store's dispatch writes them, and take none.
     other_barriers: u64 = OtherBarriers,
@@ -4012,9 +4013,10 @@ counted! {
     /// counterpart.
     copies_ahead: u64 = CopiesAhead,
     /// The runtime's draws that load an `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`,
-    /// `YCBCR8_444_2P` or `YCBCR10_420_2P` attachment's planes into its image of floats
-    /// ([`Gauges::ycbcr_float_images`]), a converted one's converted as a read of it gives each
-    /// texel, before its pass renders: one for
+    /// `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P`
+    /// attachment's planes into its image of
+    /// floats ([`Gauges::ycbcr_float_images`]), a converted one's converted as a read of it gives
+    /// each texel, before its pass renders: one for
     /// each such attachment of a pass whose load action is `Load`, recorded as the pass begins.
     /// The clear of the image's band past a smaller attachment of the pass is a rendering with
     /// no draw, not counted here. Metal renders the planes' texels themselves.
@@ -4027,17 +4029,19 @@ counted! {
     /// planes as its pass ends.
     ycbcr_store_draws: u64 = YCbCrStoreDraws,
     /// The runtime's dispatches that store a converted attachment's image of floats into its
-    /// planes (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`), each texel's codes worked by
-    /// Metal's rule and written as the device rounds each code's value to the plane's code
-    /// (`PrecisionNote::DeviceColorConversion`): one a stored attachment of a pass that began its
-    /// rendering, over its store's reach where its load action is not `Load`, and over the box
-    /// its draws cover where it is, none where they cover nothing, recorded as the pass ends.
-    /// Metal stores the texels into the planes as its pass ends.
+    /// planes (`YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+    /// `YCBCR10_422_2P`, `YCBCR10_444_2P`), each texel's
+    /// codes worked by Metal's rule and written as the device rounds each code's value to the
+    /// plane's code (`PrecisionNote::DeviceColorConversion`): one a stored attachment of a pass
+    /// that began its rendering, over its store's reach where its load action is not `Load`, and
+    /// over the box its draws cover where it is, none where they cover nothing, recorded as the
+    /// pass ends. Metal stores the texels into the planes as its pass ends.
     ycbcr_store_dispatches: u64 = YCbCrStoreDispatches,
-    /// Converted textures (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`) of unknown usage
-    /// made on a device whose linear tiling of a plane's format lacks storage features that the
-    /// store needs and its optimal tiling has. Both planes are made without storage. A pass
-    /// into such a texture is refused
+    /// Converted textures (`YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+    /// `YCBCR10_422_2P`, `YCBCR10_444_2P`) of
+    /// unknown usage made on a device whose linear tiling of a plane's format lacks storage
+    /// features that the store needs and its optimal tiling has. Both planes are made without
+    /// storage. A pass into such a texture is refused
     /// ([`YCbCrPlanesGap::LinearStorage`](crate::YCbCrPlanesGap::LinearStorage)). Counted as each
     /// is made. Metal renders into the planes of each.
     ycbcr_unstored_textures: u64 = YCbCrUnstoredTextures,
@@ -4530,8 +4534,9 @@ counted! {
     /// The bytes of the plane stand-ins' memory.
     plane_stand_in_bytes: u64 = PlaneStandInBytes,
     /// Images of floats: one `RGBA16Float` image, 8 bytes a texel, for each texture of
-    /// `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` over a
-    /// surface's two planes ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) a
+    /// `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`,
+    /// `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` over a surface's two planes
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) a
     /// pass rendered, made at the first such pass and freed with the texture: the pass renders it
     /// in the texture's place ([`Metrics::ycbcr_load_draws`], [`Metrics::ycbcr_store_draws`],
     /// [`Metrics::ycbcr_store_dispatches`]). Metal renders into the planes and holds no such

@@ -2603,8 +2603,8 @@ impl ImageCopy {
 }
 
 /// Before a copy into `texture` whose first barrier makes the moves `away`: where it writes level 0
-/// of slice 0 of a depth image that passes render, an empty rendering of one texel attaches that
-/// level and slice, at home, loads it and stores nothing, so no texel changes.
+/// of slice 0 of a depth or stencil image that passes render, an empty rendering of one texel attaches
+/// that level and slice, at home, loads it and stores nothing, so no texel changes.
 ///
 /// NVIDIA's driver (620.85.02 on an RTX 3090, 615.71.09 on an RTX 5080 Laptop GPU) keeps a coarse
 /// depth of that level and slice alone, and a copy into them renews it only where they are what
@@ -2612,6 +2612,8 @@ impl ImageCopy {
 /// behind an earlier command buffer of the same submit info that cleared or drew them, a draw is
 /// tested against the depths from before the copy, though the copied depths read back right. No
 /// barrier, layout or image flag cures it; attached so, every shape is right, on every device.
+/// Of an image of a stencil alone it tests a draw so on an RTX 2080 (620.85.02), behind an earlier
+/// command buffer that drew the stencil.
 /// It takes no barrier of its own but where an earlier command wrote that level and slice and none
 /// ordered it since (`Unordered::may_load`): any other write there lies behind a barrier already,
 /// and the copy's own barrier orders the load before the copy's write.
@@ -2629,7 +2631,7 @@ fn attach_copied(
         let range = b.subresource_range;
         b.image == texture.image() && range.base_mip_level == 0 && range.base_array_layer == 0
     };
-    if !texture.renders_depth() || !away.iter().any(first) {
+    if !texture.renders_depth_or_stencil() || !away.iter().any(first) {
         return Ok(());
     }
     let attachment = texture.first_attachment()?;
@@ -2651,8 +2653,11 @@ fn attach_copied(
             }
             .into(),
         )
-        .layer_count(1)
-        .depth_attachment(&attached);
+        .layer_count(1);
+    let info = match attachment.aspects.contains(vk::ImageAspectFlags::DEPTH) {
+        true => info.depth_attachment(&attached),
+        false => info,
+    };
     let info = match attachment.aspects.contains(vk::ImageAspectFlags::STENCIL) {
         true => info.stencil_attachment(&attached),
         false => info,

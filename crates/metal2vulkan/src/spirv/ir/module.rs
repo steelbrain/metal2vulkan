@@ -341,6 +341,7 @@ pub enum Inst {
         image: Value,
         coord: Value,
         ops: ImageOperands,
+        mem: TexelMemory,
     },
     /// `OpImageGather` of component `component` (carried by constant `component_id`).
     ImageGather {

@@ -448,6 +448,10 @@ mod on_device {
                     && gauges.private_placed_bytes == 0
                     && core.pool.in_flight() == 0
             });
+            // A unit the block-maker thread began ahead of need while a block was held may still be
+            // on its way: past a pass that found nothing more to do it is in the pool, and with
+            // everything given back nothing asks for another.
+            core.pool.await_pass();
             let before = counters.metrics();
             let idle = counters.gauges();
             assert!(

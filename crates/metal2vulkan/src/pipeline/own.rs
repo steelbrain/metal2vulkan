@@ -76,8 +76,9 @@ pub enum OwnKernel {
     /// workgroup a record.
     VisibilityResults,
     /// A render pass's store of a texture of a converted two-plane YCbCr format held as its
-    /// planes (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` and their `_sRGB` twins, whose
-    /// colours it takes through the sRGB curve): the pass's image of floats
+    /// planes (`YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
+    /// `YCBCR10_422_2P`, `YCBCR10_444_2P` and the 4:2:0 and 4:4:4 ones'
+    /// `_sRGB` twins, whose colours it takes through the sRGB curve): the pass's image of floats
     /// read through set 1's sampled-image array, each texel's codes as Metal stores them
     /// (`bind::ycbcr_store`), written through set 1's storage-image array into the planes, over
     /// a box of luma texels. Its parameter block is [`YCbCrStoreBlock`]'s, and it is dispatched
@@ -388,11 +389,15 @@ mod tests {
         let mut loads = Vec::new();
         for layout in [
             ConvertedLayout::Ycbcr8420,
+            ConvertedLayout::Ycbcr8422,
             ConvertedLayout::Ycbcr8444,
             ConvertedLayout::Ycbcr10420,
+            ConvertedLayout::Ycbcr10422,
+            ConvertedLayout::Ycbcr10444,
             ConvertedLayout::Ycbcr8420Srgb,
             ConvertedLayout::Ycbcr8444Srgb,
             ConvertedLayout::Ycbcr10420Srgb,
+            ConvertedLayout::Ycbcr10444Srgb,
         ] {
             for range in [YCbCrRange::Video, YCbCrRange::Full] {
                 for matrix in [YCbCrMatrix::Bt601, YCbCrMatrix::Bt709, YCbCrMatrix::Bt2020] {
@@ -408,14 +413,14 @@ mod tests {
     }
 
     /// A load fetches the luma plane once and the chroma plane once where it holds a pair for each
-    /// texel, four times where it holds one for each 2 x 2.
+    /// texel, four times where it holds one for each 2 x 2 or 2 x 1.
     #[test]
     fn a_load_fetches_each_plane_as_often_as_its_layout_needs() {
         let mut loads = converted_loads();
         loads.extend([YCbCrDraw::LoadRgb84442p, YCbCrDraw::LoadRgb84202p]);
         for draw in loads {
             let whole = match draw {
-                YCbCrDraw::LoadConverted(planes) => !planes.layout.halved(),
+                YCbCrDraw::LoadConverted(planes) => planes.layout.halved() == [false; 2],
                 draw => draw == YCbCrDraw::LoadRgb84442p,
             };
             let words = crate::spirv::serialize::serialize(

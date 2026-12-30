@@ -9,12 +9,17 @@ use metal2vulkan_devtools::waits::{process_cpu, HANGS};
 use metal2vulkan_runtime as rt;
 use std::time::{Duration, Instant};
 
-/// How often the waits here look again.
+/// The bound of the wait for what never comes.
 const SILENT: Duration = Duration::from_secs(1);
 
-/// The bytes one fill writes, and how many of them take a CPU some seconds.
+/// The bytes one fill writes, and how many of them are one work: 47 GiB written.
 const FILLED: u64 = 16 << 20;
-const FILLS: u32 = 6000;
+const FILLS: u32 = 3000;
+
+/// How often the waits for work look again, and the CPU time after which the first gives up: small
+/// parts of what one work takes, so that on a quick machine too each ends with work left.
+const SHORT: Duration = Duration::from_millis(20);
+const MOST: Duration = Duration::from_millis(30);
 
 /// A command buffer held by an event nobody raises gives the process no work: the wait for it ends
 /// after one period, and so would a hung device's.
@@ -53,22 +58,32 @@ fn a_wait_for_work_ends_by_the_cpu_time_it_took() {
         long.commit().unwrap();
         long
     };
-    let short = Duration::from_millis(250);
-    let most = Duration::from_millis(300);
     let work = long();
     let asked = Instant::now();
     loop {
         let before = process_cpu().unwrap();
-        assert_eq!(waited_within(&work, (short, most)), None);
+        assert_eq!(waited_within(&work, (SHORT, MOST)), None);
         let spent = process_cpu().unwrap().saturating_sub(before);
-        if spent >= most {
+        if spent >= MOST {
             break;
         }
         assert!(asked.elapsed() < HANGS, "{spent:?}");
     }
     assert_ne!(status(&work), Status::read("Completed"));
-    // The same wait with the time every wait has goes on over its periods to the work's end.
-    let began = Instant::now();
-    assert_eq!(waited_for(&work, SILENT).as_deref(), Some("Completed"));
-    assert!(began.elapsed() > SILENT, "{:?}", began.elapsed());
+    // The same wait with the time every wait has goes on over its periods, here to the end of a work
+    // of its own.
+    let work = long();
+    let asked = Instant::now();
+    let mut longest = Duration::ZERO;
+    let ended = loop {
+        let began = Instant::now();
+        let ended = waited_for(&work, SHORT);
+        longest = longest.max(began.elapsed());
+        if ended.is_some() {
+            break ended;
+        }
+        assert!(asked.elapsed() < HANGS, "{longest:?}");
+    };
+    assert_eq!(ended.as_deref(), Some("Completed"));
+    assert!(longest >= 2 * SHORT, "{longest:?}");
 }

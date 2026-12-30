@@ -14,7 +14,8 @@
 //! (`PrecisionNote::DeviceColorConversion`).
 //!
 //! The map names each rule as far as it changes the function's words ([`words`]): a channel the
-//! function rounds itself keeps its rule ([`ChannelWrite::FloatNearestEven`]), a 32-bit float
+//! function rounds itself keeps its rule ([`ChannelWrite::FloatNearestEven`],
+//! [`ChannelWrite::HalfTowardZero`]), a 32-bit float
 //! channel blended in the shader keeps its blend rule ([`ChannelWrite::FloatBlend`]), and every
 //! other channel has none, whatever the format, the blend or the device. So a fragment function
 //! linked into pipelines that differ only there compiles under one map, once: a sweep of blend
@@ -34,7 +35,9 @@
 //! function rounds each such channel itself on every profile, where the channel stores the output
 //! as written. So it does at either mode for the red, green and blue of a two-plane YCbCr
 //! attachment a pass renders through its image of `half`s, which Metal's tile holds rounded to
-//! nearest even (`metal::format::write_conversion`): after a blend of other factors the device's
+//! nearest even, or of 10-bit codes toward zero ([`ChannelWrite::HalfTowardZero`]; Metal's
+//! rounding of these under `NearestEven` is not measured, and the function takes the mode's)
+//! (`metal::format::write_conversion`): after a blend of other factors the device's
 //! blending rounds the blend's result into the `half` ([`ChannelWrite::Device`]).
 //!
 //! An attachment that blends with factors other than one and zero keeps the device's conversion
@@ -374,16 +377,18 @@ fn float_shader_blend(
 }
 
 /// `rules` as far as they change the fragment function's words (`lower::stage_io::color_write`):
-/// the rule itself for a channel the function rounds to nearest even
-/// ([`ChannelWrite::FloatNearestEven`]) or blends in the shader ([`ChannelWrite::FloatBlend`]),
-/// and none for every other channel. The function writes such a channel as computed, whether the
-/// device's conversion or its blend stores it, or nothing does.
+/// the rule itself for a channel the function rounds
+/// ([`ChannelWrite::FloatNearestEven`], [`ChannelWrite::HalfTowardZero`]) or blends in the shader
+/// ([`ChannelWrite::FloatBlend`]), and none for every other channel. The function writes such a
+/// channel as computed, whether the device's conversion or its blend stores it, or nothing does.
 fn words(rules: [Option<ChannelWrite>; 4]) -> [Option<ChannelWrite>; 4] {
     rules.map(|rule| {
         rule.filter(|rule| {
             matches!(
                 rule,
-                ChannelWrite::FloatNearestEven { .. } | ChannelWrite::FloatBlend { .. }
+                ChannelWrite::FloatNearestEven { .. }
+                    | ChannelWrite::HalfTowardZero
+                    | ChannelWrite::FloatBlend { .. }
             )
         })
     })
@@ -395,8 +400,8 @@ fn words(rules: [Option<ChannelWrite>; 4]) -> [Option<ChannelWrite>; 4] {
 pub(crate) enum LaneWrite {
     /// Stored exactly: a `half` into a half-float channel, which holds it already.
     Exact,
-    /// Rounded by the function to the pipeline's mode ([`ChannelWrite::FloatNearestEven`]),
-    /// which the device's conversion then stores exactly.
+    /// Rounded by the function ([`ChannelWrite::FloatNearestEven`],
+    /// [`ChannelWrite::HalfTowardZero`]), which the device's conversion then stores exactly.
     Rounded,
     /// Rounded by the device's blend after a blend Metal rounds to nearest even
     /// ([`ChannelWrite::BlendedNearestEven`]): `PrecisionNote::BlendedWriteRounding`.
@@ -417,9 +422,14 @@ pub(crate) fn lane_write(rule: ChannelWrite, half: bool) -> LaneWrite {
         | ChannelWrite::FloatNearestEven {
             mantissa: 10..,
             signed: true,
-        } if half => LaneWrite::Exact,
+        }
+        | ChannelWrite::HalfTowardZero
+            if half =>
+        {
+            LaneWrite::Exact
+        }
         ChannelWrite::FloatBlend { .. } => LaneWrite::Exact,
-        ChannelWrite::FloatNearestEven { .. } => LaneWrite::Rounded,
+        ChannelWrite::FloatNearestEven { .. } | ChannelWrite::HalfTowardZero => LaneWrite::Rounded,
         ChannelWrite::BlendedNearestEven { .. } => LaneWrite::Blended,
         _ => LaneWrite::Device,
     }
@@ -577,9 +587,10 @@ pub(crate) const HALF_NEAREST: ChannelWrite = ChannelWrite::FloatNearestEven {
     signed: true,
 };
 
-/// Whether `rule` is a half-float channel's ([`HALF`] or [`HALF_NEAREST`]).
+/// Whether `rule` is a half-float channel's ([`HALF`], [`HALF_NEAREST`] or
+/// [`ChannelWrite::HalfTowardZero`]).
 pub(crate) fn half_float(rule: ChannelWrite) -> bool {
-    rule == HALF || rule == HALF_NEAREST
+    matches!(rule, HALF | HALF_NEAREST | ChannelWrite::HalfTowardZero)
 }
 
 /// A half-float channel's rule under `TextureWriteRoundingMode::NearestEven` after a blend of
@@ -595,8 +606,9 @@ pub(crate) const HALF_BLENDED: ChannelWrite = ChannelWrite::BlendedNearestEven {
 /// ([`HALF_NEAREST`]) where it stores the output as written (no blend, or one of factors one and
 /// zero), the alpha alpha-to-coverage reads included where the write mask stores it (the module
 /// docs), and Metal's rounding of the blend's result ([`HALF_BLENDED`], which the device's blend
-/// makes) after a blend of other factors. An alpha the coverage reads and the mask does not store
-/// keeps its rule, the coverage reading it as computed.
+/// makes) after a blend of other factors; and each channel the function rounds toward zero
+/// ([`ChannelWrite::HalfTowardZero`]) to nearest even. An alpha the coverage reads and the mask
+/// does not store keeps its rule, the coverage reading it as computed.
 fn nearest_even(
     mut rules: [Option<ChannelWrite>; 4],
     c: &ColorAttachmentDescriptor,
@@ -613,6 +625,9 @@ fn nearest_even(
     for (i, (rule, own)) in rules.iter_mut().zip(format).enumerate() {
         if own == Some(HALF) && rule.is_some() && !(unstored_coverage && i == 3) {
             *rule = Some(rounded);
+        }
+        if *rule == Some(ChannelWrite::HalfTowardZero) {
+            *rule = Some(HALF_NEAREST);
         }
     }
     rules

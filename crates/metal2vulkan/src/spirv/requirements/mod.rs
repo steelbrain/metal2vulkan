@@ -1039,8 +1039,10 @@ impl Deriver<'_> {
                 self.scope(*mem);
                 self.semantics(*sem);
             }
-            Inst::ImageSample { ops, .. } | Inst::ImageFetch { ops, .. } => {
+            Inst::ImageSample { ops, .. } => self.image_operands(ops, false),
+            Inst::ImageFetch { ops, mem, .. } => {
                 self.image_operands(ops, false);
+                self.texel_memory(*mem);
             }
             Inst::ImageDrefGather { ops, .. } | Inst::ImageGather { ops, .. } => {
                 self.image_operands(ops, true);

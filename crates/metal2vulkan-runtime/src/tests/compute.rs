@@ -61,11 +61,11 @@ pub(crate) mod on_device {
     ) -> Interface {
         Interface {
             constant_data: None,
+            slots: crate::pipeline::slot_uses(&buffers, &fields, &[], &[]),
             buffers,
             views: Vec::new(),
             view_words: Vec::new(),
             uniform_masks: Vec::new(),
-            slot_masks: crate::pipeline::masks_of(&fields, &[]),
             textures: Vec::new(),
             usages: Vec::new(),
             extended_slots: 0,
@@ -98,7 +98,6 @@ pub(crate) mod on_device {
             block_address: 0,
             other_fields: fields.clone(),
             own_fields: crate::pipeline::of_each_dispatch(&fields),
-            buffer_fields: crate::pipeline::of_a_buffer(&fields),
             stage_in_region: (fields.iter())
                 .any(|field| matches!(field.value, FieldValue::StageInRegion)),
             texture_fields: crate::pipeline::of_textures(&fields),
@@ -1089,13 +1088,13 @@ entry:
     /// The most user-space instructions a dispatch of four textures and eight buffers after one
     /// buffer's offset moved may retire, the `setBufferOffset:atIndex:` and the dispatch together,
     /// on a device that reaches a kernel's buffers at their addresses, in an optimised build:
-    /// lavapipe's 1 725 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4),
+    /// lavapipe's 1 266 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4),
     /// plus a twentieth, rounded up.
-    const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_812;
+    const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_330;
 
     /// The same of one after another buffer of the same memory was bound at a slot, the bind and the
-    /// dispatch together. Lavapipe's 2 174 in the lavapipe image, plus a twentieth, rounded up.
-    const OTHER_BUFFER_INSTRUCTIONS: u64 = 2_283;
+    /// dispatch together. Lavapipe's 1 656 in the lavapipe image, plus a twentieth, rounded up.
+    const OTHER_BUFFER_INSTRUCTIONS: u64 = 1_739;
 
     /// And of one after another texture was, what a kernel that reaches textures finds again of its
     /// slots: 4 402 there, plus a twentieth, rounded up.
@@ -1427,10 +1426,10 @@ entry:
     /// The most user-space instructions a dispatch over its state's last dispatch may retire on the
     /// encoding thread where one of its three buffers is another one and the other two moved, the
     /// three binds and the dispatch together, on a device that reaches a kernel's buffers at their
-    /// addresses, opened without the validation layer, in an optimised build: lavapipe's 2 568
+    /// addresses, opened without the validation layer, in an optimised build: lavapipe's 2 005
     /// in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth,
     /// rounded up.
-    const ADDRESS_AGAIN_INSTRUCTIONS: u64 = 2_825;
+    const ADDRESS_AGAIN_INSTRUCTIONS: u64 = 2_206;
 
     /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`),
     /// a bar for each driver, as the driver's own calls are most of the count on some: the count
@@ -2154,6 +2153,103 @@ entry:
             }
             assert_eq!(refusals, 17, "{name}: the binds");
             println!("{name}: {refusals} binds off their alignment refused, each aligned bind run");
+        });
+    }
+
+    /// Whether a kernel takes a buffer where it is bound is asked of the kernel a dispatch runs,
+    /// whichever was set when the buffer was bound: one binding stands through kernels that take
+    /// the slot's address at a multiple of 4 and of 16, set before it and after it. Each dispatch
+    /// is refused where its own kernel does not take the binding, and steps the 16 words from it
+    /// where it does.
+    #[test]
+    fn every_device_asks_a_bound_address_of_the_kernel_set_after_the_bind() {
+        /// The kernel that takes any word's address, or the one that takes a multiple of 16.
+        #[derive(Clone, Copy, Debug)]
+        enum Step {
+            Any,
+            Sixteen,
+            Bind(u64),
+            Runs,
+            Refused,
+        }
+        use Step::{Any, Bind, Refused, Runs, Sixteen};
+        let encoders: [&[Step]; 4] = [
+            // Bound before any kernel is set.
+            &[Bind(4), Sixteen, Refused, Any, Runs],
+            // Moved under the kernel that takes it, with that kernel's facts held.
+            &[Any, Bind(0), Runs, Bind(4), Sixteen, Refused, Any, Runs],
+            // Moved under the kernel that does not, which no dispatch runs again.
+            &[Sixteen, Bind(16), Runs, Bind(4), Any, Runs, Runs],
+            // There and back between two dispatches of one kernel.
+            &[
+                Sixteen,
+                Bind(16),
+                Runs,
+                Bind(4),
+                Any,
+                Sixteen,
+                Bind(32),
+                Runs,
+            ],
+        ];
+        each_device(|name, _, device| {
+            let mut arena = Arena::new(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let kernel = |mask| {
+                let address = Field {
+                    place: Place::Push(32),
+                    value: FieldValue::BufferAddress { slot: 0, mask },
+                };
+                let interface =
+                    interface(vec![(0, Access::ReadWrite)], vec![region(), address], 40);
+                ComputePipelineState::for_test(&device, &kernels::STEP, interface)
+                    .expect("the step kernel")
+            };
+            let (any, sixteen) = (kernel(3), kernel(15));
+            for steps in encoders {
+                let x = arena.buffer();
+                write_words(&x, |index| index);
+                let mut expected: Vec<u32> = (0..WORDS as u32).collect();
+                let mut bound = 0;
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer
+                    .compute_command_encoder(DispatchType::Serial)
+                    .expect("an encoder");
+                for step in steps {
+                    match *step {
+                        Any => encoder.set_compute_pipeline_state(&any).expect("a state"),
+                        Sixteen => (encoder.set_compute_pipeline_state(&sixteen)).expect("a state"),
+                        Bind(offset) => {
+                            encoder.set_buffer(Some(&x), offset, 0).expect("a buffer");
+                            bound = offset as usize / 4;
+                        }
+                        Runs => {
+                            (encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1]))
+                                .unwrap_or_else(|error| panic!("{name}, {steps:?}: {error}"));
+                            for word in &mut expected[bound..bound + 16] {
+                                *word = *word * 2 + 1;
+                            }
+                        }
+                        Refused => {
+                            let answer = encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1]);
+                            assert!(
+                                matches!(
+                                    answer,
+                                    Err(Error::Refused(Refusal::BufferOffsetAlignment {
+                                        index: 0,
+                                        alignment: 16,
+                                        ..
+                                    }))
+                                ),
+                                "{name}, {steps:?}: {answer:?}"
+                            );
+                        }
+                    }
+                }
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                assert_eq!(words(&x), expected, "{name}, {steps:?}");
+            }
         });
     }
 

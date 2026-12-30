@@ -8,11 +8,14 @@
 //!   of a buffer or of another texture.
 //! - Behind a pass over another slice or level of the same texture, in the draw's own command
 //!   buffer, copied from that slice, from another texture and from a buffer.
+//! - A stencil in the shapes of the first, its passes whole and cut.
 //!
 //! NVIDIA's driver (an RTX 3090 at 620.85.02, an RTX 5080 Laptop GPU at 615.71.09) lost the whole
 //! draw where the two command buffers of the first shared a submit info, and in every shape of the
 //! second, until an empty rendering went before the copy (`crate::blit::attach_copied`). It takes
-//! no submit info of its own.
+//! no submit info of its own. On an RTX 2080 (620.85.02) it tested draws against the stencil from
+//! before the copy in the third, for `Stencil8` at level 0 of slice 0, 256 texels a side, behind a
+//! command buffer that drew the stencil, no pass cut.
 
 use crate::tests::command::on_device::{each_device, finished, ran};
 use crate::tests::draw::on_device::{descriptor, examples, floats, pass, state, Buffers};
@@ -386,5 +389,279 @@ fn every_device_tests_a_draw_against_the_depth_copied_behind_another_part_s_pass
                 }
             }
         }
+    });
+}
+
+/// How a stencil was written before the copy.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Marker {
+    Zeroing,
+    /// A clear to 5.
+    Clear,
+    /// A draw of 5 over a clear to 0.
+    Draw,
+    /// The same, and a draw of 1 in the left half.
+    TwoDraws,
+}
+
+/// The passes of one submission's command buffers, each of which may go on in another: `pieces` hold a
+/// place in the queue in their order.
+struct Pieces<'a> {
+    queue: &'a CommandQueue,
+    pieces: Vec<CommandBuffer>,
+}
+
+impl Pieces<'_> {
+    fn begin(&mut self) {
+        self.pieces.push(enqueued(self.queue));
+    }
+
+    fn last(&self) -> &CommandBuffer {
+        self.pieces.last().expect("a command buffer")
+    }
+}
+
+/// A stencil target of `to`, its level and slice `part`, drawn over by the draws of `marks`: each one's
+/// state, its reference and the width of its scissor; cut ahead of each where `cut` says so.
+#[track_caller]
+fn stencil_pass(
+    pieces: &mut Pieces<'_>,
+    (color, stencil, part): (&Texture, &Texture, TexturePlace),
+    (state, corners, colors): (&RenderPipelineState, &Buffer, &Buffer),
+    side: u32,
+    clear: Option<u32>,
+    marks: &[(&DepthStencilState, u32, u32)],
+    cut: bool,
+) {
+    let mut p = pass(color, None);
+    p.color_attachments[0].load_action = LoadAction::Clear;
+    p.color_attachments[0].store_action = StoreAction::Store;
+    let s = &mut p.stencil_attachment;
+    s.texture = Some(stencil.clone());
+    s.level = part.level;
+    s.slice = part.slice;
+    s.load_action = match clear {
+        Some(_) => LoadAction::Clear,
+        None => LoadAction::Load,
+    };
+    s.clear_stencil = clear.unwrap_or(0);
+    s.store_action = StoreAction::Store;
+    let mut e = (pieces.last().render_command_encoder(&p)).expect("a render encoder");
+    for (test, reference, width) in marks {
+        if cut {
+            let next = enqueued(pieces.queue);
+            let answer = e.continue_in(&next);
+            assert!(matches!(answer, Ok(crate::PassCut::Cut)), "{answer:?}");
+            pieces.pieces.push(next);
+        }
+        e.set_cull_mode(CullMode::None);
+        (e.set_depth_stencil_state(Some(test))).expect("the stencil test");
+        e.set_stencil_reference_value(*reference);
+        (e.set_render_pipeline_state(state)).expect("the state");
+        (e.set_vertex_buffer(Some(corners), 0, 0)).expect("the corners");
+        (e.set_vertex_buffer(Some(colors), 0, 1)).expect("the colours");
+        e.set_scissor_rect(crate::ScissorRect {
+            x: 0,
+            y: 0,
+            width: u64::from(*width),
+            height: u64::from(side),
+        });
+        (e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)).expect("a draw");
+    }
+    e.end_encoding();
+}
+
+/// A stencil of `Stencil8`, and of `Depth32Float_Stencil8`, written, copied over and tested by a draw in
+/// the command buffers of one submission: every other column, or the left half, passes and takes the
+/// draw's colour. The first command buffer leaves none that would: the runtime's zeroing, a pass's
+/// clear, its draw, or two. The passes stay whole, or go on in another command buffer ahead of each
+/// draw (`RenderCommandEncoder::continue_in`). Each at level 0 of slice 0, at another slice and at
+/// another level.
+#[test]
+fn every_device_tests_a_draw_against_the_stencil_copied_before_it() {
+    let library = examples();
+    each_device(|name, _, device| {
+        let (mut shapes, mut failed) = (0, Vec::new());
+        let queue = device.new_command_queue(4).expect("a queue");
+        let test = |compare, operation| {
+            let mut test = DepthStencilDescriptor::default();
+            for face in [&mut test.front_face_stencil, &mut test.back_face_stencil] {
+                face.stencil_compare_function = compare;
+                face.depth_stencil_pass_operation = operation;
+            }
+            device.new_depth_stencil_state(&test)
+        };
+        let replace = test(CompareFunction::Always, crate::StencilOperation::Replace);
+        let equal = test(
+            CompareFunction::Equal,
+            crate::StencilOperation::IncrementClamp,
+        );
+        for format in [PixelFormat::Stencil8, PixelFormat::Depth32FloatStencil8] {
+            let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+            d.stencil_format = Some(format);
+            let state = state(name, &device, &d);
+            for side in [32_u32, 256] {
+                let mut buffers = Buffers::sized(&device, 8 << 20);
+                let corners = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+                let colors = buffers.of(&device, &floats(&[1.0; 12]));
+                let with = (&state, &corners, &colors);
+                let row: Vec<u8> = (0..side).map(|x| [5, 1][x as usize % 2]).collect();
+                let bytes = buffers.of(&device, &row.repeat(side as usize));
+                let color = texture(&device, PixelFormat::RGBA8Unorm, side, StorageMode::Shared);
+                // The columns for a stencil alone, which a buffer lays; the left half for one beside a
+                // depth, which draws lay.
+                let other = texture(&device, format, side, StorageMode::Private);
+                let columns = format == PixelFormat::Stencil8;
+                if columns {
+                    let laid = queue.command_buffer().expect("a command buffer");
+                    copied(&laid, (&bytes, None), side, &other);
+                    ran(name, &laid);
+                } else {
+                    let own = device.new_command_queue(2).expect("a queue");
+                    let mut laid = Pieces {
+                        queue: &own,
+                        pieces: Vec::new(),
+                    };
+                    laid.begin();
+                    let marks = [(&replace, 5, side), (&replace, 1, side / 2)];
+                    let to = (&color, &other, TexturePlace::default());
+                    stencil_pass(&mut laid, to, with, side, Some(0), &marks, false);
+                    ran(name, laid.last());
+                }
+                let parts = [(0, 0), (0, 1), (1, 0)].map(|(level, slice)| TexturePlace {
+                    level,
+                    slice,
+                    ..TexturePlace::default()
+                });
+                for part in parts {
+                    let own_side = side << part.level;
+                    for writer in [
+                        Marker::Zeroing,
+                        Marker::Clear,
+                        Marker::Draw,
+                        Marker::TwoDraws,
+                    ] {
+                        for from in [Source::Buffer, Source::Texture] {
+                            if !columns && (from == Source::Buffer || writer == Marker::TwoDraws) {
+                                continue;
+                            }
+                            for (writer_cut, draws_cut) in
+                                [(false, false), (false, true), (true, false), (true, true)]
+                            {
+                                if writer_cut && !matches!(writer, Marker::Draw | Marker::TwoDraws)
+                                {
+                                    continue;
+                                }
+                                // Five command buffers, where a new queue's submission takes four
+                                // (`crate::submit::UNSEEN_JOINS`).
+                                if writer == Marker::TwoDraws && writer_cut && draws_cut {
+                                    continue;
+                                }
+                                let mut d = TextureDescriptor::new(
+                                    TextureType::Type2DArray,
+                                    format,
+                                    own_side,
+                                    own_side,
+                                );
+                                d.array_length = 2;
+                                d.mipmap_level_count = 2;
+                                d.usage = TextureUsage::RENDER_TARGET;
+                                d.storage_mode = StorageMode::Private;
+                                let stencil = device.new_texture_for_views(&d).expect("a texture");
+                                let to = (&color, &stencil, part);
+                                if writer != Marker::Zeroing {
+                                    // Its home and its zeroing.
+                                    let own = device.new_command_queue(2).expect("a queue");
+                                    let mut homes = Pieces {
+                                        queue: &own,
+                                        pieces: Vec::new(),
+                                    };
+                                    homes.begin();
+                                    stencil_pass(&mut homes, to, with, side, Some(7), &[], false);
+                                    ran(name, homes.last());
+                                }
+                                let before = device.counters().metrics();
+                                let own = device.new_command_queue(16).expect("a queue");
+                                let mut all = Pieces {
+                                    queue: &own,
+                                    pieces: Vec::new(),
+                                };
+                                let marks = [(&replace, 5, side), (&replace, 1, side / 2)];
+                                let (clear, marks) = match writer {
+                                    Marker::Zeroing => (None, None),
+                                    Marker::Clear => (Some(5), Some(&marks[..0])),
+                                    Marker::Draw => (Some(0), Some(&marks[..1])),
+                                    Marker::TwoDraws => (Some(0), Some(&marks[..])),
+                                };
+                                if let Some(marks) = marks {
+                                    all.begin();
+                                    stencil_pass(
+                                        &mut all, to, with, side, clear, marks, writer_cut,
+                                    );
+                                }
+                                all.begin();
+                                {
+                                    let size = [side, side, 1];
+                                    let mut e =
+                                        all.last().blit_command_encoder().expect("an encoder");
+                                    match from {
+                                        Source::Texture => e.copy_from_texture(
+                                            &other,
+                                            TexturePlace::default(),
+                                            size,
+                                            &stencil,
+                                            part,
+                                        ),
+                                        Source::Buffer => {
+                                            let layout = BufferLayout {
+                                                bytes_per_row: side.into(),
+                                                ..BufferLayout::default()
+                                            };
+                                            e.copy_from_buffer(&bytes, layout, size, &stencil, part)
+                                        }
+                                    }
+                                    .expect("a copy");
+                                    e.end_encoding();
+                                }
+                                let marks = [(&equal, 1, side)];
+                                stencil_pass(&mut all, to, with, side, None, &marks, draws_cut);
+                                for piece in &all.pieces[1..] {
+                                    piece.commit().expect("a commit");
+                                }
+                                all.pieces[0].commit().expect("a commit");
+                                for piece in &all.pieces {
+                                    finished(name, piece);
+                                    assert_eq!(piece.error(), None, "{name}");
+                                }
+                                let after = device.counters().metrics();
+                                let wrong = (reds(&color, side).iter().enumerate())
+                                    .filter(|&(i, &red)| {
+                                        let x = i as u32 % side;
+                                        let passes = match columns {
+                                            true => x % 2 == 1,
+                                            false => x < side / 2,
+                                        };
+                                        red != [0, 255][usize::from(passes)]
+                                    })
+                                    .count();
+                                let submissions = after.submissions - before.submissions;
+                                assert_eq!(submissions, 1, "{name}: one submission takes all");
+                                shapes += 1;
+                                if wrong > 0 {
+                                    failed.push(format!(
+                                        "{format:?}, {side} a side, level {} of slice {}, {writer:?}, \
+                                         a copy of a {from:?}, the first passes cut {writer_cut}, the \
+                                         draw's {draws_cut}: {wrong} texels",
+                                        part.level, part.slice
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        println!("{name}: {shapes} shapes of a stencil copied before a draw");
+        assert!(failed.is_empty(), "{name}:\n{}", failed.join("\n"));
     });
 }

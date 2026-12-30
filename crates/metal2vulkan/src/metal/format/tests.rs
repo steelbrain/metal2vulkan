@@ -2409,16 +2409,23 @@ fn a_pass_renders_only_the_ycbcr_formats_whose_store_is_matched() {
             assert_eq!(m.format, format, "{stem} {pf:?}");
             assert_eq!(m.emulation, emulation, "{stem} {pf:?}");
             assert_eq!(color_output_components(pf), Some(3), "{pf:?}");
-            // A pass's image holds red, green and blue as their nearest-even `half`s, which the
-            // function rounds; a packed format's pass is refused.
-            let nearest = Some(ChannelWrite::FloatNearestEven {
-                mantissa: 10,
-                signed: true,
+            // A pass's image holds red, green and blue as `half`s, which the function rounds: to
+            // nearest even, and into 10-bit codes but a twin's toward zero; a packed format's pass
+            // is refused.
+            let half = Some(match pf {
+                P::YCBCR104202P
+                | P::YCBCR104222P
+                | P::YCBCR104442P
+                | P::RGB104202P
+                | P::RGB104222P
+                | P::RGB104442P => ChannelWrite::HalfTowardZero,
+                _ => ChannelWrite::FloatNearestEven {
+                    mantissa: 10,
+                    signed: true,
+                },
             });
             let conversion = match emulation {
-                FormatEmulation::YCbCrRendered => {
-                    WriteConversion::Rules([nearest, nearest, nearest, None])
-                }
+                FormatEmulation::YCbCrRendered => WriteConversion::Rules([half, half, half, None]),
                 _ => WriteConversion::Exact,
             };
             assert_eq!(write_conversion(pf), Some(conversion), "{pf:?}");

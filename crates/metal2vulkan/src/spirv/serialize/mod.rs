@@ -1901,10 +1901,15 @@ impl Ser<'_> {
                     }
                     self.image_ops(o, ops)?;
                 }
-                Inst::ImageFetch { image, coord, ops } => {
+                Inst::ImageFetch {
+                    image,
+                    coord,
+                    ops,
+                    mem,
+                } => {
                     o.extend(head()?);
                     o.extend([v(*image)?, v(*coord)?]);
-                    self.image_ops(o, ops)?;
+                    self.storage_ops(o, ops, *mem, false)?;
                 }
                 Inst::ImageGather {
                     sampled_image,
