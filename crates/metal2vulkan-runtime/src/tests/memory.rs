@@ -2340,10 +2340,12 @@ pub(crate) mod on_device {
                     .map(|&(allocation, ..)| allocation)
                     .collect()
             };
+            // In no order the pool promises: the unit made ahead is listed once it is made, which a
+            // busy machine may have done before the third take's.
+            let all = units();
             assert!(
-                units().len() == 4 && units().starts_with(&three),
-                "{name}: the three blocks' units and the one made ahead: {:?}",
-                units()
+                all.len() == 4 && three.iter().all(|unit| all.contains(unit)),
+                "{name}: the three blocks' units and the one made ahead: {all:?}, {three:?}"
             );
             let before = counters.metrics();
             // From here on the frees are the host clock's, while the commits go on.
