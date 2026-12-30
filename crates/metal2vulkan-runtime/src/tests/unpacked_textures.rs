@@ -17,17 +17,19 @@ mod on_device {
     use crate::tests::texture_contents::{restore, save};
     use crate::texture::TextureObject;
     use crate::{
-        BlitCommandEncoder, Block, BufferLayout, CommandQueue, ComputePipelineDescriptor,
-        ComputePipelineState, Device, Error, FunctionDescriptor, Gap, Gauges, IndexClass, Library,
-        Limit, MemoryClass, PixelFormat, Region, StageSource, StorageMode, Texture,
-        TextureDescriptor, TextureFormatCause, TexturePlace, TextureType, TextureUsage,
+        BlitCommandEncoder, Block, Buffer, BufferLayout, CommandBuffer, CommandQueue,
+        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
+        FunctionDescriptor, Gap, Gauges, IndexClass, Library, Limit, MemoryClass, PixelFormat,
+        Region, StageSource, StorageMode, Texture, TextureDescriptor, TextureFormatCause,
+        TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan::bind::AstcDecode;
     use metal2vulkan_devtools::llvm_assemble_text;
 
-    /// The size, the levels and the slices of the arrays: no footprint divides either side.
+    /// The size, the levels and the slices of the arrays: no footprint divides either side, and
+    /// the last levels are smaller than any block.
     const SIZE: [u32; 2] = [61, 43];
-    const LEVELS: u32 = 3;
+    const LEVELS: u32 = 6;
     const SLICES: u32 = 3;
 
     /// The threads of a threadgroup: a dispatch's reads are padded to a multiple of it.
@@ -149,6 +151,11 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         fn span(&mut self, len: u32) -> [u32; 2] {
             let from = self.below(len);
             [from, 1 + self.below(len - from)]
+        }
+
+        fn bytes(&mut self, len: u32) -> Vec<u8> {
+            let words = (0..len.div_ceil(8)).flat_map(|_| self.next().to_le_bytes());
+            words.take(len as usize).collect()
         }
 
         /// `count` blocks: of one colour each, or any 16 bytes, which are often error blocks.
@@ -763,6 +770,386 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         });
     }
 
+    /// What an array of 8-bit texels, of [`SIZE`], [`LEVELS`] and [`SLICES`] is to hold.
+    struct Texels(Vec<Vec<u8>>);
+
+    /// A box of texels of a level of a slice: its first and its size.
+    #[derive(Clone, Copy, Debug)]
+    struct Texel {
+        level: u32,
+        slice: u32,
+        first: [u32; 2],
+        size: [u32; 2],
+    }
+
+    impl Texel {
+        fn any(random: &mut Random) -> Texel {
+            let (level, slice) = (random.below(LEVELS), random.below(SLICES));
+            let [[x, w], [y, h]] = SIZE.map(|side| random.span((side >> level).max(1)));
+            Texel {
+                level,
+                slice,
+                first: [x, y],
+                size: [w, h],
+            }
+        }
+
+        fn place(&self) -> TexturePlace {
+            TexturePlace {
+                slice: self.slice,
+                level: self.level,
+                origin: [self.first[0], self.first[1], 0],
+            }
+        }
+
+        fn extent(&self) -> [u32; 3] {
+            [self.size[0], self.size[1], 1]
+        }
+
+        fn len(&self) -> u32 {
+            self.size[0] * self.size[1] * 4
+        }
+    }
+
+    impl Texels {
+        fn new() -> Texels {
+            Texels(
+                (0..LEVELS * SLICES)
+                    .map(|at| {
+                        let [w, h] = SIZE.map(|side| (side >> (at / SLICES)).max(1));
+                        vec![0; (w * h * 4) as usize]
+                    })
+                    .collect(),
+            )
+        }
+
+        fn of(&self, level: u32, slice: u32) -> &Vec<u8> {
+            &self.0[(level * SLICES + slice) as usize]
+        }
+
+        /// The first byte of each row of `at` in its level.
+        fn rows(at: &Texel) -> Vec<usize> {
+            let across = (SIZE[0] >> at.level).max(1);
+            (at.first[1]..at.first[1] + at.size[1])
+                .map(|y| ((y * across + at.first[0]) * 4) as usize)
+                .collect()
+        }
+
+        fn read(&self, at: &Texel) -> Vec<u8> {
+            let (of, len) = (self.of(at.level, at.slice), (at.size[0] * 4) as usize);
+            (Texels::rows(at).iter())
+                .flat_map(|&row| of[row..row + len].to_vec())
+                .collect()
+        }
+
+        fn write(&mut self, at: &Texel, texels: &[u8]) {
+            let len = (at.size[0] * 4) as usize;
+            let of = &mut self.0[(at.level * SLICES + at.slice) as usize];
+            for (row, texels) in Texels::rows(at).iter().zip(texels.chunks(len)) {
+                of[*row..row + len].copy_from_slice(texels);
+            }
+        }
+    }
+
+    /// A committed command buffer: the textures it uses, a bit each, and the buffers
+    /// it leaves bytes and a kernel's reads of 8-bit codes in, each with what it is to hold.
+    struct Sent {
+        what: String,
+        uses: u32,
+        command_buffer: CommandBuffer,
+        bytes: Vec<(Buffer, Vec<u8>)>,
+        codes: Vec<(Buffer, Vec<u8>)>,
+        _memory: Buffers,
+    }
+
+    impl Sent {
+        #[track_caller]
+        fn done(self) {
+            let what = &self.what;
+            finished(what, &self.command_buffer);
+            assert_eq!(self.command_buffer.error(), None, "{what}");
+            for (n, (out, want)) in self.bytes.iter().enumerate() {
+                assert!(
+                    bytes_of(out)[..want.len()] == want[..],
+                    "{what}: the bytes of copy {n}"
+                );
+            }
+            for (n, (out, want)) in self.codes.iter().enumerate() {
+                let got: Vec<u8> = (bytes_of(out).as_chunks::<4>().0.iter())
+                    .map(|&word| (f32::from_le_bytes(word) * 255.0).round() as u8)
+                    .collect();
+                let wrong = got.iter().zip(want).position(|(got, want)| got != want);
+                assert_eq!(wrong, None, "{what}: the codes of read {n}");
+            }
+        }
+    }
+
+    /// Textures of plain texels beside unpacked ones: `replaceRegion` on both between two commits,
+    /// copies of both, and between buffers, in one encoder, once in a while more than the copies
+    /// that share a barrier, a kernel that reads both behind them. The command buffers go to two
+    /// queues, each behind the one before by a shared event, and are sent before that one has
+    /// completed; a texture is let go of while they use it, and one made in its place. Each holds
+    /// what its own calls left, whatever went on beside it.
+    #[test]
+    fn every_device_s_unpacks_leave_the_textures_beside_them_alone() {
+        const STEPS: u32 = 300;
+        const UNPACKED: usize = 2;
+        // Both are held as blocks on every device.
+        const FORMATS: [PixelFormat; 6] = [
+            PixelFormat::ASTC8x4LDR,
+            PixelFormat::ASTC4x2LDR,
+            PixelFormat::RGBA8Unorm,
+            PixelFormat::BGRA8Unorm,
+            PixelFormat::RGBA8UnormSRGB,
+            PixelFormat::RGBA8Unorm,
+        ];
+        const PLAIN: usize = FORMATS.len() - UNPACKED;
+        let library = library();
+        each_device(|name, _, device| {
+            // An index each time one is made.
+            (device.grant_indices(IndexClass::Texture, FIRST, STEPS)).expect("the indices");
+            let mut indices = FIRST..FIRST + STEPS;
+            let reader = Reader::new(name, &device, &library);
+            let event = device.new_shared_event().expect("an event");
+            let queues = [0, 1].map(|_| device.new_command_queue(16).expect("a queue"));
+            let mut random = Random(0x9E6C_63D0_876A_3F35);
+            let mut fresh = |of: usize| {
+                let index = indices.next().expect("an index");
+                made(name, &device, &array(FORMATS[of]), index)
+            };
+            let mut textures: Vec<Texture> = (0..FORMATS.len()).map(&mut fresh).collect();
+            let mut kept: Vec<Kept> = (FORMATS[..UNPACKED].iter())
+                .map(|&format| Kept::new(&array(format)))
+                .collect();
+            let mut texels: Vec<Texels> = (0..PLAIN).map(|_| Texels::new()).collect();
+            let mut sent: Vec<Sent> = Vec::new();
+            for step in 0..STEPS {
+                let what = format!("{name}: step {step}");
+                // One goes, whatever still uses it, and another takes its place, written whole; at
+                // the start each does.
+                let again = match (step, random.below(4)) {
+                    (0, _) => 0..FORMATS.len(),
+                    (_, 0) => {
+                        let of = random.below(FORMATS.len() as u32) as usize;
+                        of..of + 1
+                    }
+                    _ => 0..0,
+                };
+                for of in again {
+                    textures[of] = fresh(of);
+                    sent.iter_mut().for_each(|sent| sent.uses &= !(1 << of));
+                    for (level, slice) in (0..LEVELS).flat_map(|l| (0..SLICES).map(move |s| (l, s)))
+                    {
+                        match of.checked_sub(UNPACKED) {
+                            None => {
+                                let at = At {
+                                    level,
+                                    slice,
+                                    first: [0, 0],
+                                    count: kept[of].blocks_of(level),
+                                };
+                                let blocks = random.blocks(at.count[0] * at.count[1]);
+                                replaced(&what, &textures[of], &mut kept[of], &at, &blocks);
+                            }
+                            Some(plain) => {
+                                let all = &mut texels[plain].0[(level * SLICES + slice) as usize];
+                                *all = random.bytes(all.len() as u32);
+                                put(&textures[of], level, slice, all);
+                            }
+                        }
+                    }
+                }
+                // From the host, onto textures no command buffer uses any more.
+                for _ in 0..random.below(5) {
+                    let of = random.below((UNPACKED + PLAIN) as u32) as usize;
+                    let used = |s: &mut Sent| s.uses & 1 << of != 0;
+                    sent.extract_if(.., used).for_each(Sent::done);
+                    match of.checked_sub(UNPACKED) {
+                        None => {
+                            let at = kept[of].any(&mut random);
+                            let blocks = random.blocks(at.count[0] * at.count[1]);
+                            replaced(&what, &textures[of], &mut kept[of], &at, &blocks);
+                        }
+                        Some(plain) => {
+                            let at = Texel::any(&mut random);
+                            let bytes = random.bytes(at.len());
+                            let region = Region {
+                                origin: at.place().origin,
+                                size: at.extent(),
+                            };
+                            let row = u64::from(at.size[0] * 4);
+                            let (texture, from) = (&textures[of], (&bytes[..]).into());
+                            (texture.replace_region(region, at.level, at.slice, from, row, 0))
+                                .unwrap_or_else(|error| panic!("{what}: {error}"));
+                            texels[plain].write(&at, &bytes);
+                        }
+                    }
+                }
+                let queue = random.below(2) as usize;
+                let mut memory = Buffers::sized(&device, 4 << 20);
+                let (mut bytes, mut codes) = (Vec::new(), Vec::new());
+                let mut uses = 0;
+                let mut take = |of: usize| uses |= 1 << of;
+                let command_buffer = queues[queue].command_buffer().expect("a command buffer");
+                (command_buffer.encode_wait_for_event(event.as_event(), u64::from(step)))
+                    .expect("a wait");
+                let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+                let copies = if step % 50 == 49 {
+                    90
+                } else {
+                    1 + random.below(10)
+                };
+                for _ in 0..copies {
+                    let block = random.below(UNPACKED as u32) as usize;
+                    let plain = random.below(PLAIN as u32) as usize;
+                    let row = |bytes_per_row: u32| BufferLayout {
+                        offset: 0,
+                        bytes_per_row: u64::from(bytes_per_row),
+                        bytes_per_image: 0,
+                    };
+                    let copied = match random.below(8) {
+                        0 | 1 => {
+                            take(block);
+                            let at = kept[block].any(&mut random);
+                            let blocks = random.blocks(at.count[0] * at.count[1]);
+                            let from = memory.of(&device, &blocks);
+                            let (size, to) = (kept[block].region(&at).size, kept[block].place(&at));
+                            kept[block].write(&at, &blocks);
+                            let row = row(at.count[0] * 16);
+                            blit.copy_from_buffer(&from, row, size, &textures[block], to)
+                        }
+                        2 | 3 => {
+                            take(UNPACKED + plain);
+                            let at = Texel::any(&mut random);
+                            let new = random.bytes(at.len());
+                            let from = memory.of(&device, &new);
+                            texels[plain].write(&at, &new);
+                            let (row, to) = (row(at.size[0] * 4), &textures[UNPACKED + plain]);
+                            blit.copy_from_buffer(&from, row, at.extent(), to, at.place())
+                        }
+                        4 => {
+                            // The first and the last are of one format.
+                            let (plain, other) = if plain == 0 { (0, 3) } else { (3, 0) };
+                            take(UNPACKED + plain);
+                            take(UNPACKED + other);
+                            let at = Texel::any(&mut random);
+                            let moved = texels[plain].read(&at);
+                            texels[other].write(&at, &moved);
+                            let (from, to) = (UNPACKED + plain, UNPACKED + other);
+                            let (from, to) = (&textures[from], &textures[to]);
+                            blit.copy_from_texture(from, at.place(), at.extent(), to, at.place())
+                        }
+                        5 => {
+                            take(block);
+                            let at = kept[block].any(&mut random);
+                            let want = kept[block].read(&at);
+                            let out = memory.of(&device, &vec![0xa5; want.len()]);
+                            let (size, from) =
+                                (kept[block].region(&at).size, kept[block].place(&at));
+                            bytes.push((out.clone(), want));
+                            let row = row(at.count[0] * 16);
+                            blit.copy_from_texture_to_buffer(
+                                &textures[block],
+                                from,
+                                size,
+                                &out,
+                                row,
+                            )
+                        }
+                        6 => {
+                            take(UNPACKED + plain);
+                            let at = Texel::any(&mut random);
+                            let want = texels[plain].read(&at);
+                            let out = memory.of(&device, &vec![0xa5; want.len()]);
+                            bytes.push((out.clone(), want));
+                            let (row, from) = (row(at.size[0] * 4), &textures[UNPACKED + plain]);
+                            blit.copy_from_texture_to_buffer(
+                                from,
+                                at.place(),
+                                at.extent(),
+                                &out,
+                                row,
+                            )
+                        }
+                        _ => {
+                            let want = random.bytes(256);
+                            let from = memory.of(&device, &want);
+                            let out = memory.of(&device, &[0xa5; 256]);
+                            bytes.push((out.clone(), want));
+                            blit.copy_from_buffer_to_buffer(&from, 0, &out, 0, 256)
+                        }
+                    };
+                    copied.unwrap_or_else(|error| panic!("{what}: {error}"));
+                }
+                blit.end_encoding();
+                // The kernel reads a level of an unpacked one and of a plain one.
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                (encoder.set_compute_pipeline_state(&reader.array)).expect("the state");
+                let (level, slice) = (random.below(LEVELS), random.below(SLICES));
+                let block = random.below(UNPACKED as u32) as usize;
+                let plain = random.below(2) as usize;
+                let [width, height] = kept[block].texels_of(level);
+                let mut at: Vec<[u32; 4]> = (0..height)
+                    .flat_map(|y| (0..width).map(move |x| [x, y, slice, level]))
+                    .collect();
+                at.resize(at.len().next_multiple_of(GROUP), at[0]);
+                let words: Vec<u8> = at.iter().flatten().flat_map(|w| w.to_le_bytes()).collect();
+                let places = memory.of(&device, &words);
+                let unpacked =
+                    (kept[block].decode).unpacked(kept[block].of(level, slice), [width, height, 1]);
+                let mut colours = texels[plain].of(level, slice).clone();
+                if plain == 1 {
+                    let texels = colours.as_chunks_mut::<4>().0;
+                    texels.iter_mut().for_each(|texel| texel.swap(0, 2));
+                }
+                let want = [unpacked, colours];
+                for (of, want) in [block, UNPACKED + plain].into_iter().zip(want) {
+                    take(of);
+                    let out = memory.of(&device, &vec![0xa5; words.len()]);
+                    (encoder.set_texture(Some(&textures[of]), 0))
+                        .and_then(|()| encoder.set_buffer(Some(&places), 0, 0))
+                        .and_then(|()| encoder.set_buffer(Some(&out), 0, 1))
+                        .and_then(|()| {
+                            let groups = (at.len() / GROUP) as u32;
+                            encoder.dispatch_threadgroups([groups, 1, 1], [GROUP as u32, 1, 1])
+                        })
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    codes.push((out, want));
+                }
+                encoder.end_encoding();
+                (command_buffer.encode_signal_event(event.as_event(), u64::from(step) + 1))
+                    .expect("a signal");
+                (command_buffer.commit()).unwrap_or_else(|error| panic!("{what}: {error}"));
+                sent.push(Sent {
+                    what,
+                    uses,
+                    command_buffer,
+                    bytes,
+                    codes,
+                    _memory: memory,
+                });
+                if sent.len() > 6 {
+                    sent.remove(0).done();
+                }
+            }
+            sent.into_iter().for_each(Sent::done);
+            for (texture, kept) in textures.iter().zip(&kept) {
+                holds(&format!("{name}: at the end"), texture, kept);
+            }
+            for (texture, texels) in textures[UNPACKED..].iter().zip(&texels) {
+                for (level, slice) in (0..LEVELS).flat_map(|l| (0..SLICES).map(move |s| (l, s))) {
+                    let want = texels.of(level, slice);
+                    let got = texels_of(texture, level, slice, want.len());
+                    assert!(
+                        got == *want,
+                        "{name}: level {level} slice {slice}: a plain texture"
+                    );
+                }
+            }
+        });
+    }
+
     /// Views of one: of some of its levels and slices, as a plain 2D texture, and of its sRGB
     /// sibling, each read by a kernel as the same view of the plain texture of its codes, and its
     /// blocks written and read back through it.
@@ -1309,9 +1696,11 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     }
 
     /// One whose texels pass 16 MiB goes through the passing memory in two pieces, from a buffer
-    /// and from the host.
+    /// and from the host. A plain texture filled of the same buffer right ahead of it and right
+    /// behind it, in the same encoder, holds the buffer's bytes.
     #[test]
     fn every_device_unpacks_one_longer_than_the_passing_memory() {
+        const SIDES: [u32; 2] = self::SIZE;
         const SIZE: [u32; 2] = [2048, 2304];
         let library = library();
         each_device(|name, _, device| {
@@ -1324,6 +1713,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             plain.pixel_format = codes(format);
             let texture = made(name, &device, &d, FIRST);
             let reference = made(name, &device, &plain, FIRST + 1);
+            let beside = made(name, &device, &array(PixelFormat::RGBA8Unorm), FIRST + 2);
             let kept = Kept::new(&d);
             let decode = kept.decode;
             let [across, down] = kept.blocks_of(0);
@@ -1352,9 +1742,25 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                             origin: [0; 3],
                         };
                         let size = [SIZE[0], SIZE[1], 1];
+                        let row = SIDES[0] * 4;
+                        let texels = |slice: u32| {
+                            let mut layout = layout;
+                            layout.offset = u64::from(slice * row * SIDES[1]);
+                            layout.bytes_per_row = u64::from(row);
+                            (layout, TexturePlace { slice, ..place })
+                        };
                         blitted(&what, &reader.queue, |blit| {
-                            blit.copy_from_buffer(&buffer, layout, size, &texture, place)
+                            let plain = [SIDES[0], SIDES[1], 1];
+                            let (from, to) = texels(0);
+                            blit.copy_from_buffer(&buffer, from, plain, &beside, to)?;
+                            blit.copy_from_buffer(&buffer, layout, size, &texture, place)?;
+                            let (from, to) = texels(1);
+                            blit.copy_from_buffer(&buffer, from, plain, &beside, to)
                         });
+                        let len = (row * SIDES[1]) as usize;
+                        for (slice, want) in (0..2).zip(blocks.chunks(len)) {
+                            assert!(texels_of(&beside, 0, slice, len) == want, "{what}: {slice}");
+                        }
                     }
                 }
                 put(
