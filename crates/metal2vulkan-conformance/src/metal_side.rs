@@ -7235,6 +7235,9 @@ impl Side for MetalSide {
         // Metal's encoder methods answer nothing, so no piece of this side's program can refuse. A
         // refusal of ours then compares against Metal's answer and reads as a refusal.
         let refused = vec![None; work.len()];
+        // The calls it holds, which a fault of the GPU under it names.
+        let calls: Vec<_> = work.iter().map(RenderWork::call).take(8).collect();
+        command_buffer.setLabel(Some(&NSString::from_str(&calls.join(", "))));
         self.encode_work(&command_buffer, work, &[])?;
         Ok(self.finished(command_buffer, refused))
     }
@@ -15320,10 +15323,11 @@ pub(crate) fn waited(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) {
 /// Stop the process where `command_buffer`, which has completed, ended with a fault of the GPU.
 fn stop_on_a_fault(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) {
     if let Some(error) = command_buffer.error() {
+        let calls = command_buffer.label().unwrap_or_default();
         crate::gpu_fault::check(
             &error.domain().to_string(),
             error.code() as i64,
-            &error.to_string(),
+            &format!("{error} [{calls}]"),
         );
     }
 }

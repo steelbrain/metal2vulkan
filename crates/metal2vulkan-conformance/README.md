@@ -436,15 +436,16 @@ no refusal.
 
 **A case that faults the GPU ends the command.** The first command buffer of the native side that
 ends in a timeout, a page fault, a revoked queue or another fault of the GPU stops the process,
-which names the case and exits 86 (`src/gpu_fault.rs`): no second run of the case, no other leg of
-it and no case after it, so one mistake hangs the oracle's GPU once at most. An error a case asks
-for, such as a copy of a memoryless texture, is recorded as before.
+which names the case and the row it was in, and exits 86 (`src/gpu_fault.rs`): no second run of the
+case, no other leg of it and no case after it, so one mistake hangs the oracle's GPU once at most.
+An error a case asks for, such as a copy of a memoryless texture, is recorded as before.
 
 **A shader without an end is no fault to Metal.** Its command buffer never completes, and the GPU,
 which draws the desktop too, stays with it until the process is killed, so run `record` under a
-bound that kills it. `record`, and a `replay` of one case, print `row SITE` as the case passes each
-site: the last line tells where it was. No row of the two files may leave out a function constant
-its function reads: Metal leaves its value undefined, and a kernel that branched on one had no end.
+bound that kills it. `record`, and a `replay` of one case, print `row ROW` as the case begins each
+row and `ended SITE` behind each site it emits, a row's behind its work: the row begun and not
+ended is where it was. No row of the two files may leave out a function constant its function reads:
+Metal leaves its value undefined, and a kernel that branched on one had no end.
 
 **A pass must declare what it reaches through an argument buffer alone.** Such a resource lies in
 memory Metal holds for a pass only where the encoder was told of it, by `useResource:usage:` and

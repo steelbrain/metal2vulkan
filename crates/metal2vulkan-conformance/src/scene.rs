@@ -229,6 +229,9 @@ impl Bench<'_> {
     pub fn row(&mut self, name: &str, run: impl FnOnce(&mut Self) -> Result<(), Abort>) {
         self.row = name.to_owned();
         self.made = 0;
+        if let On::Side { .. } = self.on {
+            crate::gpu_fault::begins(name);
+        }
         let answer = run(self);
         match (&mut self.on, answer) {
             (On::Paper(_), Ok(())) => {}
