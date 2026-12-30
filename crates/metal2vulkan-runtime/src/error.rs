@@ -2706,15 +2706,13 @@ pub enum DrawKind {
     /// the GPU reads, is refused alike.
     DividedBaseInstance,
     /// On a device without `VK_EXT_shader_stencil_export`, a draw through a pipeline state whose
-    /// fragment function writes `[[stencil]]`, which the runtime draws once and then once per
-    /// stencil bit the depth-stencil state can replace (`Metrics::stencil_bit_draws`), under a
-    /// stencil test whose compare function is other than `Always` and `Never` on a face, where
-    /// those draws do not give Metal's answer, as the fragment's output is that test's reference.
-    /// A function that writes a colour or memory too is drawn once, its outputs stored behind the
-    /// draw (`Metrics::stencil_bit_draws` too): it is refused under such a test, and under a state
-    /// that leaves a sample more than one value: whose faces replace other bits, or that replaces
-    /// as the stencil or the depth test fails, or changes the stencil otherwise beside a
-    /// `Replace`; and with no place left for the outputs' image among what shaders read.
+    /// fragment function writes `[[stencil]]`, whose outputs the runtime stores behind the draw
+    /// (`Metrics::stencil_bit_draws`), under a stencil test whose compare function is other than
+    /// `Always` and `Never` on a face, as the fragment's output is that test's reference; and with
+    /// no place left for the outputs' image among what shaders read. One whose function writes a
+    /// colour or memory too, which runs once, is refused also under a state that leaves a sample
+    /// more than one value: whose faces replace other bits, or that replaces as the stencil or the
+    /// depth test fails, or changes the stencil otherwise beside a `Replace`.
     /// Metal tests and writes the stencil against the output in one draw.
     StencilOutput,
     /// A draw in a pass of custom sample positions

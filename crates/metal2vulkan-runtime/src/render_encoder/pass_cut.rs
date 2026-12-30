@@ -252,6 +252,8 @@ impl RenderCommandEncoder {
             read_beyond: _,
             beyond_owed: _,
             drawn: _,
+            // Of a draw being recorded, and a pass is cut between two.
+            run: _,
         } = from;
         let Some(before) = before.as_deref_mut() else {
             return Ok(());

@@ -794,11 +794,13 @@ pub enum PrecisionNote {
     /// every later read or comparison of it. A value within `[0, 1]` is exact but for a denormal or
     /// `-0.0`. The runtime's texture carries it.
     RestrictedDepthUpload,
-    /// A fragment function that writes `[[stencil]]` on a device without
-    /// `VK_EXT_shader_stencil_export`, drawn once per stencil bit. Fragments of one draw that
-    /// overlap leave the OR of their values, where Metal stores the later one's, and each is
-    /// depth-tested against the depth from before the draw. A draw that covers each sample once is
-    /// exact.
+    /// A fragment function that writes `[[stencil]]`, no color and no memory on a device without
+    /// `VK_EXT_shader_stencil_export`, whose draws store the values behind them. Under three kinds
+    /// of depth-stencil state, fragments of one draw that overlap may leave the bits of two, or
+    /// lose a change between them: `Replace` as the stencil or the depth test fails; any change of
+    /// the bits a `Replace` writes but `Replace` and `Zero` as a fragment passes; and faces that
+    /// replace other bits, or one that zeroes some of those the other replaces, under a depth test
+    /// that writes. Every other draw is exact, and so is one that covers each sample once.
     StencilOutputOverlap,
     /// A `half` held at 16 bits on a device that offers no 16-bit `DenormPreserve`: an operation, a
     /// rounding, a read or a write may take a `half` denormal as the zero of its sign, where Metal

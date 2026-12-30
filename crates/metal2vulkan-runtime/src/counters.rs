@@ -3766,15 +3766,14 @@ counted! {
     /// draws), the mode's next draw beginning the next query; those ended inside the rendering
     /// before a by-region barrier there, which orders a read at the fragments' own pixels
     /// ([`in_pass_barriers`](Self::in_pass_barriers)), the read's draw beginning the next, so no
-    /// query spans such a barrier; and, on a device without `VK_EXT_shader_stencil_export`, those a
-    /// draw whose fragment function writes `[[stencil]]` ended inside the rendering so that they
-    /// count one of its draws by bits alone ([`stencil_bit_draws`](Self::stencil_bit_draws)): after
-    /// its first, or, where it counts the draw that writes the depth, before its first while a
-    /// query counts, that draw beginning the next. The result is their counts' sum
+    /// query spans such a barrier; and, on a device without `VK_EXT_shader_stencil_export`, those
+    /// that counted as a draw whose fragment function writes `[[stencil]]` came, or the next that
+    /// writes none ([`stencil_bit_draws`](Self::stencil_bit_draws)). The result is their counts'
+    /// sum
     /// ([`RenderCommandEncoder::set_visibility_result_mode`](crate::RenderCommandEncoder::set_visibility_result_mode)).
     visibility_queries_split: u64 = VisibilityQueriesSplit,
     /// No Metal counterpart: visibility results the runtime's sum kernel wrote, a record each:
-    /// those of a mode whose queries a command or a draw by bits split
+    /// those of a mode whose queries a command or a draw split
     /// ([`visibility_queries_split`](Self::visibility_queries_split)), and every mode's of a pass
     /// whose `visibilityResultType` is `Accumulate`, its result added or ORed into its word
     /// ([`RenderCommandEncoder::set_visibility_result_mode`](crate::RenderCommandEncoder::set_visibility_result_mode)).
@@ -3790,19 +3789,16 @@ counted! {
     /// [`Texture::replace_region`]: crate::Texture::replace_region
     heap_moves: u64 = HeapMoves,
     /// On a device without `VK_EXT_shader_stencil_export`, the draws recorded beyond a draw's
-    /// own for a pipeline state whose fragment function writes `[[stencil]]`: one for each
-    /// stencil bit the draw's depth-stencil state can replace, and one that writes the depth last
-    /// where the state writes it under a compare other than `Always` and `Never`
-    /// ([`DrawKind::StencilOutput`](crate::DrawKind::StencilOutput) says where they are refused);
-    /// a visibility result counts one of them alone
-    /// ([`visibility_queries_split`](Self::visibility_queries_split)). 0 on a device with the
-    /// extension. Metal draws once. A copy of bytes into a multisample
-    /// texture's stencil records them too ([`sample_copies`](Self::sample_copies)): the 8 beyond
-    /// its first, which clears the region's samples, one for each bit. And for a state whose
-    /// function writes a colour or memory too, whose draw runs once, the draws that store its
-    /// outputs behind it, for each layer of the pass: one that zeroes the bits the depth-stencil
-    /// state replaces wherever a fragment wrote, and one for each of them, once for consecutive
-    /// draws that replace the same bits.
+    /// own for a pipeline state whose fragment function writes `[[stencil]]`: those that store its
+    /// outputs behind it, for each layer of the pass: one for each bit the depth-stencil state
+    /// replaces, once for consecutive draws that replace the same bits. And, where the faces
+    /// replace other bits, or as the stencil or the depth test fails, each run of the draw beside
+    /// its own, and that run's store
+    /// ([`DrawKind::StencilOutput`](crate::DrawKind::StencilOutput) says where they are refused).
+    /// No visibility result counts one. 0 on a device with the extension. Metal draws once. A copy
+    /// of bytes into a multisample texture's stencil records them too
+    /// ([`sample_copies`](Self::sample_copies)): the 8 beyond its first, which clears the region's
+    /// samples, one for each bit.
     stencil_bit_draws: u64 = StencilBitDraws,
     /// Blit copies between a buffer and the samples of a multisample texture's colour, depth or
     /// stencil

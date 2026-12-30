@@ -57,7 +57,6 @@ use crate::cache::{self, Kept, Key, Lowerings};
 use crate::command_functions::Stated;
 use crate::constants::Constants;
 use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall};
-use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
 use crate::each_pixel::each_pixel;
 use crate::encoder::{
@@ -770,18 +769,13 @@ pub(crate) struct Draws {
     /// (`GraphicsState::writes_viewport_index`): its primitives reach every viewport the encoder
     /// set, where any other function's reach viewport 0.
     pub(crate) selects_viewport: bool,
-    /// The push offset of the bit the fragment function keeps its fragments for
-    /// (`PushField::StencilBit`), where its stencil output is drawn by bits
-    /// (`RuntimeFact::StencilBitDraws`): each draw takes the draws of
-    /// [`BitDraws`](crate::depth_stencil::BitDraws), each pushing its bit there.
-    pub(crate) stencil_bit: Option<u32>,
-    /// The colour location the fragment function writes its stencil output to, where it runs once
-    /// (`RuntimeFact::StencilValues`), whose attachment the pass's rendering holds for each draw of
-    /// the content (`crate::stencil_values`).
+    /// The colour location the fragment function writes its stencil output to on a device without
+    /// stencil export (`RuntimeFact::StencilValues`), whose attachment the pass's rendering holds
+    /// for each draw of the content (`crate::stencil_values`).
     pub(crate) stencil_values: Option<StencilOutput>,
     /// Whether a draw of the content asks nothing that its base instance or the stencil reference
     /// may change, and nothing each draw does again: it reads no patches' record, takes any base
-    /// instance, draws by no bits, writes no stencil value, copies no commands and pushes no level
+    /// instance, writes no stencil value, copies no commands and pushes no level
     /// element
     /// (`crate::render_encoder`'s `settles`). What it may reach past its slots, each draw looks at
     /// ([`RenderCompiled::past_slots`]).
@@ -802,6 +796,9 @@ pub(crate) struct StencilOutput {
     /// The push offset of the word that says what each face writes there
     /// (`PushField::StencilFaces`).
     pub(crate) at: u32,
+    /// Whether a draw may run again, as the function writes no colour and no memory
+    /// (`PrecisionNote::StencilOutputOverlap`), nor an object or mesh function memory.
+    pub(crate) again: bool,
 }
 
 impl Draws {
@@ -866,7 +863,6 @@ impl Draws {
             mesh_records: _,
             patch_records: _,
             selects_viewport: _,
-            stencil_bit: _,
             stencil_values: _,
             // What it reads of its pass's attachments, which the pass answers for.
             fetched: _,
@@ -1933,8 +1929,9 @@ struct Fixed {
     /// How many of `colors`' last entries are second planes.
     planes: usize,
     /// The location of the colour that takes the fragment function's stencil output
-    /// ([`Draws::stencil_values`]), none of `colors`' (its entry there `UNDEFINED`): its
-    /// `VkPipeline`s render `R8G8_UNORM` there ([`rendered`](Fixed::rendered)).
+    /// ([`Draws::stencil_values`]), none of `colors`' (its entry there `UNDEFINED`), or one whose
+    /// place it takes ([`stands`](Fixed::stands)): its `VkPipeline`s render `R8_UNORM` there
+    /// ([`rendered`](Fixed::rendered)).
     values: Option<u32>,
     /// Bit `c` for each Metal colour `c` of a pixel format no texture of the runtime has
     /// (`Footprint::NoTexture`: the packed 10-bit formats), whose entry in `colors` is another
@@ -2471,10 +2468,8 @@ fn draws(
             } if align.is_power_of_two() => {
                 aligned.push((table(stage)?, index, u64::from(align) - 1))
             }
-            // A fragment function's stencil output on a device without stencil export, which each
-            // draw takes by bits through its push field (`Draws::stencil_bit`), or which the
+            // A fragment function's stencil output on a device without stencil export, which the
             // pass's rendering takes as a colour (`Draws::stencil_values`).
-            RuntimeFact::StencilBitDraws => {}
             RuntimeFact::StencilValues { color } => stencil_color = Some(color),
             // A copy of a render command (`Draws::copies_commands`).
             RuntimeFact::CommandCopies => {}
@@ -2563,7 +2558,6 @@ fn draws(
     let mut levels = Vec::new();
     let mut push_len = 0;
     let mut blocks = [None; TABLES];
-    let mut stencil_bit = None;
     let mut constant_data = Vec::new();
     for placement in &translated.push {
         let at = table(placement.stage)?;
@@ -2732,16 +2726,6 @@ fn draws(
                 // And, where the function's push window does not hold every slot's word, the words
                 // past it.
                 PushField::CommandHeader if at == VERTEX => FieldValue::CommandHeader,
-                // The bit a fragment function whose stencil output is drawn by bits keeps its
-                // fragments for: every fragment, but in a draw's bit draws, which write their own
-                // bit over it. One in the parameter block is not supplied.
-                PushField::StencilBit if at == FRAGMENT => match offset {
-                    DrawPlace::Push(pushed) => {
-                        stencil_bit = Some(pushed);
-                        FieldValue::Word(EVERY_FRAGMENT)
-                    }
-                    DrawPlace::Block(..) => return Err(draw_input(DrawInputCause::PushField)),
-                },
                 _ => return Err(draw_input(DrawInputCause::PushField)),
             };
             fields.push((offset, at, value));
@@ -2901,9 +2885,14 @@ fn draws(
         patch_records: pushes(pipeline, PushField::IndirectRecords)
             && pipeline.graphics.tessellation.is_some(),
         selects_viewport: pipeline.graphics.writes_viewport_index,
-        stencil_bit,
-        stencil_values: (stencil_color.zip(stencil_faces))
-            .map(|(color, at)| StencilOutput { color, at }),
+        stencil_values: (stencil_color.zip(stencil_faces)).map(|(color, at)| StencilOutput {
+            color,
+            at,
+            // An object or mesh function runs as often as Metal says, a vertex function does not.
+            again: !(mesh && translated.writes_memory)
+                && (pipeline.stages.iter())
+                    .any(|s| (s.precision_notes).contains(&PrecisionNote::StencilOutputOverlap)),
+        }),
         asks_textures: false,
         lasts: false,
         plain: false,
@@ -2921,7 +2910,6 @@ fn draws(
     draws.lasts = !(draws.patch_records
         || draws.first_instance_zero
         || draws.pushes_levels
-        || draws.stencil_bit.is_some()
         || draws.stencil_values.is_some());
     draws.plain = draws.lasts
         && draws.fetched.is_empty()
@@ -3126,17 +3114,31 @@ impl Fixed {
             if colors.len() <= at {
                 colors.resize(at + 1, vk::Format::UNDEFINED);
             }
-            colors[at] = vk::Format::R8G8_UNORM;
+            colors[at] = vk::Format::R8_UNORM;
         }
         colors
     }
 
+    /// Whether the pass's attachment at colour `at`, of format `format`, takes the content's
+    /// draws: one of the content's own format there, or, where the content has the stencil values
+    /// in the place of an attachment it writes nothing to, any, which its renderings leave out.
+    fn stands(&self, at: usize, format: vk::Format) -> bool {
+        let own = self.colors.get(at).copied();
+        own == Some(format)
+            || self.values == Some(at as u32)
+                && own.is_some_and(|own| own != vk::Format::UNDEFINED)
+                && format != vk::Format::UNDEFINED
+    }
+
     /// The same state for a content whose fragment function writes its stencil output to the colour
-    /// location `values`, which is none of the pass's.
-    fn with_values(mut self, values: Option<u32>) -> Fixed {
+    /// location `values`, which is none of the pass's, or, where `attached`, the pass has an
+    /// attachment of its own at.
+    fn with_values(mut self, values: Option<u32>, attached: bool) -> Fixed {
         if let Some(at) = values.map(|color| color as usize) {
             self.written &= !(1 << at);
-            if at + 1 == self.colors.len() {
+            if attached {
+                // Its own format is `R8_UNORM` there, in the attachment's place.
+            } else if at + 1 == self.colors.len() {
                 self.colors.pop();
                 while self.colors.last() == Some(&vk::Format::UNDEFINED) {
                     self.colors.pop();
@@ -3802,13 +3804,20 @@ impl RenderCompiled {
         let planes = metal2vulkan::metal::format::second_plane_attachments(&content.colors);
         let folds = content.made_for.fold.depth()
             && draws.folds(|value| matches!(value, FieldValue::DepthRangeFold));
+        // Whether the state's own attachments, or their second planes, reach the location its
+        // stencil output takes.
+        let values = draws.stencil_values.map(|output| output.color);
+        let attached = values.is_some_and(|at| {
+            (content.colors.get(at as usize)).is_some_and(Option::is_some)
+                || planes.iter().any(|&(_, plane)| plane == at)
+        });
         let fixed = Fixed {
             planes: planes.len(),
             imageless: imageless_colors(&content.colors),
             written: written_colors(pipeline, &planes),
             ..Fixed::of(pipeline, folds)
         }
-        .with_values(draws.stencil_values.map(|output| output.color));
+        .with_values(values, attached);
         let mut own = FormSets {
             pass: None,
             plain,
@@ -4307,8 +4316,14 @@ impl RenderCompiled {
         let format = |t: Option<&crate::pass::Target>| {
             t.map_or(vk::Format::UNDEFINED, |t| t.attachment.format)
         };
+        let formats = pass.formats.as_slice();
+        let stand = || {
+            fixed.values.is_some()
+                && fixed.colors.len() == formats.len()
+                && (formats.iter().enumerate()).all(|(at, &format)| fixed.stands(at, format))
+        };
         fixed.imageless == 0
-            && fixed.colors.as_slice() == pass.formats.as_slice()
+            && (fixed.colors.as_slice() == formats || stand())
             && fixed.depth == format(pass.depth.as_ref())
             && fixed.stencil == format(pass.stencil.as_ref())
             && fixed.samples == pass.samples
@@ -4336,7 +4351,7 @@ impl RenderCompiled {
         let (within, past) = colors.split_at_checked(pass.colors.len())?;
         let imageless = u32::from(fixed.imageless) & ((1 << within.len()) - 1);
         let renders = imageless == 0
-            && (within.iter().zip(&pass.colors)).all(|(&f, t)| f == format(t.as_ref()))
+            && (pass.colors.iter().enumerate()).all(|(at, t)| fixed.stands(at, format(t.as_ref())))
             && fixed.depth == format(pass.depth.as_ref())
             && fixed.stencil == format(pass.stencil.as_ref())
             && fixed.samples == pass.samples;

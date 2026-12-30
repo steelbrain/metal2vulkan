@@ -135,41 +135,28 @@ pub enum RuntimeFact {
     /// it, never a device fact.
     PrivateArena { slot_bytes: u32 },
     /// The fragment function writes `[[stencil]]` on a profile without
-    /// `VK_EXT_shader_stencil_export` (`FragmentCaps::stencil_export`): it stores no stencil
-    /// reference, and keeps a fragment only where its output's low 8 bits hold the bit
-    /// `PushField::StencilBit` names, every fragment at 8 or more. The consumer draws each draw of
-    /// its pipeline first at 8, under the draw's own depth-stencil state but a reference of 0 on
-    /// both faces; then at each bit `k` of the stencil write masks of the faces whose operations
-    /// include `Replace`, under a reference of 255, each face's write mask cut to bit `k`, its
-    /// `Replace` operations kept and its others `Keep`, and no depth write; and, where the state
-    /// writes depth under a compare other than `Always` and `Never`, the first draw writes none
-    /// and a last one at 8 writes it under stencil write masks of 0. Under a stencil compare of
-    /// `Always` or `Never` on both faces that stores Metal's values, but where fragments of one
-    /// draw meet at a sample (`PrecisionNote::StencilOutputOverlap`). The function writes no color
-    /// and no memory, and its pipeline is no mesh pipeline and is not made for indirect command
-    /// buffers, so each draw takes the repeats; such a pipeline refuses the output
-    /// (`Feature::StencilExport`), and any other function's is `StencilValues`.
-    StencilBitDraws,
-    /// The fragment function writes `[[stencil]]` on a profile without
-    /// `VK_EXT_shader_stencil_export` (`FragmentCaps::stencil_export`), and runs once a draw: it
-    /// writes a color or memory too, or its returns cannot kill a fragment (a body in a raster
-    /// order group, a loop over its covered samples). It stores no stencil reference, and each
-    /// fragment writes its output's low 8 bits to color location `color`, an `R8G8_UNORM`
-    /// attachment of the pipeline (`GraphicsState::color_attachments`) that is none of Metal's
+    /// `VK_EXT_shader_stencil_export` (`FragmentCaps::stencil_export`). It stores no stencil
+    /// reference, and each fragment writes its output's low 8 bits to color location `color`, an
+    /// `R8_UNORM` attachment of the pipeline (`GraphicsState::color_attachments`) that is none of
+    /// Metal's, or takes the place of one of eight that the function leaves as they are
     /// (`LoweringInputs::stencil_color`): the bits its face's half of `PushField::StencilFaces`
-    /// names in the first component, as a code of 0 to 255, and 1 in the second. Its alpha, which
-    /// the attachment's blend takes as the source's weight, is 1 where that half says the face
-    /// writes and else 0, so such a fragment leaves what the sample holds. The consumer renders
-    /// each draw of the pipeline with an image of its own there, cleared to 0, under the draw's own
-    /// depth-stencil state but `Keep` for each `Replace`; each sample then holds the value of the
-    /// last fragment that passed its tests and whose face writes, in the order Vulkan gives a color
-    /// attachment's writes, which is Metal's. Behind the draw it stores the values: for each sample
-    /// whose second component is 1, the bits the faces replace. Under a stencil compare of `Always`
-    /// on both faces, whose only change of the stencil is `Replace` as a fragment passes, of the
-    /// same bits on each face that has it, beside a face that zeroes or keeps them, that stores
-    /// Metal's values; no other state's is one value a sample. A pipeline made for indirect command
-    /// buffers, one whose eight colors leave no location, one that blends two sources and one under
-    /// a logic operation refuse the output (`Feature::StencilExport`).
+    /// names, as a code of 0 to 255. Its alpha, which the attachment's blend takes as the source's
+    /// weight, is 1 where that half says the face writes and else 0, so such a fragment leaves what
+    /// the sample holds. The consumer renders each draw of the pipeline with an image of its own
+    /// there, cleared to 0, under the draw's own depth-stencil state but `Zero` for each `Replace`;
+    /// each sample then holds the value of the last fragment that passed its tests and whose face
+    /// writes, in the order Vulkan gives a color attachment's writes, which is Metal's. Behind the
+    /// draw it sets each stencil bit the faces replace where the sample's value holds it. Under a
+    /// stencil compare of `Always` on both faces, whose only change of the stencil is `Replace` as
+    /// a fragment passes, of the same bits on each face that has it, beside a face that zeroes or
+    /// keeps them, that stores Metal's values; no other state's is one value a sample. A draw that
+    /// writes no color and no memory (`PrecisionNote::StencilOutputOverlap` on its fragment stage)
+    /// may be drawn again beside its own, each time for the values of other fragments or of other
+    /// bits, under no operation and no depth write: faces that replace other bits, `Replace` as the
+    /// depth test fails under the compare inverted, and as the stencil test fails under no depth
+    /// test. A pipeline made for indirect command buffers refuses the output
+    /// (`Feature::StencilExport`), and so does one whose function writes a color where its eight
+    /// colors leave no location, one blends two sources or a logic operation writes them.
     StencilValues { color: u32 },
     /// The kernel reaches its buffer arguments through set 0's storage buffers
     /// (`DeviceProfile::binds_kernel_buffers`), whose accesses the module does not check: the
@@ -281,7 +268,6 @@ impl RuntimeFact {
             RuntimeFact::AddressAlignment { .. } => "AddressAlignment",
             RuntimeFact::GridTiles => "GridTiles",
             RuntimeFact::PrivateArena { .. } => "PrivateArena",
-            RuntimeFact::StencilBitDraws => "StencilBitDraws",
             RuntimeFact::StencilValues { .. } => "StencilValues",
             RuntimeFact::RobustStorageBuffers => "RobustStorageBuffers",
             RuntimeFact::CommandCopies => "CommandCopies",

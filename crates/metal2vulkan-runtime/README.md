@@ -4650,9 +4650,9 @@ same colour with the larger mantissas.
   Radeon 780M 3.7% more (835.5 us, 834.6 to 836.7, against 805.7 us, 805.0 to 807.5), 58 ns each,
   and 0.1% less (240.2 us, 239.9 to 240.6, against 240.5 us, 240.3 to 241.2). No other card was
   measured.
-- One whose counts lie in a buffer (an indirect draw or dispatch), a mesh draw, a draw that writes
-  its stencil by bits and an execution of an indirect command buffer has no count for its submission
-  to take away, so in an encoder that declared a heap it runs the words twin alone, each access
+- One whose counts lie in a buffer (an indirect draw or dispatch), a mesh draw and an execution of
+  an indirect command buffer has no count for its submission to take away, so in an encoder that
+  declared a heap it runs the words twin alone, each access
   testing whether its texture buffer is held as words (`Metrics::tested_word_runs` counts these
   too). So does a draw of patches in more than one instance, which KosmicKrisp draws wrong from
   indirect arguments (an Apple M3 Max, Mesa 26.3.1) and right as the direct draw it stays. The
@@ -6872,23 +6872,23 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   depth as `FragDepth` too, under the note of every upload into one
   (`Texture::FLOAT_DEPTH_UPLOAD_NOTE`; the known gaps of textures), a stencil as
   `FragStencilRefEXT`, and on a device without `VK_EXT_shader_stencil_export` by bits (the known
-  gaps of render encoders). Out of it: one dispatch of the runtime's own kernel, an invocation a
-  sample, which reads it through the texture's element of set 1's sampled-image array, its image
-  at home, and stores its unit at the buffer's device address, a 16-bit depth as the code nearest
-  its value, a 32-bit float depth as the bits of the `float` a fetch reads. The stencil beside a
-  depth is read through the index's second element, which names a view of it from the first such
-  copy on. The samples of a depth or stencil made without the usage of the way the copy goes pass
-  through a texture between (the known gaps). A colour of any format whose texel is 1, 2, 4, 8 or 16 bytes is written and read as the
-  unsigned integers of those bytes (`R8_UINT`, `R16_UINT`, `R32_UINT`, `R32G32_UINT` or
-  `R32G32B32A32_UINT`), so that no conversion touches a NaN, a signed zero or an sRGB code: through
-  a view of its image where that is of the format or lists it, as one made with `PixelFormatView`
-  usage does, and has the usage of the way the copy goes (`RenderTarget` in, `ShaderRead` out); read
-  through its own element, or one of the fetch tail for a view of another format or a swizzled
-  texture, made at the first such copy. Any other colour's samples pass through a texture between
-  (the known gaps); no image or buffer of the runtime's lies between any other copy's. Each copy counts in
-  `Metrics::sample_copies`, and its pipelines, each made once a device at its first use, in
-  `Metrics::pipelines_created`. What of a multisample texture's bytes is not copied is in the
-  known gaps of blit encoders.
+  gaps of render pipeline states). Out of it: one dispatch of the runtime's own kernel, an
+  invocation a sample, which reads it through the texture's element of set 1's sampled-image array,
+  its image at home, and stores its unit at the buffer's device address, a 16-bit depth as the code
+  nearest its value, a 32-bit float depth as the bits of the `float` a fetch reads. The stencil
+  beside a depth is read through the index's second element, which names a view of it from the first
+  such copy on. The samples of a depth or stencil made without the usage of the way the copy goes
+  pass through a texture between (the known gaps). A colour of any format whose texel is 1, 2, 4, 8
+  or 16 bytes is written and read as the unsigned integers of those bytes (`R8_UINT`, `R16_UINT`,
+  `R32_UINT`, `R32G32_UINT` or `R32G32B32A32_UINT`), so that no conversion touches a NaN, a signed
+  zero or an sRGB code: through a view of its image where that is of the format or lists it, as one
+  made with `PixelFormatView` usage does, and has the usage of the way the copy goes (`RenderTarget`
+  in, `ShaderRead` out); read through its own element, or one of the fetch tail for a view of
+  another format or a swizzled texture, made at the first such copy. Any other colour's samples pass
+  through a texture between (the known gaps); no image or buffer of the runtime's lies between any
+  other copy's. Each copy counts in `Metrics::sample_copies`, and its pipelines, each made once a
+  device at its first use, in `Metrics::pipelines_created`. What of a multisample texture's bytes is
+  not copied is in the known gaps of blit encoders.
   `MTLBlitOptionRowLinearPVRTC` is not offered, as no PVRTC texture is made. Each records
   `vkCmdCopyBufferToImage` or `vkCmdCopyImageToBuffer` against the bytes shaders reach (a Managed
   buffer's device copy, where the device keeps one), one region an image of the region, each at its
@@ -9214,56 +9214,66 @@ cache is answered compile-required on both.
 - A fragment function with imageblock data, an input or an output declared `[[imageblock_data]]`, is
   refused at creation on every device, an `Error::Translation` naming `Imageblocks`
   (`NotImplemented`): the translator has no form for it.
-- On a device that does not list `VK_EXT_shader_stencil_export`, a fragment function's `[[stencil]]`
-  output is drawn by bits (`RuntimeFact::StencilBitDraws`). Each draw through its state is drawn
-  once under the stencil reference 0, then once for each bit of the low 8 of the write masks of the
-  faces whose operations replace, each keeping only the fragments whose output holds that bit
-  (`PushField::StencilBit`), under the reference 255, that bit's write mask, `Replace` kept and
-  every other operation `Keep`, and no depth write; where the state writes the depth under a compare
-  other than `Always` and `Never`, the first draw writes none and a last draw writes it. That is up
-  to 10 draws where Metal draws once (`Metrics::stencil_bit_draws`), and a draw whose state replaces
-  no bit, or tests no stencil, is drawn once. A blit's copy of bytes into a multisample texture's
-  stencil takes the same form there: its draw is drawn 9 times, once under the reference 0 and the
-  whole write mask, which clears the region's samples, then once for each of the 8 bits, keeping
-  the samples whose unit holds it (`Metrics::stencil_bit_draws` counts the 8 beyond the first);
-  each sample is one fragment, so the copy stores Metal's values. Two fragments of one draw on one
-  sample store the OR of their outputs where Metal stores the later one, and under a depth test that writes, each
-  fragment's stencil operation is chosen against the depth from before the draw: the static note
-  `PrecisionNote::StencilOutputOverlap` on the fragment stage of every such function. Refused at
-  creation there, an `Error::Translation` naming `StencilExport`: a mesh pipeline, and a state made
-  for indirect command buffers. Refused at a draw, `Gap::Draw` of `DrawKind::StencilOutput`: a stencil compare
-  other than `Always` and `Never` on a face, whose answer the output decides. A `Boolean` or
-  `Counting` visibility result counts one of the draws alone, which passes the samples Metal's one
-  draw passes: the last, which writes the depth, where there is one, else the first. Its query ends
-  after the first draw, or, where the last is counted while a query counts, before the first, the
-  last beginning a new one, inside the one rendering; each such end and begin is counted in
-  `Metrics::visibility_queries_split`, and costs a query, 8 bytes of the ring and, for its mode, a
-  summed result (a record, and its pass's sum dispatch and barrier after the rendering), where
-  Metal counts in one draw. A draw whose counted last draw is its mode's first ends nothing. A
-  function that also writes a colour or memory, and one whose returns cannot discard (a loop over its
-  covered samples, a body in a raster order group), runs once instead, as Metal's does. It writes the
-  output's low 8 bits, and a mark that says a fragment wrote, to one more colour location
-  (`RuntimeFact::StencilValues`), the first past the state's colours, or the first gap among them
-  where they reach the eighth: an `R8G8_UNORM` attachment of the runtime's own that the rendering
-  clears, whose blend takes a fragment or leaves the sample as the fragment's face replaces the
-  stencil or not (`PushField::StencilFaces`). The draw has its own blends, depth and stencil tests,
-  depth writes, writes of memory and visibility counts, its `Replace` operations alone recorded as
-  `Keep`, and the device's order of fragments leaves at each sample the value of the last fragment
-  that passed and whose face replaces, or 0 where its face zeroes the bits the other replaces. Behind
-  it the runtime's own draws store the values into the stencil attachment, a triangle each: one that
-  zeroes the bits `Replace` writes wherever a fragment wrote, then one for each such bit, at most 9
-  for each layer of the pass (`Metrics::stencil_bit_draws`). So the pass's rendering ends before such
-  a draw, where one came before it, and behind it (`Metrics::rendering_interrupts`), which consecutive
-  draws that replace the same bits share; behind the last of the pass it begins again only to resolve
-  the stencil; and the stencil attachment's texture keeps an image of its level's size, two bytes a
-  sample, from the first such draw on. Such a function is refused at creation, naming
-  `StencilExport`, in a state with eight colours, one with a blend of two sources or a logic
-  operation, one whose colours blend or are masked on a device without `independentBlend`, and one
-  made for indirect command buffers, mesh ones included. It is refused at a draw
-  (`DrawKind::StencilOutput`) under a compare the output decides, and under a state that leaves a
-  sample more than the image's one value: whose faces replace other bits, or one zeroes some of those
-  the other replaces, or that replaces as the stencil or the depth test fails, or changes the stencil
-  otherwise beside a `Replace`. Metal's feature set tables give
+- On a device that does not list `VK_EXT_shader_stencil_export`, the runtime stores a fragment
+  function's `[[stencil]]` output into the stencil attachment behind the draw. The function writes
+  the output's low 8 bits to one more colour location (`RuntimeFact::StencilValues`), the first past
+  the state's colours, or the first gap among them where they reach the eighth: an `R8_UNORM`
+  attachment of the runtime's own that the rendering clears, whose blend takes a fragment or leaves
+  the sample as the fragment's face replaces the stencil or not (`PushField::StencilFaces`). The
+  draw has its own blends, depth and stencil tests, depth writes, writes of memory and visibility
+  counts, its `Replace` operations alone recorded as `Zero`, and the device's order of fragments
+  leaves at each sample the value of the last fragment that passed and whose face replaces, or 0
+  where its face zeroes the bits the other replaces. Behind it the runtime's own draws set the
+  values' bits in the stencil attachment, a triangle for each bit `Replace` writes, at most 8 for
+  each layer of the pass (`Metrics::stencil_bit_draws`). So the pass's rendering ends before such a
+  draw, where one came before it, and behind it (`Metrics::rendering_interrupts`), which consecutive
+  draws that replace the same bits share; behind the last of the pass it begins again only to
+  resolve the stencil; and the stencil attachment's texture keeps an image of its level's size, a
+  byte a sample, from the first such draw on. A `Boolean` or `Counting` visibility result counts
+  none of the draws that store; its query ends with a rendering, and the draw behind begins the next
+  (`Metrics::visibility_queries_split`).
+  The image holds one value a sample. A function that writes the stencil, or the stencil and the
+  depth, and no colour and no memory runs again where the state leaves a sample more: once for each
+  other set of bits, where the faces replace other ones or one zeroes some of those the other
+  replaces; once for the fragments the depth test fails, under its compare inverted, where a face
+  replaces then; and once for those a stencil compare of `Never` fails, or for all where a face
+  replaces both as the depth test passes and as it fails, under no test. The run is of the same
+  functions through the same pipeline, so its discards, sample masks and depth outputs are the
+  draw's; it has a rendering and a store of its own, changes neither depth nor stencil, and no
+  visibility result counts it. Where such runs test against a depth the draw writes, one more goes
+  first: it changes the stencil and takes the values of the fragments that pass against the depth
+  from before the draw. The draw's own then goes last, for the depth, and for the values of those
+  that pass against the depths the draw writes. The vertex function runs again with each, and what
+  it writes to memory it writes again; an object or mesh function that writes memory takes no second
+  run. The common state, both faces `Replace` on a pass alone under one write mask, takes the one
+  run. The price is one of the pass, not of the draw: its rendering ends twice more, and one more
+  image is cleared, written and read. Against a run of the draw for each replaced bit and one before
+  them, a pass of one draw of two triangles takes 13 us more at 512x512 (17.9 us against 4.7 us) and
+  29 to 57 us more at 1920x1080 (62.5 us against 33.4 us) on an RTX 2080 at a held clock, for one
+  bit and for two, and one of 101,250 triangles from 11 us more to 156 us less (55.8 us against
+  211.8 us, eight bits at 512x512). Such runs would leave the OR of the values where two fragments
+  of one draw reach a sample, and nothing at the draw tells whether any two do.
+  Three kinds of state do not keep the order of fragments of one draw that meet at a sample: a face
+  that replaces as the stencil or the depth test fails; a change of the bits a `Replace` writes
+  other than `Replace` and `Zero` as a fragment passes; and faces that replace other bits, or one
+  that zeroes some of those the other replaces, under a depth test that writes. There the stencil
+  may hold the bits of two fragments, or lack a change between them, where Metal's is the later
+  one's, the static note `PrecisionNote::StencilOutputOverlap` on the fragment stage of every such
+  function. Beside eight colours such a function writes its output in the place of the last of them
+  it does not read, which the runtime's renderings of its draws leave out, and which no draw of the
+  state changes. A function that writes a colour or memory runs once, as Metal's does.
+  Refused at creation, an `Error::Translation` naming `StencilExport`: a state made for indirect
+  command buffers, mesh ones included; one with eight colours whose function writes a colour, or
+  reads all eight; and one whose function writes a colour with a blend of two sources or a logic
+  operation. Refused at a draw, `Gap::Draw` of `DrawKind::StencilOutput`: a stencil compare other
+  than `Always` and `Never` on a face, whose answer the output decides; and of a function that
+  writes a colour or memory, or behind an object or mesh function that writes memory, a state that
+  leaves a sample more than one value, or that changes the stencil otherwise beside a `Replace`.
+  A blit's copy of bytes into a multisample texture's stencil goes there by bits: its draw is drawn
+  9 times, once under the reference 0 and the whole write mask, which clears the region's samples,
+  then once for each of the 8 bits, keeping the samples whose unit holds it
+  (`Metrics::stencil_bit_draws` counts the 8 beyond the first); each sample is one fragment, so the
+  copy stores Metal's values. Metal's feature set tables give
   stencil feedback to the Apple5 family and later and to Metal 3 and Metal 4. NVIDIA's 615 and 620
   drivers on the RTX 2080, RTX 3090 and RTX 5080 Laptop list none (`vulkaninfo`); RADV on the RX
   7900 XTX, the 780Ms and the RX 550, ANV on the Iris Xe, lavapipe, KosmicKrisp and the UHD 630's
@@ -12389,7 +12399,7 @@ Presenting runs on the runtime's own device.
 | `VK_KHR_shader_subgroup_uniform_control_flow` | device, where listed | SIMD groups' reconvergence where maximal reconvergence is not offered |
 | `VK_KHR_shader_quad_control` | device, where listed | a fragment function's group operations over other lanes, through the quad-control feature below |
 | `VK_EXT_fragment_shader_interlock` | device, where listed | a fragment function's raster order groups on memory it reads and writes, through the pixel-interlock feature below |
-| `VK_EXT_shader_stencil_export` | device, where listed | a fragment function's `[[stencil]]` output as the fragment's stencil reference (`FragStencilRefEXT`); a device without it draws the output, and a blit's copy into a multisample texture's stencil, by bits, or takes the output through a colour (the known gaps); RADV, ANV, lavapipe, KosmicKrisp and the UHD 630's Windows driver list it, NVIDIA's 615 and 620 drivers do not |
+| `VK_EXT_shader_stencil_export` | device, where listed | a fragment function's `[[stencil]]` output as the fragment's stencil reference (`FragStencilRefEXT`); a device without it takes the output through a colour, and draws a blit's copy into a multisample texture's stencil by bits (the known gaps); RADV, ANV, lavapipe, KosmicKrisp and the UHD 630's Windows driver list it, NVIDIA's 615 and 620 drivers do not |
 | `VK_EXT_post_depth_coverage` | device, where listed | a fragment function's `[[sample_mask, post_depth_coverage]]`, the coverage after the early depth and stencil tests; a device without it refuses the function (Known gaps of render pipeline states) |
 | `VK_KHR_portability_enumeration` | instance, where offered | listing portability devices, each checked against the floor as any other |
 | `VK_KHR_portability_subset` | device, where listed | Vulkan requires it enabled where a device lists it; the device is asked for the portability features below |

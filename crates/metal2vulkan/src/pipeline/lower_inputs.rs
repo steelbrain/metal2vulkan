@@ -392,14 +392,16 @@ pub struct LoweringInputs {
     /// (`NeedsInput(ColorWrites)`). Any other function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub unattached_colors: BTreeSet<u32>,
-    /// The color location a fragment function that writes `[[stencil]]` beside a color or memory on
-    /// a device without `VK_EXT_shader_stencil_export` writes the value to
-    /// (`RuntimeFact::StencilValues`), one its render pipeline has no attachment at. `None` takes
-    /// the first past 0 that the function writes no color at. `Device::compile_render_pipeline`
-    /// takes the first past the pipeline's attachments and their second planes, 1 at the least, or,
-    /// where those reach the eighth, the first gap between them past 0, and names it here where
-    /// that is another: location 0 is where alpha to coverage and a second source are read. Link
-    /// refuses a pipeline with an attachment there. Any other function compiles as without it.
+    /// The color location a fragment function that writes `[[stencil]]` on a device without
+    /// `VK_EXT_shader_stencil_export` writes the value to (`RuntimeFact::StencilValues`), one its
+    /// render pipeline has no attachment at. `None` takes the first past 0 that the function writes
+    /// no color at. `Device::compile_render_pipeline` takes the first past the pipeline's
+    /// attachments and their second planes, 1 at the least, or, where those reach the eighth, the
+    /// first gap between them past 0, else, for a function that writes no color, the last it does
+    /// not read, and names it here where that is another: location 0 is where alpha to coverage and
+    /// a second source are read. Link refuses a pipeline with an attachment there, but of a
+    /// function that writes no color, whose draws leave the attachments as they are. Any other
+    /// function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub stencil_color: Option<u32>,
     /// The render pipeline's private sample mask, its bits below the pipeline's sample count,

@@ -522,9 +522,8 @@ pub(crate) mod on_device {
         /// The clock calibration extensions (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`): the
         /// device places GPU times by its completions (`times::Calibration`).
         Calibration,
-        /// `VK_EXT_shader_stencil_export`: the device draws a fragment function's `[[stencil]]`
-        /// output by bits (`depth_stencil::BitDraws`), or takes it through a colour
-        /// (`crate::stencil_values`).
+        /// `VK_EXT_shader_stencil_export`: the device takes a fragment function's `[[stencil]]`
+        /// output through a colour (`crate::stencil_values`).
         StencilExport,
         /// `VK_EXT_attachment_feedback_loop_layout`: the device renders through render pass
         /// objects, and a draw reads an attachment of its pass in place through its input

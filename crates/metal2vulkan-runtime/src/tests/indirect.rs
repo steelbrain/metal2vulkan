@@ -209,7 +209,6 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         records: false,
         patch_records: false,
         selects_viewport: false,
-        stencil_bit: None,
         stencil_values: None,
         lasts: true,
         plain: false,

@@ -770,7 +770,9 @@ impl Device {
             }
             None => None,
         };
-        refuse_stencil(fragment.as_ref(), !d.support_indirect_command_buffers)?;
+        if d.support_indirect_command_buffers {
+            refuse_stencil_values(fragment.as_ref())?;
+        }
         let compiled: Vec<&CompiledFunction> = object
             .iter()
             .chain(std::iter::once(&mesh))
@@ -1104,7 +1106,7 @@ impl Device {
             check_call_stack(f.artifact(), d.max_fragment_call_stack_depth)?;
         }
         if d.support_indirect_command_buffers {
-            refuse_stencil(fragment.as_ref(), false)?;
+            refuse_stencil_values(fragment.as_ref())?;
         }
         let compiled: Vec<&CompiledFunction> = std::iter::once(&vertex).chain(&fragment).collect();
         let artifacts: Vec<&FunctionArtifact> = compiled.iter().map(|c| c.artifact()).collect();
@@ -1149,6 +1151,9 @@ impl Device {
             d,
             fragment.as_ref().map(|f| f.artifact()),
         )?;
+        // Of a function that writes no color the operation changes nothing, so it need not operate
+        // on the stencil value at a color location either.
+        let logic = logic.filter(|_| !stencil_alone(fragment.as_ref()));
         if logic.is_some() {
             refuse_stencil_values(fragment.as_ref())?;
         }
@@ -1676,23 +1681,22 @@ fn check_open_cl_mode(a: &FunctionArtifact, given: bool) -> Result<(), Error> {
     Ok(())
 }
 
-/// A fragment stage's stencil output, on a device without stencil export, in a pipeline whose draws
-/// do not take what the output needs, a mesh pipeline or one made for indirect command buffers,
-/// refuses the output (`Feature::StencilExport`): one drawn by bits (`RuntimeFact::StencilBitDraws`)
-/// in both, and one at a color location (`RuntimeFact::StencilValues`) unless `once`, where each
-/// draw is one of the consumer's own.
-fn refuse_stencil(fragment: Option<&CompiledFunction>, once: bool) -> Result<(), Error> {
-    if !once {
-        refuse_stencil_values(fragment)?;
-    }
-    match fragment.is_some_and(|f| (f.artifact().facts).contains(&RuntimeFact::StencilBitDraws)) {
-        true => Err(crate::lower::stage_io::stencil_export_refused()),
-        false => Ok(()),
-    }
+/// Whether a fragment stage's stencil output goes to a color location
+/// (`RuntimeFact::StencilValues`) and the function writes no color.
+fn stencil_alone(fragment: Option<&CompiledFunction>) -> bool {
+    use crate::pipeline::stage_io::IoRole;
+    fragment.is_some_and(|f| {
+        let io = &f.artifact().interface.io;
+        let color =
+            |v: &crate::pipeline::stage_io::IoVariable| matches!(v.role, IoRole::Color { .. });
+        io.stencil_color().is_some() && !io.outputs.iter().any(color)
+    })
 }
 
-/// A fragment stage whose stencil output goes to a color location (`RuntimeFact::StencilValues`)
-/// under a logic operation, which would operate on the value, refuses the output so too.
+/// A fragment stage whose stencil output goes to a color location (`RuntimeFact::StencilValues`),
+/// in a pipeline whose draws do not take what the output needs, one made for indirect command
+/// buffers or one whose colors a logic operation writes, which would operate on the value, refuses
+/// the output (`Feature::StencilExport`).
 fn refuse_stencil_values(fragment: Option<&CompiledFunction>) -> Result<(), Error> {
     let to_color = |fact: &RuntimeFact| matches!(fact, RuntimeFact::StencilValues { .. });
     match fragment.is_some_and(|f| f.artifact().facts.iter().any(to_color)) {

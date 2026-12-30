@@ -221,9 +221,9 @@ impl UlpTable {
 /// - `RestrictedDepthUpload`: [`Allowance::Recorded`]. A depth uploaded outside `[0, 1]` is the
 ///   device's, which Vulkan does not define without `VK_EXT_depth_range_unrestricted`, where Metal
 ///   keeps every `float`: a difference is a mismatch for review.
-/// - `StencilOutputOverlap`: [`Allowance::Recorded`]. A sample two fragments of one draw reach
-///   stores the OR of their stencil outputs where Metal stores the later one, which moves any of
-///   its 8 bits: a difference is a mismatch for review.
+/// - `StencilOutputOverlap`: [`Allowance::Recorded`]. Under some depth-stencil states a sample
+///   two fragments of one draw reach stores the earlier one's stencil output where Metal stores the
+///   later one's, which moves any of its 8 bits: a difference is a mismatch for review.
 /// - `DeviceHalfDenormals`: unbounded: a half denormal the device flushes is a zero where Metal
 ///   keeps it, which a later operation can carry to any value (a quotient, a reciprocal's sign).
 /// - `RoundedSampleDepthCopy`: unbounded: a code a device rounded up is one above Metal's, which a

@@ -1,35 +1,31 @@
 //! A fragment function's `[[stencil]]` output, the reference of both faces' stencil test for its
 //! fragment. Where the device lists `VK_EXT_shader_stencil_export` (`floor`'s
 //! `OPTIONAL_EXTENSIONS`), device creation enables it and the function writes
-//! `FragStencilRefEXT`; elsewhere each draw takes the draws of `depth_stencil::BitDraws`
-//! (`RuntimeFact::StencilBitDraws`), counted in `Metrics::stencil_bit_draws`, but where the
-//! function writes a colour or memory too (`tests::stencil_values`).
+//! `FragStencilRefEXT`; elsewhere it writes its output to a colour of the runtime's, whose values
+//! the runtime's own draws store (`crate::stencil_values`), counted in
+//! `Metrics::stencil_bit_draws`. `tests::stencil_values` holds the functions that write a colour or
+//! memory too, and what each kind of depth-stencil state asks.
 //!
-//! Without a device: the draws `BitDraws` takes for each kind of depth-stencil state.
-//!
-//! Under a device cfg, on every device of the cfg's kind, each draw a quad of two triangles over
-//! an 8 x 8 target, the encoder's reference `0x5a`, both faces `Always` and `Replace` under write
-//! mask `0xff`:
+//! Under a device cfg, on every device of the cfg's kind, where it lists the extension once more
+//! through the view without it, each draw a quad of two triangles over an 8 x 8 target, the
+//! encoder's reference `0x5a`, both faces `Always` and `Replace` under write mask `0xff`:
 //!
 //! - the stencil alone (`stx_stencil_by_pixel`, a `Stencil8` attachment cleared to `0x3c`): every
 //!   texel the low 8 bits of its fragment's output, the texels whose output's low bits are 0
 //!   among them;
 //! - the stencil and the depth (`stx_stencil_with_depth`, a `Depth32Float_Stencil8` attachment
 //!   cleared to `0x3c` and 0.5): under a depth compare of `Always` that writes, every texel its
-//!   fragment's stencil and depth, a texel whose output's low bits are 0 holding what the first
-//!   draw alone wrote; under `Less` that writes, with a depth failure of `Invert`, a fragment that
-//!   passes stores its stencil and its depth, and one that fails keeps 0.5 and inverts the stencil;
-//! - the counter: 8 draws more for each of those draws, 9 under `Less`, on a device without the
-//!   extension, and 0 on one with it;
+//!   fragment's stencil and depth; under `Less` that writes, with a depth failure of `Invert`, a
+//!   fragment that passes stores its stencil and its depth, and one that fails keeps 0.5 and
+//!   inverts the stencil;
+//! - the counter: 8 draws more for each of those draws on a device without the extension, and 0 on
+//!   one with it;
 //! - two triangles of one draw over one half of the target (`overlap_stencil`, outputs `0x35`,
 //!   then `0x4a`): the half one fragment reaches stores `0x35`; the half both reach stores the
-//!   later `0x4a` with the extension and their OR, `0x7f`, without it
-//!   (`PrecisionNote::StencilOutputOverlap`), the row printed;
+//!   later `0x4a`, the row printed;
 //! - a visibility result over such draws, `Counting` and `Boolean`, in the shapes of the
-//!   conformance case `stencil-output-counted`: each word Metal's count, which by bits is the
-//!   count of one of the draw's draws (`BitDraws::counted`); each device runs it in its own form
-//!   and, where it lists the extension, once more through the view without it, so lavapipe draws
-//!   by bits too;
+//!   conformance case `stencil-output-counted`: each word Metal's count, none of the draws that
+//!   store the outputs among it;
 //! - refused without the extension, drawn with it: a draw under a stencil compare of `Equal`
 //!   (`DrawKind::StencilOutput`).
 //!
@@ -45,10 +41,9 @@
 //! `colored_vertex` (the runtime's examples) draws the geometry; `overlap_stencil` and
 //! `blit_stencil` are owned AIR text ([`STENCIL_FRAGMENTS`]).
 
-use crate::depth_stencil::{BitDraw, BitDraws, Tests, EVERY_FRAGMENT};
-use ash::vk;
+use crate::depth_stencil::Tests;
 use metal2vulkan::metal::state::DepthStencilDescriptor;
-use metal2vulkan::metal::{CompareFunction, StencilOperation};
+use metal2vulkan::metal::StencilOperation;
 
 /// An encoder begins with the tests of Metal's default state, written out (`Tests::DEFAULT`): they
 /// are the translator's mapping of the default descriptor.
@@ -63,92 +58,6 @@ pub(crate) fn replacing(mut d: DepthStencilDescriptor) -> DepthStencilDescriptor
         face.depth_stencil_pass_operation = StencilOperation::Replace;
     }
     d
-}
-
-/// A draw takes itself alone where its state replaces no bit, a zeroing draw and a draw per bit
-/// its replacing faces' write masks hold where it does, and a last draw that writes the depth
-/// where the state writes it under a compare that tests; none under a compare the reference
-/// decides.
-#[test]
-fn a_draw_by_bits_takes_a_draw_for_each_bit_its_state_can_replace() {
-    let reference = [0x5a, 0x5a];
-    let draws = |d: &DepthStencilDescriptor| BitDraws::of(Tests::of(d), reference);
-    let own = |d: &DepthStencilDescriptor| BitDraw {
-        tests: Tests::of(d),
-        reference,
-        bit: EVERY_FRAGMENT,
-    };
-    // No stencil test, and a `Replace` under a write mask of 0: the draw alone.
-    let plain = DepthStencilDescriptor::default();
-    let alone = draws(&plain).expect("no stencil test");
-    assert!(alone.draws() == [own(&plain)]);
-    let mut unwritten = replacing(DepthStencilDescriptor::default());
-    unwritten.front_face_stencil.write_mask = 0x100;
-    unwritten.back_face_stencil.write_mask = 0;
-    let alone = draws(&unwritten).expect("Always");
-    assert!(alone.draws() == [own(&unwritten)]);
-
-    // Both faces `Always` and `Replace` under every bit, a depth compare of `Always` that writes:
-    // the zeroing draw, which writes the depth, then a draw for each bit.
-    let mut replace = replacing(DepthStencilDescriptor::default());
-    replace.depth_write_enabled = true;
-    let all = draws(&replace).expect("Always");
-    let zeroing = BitDraw {
-        reference: [0; 2],
-        ..own(&replace)
-    };
-    assert_eq!(all.draws().len(), 9);
-    assert!(all.draws()[0] == zeroing);
-    for (k, draw) in all.draws()[1..].iter().enumerate() {
-        assert_eq!((draw.bit, draw.reference), (k as u32, [255; 2]), "bit {k}");
-        assert!(!draw.tests.depth_write, "bit {k}");
-        for face in draw.tests.faces {
-            let ops = (face.fail, face.pass, face.depth_fail);
-            let (keep, replace) = (vk::StencilOp::KEEP, vk::StencilOp::REPLACE);
-            assert!(ops == (keep, replace, keep), "bit {k}");
-            assert_eq!(face.write_mask, 1 << k, "bit {k}");
-            assert!(face.compare == vk::CompareOp::ALWAYS, "bit {k}");
-        }
-    }
-
-    // Under a depth compare that tests and writes: no draw before the last writes the depth, and
-    // the last writes it under the encoder's reference and stencil write masks of 0.
-    replace.depth_compare_function = CompareFunction::Less;
-    let last = draws(&replace).expect("Always");
-    assert_eq!(last.draws().len(), 10);
-    assert!(last.draws()[..9].iter().all(|draw| !draw.tests.depth_write));
-    let fin = last.draws()[9];
-    assert_eq!((fin.bit, fin.reference), (EVERY_FRAGMENT, reference));
-    let tests = Tests::of(&replace);
-    assert!(fin.tests.depth() == tests.depth());
-    assert!(fin.tests.faces.iter().all(|face| face.write_mask == 0));
-
-    // Only a face that replaces counts, and only the low 8 bits of its write mask: a front face
-    // that increments under `0xff0` beside a back face of `Never` that replaces on a failure under
-    // `0x105`. The first draw keeps the increment; the bit draws keep none.
-    let mut mixed = DepthStencilDescriptor::default();
-    mixed.front_face_stencil.depth_stencil_pass_operation = StencilOperation::IncrementClamp;
-    mixed.front_face_stencil.write_mask = 0xff0;
-    let back = &mut mixed.back_face_stencil;
-    back.stencil_compare_function = CompareFunction::Never;
-    back.stencil_failure_operation = StencilOperation::Replace;
-    back.write_mask = 0x105;
-    let mixed = draws(&mixed).expect("Always and Never");
-    let bits: Vec<u32> = mixed.draws().iter().map(|draw| draw.bit).collect();
-    assert_eq!(bits, [EVERY_FRAGMENT, 0, 2]);
-    let first = mixed.draws()[0].tests.faces;
-    assert!(first[0].pass == vk::StencilOp::INCREMENT_AND_CLAMP);
-    for draw in &mixed.draws()[1..] {
-        let [front, back] = draw.tests.faces;
-        assert!((front.pass, front.write_mask) == (vk::StencilOp::KEEP, 0));
-        assert!(back.fail == vk::StencilOp::REPLACE);
-        assert_eq!(back.write_mask, 1 << draw.bit);
-    }
-
-    // A compare the reference decides.
-    let mut equal = replace;
-    equal.back_face_stencil.stencil_compare_function = CompareFunction::Equal;
-    assert!(draws(&equal).is_none());
 }
 
 /// Two fragment functions of our own: `overlap_stencil` returns as its `[[stencil]]` its flat
@@ -213,7 +122,7 @@ declare { <4 x i32>, i8 } @air.read_texture_2d_ms.u.v4i32(ptr addrspace(1), ptr 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use super::{replacing, STENCIL_FRAGMENTS};
-    use crate::tests::command::on_device::{each_device, each_device_and_without, ran, Without};
+    use crate::tests::command::on_device::{each_device_and_without, ran, Without};
     use crate::tests::draw::on_device::{
         bytes_of, examples, floats, library, stage, Buffers, SIDE,
     };
@@ -240,7 +149,7 @@ pub(crate) mod on_device {
 
     /// The word pixel `i` (row-major) of the fragment function's buffer returns: bits above the
     /// low 8 on two of every three pixels, which Metal's stencil reference drops, and low bits of
-    /// 0 on every fifth pixel, which only the zeroing draw reaches.
+    /// 0 on every fifth pixel, which no draw of a store reaches.
     fn value(i: u32) -> u32 {
         let low = match i % 5 {
             0 => 0,
@@ -256,7 +165,7 @@ pub(crate) mod on_device {
     }
 
     /// The library of [`STENCIL_FRAGMENTS`].
-    fn ours() -> Library {
+    pub(crate) fn ours() -> Library {
         Library::from_air(&llvm_assemble_text(STENCIL_FRAGMENTS)).expect("the library")
     }
 
@@ -285,7 +194,7 @@ pub(crate) mod on_device {
         listed
     }
 
-    /// The bit draws the device counted.
+    /// The draws of stores the device counted.
     pub(crate) fn bit_draws(device: &Device) -> u64 {
         device.counters().metrics().stencil_bit_draws
     }
@@ -368,7 +277,7 @@ pub(crate) mod on_device {
     }
 
     /// The quad over the whole target, a triangle strip of 4 vertices.
-    const QUAD: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
+    pub(crate) const QUAD: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
 
     /// A draw of `state` under `tests` into a new `format` attachment ([`pass`]), its fragment
     /// buffers `fragment` from index 0 and the width at index 1, of `positions` as `primitive`
@@ -504,7 +413,7 @@ pub(crate) mod on_device {
     }
 
     /// The stencil alone, and the stencil with the depth under `Always` and under `Less`: every
-    /// texel exact, and the draws by bits counted where the device has no stencil export.
+    /// texel exact, and the draws of stores counted where the device has no stencil export.
     #[test]
     fn every_device_stores_a_fragment_functions_stencil_output() {
         let (examples, stencils) = (examples(), library(&engine_dir().join("stx_stencil.ll")));
@@ -518,7 +427,7 @@ pub(crate) mod on_device {
             (&stencils, "stx_stencil_with_depth"),
             PixelFormat::Depth32FloatStencil8,
         );
-        each_device(|name, _, device| {
+        each_device_and_without(Without::StencilExport, |name, _, device| {
             let export = exports(name, &device);
             let make = |d: &RenderPipelineDescriptor| {
                 (device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers))
@@ -604,28 +513,28 @@ pub(crate) mod on_device {
                 &bits(&got.depth),
                 &bits(&want_depth),
             );
-            assert_eq!(got.bit_draws, more(9), "{name}: Less's bit draws");
+            assert_eq!(got.bit_draws, more(8), "{name}: Less's bit draws");
             counted.push(got.bit_draws);
             let passing = (0..TEXELS).filter(|&i| passes(i)).count();
             let form = match export {
                 true => "VK_EXT_shader_stencil_export enabled",
-                false => "no VK_EXT_shader_stencil_export: drawn by bits",
+                false => "no VK_EXT_shader_stencil_export: stored behind the draw",
             };
             println!(
                 "{name}: {form}; {TEXELS} texels exact for the stencil alone, for the stencil and \
-                 depth under Always, {zeros} of them of stencil 0 (the zeroing draw's alone), and \
+                 depth under Always, {zeros} of them of stencil 0 (no draw of a store's), and \
                  under Less ({passing} passing, the rest inverted); bit draws {counted:?}"
             );
         });
     }
 
     /// Two triangles of one draw over one half of the target: the half they both reach stores
-    /// the later output with the extension and the OR of both without it, the row printed.
+    /// the later output, as Metal's does, the row printed.
     #[test]
-    fn every_device_stores_its_answer_where_two_fragments_of_one_draw_overlap() {
+    fn every_device_stores_the_last_fragments_output_where_two_of_one_draw_overlap() {
         let (examples, ours) = (examples(), ours());
         let d = descriptor(&examples, (&ours, "overlap_stencil"), PixelFormat::Stencil8);
-        each_device(|name, _, device| {
+        each_device_and_without(Without::StencilExport, |name, _, device| {
             let export = exports(name, &device);
             let state = (device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -639,13 +548,9 @@ pub(crate) mod on_device {
             let geometry = (PrimitiveType::Triangle, &positions[..], &reds[..]);
             let format = PixelFormat::Stencil8;
             let got = stored(name, &device, (&state, &tests), format, [None; 3], geometry);
-            let both = match export {
-                true => SECOND,
-                false => FIRST | SECOND,
-            };
             let want: Vec<u8> = (0..SIDE * SIDE)
                 .map(|i| match i / SIDE < SIDE / 2 {
-                    true => both as u8,
+                    true => SECOND as u8,
                     false => FIRST as u8,
                 })
                 .collect();
@@ -674,8 +579,8 @@ pub(crate) mod on_device {
         -1.0, -1.0, 3.0, -1.0, -1.0, 3.0, -1.0, -1.0, 3.0, -1.0, -1.0, 3.0,
     ];
 
-    /// What a counted shape's pass wrote: its visibility word, and the bit draws and the split
-    /// queries the device counted for it.
+    /// What a counted shape's pass wrote: its visibility word, and the draws of stores and the
+    /// split queries the device counted for it.
     #[derive(Debug, PartialEq)]
     struct Counted {
         word: u64,
@@ -735,11 +640,9 @@ pub(crate) mod on_device {
     }
 
     /// A visibility result over draws whose fragment function writes `[[stencil]]`, in the shapes
-    /// of the conformance case `stencil-output-counted`, each a pass of its own: each device in
-    /// its own form and, where it lists `VK_EXT_shader_stencil_export`, once more through the view
-    /// without it, which draws by bits (lavapipe's only venue for that form). Every draw is under
-    /// both faces `Always` and `Replace`, so the output decides no test, and each word is Metal's
-    /// count:
+    /// of the conformance case `stencil-output-counted`, each a pass of its own. Every draw is
+    /// under both faces `Always` and `Replace`, so the output decides no test, and each word is
+    /// Metal's count:
     ///
     /// - `Counting`, the front triangle, then the same under Metal's default state: 64 samples
     ///   each, 128;
@@ -749,12 +652,11 @@ pub(crate) mod on_device {
     /// - `Boolean`, the front triangle: nonzero, read here as 1 (`docs/API.md`'s accepted
     ///   difference: Metal writes 1).
     ///
-    /// By bits, 8, 9 and 8 bit draws, and the query ended after the first draw in the first and
-    /// the last shape, where that draw is the counted one (`BitDraws::counted`), a split each
-    /// (`Metrics::visibility_queries_split`); the depth draw that the second counts is the
-    /// segment's first to begin its query, which ends none. With the extension, none of either.
+    /// Without the extension, the 8 draws of a store each, and in the first shape, whose second
+    /// draw replaces no bit, the query that counted the first ended with the rendering
+    /// (`Metrics::visibility_queries_split`). With it, none of either.
     #[test]
-    fn every_device_counts_a_draw_by_bits_as_metal_counts_its_one_draw() {
+    fn every_device_counts_a_draw_of_stencil_outputs_as_metal_does() {
         let (examples, stencils) = (examples(), library(&engine_dir().join("stx_stencil.ll")));
         let alone = descriptor(
             &examples,
@@ -787,7 +689,7 @@ pub(crate) mod on_device {
                 device.new_depth_stencil_state(&replace),
                 device.new_depth_stencil_state(&less),
             );
-            let by_bits = |draws: u64, splits: u64| match export {
+            let stored = |draws: u64, splits: u64| match export {
                 true => (0, 0),
                 false => (draws, splits),
             };
@@ -797,7 +699,7 @@ pub(crate) mod on_device {
                     (PixelFormat::Stencil8, VisibilityResultMode::Counting),
                     vec![(&alone, &replace, 3), (&alone, &kept, 3)],
                     128,
-                    by_bits(8, 1),
+                    stored(8, 1),
                 ),
                 (
                     "overlap",
@@ -807,14 +709,14 @@ pub(crate) mod on_device {
                     ),
                     vec![(&with_depth, &less, 6)],
                     64,
-                    by_bits(9, 0),
+                    stored(8, 0),
                 ),
                 (
                     "boolean",
                     (PixelFormat::Stencil8, VisibilityResultMode::Boolean),
                     vec![(&alone, &replace, 3)],
                     1,
-                    by_bits(8, 1),
+                    stored(8, 0),
                 ),
             ];
             let mut got = Vec::new();
@@ -834,7 +736,7 @@ pub(crate) mod on_device {
             }
             let form = match export {
                 true => "VK_EXT_shader_stencil_export enabled",
-                false => "no VK_EXT_shader_stencil_export: drawn by bits",
+                false => "no VK_EXT_shader_stencil_export: stored behind the draw",
             };
             println!("{name}: {form}; visibility words {}", got.join(", "));
         });
@@ -843,14 +745,14 @@ pub(crate) mod on_device {
     /// Without the extension a draw under a stencil compare of `Equal` is refused. With it, it is
     /// drawn.
     #[test]
-    fn without_stencil_export_what_draws_by_bits_cannot_answer_is_refused() {
+    fn without_stencil_export_a_draw_whose_output_decides_its_test_is_refused() {
         let (examples, stencils) = (examples(), library(&engine_dir().join("stx_stencil.ll")));
         let alone = descriptor(
             &examples,
             (&stencils, "stx_stencil_by_pixel"),
             PixelFormat::Stencil8,
         );
-        each_device(|name, _, device| {
+        each_device_and_without(Without::StencilExport, |name, _, device| {
             let export = exports(name, &device);
             let state = (device
                 .new_render_pipeline_state(&alone, crate::tests::no_constexpr_samplers))
@@ -928,7 +830,7 @@ pub(crate) mod on_device {
             let (x, y) = (i % SIDE, i / SIDE);
             quadrants[usize::from(y >= SIDE / 2) * 2 + usize::from(x >= SIDE / 2)]
         };
-        each_device(|name, _, device| {
+        each_device_and_without(Without::StencilExport, |name, _, device| {
             let export = exports(name, &device);
             let make = |d: &RenderPipelineDescriptor| {
                 (device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers))
@@ -1016,6 +918,10 @@ pub(crate) mod on_device {
                 );
             }
             encoder.end_encoding();
+            // The route's command buffer is another: lavapipe blends every colour as colour 0 is in
+            // the rest of one that drew without a colour, as the fill does.
+            command_buffer.commit().expect("a commit");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
 
             // The route.
             let mut route = RenderPassDescriptor::default();

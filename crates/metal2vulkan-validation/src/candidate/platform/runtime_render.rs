@@ -283,12 +283,12 @@ fn run(
 
 /// `Ok` where the runtime draws `case`'s `[[stencil]]` output, if it has one, on the device whose
 /// translator's profile is `profile`, the profile that chose the output's form. A device without
-/// `VK_EXT_shader_stencil_export` draws the output by bits and refuses a draw under a stencil test
-/// the output decides on a face (`DrawDepthStencil::stencil_reference_face`; the runtime's
-/// `Gap::Draw` of `DrawKind::StencilOutput`, at the draw): such a case needs the extension, which
-/// the device does not provide (`NotEnabled`), read from the case's own structure before anything
-/// is drawn. A device with the extension writes the output as the fragment's stencil reference,
-/// under any test.
+/// `VK_EXT_shader_stencil_export` stores the output behind the draw and refuses a draw under a
+/// stencil test the output decides on a face (`DrawDepthStencil::stencil_reference_face`; the
+/// runtime's `Gap::Draw` of `DrawKind::StencilOutput`, at the draw): such a case needs the
+/// extension, which the device does not provide (`NotEnabled`), read from the case's own structure
+/// before anything is drawn. A device with the extension writes the output as the fragment's
+/// stencil reference, under any test.
 fn stencil_output_drawn(case: &RenderCase, profile: &DeviceProfile) -> Result<(), ExecutorError> {
     if !case.stencil_output || profile.fragment().stencil_export {
         return Ok(());
@@ -298,8 +298,8 @@ fn stencil_output_drawn(case: &RenderCase, profile: &DeviceProfile) -> Result<()
         Some((face, compare)) => Err(NotSupported::NotEnabled(vec![format!(
             "VK_EXT_shader_stencil_export: the fragment function's [[stencil]] output is the \
              reference of the {face} face's stencil test, which compares by {compare:?}; without \
-             the extension the runtime draws the output by bits and refuses a draw whose stencil \
-             test the output decides (Gap::Draw of StencilOutput)"
+             the extension the runtime stores the output behind the draw and refuses a draw whose \
+             stencil test the output decides (Gap::Draw of StencilOutput)"
         )])
         .into()),
     }
@@ -1188,12 +1188,12 @@ mod tests {
     use std::collections::BTreeMap;
 
     /// On a device without `VK_EXT_shader_stencil_export` (the profile of an RTX 5080),
-    /// whose runtime draws a fragment function's `[[stencil]]` output by bits, a draw under a
-    /// stencil test that compares by a function other than `Always` and `Never` on a face needs the
-    /// extension, as the runtime refuses it at the draw, whatever the faces' operations (`Keep`,
-    /// which replaces no bit, among them); one under `Always` or `Never` on both faces, or with the
-    /// stencil test off (both `Always` and `Keep`), is drawn. A function with no such output, and a
-    /// device with the extension (lavapipe's), draw every state.
+    /// whose runtime stores a fragment function's `[[stencil]]` output behind the draw, a draw
+    /// under a stencil test that compares by a function other than `Always` and `Never` on a face
+    /// needs the extension, as the runtime refuses it at the draw, whatever the faces' operations
+    /// (`Keep`, which replaces no bit, among them); one under `Always` or `Never` on both faces, or
+    /// with the stencil test off (both `Always` and `Keep`), is drawn. A function with no such
+    /// output, and a device with the extension (lavapipe's), draw every state.
     #[test]
     fn a_stencil_output_needs_the_extension_where_it_decides_its_test() {
         use CompareFunction::*;

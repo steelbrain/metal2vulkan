@@ -160,8 +160,8 @@ pub struct RenderCase {
     pub depth_stencil_state: DrawDepthStencil,
     /// Whether the case's own fragment function writes a live `[[stencil]]` output
     /// ([`depth_stencil_test`]), the reference of its draw's stencil test on both faces; `false`
-    /// for a vertex case. A device without `VK_EXT_shader_stencil_export` draws it by bits, under
-    /// a stencil test the output does not decide (`DrawDepthStencil::stencil_reference_face`).
+    /// for a vertex case. A device without `VK_EXT_shader_stencil_export` draws under it
+    /// where the output does not decide the test (`DrawDepthStencil::stencil_reference_face`).
     pub stencil_output: bool,
     /// The render pass's `renderTargetArrayLength`: the Metal oracle's, 1 when the case's own
     /// function's stage metadata declares its render target slice and 0 otherwise

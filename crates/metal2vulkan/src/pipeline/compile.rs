@@ -2617,9 +2617,16 @@ pub(crate) fn fragment_inputs(
     out
 }
 
-/// The color location a stencil output's value takes in a render pipeline of the attachments
-/// `colors` (`LoweringInputs::stencil_color`); `None` where they leave none.
-fn stencil_color(colors: &[Option<ColorAttachmentDescriptor>; 8]) -> Option<u32> {
+/// The color location the stencil output of the fragment function `spec` takes in a render pipeline
+/// of the attachments `colors` (`LoweringInputs::stencil_color`): one they leave, or, where they
+/// leave none and the function writes no color, the last it does not read. `None` where there is
+/// none.
+fn stencil_color(
+    colors: &[Option<ColorAttachmentDescriptor>; 8],
+    spec: &air::Entry,
+) -> Option<u32> {
+    let alone = colors_written(spec).next().is_none();
+    let unread = |i: &usize| colors_fetched(spec).all(|color| color as usize != *i);
     let formats = colors.map(|color| color.map(|c| c.pixel_format));
     let used = formats
         .iter()
@@ -2628,7 +2635,10 @@ fn stencil_color(colors: &[Option<ColorAttachmentDescriptor>; 8]) -> Option<u32>
     let past = used + crate::metal::format::second_plane_attachments(&formats).len();
     match past.max(1) {
         past if past < formats.len() => Some(past as u32),
-        _ => (1..used).find(|&i| formats[i].is_none()).map(|i| i as u32),
+        _ => (1..used)
+            .find(|&i| formats[i].is_none())
+            .or_else(|| (0..used).rev().filter(|_| alone).find(unread))
+            .map(|i| i as u32),
     }
 }
 
@@ -2794,12 +2804,12 @@ fn lower_inputs_with(
                 .filter(|&a| !(d.alpha_to_coverage && a == 0) && color(a).is_none())
                 .collect();
             // Where a stencil output goes on a device without stencil export, where that is not
-            // the place it takes unasked: a function drawn by bits compiles as one for either.
+            // the place it takes unasked.
             let stencil = |o: &air::abi::OutputBinding| matches!(o.role, OutputRole::Stencil);
             if !p.fields().fragment.stencil_export && spec.ep.outputs.iter().any(stencil) {
                 let unasked = (1..8).find(|&at| colors_written(spec).all(|color| color != at));
                 out.stencil_color =
-                    stencil_color(d.color_attachments).filter(|&color| Some(color) != unasked);
+                    stencil_color(d.color_attachments, spec).filter(|&at| Some(at) != unasked);
             }
             let read = raw_indices_read(spec);
             out.viewport_index_varying = written.viewport && read.viewport;
@@ -3118,13 +3128,13 @@ impl Analyzed {
     fn select(
         &self,
         p: &DeviceProfile,
-        forms: impl Into<crate::lower::select::Forms>,
+        widest: crate::lower::simd::WidestPin,
         m: &mut Meter,
     ) -> Result<(Plan, KernelFacts), Error> {
         let (spec, analysis) = (self.spec(), &*self.analysis);
         let memory = &analysis.memory;
         let plan = m.weighted(weights::SELECT, |m| {
-            crate::lower::select::select(spec, memory, p, (&self.inputs, &self.uniform, forms), m)
+            crate::lower::select::select(spec, memory, p, (&self.inputs, &self.uniform, widest), m)
         })?;
         let kernel = KernelFacts {
             max_total_threads: spec.ep.stage.max_total_threads(),
@@ -3311,6 +3321,14 @@ fn lower_bounded<K>(
     // native note on every profile, a result below the smallest normal half the device's. One
     // rounded by integer arithmetic (`QuantizeForm::Integer`) is Metal's, but for a NaN's bits.
     let mut precision = plan.precision.clone();
+    // A draw whose fragment function leaves its stencil output at a color location and does nothing
+    // else may be drawn again, under the states that take it so.
+    let stage_io = &plan.families.stage_io;
+    let colors = (stage_io.interface.outputs.iter())
+        .any(|o| matches!(o.role, crate::pipeline::stage_io::IoRole::Color { .. }));
+    if stage_io.stencil_value.is_some() && !colors && !writes_memory {
+        insert_sorted(&mut precision, PrecisionNote::StencilOutputOverlap);
+    }
     let quantize = plan.families.arith.quantize;
     // Whether the device's 16-bit float controls make its conversions Metal's
     // (`lower::arith::narrow::half_controls`).

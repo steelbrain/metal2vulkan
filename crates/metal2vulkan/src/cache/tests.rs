@@ -504,26 +504,12 @@ fn the_version_658_members_round_trip() {
     assert_eq!(decoded.content_digest(), digest);
 }
 
-/// The members format version 596 appends encode and decode as themselves: a stencil output drawn
-/// by bits, `PushField::StencilBit`, `RuntimeFact::StencilBitDraws` and
+/// The members of a stencil output's value at a color location encode and decode as themselves:
+/// `PushField::StencilFaces`, `RuntimeFact::StencilValues`, `IoRole::StencilValue` and
 /// `PrecisionNote::StencilOutputOverlap`.
 #[test]
-fn the_version_596_members_round_trip() {
-    use crate::pipeline::artifact::PrecisionNote;
-    use crate::pipeline::facts::RuntimeFact;
-    use crate::pipeline::sym::PushField;
-    let field = PushField::StencilBit;
-    assert_eq!(decode::<PushField>(&encode(&field)), Ok(field));
-    let fact = RuntimeFact::StencilBitDraws;
-    assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
-    let note = PrecisionNote::StencilOutputOverlap;
-    assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
-}
-
-/// The members of a stencil output's value at a color location encode and decode as themselves:
-/// `PushField::StencilFaces`, `RuntimeFact::StencilValues` and `IoRole::StencilValue`.
-#[test]
 fn a_stencil_values_members_round_trip() {
+    use crate::pipeline::artifact::PrecisionNote;
     use crate::pipeline::facts::RuntimeFact;
     use crate::pipeline::stage_io::IoRole;
     use crate::pipeline::sym::PushField;
@@ -533,6 +519,8 @@ fn a_stencil_values_members_round_trip() {
     assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
     let role = IoRole::StencilValue { attachment: 3 };
     assert_eq!(decode::<IoRole>(&encode(&role)), Ok(role));
+    let note = PrecisionNote::StencilOutputOverlap;
+    assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
 }
 
 /// The member format version 602 appends encodes and decodes as itself:

@@ -122,11 +122,10 @@ impl DrawDepthStencil {
     /// answer from it. `None` where the stencil test is off ([`Self::tests_stencil`]) or both faces
     /// compare by `Always` or `Never`.
     ///
-    /// It is the runtime's rule for a device without `VK_EXT_shader_stencil_export`, which draws
-    /// the output by bits, every draw but its first under a reference of its own
-    /// (`metal2vulkan_runtime`'s `depth_stencil::BitDraws::of`, read on the same Vulkan state,
-    /// `metal::state::depth_stencil_state`): it refuses a draw whose test the output decides
-    /// (`Gap::Draw` of `DrawKind::StencilOutput`).
+    /// It is the runtime's rule for a device without `VK_EXT_shader_stencil_export`, which stores
+    /// the output behind the draw (`metal2vulkan_runtime`'s `stencil_values::Runs::of`, read on the
+    /// same Vulkan state, `metal::state::depth_stencil_state`): it refuses a draw whose test the
+    /// output decides (`Gap::Draw` of `DrawKind::StencilOutput`).
     pub fn stencil_reference_face(&self) -> Option<(&'static str, CompareFunction)> {
         let state = self.vulkan();
         if !state.stencil_test_enable {

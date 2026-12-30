@@ -1139,33 +1139,6 @@ fn stencil_value(
     })
 }
 
-/// Plan the `[[stencil]]` output of a fragment function on a device without stencil export, the
-/// returned field `field`, once `outputs` are planned. A function that writes no color and whose
-/// returns can kill the fragment is drawn once per stencil bit (`RuntimeFact::StencilBitDraws`):
-/// each return keeps the fragment only where the output holds the bit the draw pushes. One that
-/// writes a color or, as `form` says of it, memory runs once, so its value goes to a color location
-/// ([`stencil_value`]), and so does that of one whose returns cannot kill.
-fn stencil_without_export(
-    cx: &mut SelectCx<'_>,
-    field: u32,
-    form: super::StencilForm,
-    outputs: &[crate::air::abi::OutputBinding],
-) -> Result<(), Error> {
-    let colors = (cx.families.stage_io.interface.outputs.iter())
-        .any(|o| matches!(o.role, IoRole::Color { .. }));
-    let bits = form == super::StencilForm::ByBits;
-    if bits && !colors && crate::lower::fragment::kills_at_returns(cx) {
-        cx.families.stage_io.stencil_bits = Some(field);
-        cx.push.insert(PushField::StencilBit);
-        cx.facts.insert(RuntimeFact::StencilBitDraws);
-        cx.precision.insert(PrecisionNote::StencilOutputOverlap);
-        return Ok(());
-    }
-    let value = stencil_value(cx, field, outputs)?;
-    cx.families.stage_io.stencil_value = Some(value);
-    Ok(())
-}
-
 /// The output a fragment function writes beside its first output, the returned field `field` of
 /// form `form`, to the alpha plane of the `RGB10A8_2P_XR10` attachment `attachment`, whose colors
 /// are `e` (`ExtendedUnormColor::plane`): an output variable of four `float`s at the plane's
@@ -1777,9 +1750,8 @@ pub(crate) fn output_types(cx: &SelectCx<'_>) -> Result<(Returned, Vec<AirTypeId
 
 /// Plan the entry's outputs and execution modes (vertex and fragment). A post-tessellation
 /// vertex function's outputs are a vertex function's; its inputs and patch domain are
-/// `lower::tessellation`'s. `form` is that of a `[[stencil]]` output on a device without stencil
-/// export, where the function may take either.
-pub fn entry(cx: &mut SelectCx<'_>, form: super::StencilForm) -> Result<(), Error> {
+/// `lower::tessellation`'s.
+pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let (returned, tys) = output_types(cx)?;
     cx.families.stage_io.returned = returned;
     // A fragment function compiled for a multisampled pipeline reads `[[position]]` at the pixel
@@ -2092,7 +2064,8 @@ pub fn entry(cx: &mut SelectCx<'_>, form: super::StencilForm) -> Result<(), Erro
         cx.families.stage_io.alpha_planes.push(plane);
     }
     if let Some(field) = stencil {
-        stencil_without_export(cx, field, form, &outputs)?;
+        let value = stencil_value(cx, field, &outputs)?;
+        cx.families.stage_io.stencil_value = Some(value);
     }
     if cx.inputs.region_viewports && cx.stage == Stage::Vertex {
         region_viewport(cx, &outputs, returned)?;
@@ -2489,7 +2462,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
             cx.families.fragment.depth_output = true;
             link
         }
-        // A device without stencil export draws the output by bits (`entry`).
+        // A device without stencil export takes the output at a color location (`entry`).
         OutputRole::Stencil if !vertex && frag.stencil_export => {
             let f = io_form(cx, ty)?;
             int_scalar(f)?;
@@ -2647,11 +2620,10 @@ fn half_color(e: &crate::air::Entry, ty: AirTypeId) -> bool {
     matches!(scalar, Some(Type::Half))
 }
 
-/// The refusal of a stencil output on a device without `VK_EXT_shader_stencil_export`: of a function
-/// drawn by bits (`RuntimeFact::StencilBitDraws`) in a pipeline whose draws do not take the repeats
-/// (a mesh pipeline, one made for indirect command buffers), and of one whose value cannot go to a
-/// color location (`RuntimeFact::StencilValues`), as none is free, or the pipeline is made for
-/// indirect command buffers, blends two sources or takes a logic operation.
+/// The refusal of a stencil output on a device without `VK_EXT_shader_stencil_export` where its
+/// value cannot go to a color location (`RuntimeFact::StencilValues`), as none is free, or the
+/// pipeline is made for indirect command buffers, blends two sources or writes colors by a logic
+/// operation.
 pub(crate) fn stencil_export_refused() -> Error {
     Unsupported::needs(
         Feature::StencilExport,

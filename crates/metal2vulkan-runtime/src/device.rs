@@ -640,7 +640,7 @@ pub struct DeviceOptions {
     /// enables none of them and every answer that reads them is that device's: without the
     /// floor's calibration extensions (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`) the completion
     /// thread pairs the clocks at completions, without `VK_EXT_shader_stencil_export` a
-    /// `[[stencil]]` output is drawn by bits or goes through a colour (`crate::stencil_values`),
+    /// `[[stencil]]` output goes through a colour (`crate::stencil_values`),
     /// and without any of the attachment feedback loop's
     /// (`floor::ATTACHMENT_READ_EXTENSIONS`) the device has neither the loop nor a tile image's
     /// colour read, renders every pass through a render pass object, and orders an input

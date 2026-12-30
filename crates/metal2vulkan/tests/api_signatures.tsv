@@ -165,7 +165,6 @@ assoc-const	metal2vulkan::pipeline::StencilBlock::BIT_AT	pub const BIT_AT: u32
 assoc-const	metal2vulkan::pipeline::StencilBlock::BYTES	pub const BYTES: u32
 assoc-const	metal2vulkan::pipeline::StencilBlock::LAYER_AT	pub const LAYER_AT: u32
 assoc-const	metal2vulkan::pipeline::StencilBlock::TEXTURE_AT	pub const TEXTURE_AT: u32
-assoc-const	metal2vulkan::pipeline::StencilBlock::WRITTEN	pub const WRITTEN: u32
 assoc-const	metal2vulkan::pipeline::VisibilityResults::ADD	pub const ADD: u32
 assoc-const	metal2vulkan::pipeline::VisibilityResults::ADD_LOW	pub const ADD_LOW: u32
 assoc-const	metal2vulkan::pipeline::VisibilityResults::COUNTS_AT	pub const COUNTS_AT: u32
@@ -341,7 +340,6 @@ assoc-const-value	metal2vulkan::pipeline::StencilBlock::BIT_AT	8
 assoc-const-value	metal2vulkan::pipeline::StencilBlock::BYTES	12
 assoc-const-value	metal2vulkan::pipeline::StencilBlock::LAYER_AT	4
 assoc-const-value	metal2vulkan::pipeline::StencilBlock::TEXTURE_AT	0
-assoc-const-value	metal2vulkan::pipeline::StencilBlock::WRITTEN	8
 assoc-const-value	metal2vulkan::pipeline::VisibilityResults::ADD	2
 assoc-const-value	metal2vulkan::pipeline::VisibilityResults::ADD_LOW	1
 assoc-const-value	metal2vulkan::pipeline::VisibilityResults::COUNTS_AT	8
@@ -10991,7 +10989,6 @@ variant	metal2vulkan::pipeline::PushField::SlotBounds	SlotBounds(SlotRef)
 variant	metal2vulkan::pipeline::PushField::SlotGuestBase	SlotGuestBase(SlotRef)
 variant	metal2vulkan::pipeline::PushField::StageInRegionAddress	StageInRegionAddress
 variant	metal2vulkan::pipeline::PushField::StageInStride	StageInStride(u32)
-variant	metal2vulkan::pipeline::PushField::StencilBit	StencilBit
 variant	metal2vulkan::pipeline::PushField::StencilFaces	StencilFaces
 variant	metal2vulkan::pipeline::PushField::TailWord	TailWord
 variant	metal2vulkan::pipeline::PushField::TessellationFactorAddress	TessellationFactorAddress
@@ -11041,7 +11038,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::PrivateArena	PrivateArena { slot_by
 variant	metal2vulkan::pipeline::RuntimeFact::RegionViewports	RegionViewports
 variant	metal2vulkan::pipeline::RuntimeFact::RobustStorageBuffers	RobustStorageBuffers
 variant	metal2vulkan::pipeline::RuntimeFact::SimdgroupEmulation	SimdgroupEmulation { bytes_per_simdgroup: u32, arena: Option<u32> }
-variant	metal2vulkan::pipeline::RuntimeFact::StencilBitDraws	StencilBitDraws
 variant	metal2vulkan::pipeline::RuntimeFact::StencilValues	StencilValues { color: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureNumericType	StorageTextureNumericType { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::TileFunction	TileFunction

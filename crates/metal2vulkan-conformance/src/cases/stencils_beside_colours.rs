@@ -7,6 +7,8 @@
 //! - `stencil-writers-counted`: how often such a function runs, in a buffer it counts itself in,
 //!   and the samples its draws pass, beside the fragments it drops and those behind the depth.
 //! - `stencils-over-covered-samples`: functions that run once a sample and write each its own.
+//! - `stencils-by-face`: rectangles that face the one way and the other by turns, under states whose
+//!   faces do other things to the stencil.
 //!
 //! The rectangles of a draw lie over each other, and Metal takes their fragments in the draw's
 //! order. A fragment's stencil is its rectangle's word and its column, so each order of them leaves
@@ -49,6 +51,8 @@ pub fn all() -> Vec<Scene> {
             Degradation::LoopedSampleOutputs,
             Degradation::StencilOutputOverlap,
         ]),
+        // Row: Stencil feedback, from Apple5
+        Scene::new("stencils-by-face", by_face).announcing(&[Degradation::StencilOutputOverlap]),
     ]
 }
 
@@ -478,6 +482,78 @@ fn over_samples(b: &mut Bench<'_>) {
                 Some(color) => shows_samples(b, "color", color, SAMPLES),
                 None => Ok(()),
             }
+        });
+    }
+}
+
+/// The rectangles of [`NEAR_FIRST`], every other one turned the other way.
+const TURNED: [Drawn; 4] = {
+    let [mut first, second, mut third, fourth] = NEAR_FIRST;
+    (first.turned, third.turned) = (true, true);
+    [first, second, third, fourth]
+};
+
+/// The tests whose front and back face each do an operation to the bits of a mask as a fragment
+/// passes.
+fn faces(ops: [StencilOperation; 2], masks: [u32; 2]) -> DepthStencilDescriptor {
+    let mut state = DepthStencilDescriptor::default();
+    let faces = [&mut state.front_face_stencil, &mut state.back_face_stencil];
+    for ((face, op), mask) in faces.into_iter().zip(ops).zip(masks) {
+        face.depth_stencil_pass_operation = op;
+        face.write_mask = mask;
+    }
+    state
+}
+
+/// Faces that replace the stencil by a fragment's output, other bits of it, or do something else to
+/// it, over each other in one draw; and, a rectangle a draw, changes that depend on what the
+/// rectangle before left.
+fn by_face(b: &mut Bench<'_>) {
+    use StencilOperation::{Invert, Keep, Replace, Zero};
+    let functions = [("alone", "sb_alone", false), ("beside", "sb_beside", true)];
+    for (state, ops, masks, functions) in [
+        // The other face at its default.
+        ("front-alone", [Replace, Keep], [0xff, 0xff], &functions[..]),
+        ("back-alone", [Keep, Replace], [0xff, 0x35], &functions[..]),
+        ("back-zeroes", [Replace, Zero], [0x3c, 0xff], &functions[..]),
+        ("other-bits", [Replace; 2], [0x0f, 0xf0], &functions[..1]),
+        ("shared-bits", [Replace; 2], [0x3c, 0x0f], &functions[..1]),
+    ] {
+        for &(name, fragment, color) in functions {
+            b.row(&format!("{state}/{name}"), |b| {
+                let held = Held::new(b, color, STENCIL, 1)?;
+                let writes = held.pipeline(b, fragment, ColorState::new(CODES))?;
+                let steps = draws(b, writes, faces(ops, masks), &TURNED)?;
+                let pass = held.pass(steps);
+                b.render(&[RenderWork::Pass(pass)])?;
+                held.shows(b)
+            });
+        }
+    }
+    let inverts = faces([Invert, Replace], [0xff, 0x55]);
+    let mut behind = faces([Replace; 2], [0xff; 2]);
+    behind.depth_compare_function = CompareFunction::Less;
+    behind.depth_write_enabled = true;
+    behind.front_face_stencil.depth_failure_operation = Replace;
+    behind.back_face_stencil.depth_failure_operation = Invert;
+    let mut fails = faces([Keep, Replace], [0xff, 0xf0]);
+    fails.front_face_stencil.stencil_compare_function = CompareFunction::Never;
+    fails.front_face_stencil.stencil_failure_operation = Replace;
+    for (name, format, state) in [
+        ("front-inverts", STENCIL, inverts),
+        ("behind-the-depth", BOTH, behind),
+        ("front-fails", STENCIL, fails),
+    ] {
+        b.row(name, |b| {
+            let held = Held::new(b, false, format, 1)?;
+            let alone = held.pipeline(b, "sb_alone", ColorState::new(CODES))?;
+            let mut steps = Steps::default();
+            for one in TURNED {
+                steps.draw(b, alone, state, &[one])?;
+            }
+            let pass = held.pass(steps.all);
+            b.render(&[RenderWork::Pass(pass)])?;
+            held.shows(b)
         });
     }
 }

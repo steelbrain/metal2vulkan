@@ -642,7 +642,7 @@ pub fn graphics_state(
     }
     second_planes(r, used, &written, &mut color_attachments, p)?;
     if let Some(color) = fs.and_then(|f| f.io.stencil_color()) {
-        stencil_values(color, &mut color_attachments, p)?;
+        stencil_values(color, &mut color_attachments, written.is_empty(), p)?;
     }
     if let Some(fs) = fs {
         check_outputs(r, fs, &color_attachments, p)?;
@@ -1269,27 +1269,35 @@ fn swap_red_blue(mask: vk::ColorComponentFlags) -> vk::ColorComponentFlags {
 }
 
 /// Puts the attachment of a stencil output's values into `states` at `color`, its location
-/// (`RuntimeFact::StencilValues`): `R8G8_UNORM`, both components written, blended by the
+/// (`RuntimeFact::StencilValues`): `R8_UNORM`, blended by the
 /// output's alpha, 1 or 0: a fragment whose face writes takes the sample, any other leaves it.
+/// Where the function writes no color (`alone`), nothing blends, and an attachment `states` holds
+/// there, which the draws would leave as it is, gives up its place.
 ///
-/// Err: `Unsupported{StencilExport}` where `states` holds an attachment there, where one blends two
-/// sources, whose draws write no other location, and where one takes other states than the
-/// values' on a device without `independentBlend`; `Unsupported{InterfaceComponents}` where the
-/// location passes the device's attachments.
+/// Err: `Unsupported{StencilExport}`, but where `alone`, where `states` holds an attachment there
+/// and where one blends two sources, whose draws write no other location; and where one takes
+/// other states than the values' on a device without `independentBlend`;
+/// `Unsupported{InterfaceComponents}` where the location passes the device's attachments.
 fn stencil_values(
     color: u32,
     states: &mut Vec<Option<ColorAttachmentState>>,
+    alone: bool,
     p: &DeviceProfile,
 ) -> Result<(), Error> {
     let at = color as usize;
+    if alone {
+        for state in states.iter_mut().flatten() {
+            state.blend = None;
+        }
+    }
     p.within(
         Feature::InterfaceComponents,
         VkLimit::MaxColorAttachments,
         u64::from(color) + 1,
     )?;
     let values = ColorAttachmentState {
-        format: vk::Format::R8G8_UNORM,
-        write_mask: vk::ColorComponentFlags::R | vk::ColorComponentFlags::G,
+        format: vk::Format::R8_UNORM,
+        write_mask: vk::ColorComponentFlags::R,
         blend: Some(BlendState {
             src_color: vk::BlendFactor::SRC_ALPHA,
             dst_color: vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
@@ -1303,7 +1311,7 @@ fn stencil_values(
     let alike =
         |s: &ColorAttachmentState| (s.write_mask, s.blend) == (values.write_mask, values.blend);
     let independent = p.fields().fragment.independent_blend;
-    if states.get(at).is_some_and(Option::is_some)
+    if (!alone && states.get(at).is_some_and(Option::is_some))
         || (states.iter().flatten()).any(|s| two_sources(s) || !(independent || alike(s)))
     {
         return Err(crate::lower::stage_io::stencil_export_refused());

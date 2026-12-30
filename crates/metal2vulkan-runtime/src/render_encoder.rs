@@ -62,11 +62,8 @@
 //! the pass writes each mode's result, its queries' counts added, after the rendering ends
 //! (`crate::visibility`). A draw whose fragment function's `[[stencil]]` output goes through a
 //! colour, on a device without stencil export, ends the rendering before it and behind it, where
-//! the runtime's own draws, which no query counts, store the output (`crate::stencil_values`). A
-//! draw whose fragment function's `[[stencil]]` output is drawn by bits is counted by one of its
-//! draws alone (`BitDraws::counted`), the draw that writes the depth where there is one, else the
-//! first: a query ends after the first, or, before a depth draw, the query that counts ends before
-//! the first and the depth draw begins the next, all in the one rendering.
+//! the runtime's own draws, which no query counts, store the output (`crate::stencil_values`); nor
+//! does one count a run of the draw beside its own.
 //!
 //! Metal's state is dynamic state: every state at the encoder's first draw, Metal's defaults where
 //! the encoder set none, and after that what changed. A depth-stencil state that tests or writes
@@ -81,7 +78,7 @@ use crate::command::{Building, CommandBuffer, LastDraw, COUNTED_DRAWS};
 use crate::command_states::{Primitives, Run, StripIndices};
 use crate::counters::{home_moves, Gauge, Metric};
 use crate::declared::{self, declared_through, Declared, DeclaredResources};
-use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT, MOST_DRAWS};
+use crate::depth_stencil::{DepthStencilState, Face, Tests};
 use crate::device::Core;
 use crate::dynamic::{line_width, needed, Several, MAX_VIEWPORTS};
 use crate::encoder::{
@@ -123,7 +120,7 @@ use crate::restart::PrimitiveRestart;
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
-use crate::stencil_values::{Once, Values};
+use crate::stencil_values::{Runs, StencilRun, Values};
 use crate::tables::{Bound, Tables};
 use crate::texture::{
     live_padded_plane, LevelViews, ResolveCopy, TexelBytes, Texture, TextureInner, TextureObject,
@@ -273,6 +270,10 @@ const LOCATIONS: u32 = 256;
 const SCISSOR: u32 = 512;
 const LINE_WIDTH: u32 = 1024;
 const ALL: u32 = 2047;
+
+/// The most multi-draws one part of an execution over the records takes: one for each of the two
+/// kinds of command.
+const KIND_DRAWS: u32 = 2;
 
 /// An image the pass moved whole from home, which its second barrier moves home: to the feedback
 /// layout, or, for one its draws sample beside the level and layers they render, to the general
@@ -1600,6 +1601,9 @@ pub struct RenderCommandEncoder {
     fold: Fold,
     /// The depth-stencil state's tests, Metal's default state's where none is set.
     tests: Tests,
+    /// The run of a draw being recorded, of one whose fragment function's stencil output asks
+    /// several ([`draw_runs`](Self::draw_runs)); none outside it.
+    run: Option<StencilRun>,
     /// The viewports set (`setViewports:count:`), at least one.
     viewports: Several<Viewport>,
     /// Bit `i` for viewport `i` set as one Vulkan takes no form of, which a draw records as
@@ -1955,6 +1959,7 @@ impl CommandBuffer {
             refused: Some(DrawKind::AttachmentFormats),
             fold: Fold::default(),
             tests: Tests::DEFAULT,
+            run: None,
             viewports: Several::One(Viewport {
                 origin_x: 0.0,
                 origin_y: 0.0,
@@ -4696,14 +4701,10 @@ impl RenderCommandEncoder {
     /// takes, so no query spans a barrier inside the rendering. Where no memory is left for such a
     /// split, the call that needed it answers the error once its own work is recorded, and the
     /// mode ends there: its result holds the draws before it. On a
-    /// device without `VK_EXT_shader_stencil_export`, a draw whose fragment function writes
-    /// `[[stencil]]` takes several draws
-    /// ([`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws)), and the mode counts one
-    /// of them alone: the one that writes the depth, where the depth-stencil state writes it under
-    /// a compare other than `Always` and `Never`, else the first, the queries ended and begun
-    /// around it inside the rendering and counted in `visibility_queries_split` too; of a function
-    /// that writes a colour or memory too, the rendering ends before the draw and behind it, and no
-    /// query counts the draws that store its outputs. Its
+    /// device without `VK_EXT_shader_stencil_export`, the rendering ends before a draw whose
+    /// fragment function writes `[[stencil]]` and behind it, and no query counts the draws that
+    /// store its outputs, nor a run of the draw beside its own
+    /// ([`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws)). Its
     /// result, 64 bits, is the sum of its queries' counts, written at the offset after the
     /// rendering ends; a mode with no draw counts 0. A `Boolean` mode's is nonzero exactly where a
     /// sample passed, and is no count ([`VisibilityResultMode::Boolean`]). Which samples a device
@@ -7061,26 +7062,23 @@ impl RenderCommandEncoder {
         if draws.first_instance_zero && (instances.is_none() || base_instance != 0) {
             return gap(DrawKind::DividedBaseInstance);
         }
-        // A fragment function's stencil output drawn by bits: the draws this draw takes and the
-        // push offset of the bit each keeps, where it takes more than one.
-        let bits = match draws.stencil_bit {
-            None => None,
-            Some(at) => match BitDraws::of(self.tests, self.stencil_reference) {
+        // A fragment function's stencil output the rendering takes as a colour, and the run of the
+        // draw this is, where its tests ask several: each comes here again.
+        let values = match (draws.stencil_values, self.run) {
+            (None, _) => None,
+            (Some(output), Some(run)) => Some((output, run)),
+            (Some(output), None) => match Runs::of(&self.tests, output.again) {
                 None => return gap(DrawKind::StencilOutput),
-                Some(each) if each.draws().len() == 1 => None,
-                Some(each) => Some((at as usize, each)),
+                Some(runs) => match runs.as_slice() {
+                    [run] => Some((output, *run)),
+                    runs => {
+                        return self.draw_runs::<PLAIN>((topology, restart), call, instances, runs)
+                    }
+                },
             },
         };
-        // One the rendering takes as a colour, and what of it the draw's tests keep.
-        let values = match draws.stencil_values {
-            None => None,
-            Some(output) => match Once::of(&self.tests) {
-                None => return gap(DrawKind::StencilOutput),
-                Some(once) => Some((output, once)),
-            },
-        };
-        // Of a draw by bits, the draw a mode's query counts alone; else the draw itself.
-        let counted = bits.as_ref().map_or(0, |(_, each)| each.counted());
+        // A mode's query counts the draw itself, and no run beside it.
+        let counted = values.is_none_or(|(_, run)| run.own);
         // Points Metal does not rasterize: the vertex function runs, behind an empty scissor.
         let hidden = topology == vk::PrimitiveTopology::POINT_LIST && !compiled.rasterizes_points();
         let tables = &self.tables;
@@ -7109,7 +7107,7 @@ impl RenderCommandEncoder {
             let building = recording(&mut self.building);
             building.count(Metric::HeapWordRuns);
             let stated = call.stated([instance_count, base_instance]);
-            match bits.is_none() && stated.is_some() {
+            match stated.is_some() {
                 true => {
                     let raster = self.raster.drawn(executes);
                     twin = compiled.pipeline(topology, raster, true, own_inputs)?;
@@ -7285,7 +7283,7 @@ impl RenderCommandEncoder {
             self.tasks_joined()?;
         }
         if values.is_some() || self.pass.values.is_some() {
-            self.stencil_values(values.map(|(output, once)| (output.color, once)))?;
+            self.stencil_values(values.map(|(output, run)| (output.color, run)))?;
         }
         self.read_alone |= fetched;
         self.sampled_alone |= sampled;
@@ -7479,8 +7477,8 @@ impl RenderCommandEncoder {
         }
         let building = recording(&mut self.building);
         // What each face leaves of a stencil output.
-        if let Some((output, once)) = values {
-            let (at, word) = (output.at as usize, once.faces.to_le_bytes());
+        if let Some((output, run)) = values {
+            let (at, word) = (output.at as usize, run.faces.to_le_bytes());
             if self.push[at..at + 4] != word {
                 self.push[at..at + 4].copy_from_slice(&word);
                 building.last_draw.pushes(at, 4);
@@ -7500,31 +7498,15 @@ impl RenderCommandEncoder {
         };
         // A mode whose last query the rendering's end ended takes its next for this draw, which
         // begins it below: nothing that can fail comes between.
-        if self.results.paused() {
+        if counted && self.results.paused() {
             let query = building.take_query()?;
             self.results.resume(building, &self.core, query)?;
-        }
-        // A draw by bits that a mode counts: the mode's query counts one of its draws alone
-        // (`BitDraws::counted`), ended after the first where that is the one, so the mode's result
-        // is summed from here; where its depth draw is the one while a query counts, that query
-        // ends before its first, and the depth draw begins one taken now.
-        if bits.is_some() && self.results.open() {
-            if counted == 0 {
-                self.results.split(building, &self.core)?;
-            } else if self.results.counting() {
-                let next = building.take_query()?;
-                self.results.hand_over(building, &self.core, next)?;
-            }
-        }
-        // A draw by bits records each of its draws' tests and reference before that draw.
-        if bits.is_some() {
-            self.dirty &= !(DEPTH | STENCIL | REFERENCE);
         }
         // A draw that writes stencil values is recorded with their tests, and the next draw with
         // the encoder's again.
         let tests = self.tests;
-        if let Some((_, once)) = values {
-            self.tests = once.tests;
+        if let Some((_, run)) = values {
+            self.tests = run.tests;
             self.dirty |= DEPTH | STENCIL;
         }
         let core = &*self.core;
@@ -7615,10 +7597,15 @@ impl RenderCommandEncoder {
             }
             // A mode's query begins at its first draw, after what that draw ended the rendering
             // to record first: the command buffer is inside the pass's rendering, and keeps the
-            // query's pool until it retires. A draw by bits whose depth draw the query counts
-            // begins it before that draw (below).
-            if counted == 0 {
+            // query's pool until it retires. No query counts as a run beside the draw's own
+            // comes: the rendering it ended ended that.
+            if counted {
                 self.results.draw(&self.core.device, command);
+            } else {
+                debug_assert!(
+                    !self.results.counting(),
+                    "a run beside the draw's is counted"
+                );
             }
         }
         // An optimised build, whose draws the budgets count, takes the encoder's word for it: the
@@ -7686,44 +7673,14 @@ impl RenderCommandEncoder {
                     }
                 }
             }
-            // A draw by bits: each of its draws after its tests, its reference and, past the
-            // first, whose bit is the one the push bytes hold, its bit.
-            let bit_draws = bits
-                .as_ref()
-                .map_or(&[][..], |(_, bit_draws)| bit_draws.draws());
-            for at in 0..bit_draws.len().max(1) {
-                if let (Some(draw), Some((offset, _))) = (bit_draws.get(at), &bits) {
-                    let held = building.dynamic();
-                    record_tests(device, command, draw.tests, held.tests);
-                    held.tests = Some(draw.tests);
-                    if needed(&mut held.reference, draw.reference) {
-                        record_reference(device, command, draw.reference);
-                    }
-                    if at > 0 {
-                        let offset = *offset;
-                        let bit = draw.bit.to_le_bytes();
-                        self.push[offset..offset + 4].copy_from_slice(&bit);
-                        building.last_draw.pushes(offset, 4);
-                        building.push_draw(core, command, &self.push);
-                    }
-                }
-                // Where a mode's query counts the depth draw alone, the query that counts ends
-                // before the first draw, and the depth draw begins the one handed over, or the
-                // mode's first.
-                if at == 0 && counted > 0 {
-                    self.results.pause(building, device, command);
-                }
-                if at > 0 && at == counted {
-                    self.results.draw(device, command);
-                }
-                if twin != vk::Pipeline::null() {
-                    if let Some(stated) = call.stated([instance_count, base_instance]) {
-                        let stated = (stated, index.is_some());
-                        let state = (strides, core.capabilities.feedback_loop, discards);
-                        draw_either(core, building, command, stated, (twin, state))?;
-                        continue;
-                    }
-                }
+            let stated = (twin != vk::Pipeline::null())
+                .then(|| call.stated([instance_count, base_instance]))
+                .flatten();
+            if let Some(stated) = stated {
+                let stated = (stated, index.is_some());
+                let state = (strides, core.capabilities.feedback_loop, discards);
+                draw_either(core, building, command, stated, (twin, state))?;
+            } else {
                 match call {
                     Call::Commands {
                         buffer,
@@ -7790,11 +7747,6 @@ impl RenderCommandEncoder {
                         ([instance_count, base_instance], index.is_some()),
                     ),
                 }
-                // Where a mode's query counts the first draw by bits alone, it ends after it, and
-                // the mode's next draw begins the next.
-                if at == 0 && counted == 0 && bits.is_some() {
-                    self.results.pause(building, device, command);
-                }
             }
         }
         // An execution holds its records until the command buffer retires, a generated one its
@@ -7806,17 +7758,6 @@ impl RenderCommandEncoder {
                 execution.kept(building);
             }
             building.executed_commands();
-        }
-        // After a draw by bits, the push bytes keep every fragment again, and the next draw
-        // records the encoder's tests and reference where they differ from the last draw's.
-        if let Some((offset, bit_draws)) = &bits {
-            let every = EVERY_FRAGMENT.to_le_bytes();
-            self.push[*offset..*offset + 4].copy_from_slice(&every);
-            building.last_draw.push = None;
-            self.dirty |= DEPTH | STENCIL | REFERENCE;
-            for _ in 1..bit_draws.draws().len() {
-                building.count(Metric::StencilBitDraws);
-            }
         }
         if pushes_levels {
             building.count(Metric::LevelFieldCommands);
@@ -8347,6 +8288,7 @@ impl RenderCommandEncoder {
             line_width: _,
             depth_bias: _,
             tests: _,
+            run: _,
             declared: _,
             hidden: _,
             primitives: _,
@@ -9106,7 +9048,7 @@ impl RenderCommandEncoder {
         counts: Counted,
     ) -> Result<(), Error> {
         let part = self.execution_part(buffer, &run.primitives)?;
-        let parts = COUNTED_DRAWS / self.counted_draws();
+        let parts = COUNTED_DRAWS / KIND_DRAWS;
         let most = part.saturating_mul(parts);
         let topology = self.executed_topology(run.primitives.primitive_type);
         let Range { start, end } = run.commands;
@@ -9127,18 +9069,6 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// The most multi-draws one part of an execution over the records takes with the encoder's
-    /// pipeline state: one for each of the two kinds of command, and each as many as a stencil
-    /// output drawn by bits takes.
-    fn counted_draws(&self) -> u32 {
-        let by_bits = (self.base.as_ref())
-            .is_some_and(|state| state.inner.compiled.draws.stencil_bit.is_some());
-        match by_bits {
-            true => 2 * MOST_DRAWS as u32,
-            false => 2,
-        }
-    }
-
     /// Before a draw of `parts` parts of commands whose counts a buffer holds, on a device that
     /// draws over the records: room for their multi-draws in the Vulkan command buffer, at most
     /// [`COUNTED_DRAWS`] in all. Where it has none, the pass goes on in the next segment's
@@ -9146,7 +9076,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as `split_pass`.
     fn room_for_counted(&mut self, parts: u32) -> Result<(), Error> {
-        let (draws, begun) = (parts * self.counted_draws(), self.begun);
+        let (draws, begun) = (parts * KIND_DRAWS, self.begun);
         match self.building().has_room_for_counted(draws, begun) {
             true => Ok(()),
             false => self.split_pass(),
@@ -10787,44 +10717,70 @@ impl RenderCommandEncoder {
         result
     }
 
+    /// The draw `call` as `runs` (`crate::stencil_values`), one of which is its own.
+    ///
+    /// Err: as [`draw`](Self::draw).
+    #[cold]
+    fn draw_runs<const PLAIN: bool>(
+        &mut self,
+        topology: (vk::PrimitiveTopology, bool),
+        call: Call,
+        instances: Option<[u32; 2]>,
+        runs: &[StencilRun],
+    ) -> Result<(), Error> {
+        for run in runs {
+            self.run = Some(*run);
+            let drawn = self.draw::<PLAIN>(topology, call, instances);
+            self.run = None;
+            drawn?;
+            if !run.own {
+                self.building().count(Metric::StencilBitDraws);
+            }
+        }
+        Ok(())
+    }
+
     /// Before a draw that writes the stencil values `asked` (`crate::stencil_values`: their colour
-    /// location and what of them the draw's tests keep), or none, in a pass whose rendering takes
-    /// some or is to: the rendering takes those of the draw. Where it takes others it ends, which
-    /// stores them, and begins again with the draw's.
+    /// location and the draw's run), or none, in a pass whose rendering takes some or is to: the
+    /// rendering takes those of the draw. Where it takes others, or the draw's join none, it ends,
+    /// which stores them, and begins again with the draw's. Those that take the place of an
+    /// attachment of the pass have the rendering begin first, whose load is that attachment's.
     ///
     /// Err: [`DrawKind::StencilOutput`] where the device has no place for their image; as
     /// [`Values::of`] and [`interrupt`](Self::interrupt).
     #[cold]
-    fn stencil_values(&mut self, asked: Option<(u32, Once)>) -> Result<(), Error> {
+    fn stencil_values(&mut self, asked: Option<(u32, StencilRun)>) -> Result<(), Error> {
         let held = self.pass.values.as_ref();
         let held = held.map(|v| (v.color, v.bits));
-        let same = held == asked.map(|(color, once)| (color, once.bits));
+        let same = held == asked.map(|(color, run)| (color, run.bits))
+            && asked.is_none_or(|(_, run)| run.joins);
         // Before the rendering begins, those held are of a draw that did not come, and what the
         // pass begins with may have changed since.
         if same && (self.begun || held.is_none()) {
             return Ok(());
         }
         let core = Arc::clone(&self.core);
+        let begun = self.begun;
+        let over = !begun && asked.is_some_and(|(color, _)| self.pass.attaches(color));
         let values = match asked {
             None => None,
             Some(asked) => {
                 let building = recording(&mut self.building);
-                let made = Values::of(&self.pass, building, &core, asked, self.begun)?;
+                let made = Values::of(&self.pass, building, &core, asked, begun || over)?;
                 Some(made.ok_or(Error::Unsupported(Gap::Draw {
                     kind: DrawKind::StencilOutput,
                 }))?)
             }
         };
-        let begun = self.begun;
         if !begun {
             // Nothing was drawn into those the rendering was to take.
             self.pass.values = None;
         }
         let command = self.command;
-        self.interrupt(false, |building, core, pass| {
+        self.interrupt(over, |building, core, pass| {
             match values {
                 Some(values) => {
-                    values.begin(building, core, (command, begun));
+                    values.begin(building, core, (command, begun || over));
                     pass.values = Some(Box::new(values));
                 }
                 None if begun => {
@@ -11274,10 +11230,11 @@ impl RenderCommandEncoder {
             return;
         }
         // The stencil values of its last draws go into the stencil behind the rendering, below, but
-        // ahead of its end where that resolves the stencil.
+        // ahead of its end where that resolves the stencil, or a colour whose place they take.
         let resolves = |t: &Target| t.resolve.is_some();
+        let over = (self.pass.values.as_ref()).is_some_and(|v| self.pass.attaches(v.color));
         if self.pass.values.is_some()
-            && (!self.begun || self.pass.stencil.as_ref().is_some_and(resolves))
+            && (!self.begun || over || self.pass.stencil.as_ref().is_some_and(resolves))
         {
             // Its store records nothing that can fail (`Values::of`); a query of the pass's results
             // that no memory is left for ends with the rendering, as anywhere.

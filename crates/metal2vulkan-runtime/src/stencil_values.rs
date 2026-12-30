@@ -1,32 +1,32 @@
-//! The `[[stencil]]` output of a fragment function that runs once a draw, on a device without
+//! The `[[stencil]]` output of a fragment function on a device without
 //! `VK_EXT_shader_stencil_export`, where no fragment sets its own stencil reference
-//! (`RuntimeFact::StencilValues`): one that writes a colour or memory too, or whose returns cannot
-//! kill a fragment. Any other function's draws are repeated for each stencil bit
-//! (`crate::depth_stencil::BitDraws`), which such a function's cannot be.
+//! (`RuntimeFact::StencilValues`).
 //!
 //! The function writes its output into one more colour attachment of the pass's rendering, an
-//! `RG8Unorm` image of the runtime's own ([`Values`]), and the draw runs once, with its own tests,
-//! blends, writes of memory and visibility counts: the device's order of fragments keeps in the
-//! image, at each sample, the value of the last fragment that passed and whose face replaces, as
-//! Metal's stencil keeps it. The draw's own `Replace` operations are recorded as `Keep`, every other
-//! as it is; and the word the draw pushes (`PushField::StencilFaces`) has a face that zeroes the bits
-//! the other replaces write 0 there, and one that does nothing to them write nothing.
+//! `R8Unorm` image of the runtime's own ([`Values`]), and the draw runs with its own tests, blends,
+//! writes of memory and visibility counts: the device's order of fragments keeps in the image, at
+//! each sample, the value of the last fragment that passed and whose face replaces, as Metal's
+//! stencil keeps it. The draw's own `Replace` operations are recorded as `Zero`, every other as it
+//! is; and the word the draw pushes (`PushField::StencilFaces`) has a face that zeroes the bits the
+//! other replaces write 0 there, and one that does nothing to them write nothing.
 //!
-//! Behind it, [`Values::store`] stores the values into the stencil attachment by the runtime's own
-//! draws (`metal2vulkan::pipeline::own_stencil_draw`), counted in
-//! [`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws): one that zeroes the bits
-//! `Replace` writes at each sample a fragment wrote, then one for each such bit, which sets it
-//! where the value holds it. Consecutive draws that replace the same bits share one rendering and
-//! one store; any other draw, and whatever ends the rendering, stores first. The last store goes
-//! behind the pass's own end, but where that resolves the stencil.
+//! Behind it, [`Values::store`] sets in the stencil attachment each bit of the values, by a draw of
+//! the runtime's own a bit (`metal2vulkan::pipeline::own_stencil_draw`), counted in
+//! [`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws): the draw left those bits 0.
+//! Consecutive draws that replace the same bits share one rendering and one store; any other draw,
+//! and whatever ends the rendering, stores first. The last store goes behind the pass's own end,
+//! but where that resolves the stencil.
 //!
-//! One image holds one value a sample, so a state that leaves a sample more than one, whose faces
-//! replace other bits or that replaces as the stencil or the depth test fails, is refused at the
-//! draw ([`Once::of`]).
+//! One image holds one value a sample. A state that leaves a sample more than one, whose faces
+//! replace other bits or that replaces as the stencil or the depth test fails, takes more runs of
+//! the draw ([`Runs`]), each with a rendering and a store of its own: one for each other set of
+//! bits and for the fragments that fail, under the tests that let those fragments through, which
+//! changes nothing but the image. No function that writes a colour or memory takes one, whose draws
+//! are then refused.
 //!
 //! What Metal does not do: the pass's rendering ends before such draws and where others follow, the
-//! store's draws, and the image, two bytes a sample of the stencil attachment, which its texture
-//! keeps from the first such draw on.
+//! store's draws, those runs, and the image, a byte a sample of the stencil attachment, which its
+//! texture keeps from the first such draw on.
 
 use crate::command::Building;
 use crate::counters::Metric;
@@ -36,111 +36,253 @@ use crate::error::Error;
 use crate::pass::{layout_barrier, range, rendered_in, Pass, Target};
 use crate::pipeline::PUSH_STAGES;
 use crate::record::{memory_barrier, Reach};
-use crate::texture::{resolved_in, Attachment, TextureObject};
+use crate::texture::{resolved_in, stencil_values, Attachment, TextureObject};
 use ash::vk;
 use metal2vulkan::pipeline::StencilBlock;
 use std::sync::Arc;
 
-/// The most draws a store takes: the one that zeroes, and one for each stencil bit.
-const MOST: usize = 9;
+/// The most draws a store takes: one for each stencil bit.
+const MOST: usize = 8;
 
 /// The half of `PushField::StencilFaces` of a face whose fragments write the output's bits, and of
 /// one whose fragments write 0. A face of neither writes nothing: 0.
 const REPLACES: u32 = 0x1ff;
 const ZEROES: u32 = 0x100;
 
-/// What the one run of a draw whose fragment function writes a stencil output keeps of it.
+/// One run of a draw whose fragment function writes a stencil output, and what of it the run keeps.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Once {
+pub(crate) struct StencilRun {
     /// The tests it is recorded with, under which no operation is `Replace`.
     pub(crate) tests: Tests,
-    /// The bits of the stencil its store replaces.
+    /// The bits of the stencil its store sets.
     pub(crate) bits: u8,
     /// What each face's fragments write of them (`PushField::StencilFaces`).
     pub(crate) faces: u32,
+    /// Whether it is the draw's own run, which writes the depth and which a visibility result
+    /// counts.
+    pub(crate) own: bool,
+    /// Whether its image may hold the values of the draws before it: it changes no other bits than
+    /// it takes values for.
+    pub(crate) joins: bool,
 }
 
-impl Once {
-    /// That of a draw under `tests`: they are recorded with each `Replace` as `Keep`, and its store
-    /// takes what the faces replace as a fragment passes, and a `Zero` of the same bits, which a
-    /// later fragment may replace.
+/// The most runs of one draw: one ahead of a draw that writes the depth, and, for each of the
+/// three sets of bits two write masks part, that of the fragments that pass, that of those that
+/// fail the depth test, and that of all.
+const MOST_RUNS: usize = 10;
+
+/// The fragments whose stencil a run stores.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reached {
+    /// Those that fail a stencil test of `Never`, or, where a face replaces both as the depth test
+    /// passes and as it fails, all: every fragment, under no test.
+    Every,
+    /// Those that fail the depth test, under its compare inverted.
+    Far,
+    /// Those that pass every test.
+    Near,
+}
+
+/// The runs of a draw, in order ([`Runs::of`]).
+pub(crate) struct Runs {
+    runs: [StencilRun; MOST_RUNS],
+    len: usize,
+}
+
+impl Runs {
+    fn push(&mut self, run: StencilRun) {
+        self.runs[self.len] = run;
+        self.len += 1;
+    }
+
+    /// The runs of a draw under `tests`, whose function may run again (`again`) or not.
     ///
-    /// `None` where one value a sample does not give Metal's stencil: under a compare other than
-    /// `Always` and `Never`, whose answer the output decides; where a face replaces as the stencil
-    /// or the depth test fails; where the faces replace other bits, or one zeroes only some of
-    /// those the other replaces; and where the stencil changes otherwise beside a `Replace`, as
-    /// that change and the store's take their own order.
-    pub(crate) fn of(tests: &Tests) -> Option<Once> {
-        let kept = |op| match op {
-            vk::StencilOp::REPLACE => vk::StencilOp::KEEP,
+    /// The draw's own run is recorded with `tests`, each `Replace` as `Zero`. Its image takes what
+    /// the faces replace as a fragment passes, and a `Zero` of the same bits, which a later
+    /// fragment may replace. Where that is all the state does to the stencil, and the faces replace
+    /// the same bits, it is the one run and stores Metal's stencil. Else each other set of bits,
+    /// and the fragments that fail, take a run each behind it, under the tests that let them
+    /// through, whose store sets what the draw's own zeroed. Where those runs test against the
+    /// depth, and the draw writes it under a compare, a first run changes the stencil and takes the
+    /// values of the fragments that pass, against the depth from before the draw as those runs do,
+    /// and the draw's own goes last, for the depth, and for the values of those that pass against
+    /// the depths the draw writes.
+    ///
+    /// Where two runs' fragments meet at a sample, it keeps the bits of both
+    /// (`PrecisionNote::StencilOutputOverlap`).
+    ///
+    /// `None` under a compare other than `Always` and `Never`, whose answer the output decides, and
+    /// where the state asks more than the one run of a function that may not run again.
+    pub(crate) fn of(tests: &Tests, again: bool) -> Option<Runs> {
+        use vk::StencilOp as Op;
+        let zeroing = |op| match op {
+            Op::REPLACE => Op::ZERO,
             op => op,
         };
-        let mut once = Once {
+        let mut own = StencilRun {
             tests: Tests {
                 faces: tests.faces.map(|f| Face {
-                    fail: kept(f.fail),
-                    pass: kept(f.pass),
-                    depth_fail: kept(f.depth_fail),
+                    fail: zeroing(f.fail),
+                    pass: zeroing(f.pass),
+                    depth_fail: zeroing(f.depth_fail),
                     ..f
                 }),
                 ..*tests
             },
             bits: 0,
             faces: 0,
+            own: true,
+            joins: true,
         };
-        if !tests.stencil {
-            return Some(once);
-        }
+        let mut runs = Runs {
+            runs: [own; MOST_RUNS],
+            len: 0,
+        };
         let never = |f: &Face| f.compare == vk::CompareOp::NEVER;
-        let fixed = |f: &Face| never(f) || f.compare == vk::CompareOp::ALWAYS;
-        if !tests.faces.iter().all(fixed) {
+        let always = |f: &Face| f.compare == vk::CompareOp::ALWAYS;
+        if !tests.stencil {
+            runs.push(own);
+            return Some(runs);
+        }
+        if !tests.faces.iter().all(|f| never(f) || always(f)) {
             return None;
         }
+        let bits = |f: &Face| (f.write_mask & 0xff) as u8;
         // Whether a fragment may fail the depth test, and pass it.
         let far = tests.depth_test && tests.depth_compare != vk::CompareOp::ALWAYS;
         let near = !(tests.depth_test && tests.depth_compare == vk::CompareOp::NEVER);
-        let bits = |f: &Face| (f.write_mask & 0xff) as u8;
-        // The operations a face's fragments reach as they fail, and as they pass.
-        let fails = |f: &Face| match never(f) {
-            true => Some(f.fail),
-            false => far.then_some(f.depth_fail),
+        // What a face does to the bits it writes as a fragment fails, and as it passes: the
+        // operations its fragments reach.
+        let fails = |f: &Face| match bits(f) {
+            0 => Op::KEEP,
+            _ if never(f) => f.fail,
+            _ if far => f.depth_fail,
+            _ => Op::KEEP,
         };
-        let passes = |f: &Face| (near && !never(f)).then_some(f.pass);
-        let changes = |f: &Face, op: Option<vk::StencilOp>| match bits(f) {
-            0 => vk::StencilOp::KEEP,
-            _ => op.unwrap_or(vk::StencilOp::KEEP),
+        let passes = |f: &Face| match bits(f) != 0 && near && !never(f) {
+            true => f.pass,
+            false => Op::KEEP,
         };
-        let replaces = |f: &Face| {
-            [fails(f), passes(f)]
-                .map(|op| changes(f, op))
-                .contains(&vk::StencilOp::REPLACE)
+        let both = |f: &Face| [fails(f), passes(f)] == [Op::REPLACE; 2];
+        // And as a run's fragments reach it.
+        let does = |f: &Face, reached| match reached {
+            Reached::Every if never(f) || both(f) => fails(f),
+            Reached::Far if !(never(f) || both(f)) => fails(f),
+            Reached::Near if !both(f) => passes(f),
+            _ => Op::KEEP,
         };
-        if !tests.faces.iter().any(replaces) {
-            return Some(once);
-        }
-        for f in &tests.faces {
-            let [fail, pass] = [fails(f), passes(f)].map(|op| changes(f, op));
-            let bits = bits(f);
-            match pass {
-                _ if fail != vk::StencilOp::KEEP => return None,
-                vk::StencilOp::REPLACE if once.bits == 0 || once.bits == bits => once.bits = bits,
-                vk::StencilOp::ZERO | vk::StencilOp::KEEP => {}
-                _ => return None,
+        let faces = &tests.faces;
+        let [front, back] = [&faces[0], &faces[1]].map(bits);
+        // The values to store, a run each: the last of the fragments that pass from `first`.
+        let mut first = 0;
+        for reached in [Reached::Every, Reached::Far, Reached::Near] {
+            first = runs.len;
+            for bits in [front & !back, back & !front, front & back] {
+                let half = |f: &Face| match (f.write_mask as u8 & bits, does(f, reached)) {
+                    (0, _) => 0,
+                    (_, Op::REPLACE) => REPLACES,
+                    (_, Op::ZERO) => ZEROES,
+                    _ => 0,
+                };
+                let halves = [half(&faces[0]), half(&faces[1])];
+                if bits == 0 || !halves.contains(&REPLACES) {
+                    continue;
+                }
+                let halves = halves[0] | halves[1] << 16;
+                match runs.runs[first..runs.len]
+                    .iter_mut()
+                    .find(|run| run.faces == halves)
+                {
+                    Some(run) => run.bits |= bits,
+                    None => runs.push(StencilRun {
+                        tests: image_alone(&own.tests, reached),
+                        bits,
+                        faces: halves,
+                        own: false,
+                        joins: false,
+                    }),
+                }
             }
         }
-        for (f, at) in tests.faces.iter().zip([0, 16]) {
-            let half = match changes(f, passes(f)) {
-                vk::StencilOp::REPLACE => REPLACES,
-                vk::StencilOp::ZERO => match bits(f) & once.bits {
-                    0 => 0,
-                    both if both == once.bits => ZEROES,
-                    _ => return None,
-                },
-                _ => 0,
-            };
-            once.faces |= half << at;
+        if runs.len == 0 {
+            runs.push(own);
+            return Some(runs);
         }
-        Some(once)
+        // Whether the draw's own run gives Metal's stencil: it is the one, and nothing else changes
+        // the stencil beside it.
+        let beside = |f: &Face| {
+            fails(f) != Op::KEEP || !matches!(passes(f), Op::REPLACE | Op::ZERO | Op::KEEP)
+        };
+        own.joins = runs.len == 1 && !faces.iter().any(beside);
+        if !(own.joins || again) {
+            return None;
+        }
+        // The last values of the fragments that pass are the draw's own to take.
+        if runs.len > first {
+            runs.len -= 1;
+            (own.bits, own.faces) = (runs.runs[runs.len].bits, runs.runs[runs.len].faces);
+        }
+        let others = runs;
+        let others = others.as_slice();
+        let mut runs = Runs {
+            runs: [own; MOST_RUNS],
+            len: 0,
+        };
+        let depth = |run: &StencilRun| run.tests.depth_test;
+        let last = tests.depth_write && far && near && others.iter().any(depth);
+        if last {
+            let faces = tests.faces.map(|f| Face {
+                fail: Op::KEEP,
+                pass: Op::KEEP,
+                depth_fail: Op::KEEP,
+                ..f
+            });
+            runs.push(StencilRun {
+                tests: Tests {
+                    depth_write: false,
+                    ..own.tests
+                },
+                own: false,
+                ..own
+            });
+            own.tests.faces = faces;
+        } else {
+            runs.push(own);
+        }
+        others.iter().for_each(|run| runs.push(*run));
+        if last {
+            runs.push(own);
+        }
+        Some(runs)
+    }
+
+    /// The runs, in order: at least one, of which one is the draw's own.
+    pub(crate) fn as_slice(&self) -> &[StencilRun] {
+        &self.runs[..self.len]
+    }
+}
+
+/// The tests of a run that lets the fragments `reached` through as the depth stands before the draw
+/// under `tests`, and changes neither the depth nor the stencil.
+fn image_alone(tests: &Tests, reached: Reached) -> Tests {
+    use vk::CompareOp as Op;
+    let depth_compare = match (reached, tests.depth_compare) {
+        (Reached::Far, Op::NEVER) => Op::ALWAYS,
+        (Reached::Far, Op::LESS) => Op::GREATER_OR_EQUAL,
+        (Reached::Far, Op::EQUAL) => Op::NOT_EQUAL,
+        (Reached::Far, Op::LESS_OR_EQUAL) => Op::GREATER,
+        (Reached::Far, Op::GREATER) => Op::LESS_OR_EQUAL,
+        (Reached::Far, Op::NOT_EQUAL) => Op::EQUAL,
+        (Reached::Far, Op::GREATER_OR_EQUAL) => Op::LESS,
+        (Reached::Far, Op::ALWAYS) => Op::NEVER,
+        (_, own) => own,
+    };
+    Tests {
+        depth_test: tests.depth_test && reached != Reached::Every,
+        depth_write: false,
+        depth_compare,
+        stencil: false,
+        ..*tests
     }
 }
 
@@ -166,15 +308,14 @@ pub(crate) struct Values {
 const STRIDE: usize = StencilBlock::BYTES.next_multiple_of(16) as usize;
 
 impl Values {
-    /// The attachment at `color` for draws of `pass` that keep `once`, with everything its store
+    /// The attachment at `color` for the run `run` of a draw of `pass`, with everything its store
     /// needs, so that nothing of the store can fail. The image is of the texture that keeps
     /// it: the stencil attachment's, or, in a pass without one, whose draws replace nothing,
-    /// another attachment's.
+    /// another attachment's, or, of a pass that has none, the command buffer's own.
     ///
     /// `begun` where the pass's rendering has, which the next one then loads.
     ///
-    /// `None` where the device has no place for the image among what shaders read, or the pass has
-    /// no attachment.
+    /// `None` where the device has no place for the image among what shaders read.
     ///
     /// Err: [`Error::Vulkan`] where the image, a view, the pipeline, the blocks or a render pass
     /// object cannot be made; [`Error::Translation`] where the store's modules cannot be.
@@ -182,22 +323,19 @@ impl Values {
         pass: &Pass,
         building: &mut Building,
         core: &Arc<Core>,
-        (color, once): (u32, Once),
+        (color, run): (u32, StencilRun),
         begun: bool,
     ) -> Result<Option<Values>, Error> {
         let stencil = pass.stencil.as_ref();
         let keeps = |t: &&Target| t.ycbcr.is_none();
-        let Some(keeper) =
-            stencil
-                .or(pass.depth.as_ref())
-                .or(pass.colors.iter().flatten().find(keeps))
-        else {
-            return Ok(None);
-        };
+        let keeper =
+            (stencil.or(pass.depth.as_ref())).or_else(|| pass.colors.iter().flatten().find(keeps));
         let device = building.device.clone();
-        let samples = pass.samples.as_raw();
-        let extent = keeper.attachment.extent;
-        let texture = (keeper.texture).stencil_values(&device, extent, [pass.layers, samples])?;
+        let layers = [pass.layers, pass.samples.as_raw()];
+        let texture = match keeper {
+            Some(t) => (t.texture).stencil_values(&device, t.attachment.extent, layers)?,
+            None => device.new_texture_for_views(&stencil_values(pass.reach, layers))?,
+        };
         let attachment = texture.attachment(0, 0, None, pass.layers)?;
         // As the pass's own colours below the bound (`Pass::check`): a subpass's own input is in
         // the general layout.
@@ -214,18 +352,18 @@ impl Values {
             layers: Vec::new(),
             attachment,
         };
-        if let (Some(stencil), true) = (stencil, once.bits != 0) {
+        if let (Some(stencil), true) = (stencil, run.bits != 0) {
             let Some((element, first)) =
                 TextureObject::resolved_element(&texture, &values.attachment)?
             else {
                 return Ok(None);
             };
             let key = (stencil.attachment.format, pass.samples);
-            values.bits = once.bits;
+            values.bits = run.bits;
             values.pipeline = core.own.stencil_draw(core, key)?;
             for layer in 0..pass.layers {
                 let mut blocks = [0; MOST * STRIDE];
-                for (at, (bit, ..)) in values.draws().enumerate() {
+                for (at, bit) in values.draws().enumerate() {
                     for (word, value) in [
                         (StencilBlock::TEXTURE_AT, element),
                         (StencilBlock::LAYER_AT, first + layer),
@@ -258,14 +396,10 @@ impl Values {
         Ok(Some(values))
     }
 
-    /// The store's draws: the bit each keeps its samples for, its reference and its write mask.
-    fn draws(&self) -> impl Iterator<Item = (u32, u32, u32)> + use<> {
+    /// The bits its store sets, a draw each.
+    fn draws(&self) -> impl Iterator<Item = u32> + use<> {
         let bits = u32::from(self.bits);
-        std::iter::once((StencilBlock::WRITTEN, 0, bits)).chain(
-            (0..8)
-                .filter(move |bit| bits >> bit & 1 == 1)
-                .map(|bit| (bit, 0xff, 1 << bit)),
-        )
+        (0..8).filter(move |bit| bits >> bit & 1 == 1)
     }
 
     /// The attachment and the layout the pass renders it in.
@@ -411,9 +545,9 @@ impl Values {
                 building.dynamic().forget();
                 device.cmd_set_viewport(command, 0, &[viewport]);
                 device.cmd_set_scissor(command, 0, &[area]);
-                for (at, (_, reference, mask)) in self.draws().enumerate() {
-                    device.cmd_set_stencil_reference(command, faces, reference);
-                    device.cmd_set_stencil_write_mask(command, faces, mask);
+                device.cmd_set_stencil_reference(command, faces, 0xff);
+                for (at, bit) in self.draws().enumerate() {
+                    device.cmd_set_stencil_write_mask(command, faces, 1 << bit);
                     let push = (blocks + (at * STRIDE) as u64).to_le_bytes();
                     if building.push_needed(&push) {
                         device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);

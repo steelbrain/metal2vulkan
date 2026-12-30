@@ -5891,6 +5891,24 @@ fn own_checks(d: &TextureDescriptor) -> Result<(Shape, TextureUsage), Error> {
     Ok((shape, taken))
 }
 
+/// The texture whose image holds the stencil outputs of a pass's draws (`crate::stencil_values`):
+/// an array of `layers` slices, of `samples` samples.
+pub(crate) fn stencil_values(
+    [width, height]: [u32; 2],
+    [layers, samples]: [u32; 2],
+) -> TextureDescriptor {
+    let ty = match samples {
+        1 => TextureType::Type2DArray,
+        _ => TextureType::Type2DMultisampleArray,
+    };
+    let mut d = TextureDescriptor::new(ty, PixelFormat::R8Unorm, width, height);
+    d.array_length = layers;
+    d.sample_count = samples;
+    d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+    d.storage_mode = StorageMode::Private;
+    d
+}
+
 /// The image passes resolve a level of `texture`, a depth or stencil one whose image takes no
 /// attachment usage, into ([`DepthResolved`]): of the texture's format, `extent` and `layers`, the
 /// image a Private render target of them is made with, and its one view of every layer.
@@ -10232,26 +10250,18 @@ impl Texture {
 
     /// The image a pass takes its draws' stencil outputs in (`crate::stencil_values`), made on
     /// `device` at the first such draw into this texture, its stencil attachment, and kept with it:
-    /// an array of `layers` slices of `RG8Unorm` texels, `width` by `height`, of `samples` samples.
-    /// A pass over another level or of other layers makes it anew, and the command buffers that
-    /// used the one before keep that.
+    /// that of [`stencil_values`] for `extent` and `layers`, its slices and samples. A pass over
+    /// another level or of other layers makes it anew, and the command buffers that used the one
+    /// before keep that.
     ///
     /// Err: what [`Device::new_texture_for_views`] answers of the image.
     pub(crate) fn stencil_values(
         &self,
         device: &Device,
-        [width, height]: [u32; 2],
-        [layers, samples]: [u32; 2],
+        extent: [u32; 2],
+        layers: [u32; 2],
     ) -> Result<Texture, Error> {
-        let ty = match samples {
-            1 => TextureType::Type2DArray,
-            _ => TextureType::Type2DMultisampleArray,
-        };
-        let mut d = TextureDescriptor::new(ty, PixelFormat::RG8Unorm, width, height);
-        d.array_length = layers;
-        d.sample_count = samples;
-        d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
-        d.storage_mode = StorageMode::Private;
+        let d = stencil_values(extent, layers);
         let mut held = lock(&self.inner.stencil_values);
         let of = |d: &TextureDescriptor| (d.width, d.height, d.array_length, d.sample_count);
         if let Some(held) = (held.as_ref()).filter(|held| of(&held.descriptor) == of(&d)) {

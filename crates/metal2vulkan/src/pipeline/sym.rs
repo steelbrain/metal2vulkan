@@ -510,11 +510,6 @@ pub enum PushField {
     /// modulo 2^32. A kernel's uniform view of a constant-space argument has none: its descriptor
     /// starts at the bind address (`LoweringInputs::uniform_constant_buffers`).
     SlotBindOffset(SlotRef),
-    /// The stencil bit a fragment function that writes `[[stencil]]` on a device without
-    /// `VK_EXT_shader_stencil_export` keeps its fragment for (`RuntimeFact::StencilBitDraws`): one
-    /// `u32`, `k`. Below 8 the function discards a fragment whose output's bit `k` is 0; at 8 or
-    /// more it keeps every fragment. Ordered before the slot addresses, as `FetchedColor` is.
-    StencilBit,
     /// What a fragment function that writes `[[stencil]]` on a device without
     /// `VK_EXT_shader_stencil_export` leaves at its color location
     /// (`RuntimeFact::StencilValues`): one `u32`, the low 16 bits a front-facing fragment's word,

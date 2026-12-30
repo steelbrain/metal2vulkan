@@ -858,7 +858,7 @@ impl Case for StencilOutputCounted {
 
     /// The `Boolean` shape's word compares as zero or nonzero alone (`BOOLEAN_WORD`). The case
     /// declares `stencil-output-overlap` ([`Degradation::StencilOutputOverlap`]): a device without
-    /// `VK_EXT_shader_stencil_export` draws a `[[stencil]]` draw once per stencil bit and announces
+    /// `VK_EXT_shader_stencil_export` stores a `[[stencil]]` output behind the draw and announces
     /// that note for the pipeline, as the RTX 2080, 3090 and 5080 do, their values Metal's. A
     /// declaration loosens the notices site alone; on a device with the extension it fires nowhere
     /// and is counted unfired.

@@ -141,7 +141,7 @@ only venue. Each device test prints the form it ran in: `M2V-TIMES <test> <devic
 result test of `tests::stencil_export` runs the same way in the two forms of a fragment function's
 `[[stencil]]` output: each device in its own and, where it lists `VK_EXT_shader_stencil_export`,
 once more through the view without it (`tests::command::on_device::each_device_and_without`), which
-draws the output by bits, so lavapipe runs both forms.
+stores the output behind the draw, so lavapipe runs both forms.
 
 The bound form of a compute function's buffer arguments (`DeviceProfile::binds_kernel_buffers`) has
 its evidence in the device tests on real cards whose query takes it, where `tests::pool_reach`
@@ -795,9 +795,9 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   `multiDrawIndirect`) refuses the state through the translator
   (`not_supported{device_capability_missing:MeshShading ...}`), and an object or mesh threadgroup
   within Metal's maximum and past the state's on the device (`Limit::MeshThreadgroupThreads`)
-  records `not_enabled`. A device without `VK_EXT_shader_stencil_export` draws a fragment
-  function's `[[stencil]]` output by bits and refuses a draw whose stencil test compares by a
-  function other than `Always` and `Never` on a face, which the output decides as its reference
+  records `not_enabled`. A device without `VK_EXT_shader_stencil_export` stores a fragment
+  function's `[[stencil]]` output behind the draw and refuses a draw whose stencil test compares by
+  a function other than `Always` and `Never` on a face, which the output decides as its reference
   (`Gap::Draw` of `StencilOutput`): such a case records `not_enabled` there, naming the extension
   and the face, read from its function's live outputs and its depth-stencil state once the state is
   made (`DrawDepthStencil::stencil_reference_face`). Its device

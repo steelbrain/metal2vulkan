@@ -1,11 +1,9 @@
 //! A fragment function's `[[stencil]]` output end to end: the direct `FragStencilRefEXT` where the
-//! device has stencil export, and elsewhere the output drawn by bits
-//! (`RuntimeFact::StencilBitDraws`): no stencil reference, the bit test against
-//! `PushField::StencilBit`, the static note `PrecisionNote::StencilOutputOverlap`; or, of a function
-//! whose draws cannot be repeated (it writes a color or memory too, or loops over its covered
-//! samples), at a color location that is none of Metal's (`RuntimeFact::StencilValues`), with the
-//! location each pipeline gives it; and the refusals naming the extension: a pipeline made for
-//! indirect command buffers, and one whose colors leave no location.
+//! device has stencil export, and elsewhere a value at a color location that is none of Metal's
+//! (`RuntimeFact::StencilValues`): no stencil reference, each face's word
+//! (`PushField::StencilFaces`), the location each pipeline gives it, and, of a function that writes
+//! nothing else, the static note `PrecisionNote::StencilOutputOverlap`; and the refusals naming the
+//! extension: a pipeline made for indirect command buffers, and one whose colors leave no location.
 //! The public fixture `fragment_depth_stencil` returns a depth and a stencil; the engine fixture
 //! `stx_stencil` and `stx_stencil_ms` hold a stencil alone, one beside memory writes, and one beside
 //! a color. No GPU is used.
@@ -55,32 +53,10 @@ fn refused<T>(result: Result<T, Error>, what: &str) {
     }
 }
 
-/// The stencil output drawn by bits: no stencil reference stored, the fact and the bit's push
-/// field stated, and the note recorded.
-fn assert_drawn_by_bits(a: &FunctionArtifact, what: &str) {
-    assert!(
-        !a.interface.io.builtins.contains(&StageBuiltin::StencilRef),
-        "{what}: {:?}",
-        a.interface.io.builtins
-    );
-    assert!(
-        a.facts.contains(&RuntimeFact::StencilBitDraws),
-        "{what}: {:?}",
-        a.facts
-    );
-    let pushed = (a.interface.push.fields.iter()).any(|f| f.field == PushField::StencilBit);
-    assert!(pushed, "{what}: {:?}", a.interface.push);
-    assert!(
-        a.precision.contains(&PrecisionNote::StencilOutputOverlap),
-        "{what}: {:?}",
-        a.precision
-    );
-}
-
 /// The stencil output at color location `color`: no stencil reference stored, the fact stated, four
-/// `float`s there of the value's own role, each face's word pushed and the face read; and nothing of
-/// the form by bits, its note included.
-fn assert_at(a: &FunctionArtifact, color: u32, what: &str) {
+/// `float`s there of the value's own role, each face's word pushed and the face read; and the note
+/// of a draw that may be drawn again where the function writes nothing else (`alone`).
+fn assert_at(a: &FunctionArtifact, (color, alone): (u32, bool), what: &str) {
     let io = &a.interface.io;
     assert!(
         !io.builtins.contains(&StageBuiltin::StencilRef),
@@ -104,20 +80,20 @@ fn assert_at(a: &FunctionArtifact, color: u32, what: &str) {
     assert!(io.builtins.contains(&StageBuiltin::FrontFacing), "{what}");
     let pushed = (a.interface.push.fields.iter()).any(|f| f.field == PushField::StencilFaces);
     assert!(pushed, "{what}: {:?}", a.interface.push);
-    assert!(!a.facts.contains(&RuntimeFact::StencilBitDraws), "{what}");
-    assert!(
-        !a.precision.contains(&PrecisionNote::StencilOutputOverlap),
+    assert_eq!(
+        a.precision.contains(&PrecisionNote::StencilOutputOverlap),
+        alone,
         "{what}: {:?}",
         a.precision
     );
 }
 
 /// On every committed profile the output is the direct `FragStencilRefEXT` where the device has
-/// stencil export, and is drawn by bits elsewhere, the module passing L3 in both forms.
+/// stencil export, and a value at a color location elsewhere, the module passing L3 in both forms.
 #[test]
-fn the_stencil_output_takes_the_extension_or_draws_by_bits() {
+fn the_stencil_output_takes_the_extension_or_a_color_location() {
     let bc = stencil_fixture();
-    // [exported, by bits]
+    // [exported, at a color location]
     let mut forms = [0usize; 2];
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = compile(&bc, ENTRY, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -128,14 +104,14 @@ fn the_stencil_output_takes_the_extension_or_draws_by_bits() {
                 "{stem}: {:?}",
                 a.interface.io.builtins
             );
-            assert!(!a.facts.contains(&RuntimeFact::StencilBitDraws), "{stem}");
+            assert_eq!(a.interface.io.stencil_color(), None, "{stem}");
             assert!(
                 !a.precision.contains(&PrecisionNote::StencilOutputOverlap),
                 "{stem}"
             );
         } else {
             forms[1] += 1;
-            assert_drawn_by_bits(&a, &stem);
+            assert_at(&a, (1, true), &stem);
         }
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
     }
@@ -161,10 +137,11 @@ fn function(bc: &[u8], name: &str) -> StageSource {
 /// A render pipeline of `stage_io_vertex_position` and the fixture's fragment, on a device without
 /// stencil export (`nvidia-rtx50-linux`), under the runtime's identity domains and the resident
 /// tables, with a combined depth/stencil attachment and without one, at one sample and at four:
-/// made, its fragment stage depending on `StencilBitDraws` through a push field and noting the
-/// overlap; and refused naming the extension where it is made for indirect command buffers.
+/// made, its fragment stage depending on `StencilValues` at the first color location past 0 and
+/// noting the overlap; and refused naming the extension where it is made for indirect command
+/// buffers.
 #[test]
-fn a_render_pipeline_without_stencil_export_draws_the_output_by_bits() {
+fn a_render_pipeline_without_stencil_export_takes_the_output_at_a_color() {
     let (io, stencil) = (
         llvm_assemble(&engine_dir().join("stage_io.ll")),
         stencil_fixture(),
@@ -186,8 +163,8 @@ fn a_render_pipeline_without_stencil_export_draws_the_output_by_bits() {
                 let pipeline = dev
                     .compile_render_pipeline(&d, &Budget::standard())
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
-                let bits = RuntimeDependency::new(RuntimeFact::StencilBitDraws);
-                assert!(pipeline.dependencies.contains(&bits), "{what}");
+                let fact = RuntimeDependency::new(RuntimeFact::StencilValues { color: 1 });
+                assert!(pipeline.dependencies.contains(&fact), "{what}");
                 let notes = &pipeline.stages[1].precision_notes;
                 assert!(
                     notes.contains(&PrecisionNote::StencilOutputOverlap),
@@ -204,7 +181,7 @@ fn a_render_pipeline_without_stencil_export_draws_the_output_by_bits() {
 }
 
 /// A render pipeline of `stage_io_vertex_position` and `stx_stencil_ms_color`, which writes a color
-/// beside its stencil, on the same device, at one sample and at four: made, with an `R8G8_UNORM`
+/// beside its stencil, on the same device, at one sample and at four: made, with an `R8_UNORM`
 /// attachment at the location its fragment stage names: the first past its colors, 1 at the least,
 /// and in the first gap past 0 where they reach the eighth. Refused naming the extension with eight
 /// colors, and where it is made for indirect command buffers.
@@ -242,9 +219,12 @@ fn a_function_that_writes_a_color_gives_its_stencil_a_color_location() {
             assert!(pipeline.dependencies.contains(&fact), "{what}");
             let states = &pipeline.graphics.color_attachments;
             let state = states[color as usize].expect("the values' attachment");
-            assert_eq!(state.format, crate::vk::Format::R8G8_UNORM, "{what}");
-            let both = crate::vk::ColorComponentFlags::R | crate::vk::ColorComponentFlags::G;
-            assert_eq!(state.write_mask, both, "{what}");
+            assert_eq!(state.format, crate::vk::Format::R8_UNORM, "{what}");
+            assert_eq!(
+                state.write_mask,
+                crate::vk::ColorComponentFlags::R,
+                "{what}"
+            );
             let blend = state.blend.expect("a blend by the output's alpha");
             assert_eq!(
                 (blend.src_color, blend.dst_color, blend.color_op),
@@ -268,6 +248,45 @@ fn a_function_that_writes_a_color_gives_its_stencil_a_color_location() {
     refused(made(&full), "eight colors");
 }
 
+/// Beside eight color attachments, a function that writes its stencil alone takes the last one's
+/// place: the other seven keep their formats, written by nothing and blending nothing, and every
+/// fewer leaves it a location of its own.
+#[test]
+fn a_stencil_alone_takes_the_eighth_colors_place() {
+    let stx = llvm_assemble(&engine_dir().join("stx_stencil.ll"));
+    let io = llvm_assemble(&engine_dir().join("stage_io.ll"));
+    let dev = device("nvidia-rtx50-linux");
+    let mut d = RenderPipelineDescriptor::new(function(&io, "stage_io_vertex_position"));
+    d.fragment = Some(function(&stx, "stx_stencil_by_pixel"));
+    d.stencil_format = Some(PixelFormat::Stencil8);
+    for at in 0..8 {
+        let mut color = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+        color.blending_enabled = true;
+        d.color_attachments[at] = Some(color);
+        let pipeline = (dev.compile_render_pipeline(&d, &Budget::standard()))
+            .unwrap_or_else(|e| panic!("{} colors: {e}", at + 1));
+        let taken = (at + 1).min(7);
+        let fact = RuntimeFact::StencilValues {
+            color: taken as u32,
+        };
+        let fact = RuntimeDependency::new(fact);
+        assert!(pipeline.dependencies.contains(&fact), "{} colors", at + 1);
+        let states = &pipeline.graphics.color_attachments;
+        assert_eq!(states.len(), taken + 1, "{} colors", at + 1);
+        for (index, state) in states.iter().enumerate() {
+            let state = state.expect("an attachment");
+            let own = index != taken;
+            let format = match own {
+                true => crate::vk::Format::R8G8B8A8_UNORM,
+                false => crate::vk::Format::R8_UNORM,
+            };
+            assert_eq!(state.format, format, "{index} of {}", at + 1);
+            assert_eq!(state.write_mask.is_empty(), own, "{index} of {}", at + 1);
+            assert_eq!(state.blend.is_none(), own, "{index} of {}", at + 1);
+        }
+    }
+}
+
 /// A function that adds one to a word of buffer 0 and returns the sum as its stencil.
 const COUNTED: &str = r#"target triple = "air64-apple-macosx14.0.0"
 
@@ -287,11 +306,11 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
 !5 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
-/// Without stencil export, a function that writes its stencil alone (`stx_stencil_by_pixel`), one
-/// beside its depth (`stx_stencil_with_depth`) and one that discards (`stx_stencil_discard`) draw it
-/// by bits; one that writes a color too (`stx_stencil_ms_color`), one that writes memory ([`COUNTED`])
-/// and, where the device has the interlock its raster order group needs, one that does so in order
-/// (`stx_stencil_in_order`) write it to a color location.
+/// Without stencil export every function writes its stencil to a color location. A draw may be
+/// drawn again, which the note says, of one that writes its stencil alone (`stx_stencil_by_pixel`),
+/// beside its depth (`stx_stencil_with_depth`) or discards (`stx_stencil_discard`); none of one
+/// that writes a color too (`stx_stencil_ms_color`), memory ([`COUNTED`]) or, where the device has
+/// the interlock its raster order group needs, memory in order (`stx_stencil_in_order`).
 #[test]
 fn without_stencil_export_a_function_that_writes_a_color_or_memory_runs_once() {
     let (stx, ms, counted) = (
@@ -326,7 +345,7 @@ fn without_stencil_export_a_function_that_writes_a_color_or_memory_runs_once() {
         for (bc, entry, memory) in writers {
             let what = format!("{stem}: {entry}");
             let a = compile(bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert_at(&a, 1, &what);
+            assert_at(&a, (1, false), &what);
             assert_eq!(a.interface.writes_memory, memory, "{what}");
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
         }
@@ -337,8 +356,7 @@ fn without_stencil_export_a_function_that_writes_a_color_or_memory_runs_once() {
         ] {
             let what = format!("{stem}: {entry}");
             let a = compile(&stx, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert_drawn_by_bits(&a, &what);
-            assert_eq!(a.interface.io.stencil_color(), None, "{what}");
+            assert_at(&a, (1, true), &what);
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
         }
     }
@@ -347,7 +365,7 @@ fn without_stencil_export_a_function_that_writes_a_color_or_memory_runs_once() {
 
 /// `stx_stencil_by_pixel` with a sequentially consistent device fence before it returns: the
 /// fence's add to the device's fence word is the module's one atomic, and no write of the
-/// function's, so on a device without stencil export the output is drawn by bits as without the
+/// function's, so on a device without stencil export a draw may be drawn again as without the
 /// fence.
 #[test]
 fn a_seq_cst_fence_beside_a_stencil_output_is_no_write_of_the_functions() {
@@ -365,7 +383,7 @@ fn a_seq_cst_fence_beside_a_stencil_output_is_no_write_of_the_functions() {
         }
         seen += 1;
         let a = compile(&bc, "stx_stencil_by_pixel", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert_drawn_by_bits(&a, &stem);
+        assert_at(&a, (1, true), &stem);
         assert!(
             !a.interface.writes_memory,
             "{stem}: the fence's add counted"
@@ -439,7 +457,7 @@ fn a_loop_over_the_samples_notes_its_one_stencil_in_both_forms() {
             forms[usize::from(!exported)] += 1;
             match exported {
                 true => assert_eq!(a.interface.io.stencil_color(), None, "{what}"),
-                false => assert_at(&a, 1, &what),
+                false => assert_at(&a, (1, true), &what),
             }
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
         }

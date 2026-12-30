@@ -25,10 +25,6 @@
 //! (`lower::sampler::xr_srgb`) is emitted again with the device's filter at each, so that filter
 //! takes no function past the bound.
 //!
-//! A fragment function whose `[[stencil]]` output its first plan draws by bits, on a device without
-//! stencil export, is planned again with the output at a color location where its module writes
-//! memory, which each repeated draw would write again (`lower::stage_io::StencilForm`).
-//!
 //! **The compiled bound.** [`COMPILED_STAGE_WEIGHT`] is 39,014: the heaviest kernel measured to
 //! compile in the process that creates its pipeline within 512 MiB of that process's resident
 //! growth on every driver measured. Made cold (no pipeline cache, the driver's shader cache off)
@@ -54,9 +50,8 @@ use crate::device::DeviceProfile;
 use crate::error::Error;
 use crate::library::KernelFacts;
 use crate::lower::emit::Emitted;
-use crate::lower::select::{Forms, Plan};
+use crate::lower::select::Plan;
 use crate::lower::simd::WidestPin;
-use crate::lower::stage_io::StencilForm;
 use crate::pipeline::sym::Stage;
 use std::collections::BTreeMap;
 
@@ -89,8 +84,7 @@ impl StageBounds {
 /// mode's pin's emulation passed `bounds`, planned again keeping the pin and the lighter of the two
 /// modules taken (the module docs); and where the fragment function's render pass takes input
 /// attachments (`LoweringInputs::input_attachments`) and its module reads such slots of a class an
-/// input has, emitted again reading them in place ([`in_place`]); and where its stencil output,
-/// drawn by bits, comes with writes of memory, planned again with the output at a color location.
+/// input has, emitted again reading them in place ([`in_place`]).
 pub(super) fn emit(
     analyzed: Analyzed,
     p: &DeviceProfile,
@@ -98,22 +92,7 @@ pub(super) fn emit(
     m: &mut Meter,
 ) -> Result<(Planned, Emitted, u64, Option<Vec<u32>>), Error> {
     let before = m.ledger();
-    let first = Forms::from(WidestPin::Weighed);
-    let mut weighed = made(&analyzed, p, (first, bounds), m)?;
-    let (stage_io, by_bits) = (&weighed.plan.families.stage_io, &weighed.emitted);
-    if stage_io.stencil_bits.is_some()
-        && crate::spirv::requirements::writes_memory(&by_bits.module, &by_bits.fence_words)?
-    {
-        // The plan and its module go, and with them what they hold of the ledger.
-        let held = weighed.held;
-        drop(weighed);
-        m.release(usize::try_from(held).unwrap_or(usize::MAX));
-        let once = Forms {
-            stencil: StencilForm::AtColor,
-            ..first
-        };
-        weighed = made(&analyzed, p, (once, bounds), m)?;
-    }
+    let weighed = made(&analyzed, p, (WidestPin::Weighed, bounds), m)?;
     if weighed.plan.stage == Stage::Fragment {
         let own = crate::spirv::requirements::own_pixel_textures(
             &weighed.emitted.module,
@@ -151,7 +130,7 @@ pub(super) fn emit(
     }
     // Past the bound only as the pin's emulation: the plan keeping the pin, both held.
     let emulated = weighed;
-    let pinned = made(&analyzed, p, (WidestPin::Kept.into(), bounds), m)?;
+    let pinned = made(&analyzed, p, (WidestPin::Kept, bounds), m)?;
     let (on, off) = if pinned.weight < emulated.weight {
         (pinned, emulated)
     } else {
@@ -236,16 +215,16 @@ impl Made {
     }
 }
 
-/// `analyzed` planned in `forms`, and its module
+/// `analyzed` planned keeping the widest mode's pin or weighing it as `widest` says, and its module
 /// ([`module_of`]).
 fn made(
     analyzed: &Analyzed,
     p: &DeviceProfile,
-    (forms, bounds): (Forms, StageBounds),
+    (widest, bounds): (WidestPin, StageBounds),
     m: &mut Meter,
 ) -> Result<Made, Error> {
     let before = m.ledger();
-    let planned = analyzed.select(p, forms, m)?;
+    let planned = analyzed.select(p, widest, m)?;
     module_of(analyzed, p, planned, (bounds, before), m)
 }
 

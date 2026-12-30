@@ -1138,9 +1138,11 @@ pub(crate) fn begun(
     let mut resolve = |r| push(resolved(r));
     let resolves: Vec<Option<u32>> =
         match (pass.colors.iter().flatten()).any(|t| t.resolve_in_rendering().is_some()) {
-            true => (pass.colors.iter())
-                .map(|t| {
+            true => (pass.colors.iter().enumerate())
+                .map(|(at, t)| {
                     t.as_ref()
+                        // One the values take the place of is resolved behind them.
+                        .filter(|_| value(at).is_none())
                         .and_then(|t| t.resolve_in_rendering())
                         .map(&mut resolve)
                 })

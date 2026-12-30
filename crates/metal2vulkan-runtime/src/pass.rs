@@ -1258,7 +1258,8 @@ pub(crate) struct Pass {
     /// The colour attachment its rendering takes the draws' stencil outputs in, on a device without
     /// stencil export (`crate::stencil_values`): from before the first draw that writes one until
     /// the rendering ends, whose end stores them. None of its [`colors`](Self::colors), nor of
-    /// its [`formats`](Self::formats).
+    /// its [`formats`](Self::formats), but where its draws write none of eight, whose one it takes
+    /// the place of ([`attaches`](Self::attaches)).
     pub(crate) values: Option<Box<Values>>,
 }
 
@@ -1673,6 +1674,16 @@ impl Pass {
         // `maxFramebufferLayers` (`Pass::check`), and a depth and a stencil attachment both set are
         // one view.
         unsafe { device.cmd_begin_rendering(command, &info) };
+    }
+
+    /// Whether the pass has an attachment of its own at the colour location `color`, a second
+    /// plane's included.
+    pub(crate) fn attaches(&self, color: u32) -> bool {
+        let color = color as usize;
+        match color.checked_sub(self.colors.len()) {
+            None => self.colors[color].is_some(),
+            Some(plane) => plane < self.planes.len(),
+        }
     }
 
     /// The render pass objects its rendering names: those with the stencil values' attachment

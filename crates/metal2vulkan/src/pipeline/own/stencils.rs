@@ -1,8 +1,8 @@
 //! The modules that store into a stencil attachment the values a fragment function's `[[stencil]]`
 //! output left in a color attachment (`RuntimeFact::StencilValues`), on a device without
 //! `VK_EXT_shader_stencil_export` ([`own_stencil_draw`]): a draw for each bit, whose fragments keep
-//! the samples whose value holds it. The stencil test does the rest: it replaces, under the bit's
-//! write mask, with a reference the consumer sets.
+//! the samples whose value holds it. The stencil test does the rest: it sets the bit, which the
+//! draw that wrote the value left 0, by a `Replace` under the bit's write mask.
 
 use super::samples::{block_address, triangle, types, verified, OwnDrawModules};
 use super::word as block_word;
@@ -30,14 +30,10 @@ impl StencilBlock {
     pub const TEXTURE_AT: u32 = 0;
     /// The slice read, in the element's view.
     pub const LAYER_AT: u32 = 4;
-    /// The bit of the value a sample is kept for, 0 to 7, or [`WRITTEN`](Self::WRITTEN), which
-    /// keeps each sample a fragment wrote.
+    /// The bit of the value a sample is kept for, 0 to 7.
     pub const BIT_AT: u32 = 8;
     /// The block's bytes.
     pub const BYTES: u32 = 12;
-    /// The bit past an output's 8, which a texel's second component gives: 1 where a fragment
-    /// wrote, and 0 as the attachment is cleared.
-    pub const WRITTEN: u32 = 8;
 }
 
 /// The modules of the draw that stores one bit of the values a color attachment holds
@@ -138,18 +134,12 @@ fn fragment(multisampled: bool) -> BResult<TypedModule> {
     let element = fb.access_chain(heap, &[element])?;
     let image = fb.load(element, MemAccess::default())?;
     let texel = fb.fetch(image, at, &ops)?;
-    // The components' codes: the output's 8 bits, and 0 or 255, whose lowest bit is past them.
+    // The value's code, the output's 8 bits.
     let (most, half) = (fb.f32_value(255.0)?, fb.f32_value(0.5)?);
-    let mut codes = [fb.u32_value(0)?; 2];
-    for (lane, code) in (0..).zip(&mut codes) {
-        let part = fb.composite_extract(texel, &[lane])?;
-        let part = fb.binary(BinOp::FMul, part, most)?;
-        let part = fb.binary(BinOp::FAdd, part, half)?;
-        *code = fb.convert(ConvOp::ConvertFToU, part, t.u32_)?;
-    }
-    let past = fb.u32_value(StencilBlock::WRITTEN)?;
-    let past = fb.binary(BinOp::ShiftLeftLogical, codes[1], past)?;
-    let value = fb.binary(BinOp::BitwiseOr, codes[0], past)?;
+    let value = fb.composite_extract(texel, &[0])?;
+    let value = fb.binary(BinOp::FMul, value, most)?;
+    let value = fb.binary(BinOp::FAdd, value, half)?;
+    let value = fb.convert(ConvOp::ConvertFToU, value, t.u32_)?;
     let bit = block_word(&mut fb, block, StencilBlock::BIT_AT)?;
     let shifted = fb.binary(BinOp::ShiftRightLogical, value, bit)?;
     let one = fb.u32_value(1)?;

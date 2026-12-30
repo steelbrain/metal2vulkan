@@ -215,10 +215,6 @@ struct Segment {
     /// Its query that the next draw begins, or that one began and the segment's end ends; none
     /// since the rendering's end ended its last, until its next draw.
     query: Option<(Query, bool)>,
-    /// The query a draw by bits took for its depth draw while `query` counted
-    /// ([`Results::hand_over`]), its count summed, which takes the place of `query` as
-    /// [`Results::pause`] ends that one.
-    handed: Option<Query>,
     /// Whether its result is summed: its record is the last of [`Sums`], every query it took
     /// counted there.
     summed: bool,
@@ -262,7 +258,6 @@ impl Results {
                 offset: segment.offset,
                 counted: segment.counted,
                 query: None,
-                handed: None,
                 summed: true,
             }),
             taken: self.taken.clone(),
@@ -328,17 +323,14 @@ impl Results {
             offset,
             counted,
             query: Some((query, false)),
-            handed: None,
             summed: self.accumulate,
         });
         Ok(())
     }
 
-    /// Before the rendering ends while a query counts ([`counting`](Self::counting)), and before
-    /// a draw by bits whose first draw alone the segment's query is to count
-    /// (`depth_stencil::BitDraws::counted`), which [`pause`](Self::pause) ends after that draw:
-    /// the segment's result summed from here, its record made with its query's count, begun or
-    /// not, where it was to be copied in place. Nothing where it has no query or is summed.
+    /// Before the rendering ends while a query counts ([`counting`](Self::counting)): the segment's
+    /// result summed from here, its record made with its query's count, begun or not, where it was
+    /// to be copied in place. Nothing where it has no query or is summed.
     ///
     /// Err: as [`start`](Self::start).
     pub(crate) fn split(&mut self, building: &mut Building, core: &Core) -> Result<(), Error> {
@@ -356,12 +348,8 @@ impl Results {
 
     /// After [`split`](Self::split): ends the query that counts the draws, counted in
     /// [`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split), as the
-    /// rendering ends, and inside it around a draw by bits whose query counts one of its draws
-    /// alone (`depth_stencil::BitDraws::counted`): after its first, or before its first where its
-    /// depth draw is the one and a query counts, the query [`hand_over`](Self::hand_over) took
-    /// for that draw then taking its place for [`draw`](Self::draw) to begin. Elsewhere the
-    /// segment's next draw begins the next query ([`resume`](Self::resume)). Nothing where no
-    /// query counts.
+    /// rendering ends. The segment's next draw begins the next query
+    /// ([`resume`](Self::resume)). Nothing where no query counts.
     ///
     /// # Safety
     ///
@@ -384,47 +372,8 @@ impl Results {
         );
         // SAFETY: by the caller; the query is active.
         unsafe { device.cmd_end_query(command, query.pool, query.index) };
-        segment.query = segment.handed.take().map(|next| (next, false));
+        segment.query = None;
         building.count(Metric::VisibilityQueriesSplit);
-    }
-
-    /// Has `query`'s count summed into the open segment's result, going on from what it counted:
-    /// the segment, `None` where none is open.
-    ///
-    /// Err: as [`start`](Self::start).
-    fn counts_on(
-        &mut self,
-        building: &mut Building,
-        core: &Core,
-        query: Query,
-    ) -> Result<Option<&mut Segment>, Error> {
-        let Some(segment) = &mut self.segment else {
-            return Ok(None);
-        };
-        let continued = Results::how(self.accumulate, segment.counted, true);
-        let place = (segment.offset, continued);
-        (self.sums.get_or_insert_default()).count(building, core, place, query)?;
-        Ok(Some(segment))
-    }
-
-    /// Before a draw by bits whose depth draw alone the segment's query is to count
-    /// (`depth_stencil::BitDraws::counted`) while a query counts ([`counting`](Self::counting)):
-    /// the segment's result summed from here ([`split`](Self::split)), and `next`, its count
-    /// summed, the query that draw begins once [`pause`](Self::pause) ended the one that counts
-    /// before the draw's first. Nothing where no segment is open.
-    ///
-    /// Err: as [`start`](Self::start).
-    pub(crate) fn hand_over(
-        &mut self,
-        building: &mut Building,
-        core: &Core,
-        next: Query,
-    ) -> Result<(), Error> {
-        self.split(building, core)?;
-        if let Some(segment) = self.counts_on(building, core, next)? {
-            segment.handed = Some(next);
-        }
-        Ok(())
     }
 
     /// Before the draw that a paused segment's next query counts ([`paused`](Self::paused)):
@@ -437,9 +386,13 @@ impl Results {
         core: &Core,
         query: Query,
     ) -> Result<(), Error> {
-        if let Some(segment) = self.counts_on(building, core, query)? {
-            segment.query = Some((query, false));
-        }
+        let Some(segment) = &mut self.segment else {
+            return Ok(());
+        };
+        let continued = Results::how(self.accumulate, segment.counted, true);
+        let place = (segment.offset, continued);
+        (self.sums.get_or_insert_default()).count(building, core, place, query)?;
+        segment.query = Some((query, false));
         Ok(())
     }
 
