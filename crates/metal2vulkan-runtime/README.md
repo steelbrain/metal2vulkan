@@ -4258,8 +4258,18 @@ same colour with the larger mantissas.
 - A sample of a `BGRA10_XR` texel, or, through the device's filter of the codes (below), of a
   `BGRA10_XR_sRGB` one, whose fields' low 6 bits, which Metal neither reads nor writes, hold ones
   (bytes a CPU copy or a blit wrote) filters them in, within `63/64` of a code step (`1 / 510`) of
-  Metal's. A linear sample filters such bytes' alphas beyond 0 and 1 as they are and clamps the sum,
-  where Metal clamps each texel's alpha first; a pass and a function's write store none.
+  Metal's; a pass and a function's write store none.
+- A linear sample of a `BGRA10_XR` texture, or, through the device's filter of the codes, of a
+  `BGRA10_XR_sRGB` one, filters its texels' alphas as they are and clamps the sum to 0 and 1, where
+  Metal clamps each texel's alpha and then filters. The two differ where a texel of the footprint
+  holds an alpha code below 384 or above 894 (an alpha below 0 or above 1), by up to 0.36 of alpha
+  in a texture of random bytes (the conformance recording `extended-swizzles-bgra10xr`). Only bytes
+  a program wrote itself hold such a code, through a CPU copy, a blit, or a surface's or buffer's
+  memory: a pass and a function's write clamp it. The exact form reads and filters the footprint in
+  the function, as a filtered sample of a `BGRA10_XR_sRGB` texture at a slot does at 1.3 to 2.0
+  times the GPU time of the draw (below), and would do so for every texture of the format whose
+  bytes a program wrote, well-formed ones too. Trigger: a guest's walk or kept stream that filters
+  such a texel.
 - A function compiled outside the runtime, and a mesh state's, has no content lowered for
   `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`: a draw or dispatch that binds a texture of one that shaders may read at a slot of
   such a function, or, while one lives on the device, that runs a state with such a function whose
