@@ -691,7 +691,11 @@ impl Store {
     /// in `room` bytes; the torn ones are removed. None is left after.
     fn take_left(&self, mut room: u64) -> Vec<(String, u64, u64)> {
         let mut taken = Vec::new();
-        for (file, (number, what)) in std::mem::take(&mut *lock(&self.left)) {
+        // Let go before the first file is removed: a lookup that leaves one takes this lock.
+        let mut held = lock(&self.left);
+        let left: Vec<_> = std::iter::from_fn(|| held.pop_first()).collect();
+        drop(held);
+        for (file, (number, what)) in left {
             match what {
                 Left::Move(len) if len <= room => {
                     room -= len;
