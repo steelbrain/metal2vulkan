@@ -7725,6 +7725,13 @@ bytes (release build, btrfs on Linux / NTFS on Windows): opening the directory 1
 µs / 253-330 µs. Removing a dead generation of 49,800 / 499,800 files in one pass took
 0.42 / 4.6 s on btrfs and 4.0 / 43 s on NTFS.
 
+On Linux the runtime opens each file of the directory it reads with `O_NOATIME`: the system would
+else write a file's access time at the first read behind each write or move of it, and again once a
+day, and the thread that reads would wait for the file system's journal. Another user's file, for
+which Linux refuses that, is opened as any other. What is removed never goes by an access time: the
+lowerings go by the generation their last use moved them to, the entries of `stages/` by the
+modification time the cache thread sets at a use, and the pipeline cache's parts by `recent`.
+
 Each write is a temporary file renamed over its name, a lowering's made in a directory of its own
 under its generation (`g<N>/new/`), so a state's lookup never waits for one to be made; the rename
 still changes the directory lookups read. Each file checks itself (the translator's self-checking

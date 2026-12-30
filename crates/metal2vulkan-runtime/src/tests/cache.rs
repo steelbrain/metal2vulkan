@@ -386,6 +386,67 @@ fn a_lookup_reads_no_state_and_sees_another_stores_move_at_its_next_write() {
     assert_eq!(first.get(&name(10), whole), Some(vec![5; 100]));
 }
 
+/// A lookup, and the read ahead of one, leave their file's access time as it was, though it lies
+/// before the file's last change, where the system sets it at a read: so neither waits for the
+/// write of it. A file read as any other is shows that this file system does set it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lookup_writes_no_access_time() {
+    let scratch = Scratch::new("store-atime");
+    let store = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);
+    let long_ago = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    let path = |n: u32| store.generation(1).join(name(n));
+    let accessed = |n: u32| {
+        let held = fs::metadata(path(n)).expect("the file");
+        held.accessed().expect("its access time")
+    };
+    for n in 0..3 {
+        assert!(store.put(&name(n), &[n as u8; 100]));
+        let times = fs::FileTimes::new().set_accessed(long_ago);
+        let file = fs::File::options().write(true).open(path(n)).expect("open");
+        file.set_times(times).expect("its access time set");
+    }
+    fs::read(path(0)).expect("read as any other file");
+    if accessed(0) == long_ago {
+        println!("SKIPPED: this file system sets no access time at a read");
+        return;
+    }
+    assert_eq!(store.get(&name(1), whole), Some(vec![1; 100]));
+    assert_eq!(accessed(1), long_ago, "a lookup");
+    store.ahead.begin(vec![name(2)]);
+    store.read_ahead();
+    assert_eq!(accessed(2), long_ago, "a read ahead");
+}
+
+/// What the store removes goes by what its lookups used, never by access time: with the next
+/// generation the file of old that a lookup used stays, though its access time is the oldest, and
+/// one that none used goes, though its access time is the newest.
+#[test]
+fn a_removal_asks_no_access_time() {
+    let scratch = Scratch::new("store-atime-removal");
+    let store = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);
+    for n in 0..6 {
+        assert!(store.put(&name(n), &[n as u8; 100]));
+    }
+    assert_eq!(state(&store).young, 2, "files 0 to 4 are in old");
+    let now = std::time::SystemTime::now();
+    let year = Duration::from_secs(365 * 24 * 60 * 60);
+    for (n, accessed) in [(0, now - year), (1, now + year)] {
+        let path = store.generation(1).join(name(n));
+        let file = fs::File::options().write(true).open(path).expect("open");
+        let times = fs::FileTimes::new().set_accessed(accessed);
+        file.set_times(times).expect("its access time set");
+    }
+    assert_eq!(store.get(&name(0), whole), Some(vec![0; 100]));
+    for n in 6..11 {
+        assert!(store.put(&name(n), &[n as u8; 100]));
+    }
+    store.settle();
+    assert_eq!(state(&store).young, 3);
+    assert_eq!(store.get(&name(0), whole), Some(vec![0; 100]));
+    assert_eq!(store.get(&name(1), whole), None);
+}
+
 /// Every lookup's time is counted, a miss's and a hit's, in total and longest
 /// (`Metrics::cache_lookup_nanos`, `cache_lookup_max_nanos`); a write's is not.
 #[test]

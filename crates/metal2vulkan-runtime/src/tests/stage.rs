@@ -186,6 +186,12 @@ fn the_stage_directory_holds_256_small_entries() {
     }
     assert_eq!(held(dir), (0..=255).collect::<Vec<u8>>());
     used_at(dir, 9, 1000);
+    // Its access time, the newest, keeps it no longer.
+    let path = dir.join(crate::cache::hex(&key(9)));
+    let entry = File::options().write(true).open(path).expect("the entry");
+    let ahead = SystemTime::now() + Duration::from_secs(1000);
+    let times = fs::FileTimes::new().set_accessed(ahead);
+    entry.set_times(times).expect("its access time set");
     let mut last = key(0);
     last[31] = 1;
     assert!(keep_entry(dir, &last, &Entry::Data(data(64)), bounds));

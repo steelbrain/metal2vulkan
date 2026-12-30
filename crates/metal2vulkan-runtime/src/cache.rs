@@ -73,6 +73,10 @@
 //! order, off the threads that will look them up (`crate::read_ahead`), so a lookup finds its file in
 //! the system's page cache.
 //!
+//! **A read writes nothing.** Every file of the directory is opened so that its access time stays as
+//! it is, where the system can ([`open_to_read`]): the system's own write of it would hold the
+//! thread that reads.
+//!
 //! **The temporaries** of the store are made in a directory of their own under the generation
 //! ([`NEW`]), which no lookup opens a file in: making a file holds its directory's lock in the
 //! kernel, for hundreds of milliseconds at times where the filesystem waits for its journal, and a
@@ -616,7 +620,7 @@ impl Store {
             if self.lacks(number, &file) {
                 continue;
             }
-            match File::open(self.generation(number).join(&file)) {
+            match open_to_read(&self.generation(number).join(&file)) {
                 Err(error) if error.kind() == ErrorKind::NotFound => continue,
                 Err(_) => {}
                 Ok(opened) => {
@@ -1123,10 +1127,29 @@ pub(crate) fn read_whole(path: &Path, len: Option<u64>) -> io::Result<Option<Vec
     read_fitting(path, |held| len.is_none_or(|len| len == held))
 }
 
+/// The file at `path`, open to read, its access time left as it is where the system can: on Linux
+/// (`O_NOATIME`), which else sets it at the first read behind each write or rename of the file, a
+/// write to the disk in a read's place, which waits for the file system's journal. Linux refuses
+/// it for another user's file, which is then opened as any other is.
+fn open_to_read(path: &Path) -> io::Result<File> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let opened = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOATIME)
+            .open(path);
+        if !matches!(&opened, Err(error) if error.kind() == ErrorKind::PermissionDenied) {
+            return opened;
+        }
+    }
+    File::open(path)
+}
+
 /// The bytes of the file at `path` where `fits` takes its length; `None` where it does not, the
 /// file unread.
 fn read_fitting(path: &Path, fits: impl Fn(u64) -> bool) -> io::Result<Option<Vec<u8>>> {
-    let mut opened = File::open(path)?;
+    let mut opened = open_to_read(path)?;
     let held = opened.metadata()?.len();
     if !fits(held) {
         return Ok(None);
@@ -1358,7 +1381,7 @@ fn head_fields(head: &[u8; PART_HEAD]) -> Option<[u64; 4]> {
 /// data than its first 32 bytes, where the file is as long as its head says, its keys check and its
 /// data begins with `header`.
 pub(crate) fn read_keys(path: &Path, header: &[u8; 32]) -> Option<(Vec<u64>, u64)> {
-    let mut file = File::open(path).ok()?;
+    let mut file = open_to_read(path).ok()?;
     let held = file.metadata().ok()?.len();
     let mut head = [0; PART_HEAD];
     file.read_exact(&mut head).ok()?;
