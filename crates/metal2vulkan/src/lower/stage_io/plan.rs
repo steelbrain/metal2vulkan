@@ -209,7 +209,7 @@ pub(super) fn io_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
 
 /// The form of a varying (a vertex output or a fragment input) or an attribute of AIR type `ty`: an
 /// [`io_form`], or a `bool` scalar or vector. The interface carries a varying's as a flat `uint` 0
-/// or 1 and each end converts; an attribute's is whether the integer it fetches is other than 0.
+/// or 1 and each end converts; an attribute's is the lowest bit of the integer it fetches.
 pub(super) fn bool_or_io_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
     refuse_int64_interface(cx.entry, ty)?;
     let f = form_on(cx.entry, cx.profile, ty)?;
