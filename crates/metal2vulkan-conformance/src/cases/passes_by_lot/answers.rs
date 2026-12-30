@@ -134,7 +134,10 @@ impl Targets {
         depth: f64,
     ) {
         let pipeline = &kit.pipelines[held.pipeline.expect("a draw has a pipeline")];
-        let front = triangle.clockwise() == (held.winding == Winding::Clockwise);
+        let turned =
+            (pipeline.patches).is_some_and(|patches| patches.winding == Winding::Clockwise);
+        let clockwise = triangle.clockwise() != turned;
+        let front = clockwise == (held.winding == Winding::Clockwise);
         let culled = match held.cull {
             CullMode::None => false,
             CullMode::Front => front,
