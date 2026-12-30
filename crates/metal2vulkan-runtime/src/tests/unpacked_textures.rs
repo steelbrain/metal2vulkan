@@ -9,7 +9,7 @@
 //! contents to the refusal it had.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         dispatched_on, each_device, finished, private_heap, stocked, within,
     };
@@ -176,15 +176,15 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 
     /// A box of blocks of a level of a slice.
     #[derive(Clone, Copy, Debug)]
-    struct At {
-        level: u32,
-        slice: u32,
-        first: [u32; 2],
-        count: [u32; 2],
+    pub(crate) struct At {
+        pub(crate) level: u32,
+        pub(crate) slice: u32,
+        pub(crate) first: [u32; 2],
+        pub(crate) count: [u32; 2],
     }
 
     /// What a texture is to hold: each slice's blocks of each level, tight.
-    struct Kept {
+    pub(crate) struct Kept {
         decode: AstcDecode,
         size: [u32; 2],
         slices: u32,
@@ -193,7 +193,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 
     impl Kept {
         /// Blocks of zeros, of a texture of `d`.
-        fn new(d: &TextureDescriptor) -> Kept {
+        pub(crate) fn new(d: &TextureDescriptor) -> Kept {
             let decode = AstcDecode::of(d.pixel_format).expect("an ASTC format");
             let mut kept = Kept {
                 decode,
@@ -225,7 +225,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         }
 
         /// The region of `at` as Metal's copies name it: it stops at the level's edge.
-        fn region(&self, at: &At) -> Region {
+        pub(crate) fn region(&self, at: &At) -> Region {
             let extent = self.decode.block_extent();
             let texels = self.texels_of(at.level);
             let axis = |n: usize| {
@@ -239,7 +239,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             }
         }
 
-        fn place(&self, at: &At) -> TexturePlace {
+        pub(crate) fn place(&self, at: &At) -> TexturePlace {
             TexturePlace {
                 slice: at.slice,
                 level: at.level,
@@ -264,7 +264,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         }
 
         /// Writes `blocks`, tight, over `at`.
-        fn write(&mut self, at: &At, blocks: &[u8]) {
+        pub(crate) fn write(&mut self, at: &At, blocks: &[u8]) {
             let (rows, len) = self.rows(at);
             let of = &mut self.blocks[(at.level * self.slices + at.slice) as usize];
             for (row, blocks) in rows.iter().zip(blocks.chunks(len)) {
@@ -290,14 +290,14 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     }
 
     /// The kernels on one device, and what they read with.
-    struct Reader {
+    pub(crate) struct Reader {
         queue: CommandQueue,
         array: ComputePipelineState,
         flat: ComputePipelineState,
     }
 
     impl Reader {
-        fn new(name: &str, device: &Device, library: &Library) -> Reader {
+        pub(crate) fn new(name: &str, device: &Device, library: &Library) -> Reader {
             let state = |entry: &str| {
                 let function = library.function(entry).expect("the kernel");
                 let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -370,7 +370,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         /// Whether the kernels read of `texture` in `level` and `slice` the texels of
         /// `reference`, a plain texture of the codes `kept`'s blocks unpack to, which this writes.
         #[track_caller]
-        fn same(
+        pub(crate) fn same(
             &self,
             what: &str,
             device: &Device,
@@ -403,7 +403,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         }
     }
 
-    fn library() -> Library {
+    pub(crate) fn library() -> Library {
         Library::from_air(&llvm_assemble_text(KERNELS)).expect("the library")
     }
 
@@ -416,7 +416,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     }
 
     /// The plain format whose texels are the codes of `format`'s blocks.
-    fn codes(format: PixelFormat) -> PixelFormat {
+    pub(crate) fn codes(format: PixelFormat) -> PixelFormat {
         match AstcDecode::of(format).expect("an ASTC format").srgb {
             true => PixelFormat::RGBA8UnormSRGB,
             false => PixelFormat::RGBA8Unorm,
@@ -424,7 +424,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     }
 
     #[track_caller]
-    fn made(what: &str, device: &Device, d: &TextureDescriptor, index: u32) -> Texture {
+    pub(crate) fn made(what: &str, device: &Device, d: &TextureDescriptor, index: u32) -> Texture {
         (device.new_texture(d, Some(index))).unwrap_or_else(|error| panic!("{what}: {error}"))
     }
 

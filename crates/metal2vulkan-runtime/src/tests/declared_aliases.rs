@@ -16,6 +16,9 @@
 //! holds what the devices it runs on do, and that each barrier between two such dispatches names
 //! every write of memory, without which a device was seen to lose texels.
 //!
+//! Another puts blocks the runtime unpacks into an ASTC texture between two such dispatches: the
+//! barrier ahead of their copy is the first behind the turn, and names every write of memory.
+//!
 //! A third counts the moves of commands that name one of the two, a pass's clear and a dispatch that
 //! writes it at a slot, beside declarations of both: a named write moves its texture where the
 //! other was written by name since, and leaves the other to be moved by its next named write, and
@@ -29,8 +32,12 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, private_heap, ran, Arena};
-    use crate::tests::draw::on_device::{bytes_of, kernel_state, pass_of, target};
+    use crate::tests::draw::on_device::{bytes_of, first_words, kernel_state, pass_of, target};
     use crate::tests::storage_element::on_device::place_id;
+    use crate::tests::unpacked_textures::on_device::{
+        self as unpacked, codes, made, At, Kept, Reader,
+    };
+    use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, ClearColor, CommandBuffer, CommandQueue, ComputeCommandEncoder,
         ComputePipelineState, Device, DispatchType, Error, HeapRange, IndexClass, Library,
@@ -552,6 +559,166 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 }
             }
             assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
+        });
+    }
+
+    /// The dispatch behind the unpacked copy of the test below, by an encoder that declares both.
+    #[derive(Clone, Copy, Debug)]
+    enum Behind {
+        ReadsA,
+        WritesB,
+    }
+
+    /// In one command buffer: A written through its handle with B over it declared too, a copy of
+    /// blocks out of the heap into an ASTC texture the runtime unpacks (`crate::texture::blocks`),
+    /// and a dispatch that reads A, or writes B. The first barrier ahead of the copy names every
+    /// write of memory, for A's; the unpack's own three stand behind it, and the last of them has
+    /// the dispatch wait, which takes none. A, or B, holds each texel, and the ASTC texture its
+    /// blocks'.
+    #[test]
+    fn every_device_unpacks_blocks_between_two_writes_of_heap_textures_declared_together() {
+        const SIDE: u32 = 512;
+        const LEN: u64 = 256;
+        let library = Library::from_air(&llvm_assemble_text(KERNELS)).expect("the library");
+        let reads = unpacked::library();
+        each_device(|name, _, device| {
+            let state = |function| kernel_state(&device, &library, function);
+            let kernels = Kernels {
+                pattern: state("declared_pattern"),
+                white: state("declared_white"),
+                red: state("declared_red"),
+                none: state("declared_none"),
+            };
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let reader = Reader::new(name, &device, &reads);
+            // 4 x 4 blocks of the smallest footprint, which no Vulkan format has: 256 bytes.
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::ASTC4x2LDR, 16, 8);
+            (d.storage_mode, d.usage) = (StorageMode::Shared, TextureUsage::SHADER_READ);
+            let whole = At {
+                level: 0,
+                slice: 0,
+                first: [0, 0],
+                count: [4, 4],
+            };
+            // Blocks of one colour each: void extents, whose colour is the high half.
+            let blocks: Vec<u8> = (0..16)
+                .flat_map(|n: u64| [0xffff_ffff_ffff_fdfc, 0xffff_4000_8000_0000 | n << 12])
+                .flat_map(u64::to_le_bytes)
+                .collect();
+            let shape = (
+                PixelFormat::RGBA8Unorm,
+                SIDE,
+                TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
+            );
+            for behind in [Behind::ReadsA, Behind::WritesB] {
+                let what = format!("{name}: {behind:?}");
+                let (block, heap) = private_heap(name, &device);
+                let a = place(name, &device, heap, shape, FIRST);
+                let b = place(name, &device, heap, shape, FIRST + 1);
+                // The heap's last bytes, which neither texture reaches.
+                let packed = (device.new_heap_buffer(heap, heap.len - LEN, LEN))
+                    .unwrap_or_else(|error| panic!("{what}: {error}"));
+                let astc = made(&what, &device, &d, FIRST + 2);
+                let mut plain = d;
+                plain.pixel_format = codes(d.pixel_format);
+                let reference = made(&what, &device, &plain, FIRST + 3);
+                assert!(astc.in_blocks().is_some(), "{what}: not unpacked");
+                let mut kept = Kept::new(&d);
+                kept.write(&whole, &blocks);
+                let mut arena = Arena::new(&device);
+                let ids = [arena.buffer(), arena.buffer()];
+                place_id(&ids[0], &a);
+                place_id(&ids[1], &b);
+                let out = arena.buffer();
+                let from = arena.buffer();
+                let contents = from.contents().expect("a Shared buffer");
+                assert_eq!(blocks.len() as u64, LEN);
+                // SAFETY: the buffer is alive and as long as the blocks, and no GPU work uses it.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(blocks.as_ptr(), contents.as_ptr(), blocks.len());
+                }
+                let row = Row {
+                    name,
+                    kernels: &kernels,
+                    a,
+                    b,
+                    ids,
+                    out,
+                };
+                // Both images have left the layout they are made in, and the blocks lie in the heap.
+                let cb = queue.command_buffer().expect("a command buffer");
+                for (texture, of) in [(&row.a, 0), (&row.b, 1)] {
+                    let mut e = row.encoder(&cb, &[texture]);
+                    row.dispatch(&mut e, (&kernels.white, of), SIDE);
+                    e.end_encoding();
+                }
+                let mut e = cb.blit_command_encoder().expect("an encoder");
+                row.done(e.copy_from_buffer_to_buffer(&from, 0, &packed, 0, LEN));
+                row.done(e.fill_buffer(&row.out, 0..4, 0xa5));
+                e.end_encoding();
+                ran(name, &cb);
+                let counted = || {
+                    let m = device.counters().metrics();
+                    let turns = device.counters().turns();
+                    [
+                        turns,
+                        m.blit_barriers,
+                        m.texture_unpacks,
+                        m.dispatch_hazard_barriers,
+                        m.heap_moves,
+                    ]
+                };
+                let before = counted();
+                let cb = queue.command_buffer().expect("a command buffer");
+                let both = [&row.a, &row.b];
+                let mut e = row.encoder(&cb, &both);
+                row.dispatch(&mut e, (&kernels.pattern, 0), SIDE);
+                e.end_encoding();
+                let mut e = cb.blit_command_encoder().expect("an encoder");
+                let layout = BufferLayout {
+                    offset: 0,
+                    bytes_per_row: 64,
+                    bytes_per_image: 0,
+                };
+                let (size, to) = (kept.region(&whole).size, kept.place(&whole));
+                row.done(e.copy_from_buffer(&packed, layout, size, &astc, to));
+                e.end_encoding();
+                let mut e = row.encoder(&cb, &both);
+                let last = match behind {
+                    Behind::ReadsA => {
+                        row.dispatch(&mut e, (&kernels.red, 0), 1);
+                        0
+                    }
+                    Behind::WritesB => {
+                        row.dispatch(&mut e, (&kernels.pattern, 1), SIDE);
+                        1
+                    }
+                };
+                e.end_encoding();
+                ran(name, &cb);
+                let after = counted();
+                let counts: [u64; 5] = std::array::from_fn(|n| after[n] - before[n]);
+                println!("declared aliases: {what}: {counts:?}");
+                assert_eq!(
+                    counts,
+                    [1, 4, 1, 0, 0],
+                    "{what}: barriers of every write, the blit's, unpacks, a dispatch's, moves"
+                );
+                if let Behind::ReadsA = behind {
+                    assert_eq!(
+                        first_words(&row.out, 1),
+                        [0],
+                        "{what}: the red of A's first texel"
+                    );
+                }
+                let texels = differing(&row, (&device, &queue), (last, SIDE), (First::Handle, 0));
+                assert_eq!(texels.0, 0, "{what}: texels lost{}", texels.1);
+                reader.same(&what, &device, (&astc, &kept), &reference, [0, 0]);
+                drop((row, packed, from, arena));
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{what}: {error}"));
+            }
         });
     }
 
