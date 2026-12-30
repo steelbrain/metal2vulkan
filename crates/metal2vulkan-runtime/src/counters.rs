@@ -2111,7 +2111,8 @@ counted! {
     /// No Metal counterpart, the runtime's own measure: of
     /// [`shared_flushed_bytes`](Self::shared_flushed_bytes), those the flush before each
     /// submission named, over the Shared memory its command buffers reach (each buffer, buffer
-    /// under a texture and heap block they keep, whole) and the bytes its Managed copy-ins read.
+    /// under a texture and heap block they keep, whole, or the byte spans of a buffer reached
+    /// only through ranged blits) and the bytes its Managed copy-ins read.
     ///
     /// This and the three after it count each flush's bytes once, at the point that made it, so
     /// they sum to [`shared_flushed_bytes`](Self::shared_flushed_bytes); a settle's flush counts

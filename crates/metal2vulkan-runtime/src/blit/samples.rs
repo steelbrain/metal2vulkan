@@ -582,7 +582,7 @@ impl BlitCommandEncoder {
                 .collect::<Result<_, _>>()?,
         };
         let samples_of = (texture, Reached::Texture(texture.object()));
-        let command = building.touch(&sides(samples_of, buffer, into_image))?;
+        let command = building.touch(&sides(samples_of, (buffer, None), into_image))?;
         building.wrote_memory();
         let earlier = [memory_barrier(Reach::Commands)];
         let device = &core.device;
