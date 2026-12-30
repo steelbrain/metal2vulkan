@@ -2473,6 +2473,11 @@ pub enum RenderPipelineKind {
     /// A Vulkan feature or extension the translator's pipeline needs (its `Requirements`) that
     /// device creation does not enable.
     DeviceFeature,
+    /// A blend of colour attachment 0 by a second output of the fragment function beside a colour
+    /// attachment 1 the function does not write, on a driver that loses that output there
+    /// ([`DriverBug::SecondOutputBesideColors`](crate::floor::DriverBug::SecondOutputBesideColors))
+    /// and does not offer `VK_EXT_color_write_enable`, by which the runtime draws it right.
+    SecondOutput,
     /// A function that reads what a draw does not supply, `cause` naming what: a function
     /// table, a table of the translator's own, a parameter block longer than a parameter ring chunk
     /// (64 KiB), or a push field or bind-time fact the render encoder does not fill, among the rest

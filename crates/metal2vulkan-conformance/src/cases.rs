@@ -391,6 +391,7 @@ pub mod screen_kinds;
 pub mod screen_memory;
 pub mod screen_sized;
 pub mod screen_video;
+pub mod second_outputs;
 pub mod seldom_forms;
 pub mod seldom_loads;
 pub mod seldom_words;
@@ -1014,6 +1015,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(heap_pointers::all()),
         boxed(sampler_turns::all()),
         boxed(copies_between_draws::all()),
+        second_outputs::all(),
         seldom_forms::all(),
         boxed(whole_programs::all()),
         quiet_words::all(),

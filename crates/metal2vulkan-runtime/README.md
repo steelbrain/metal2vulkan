@@ -9110,15 +9110,17 @@ cache is answered compile-required on both.
   stages the translator synthesizes beside the functions' and a tessellation's, a specialization
   other than the sample and
   amplification counts, dynamic state beyond what a draw sets (Vulkan 1.3's, and the vertex binding
-  stride where a layout's stride is set per bind), a feature or extension device creation does not enable, and a function
-  that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming what: an intersection
-  function table, a visible function table at an object or mesh function's index, whose state Metal
-  makes, with no call that binds the table (the conformance case `pipelines-of-a-function-table`), or in a state made for indirect
-  command buffers (no command binds one), a pointer or handle translation table,
-  a parameter block past the push range, a push field or bind-time fact the encoder does not
-  fill). Of the replay streams' contents that translate, every one
-  reads only its slots' addresses, resource IDs and constexpr sampler indices. The
-  `completionHandler:` forms are not built.
+  stride where a layout's stride is set per bind), a feature or extension device creation does not
+  enable, a blend by a second output beside a colour not written on a driver that draws it wrong and
+  offers no way round (`SecondOutput`: Colour writes turned off, under Floor; no driver met is one),
+  and a function that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming
+  what: an intersection function table, a visible function table at an object or mesh function's
+  index, whose state Metal makes, with no call that binds the table (the conformance case
+  `pipelines-of-a-function-table`), or in a state made for indirect command buffers (no command
+  binds one), a pointer or handle translation table, a parameter block past the push range, a push
+  field or bind-time fact the encoder does not fill). Of the replay streams' contents that
+  translate, every one reads only its slots' addresses, resource IDs and constexpr sampler indices.
+  The `completionHandler:` forms are not built.
 - A post-tessellation vertex function that calls a SIMD-group or quad-group function is refused at
   creation on a device whose `subgroupSupportedStages` does not list the tessellation evaluation
   stage, as a vertex function that calls one is where it does not list the vertex stage: an
@@ -12281,6 +12283,7 @@ Presenting runs on the runtime's own device.
 | `VK_KHR_pipeline_library` | device, with pipeline libraries | pipeline libraries, which the extension below requires (Pipeline libraries, below) |
 | `VK_EXT_graphics_pipeline_library` | device, with pipeline libraries | every render content's `VkPipeline`s as fast links of the content's graphics pipeline libraries, through the pipeline-library feature below (Pipeline libraries, below); `Device::extensions` names both only with the feature and both properties |
 | `VK_EXT_provoking_vertex` | device, where listed with its last vertex, chosen per pipeline | a primitive's flat inputs read from its last vertex (`RenderCommandEncoder::set_provoking_vertex_mode`), through the provoking-vertex feature below (Provoking vertex, below); `Device::extensions` names it only with the feature and its property |
+| `VK_EXT_color_write_enable` | device, on a driver of its row, where listed with its feature | a colour attachment 1 the fragment function does not write, beside a blend of attachment 0 by a second output: its writes are turned off in the pipeline under a full write mask, on RADV (Colour writes turned off, below) |
 
 ### Features
 
@@ -12844,6 +12847,30 @@ no mode, on every device. The translator is told of neither.
 | Provoking-vertex feature | Structure | Used for |
 |---|---|---|
 | `provokingVertexLast` | `VkPhysicalDeviceProvokingVertexFeaturesEXT` | a primitive's flat inputs read from its last vertex |
+
+### Colour writes turned off
+
+A colour attachment that a pipeline's fragment function does not write has an empty write mask, on
+every driver but one. RADV (`VK_DRIVER_ID_MESA_RADV`) loses a fragment function's second output
+where colour attachment 0 blends by it and attachment 1 has such a mask: the blend is wrong at two
+texels of each 2x2. Such blends are those whose alpha the runtime hands Vulkan's blend as a second
+output: source-over into `ARGB8Unorm`, `RGBX8Unorm` or `RGBX16Float`, and into `BGRA10_XR`. A
+program's own second output (`[[color(0), index(1)]]`) beside other attachments is no pipeline of a
+correct Metal program: Metal's validation layer refuses it. On a driver of the driver-bug row
+`floor::DriverBug::SecondOutputBesideColors` (`src/driver_bugs.rs`: RADV, at every version, as no
+fixed one is known) such a pipeline gives attachment 1 a full write mask and turns its writes off
+(`VkPipelineColorWriteCreateInfoEXT`), a state of the pipeline and of no draw: the attachment keeps
+its texels, and the driver keeps the output. Device creation enables `VK_EXT_color_write_enable`
+and the feature below there alone, where the device offers both; a device of the row without them
+refuses such a pipeline (`Gap::RenderPipeline`, `RenderPipelineKind::SecondOutput`). Every other
+pipeline on RADV, and every pipeline on any other driver, is made as before. Of our Radeons at
+Mesa 26.3.2 a 780M and an RX 7900 XTX draw it wrong without the form and an RX 550 right; the row
+holds all three, as the driver's ID does not tell them apart. The minimal repro is
+`crates/metal2vulkan-devtools/examples/dual_source_repro.rs`.
+
+| Colour-write feature | Structure | Used for |
+|---|---|---|
+| `colorWriteEnable` | `VkPhysicalDeviceColorWriteEnableFeaturesEXT` | a colour attachment's writes turned off in a pipeline, beside its write mask |
 
 ### Bound kernel buffers
 

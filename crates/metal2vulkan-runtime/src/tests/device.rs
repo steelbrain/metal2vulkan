@@ -727,6 +727,16 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         if device.core().capabilities.provoking_vertex_last {
             expected.extend(floor::PROVOKING_VERTEX_EXTENSIONS);
         }
+        // The colour write enable's, likewise, on a driver of its row alone.
+        let features = &device.core().capabilities.features;
+        if features.color_writes.color_write_enable == vk::TRUE {
+            let bug = floor::DriverBug::SecondOutputBesideColors;
+            assert!(
+                device.core().has_bug(bug),
+                "{name}: asked for without the row"
+            );
+            expected.extend(floor::COLOR_WRITE_EXTENSIONS);
+        }
         // The clock calibration's: the first of the floor's calibration extensions the device
         // lists whose time domains, by that extension's own query, hold both of the floor's.
         let calibrates = |extension: &CStr| {

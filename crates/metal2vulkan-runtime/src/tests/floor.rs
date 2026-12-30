@@ -8,10 +8,11 @@ use crate::floor::{
     choose, creation_extensions, decide, flag_names, limits, uncompressed, vulkan_name, BelowFloor,
     DriverBug, Features, Group, IndirectCommandForm, IndirectCommandLimits, MemoryTypes, Missing,
     Queried, ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS,
-    BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, DEPTH_CLIP_CONTROL,
-    DEPTH_CLIP_CONTROL_EXTENSIONS, DEVICE_EXTENSIONS, GROUPS, INDIRECT_COMMANDS, INDIRECT_DRAWS,
-    INSTANCE_EXTENSIONS, LIST_RESTART, LIST_RESTART_EXTENSIONS, MEMORY_FLAG_NAMES, MESH_EXTENSIONS,
-    MESH_STAGES, OPTIONAL, OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_LIBRARIES,
+    BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, COLOR_WRITES,
+    COLOR_WRITE_EXTENSIONS, DEPTH_CLIP_CONTROL, DEPTH_CLIP_CONTROL_EXTENSIONS, DEVICE_EXTENSIONS,
+    GROUPS, INDIRECT_COMMANDS, INDIRECT_DRAWS, INSTANCE_EXTENSIONS, LIST_RESTART,
+    LIST_RESTART_EXTENSIONS, MEMORY_FLAG_NAMES, MESH_EXTENSIONS, MESH_STAGES, OPTIONAL,
+    OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_LIBRARIES,
     PIPELINE_LIBRARY_EXTENSIONS, PIPELINE_ROBUSTNESS, PORTABILITY, PORTABILITY_STATED,
     PRIVATE_MEMORY, PROVOKING_VERTEX, PROVOKING_VERTEX_EXTENSIONS, RASTER_ORDER,
     RASTER_ORDER_EXTENSIONS, REPORTED, REQUIRED, RESTART_INDEX, RESTART_INDEX_EXTENSIONS,
@@ -1673,6 +1674,9 @@ fn a_group_is_enabled_whole_or_not_at_all() {
             (device.provoking_vertex).provoking_vertex_mode_per_pipeline = vk::TRUE;
             (device.vulkan12).max_per_stage_update_after_bind_resources = u32::MAX;
             device.features.unified_layouts.unified_image_layouts_video = vk::TRUE;
+            if group.0 == COLOR_WRITE_EXTENSIONS {
+                device.driver_bugs = vec![DriverBug::SecondOutputBesideColors];
+            }
             if group.0 == TILE_IMAGE_EXTENSIONS {
                 offer(&mut device, &GROUPS[0]);
             }
@@ -1946,6 +1950,41 @@ fn the_last_provoking_vertex_takes_the_extension_the_feature_and_the_property() 
         lack(&mut device);
         assert_eq!(answer(&device), (false, false, false), "without {what}");
     }
+}
+
+/// The colour write enable is asked for on a driver of the row
+/// `DriverBug::SecondOutputBesideColors` alone, where the device lists the extension and reports
+/// the feature: on every other driver neither is enabled, whatever the device offers, and the
+/// translator is told of neither.
+#[test]
+fn the_colour_write_enable_is_asked_for_under_its_row_alone() {
+    use crate::floor::shader_enables;
+    let bug = DriverBug::SecondOutputBesideColors;
+    let answer = |row: bool, listed: bool, reported: bool| {
+        let mut device = at_the_floor();
+        if listed {
+            (device.extensions).extend(COLOR_WRITE_EXTENSIONS.iter().map(|&n| n.to_owned()));
+        }
+        device.features.color_writes.color_write_enable = vk::Bool32::from(reported);
+        if row {
+            device.driver_bugs = vec![bug];
+        }
+        let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+        assert_eq!(
+            shader_enables(&capabilities),
+            shader_enables(&decide(&at_the_floor()).expect("the floor")),
+            "the translator is told of neither"
+        );
+        assert_eq!(capabilities.driver_bugs.contains(&bug), row);
+        (
+            (capabilities.extensions).contains(&COLOR_WRITE_EXTENSIONS[0]),
+            capabilities.features.color_writes.color_write_enable == vk::TRUE,
+        )
+    };
+    assert_eq!(answer(true, true, true), (true, true), "under the row");
+    assert_eq!(answer(false, true, true), (false, false), "without it");
+    assert_eq!(answer(true, false, true), (false, false), "not listed");
+    assert_eq!(answer(true, true, false), (false, false), "not reported");
 }
 
 /// Lists that restart take their extension and feature, with a restart index's or without: a device
@@ -2265,6 +2304,12 @@ fn the_readme_states_the_floor() {
                 "device, where listed with its last vertex, chosen per pipeline",
             )
         }))
+        .chain(COLOR_WRITE_EXTENSIONS.iter().map(|name| {
+            (
+                name,
+                "device, on a driver of its row, where listed with its feature",
+            )
+        }))
         .map(|(name, place)| (name.to_string_lossy().into_owned(), place.to_string()))
         .collect();
     let created: BTreeSet<String> = creation_extensions()
@@ -2294,7 +2339,7 @@ fn the_readme_states_the_floor() {
         "Extended-dynamic-state feature",
         "Maintenance feature",
     ];
-    let tables: [(&[&str], &[crate::floor::Feature]); 18] = [
+    let tables: [(&[&str], &[crate::floor::Feature]); 19] = [
         (&["Feature"], REQUIRED),
         (&["Optional feature"], OPTIONAL),
         (&["Portability feature"], PORTABILITY),
@@ -2313,6 +2358,7 @@ fn the_readme_states_the_floor() {
         (&["Unified-layout feature"], UNIFIED_LAYOUTS),
         (&["Pipeline-library feature"], PIPELINE_LIBRARIES),
         (&["Provoking-vertex feature"], PROVOKING_VERTEX),
+        (&["Colour-write feature"], COLOR_WRITES),
     ];
     for (headers, features) in tables {
         let stated: BTreeSet<(String, String)> = (headers.iter())

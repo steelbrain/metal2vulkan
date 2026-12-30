@@ -538,6 +538,28 @@ const ROWS: &[Row] = rows! {
         repro: "crates/metal2vulkan-devtools/examples/loop_bools_repro/main.rs",
         report: "https://gitlab.freedesktop.org/mesa/mesa/-/issues/17463",
     },
+    // RADV: a blend of colour attachment 0 by the fragment shader's second output (index 1 of
+    // location 0) loses that output at some texels where the rendering has a colour attachment 1
+    // the shader does not write and whose write mask is empty. Vulkan allows it: the shader's
+    // outputs lie at location 0 alone, below `maxFragmentDualSrcAttachments`. Measured at Mesa
+    // 26.3.2. On a Radeon 780M and an RX 7900 XTX alike the repro's draw is wrong at 128 of 256
+    // texels, two of each 2x2, of an 8-bit, a 10-bit and a 16-bit UNORM attachment, with an
+    // attachment 1 of either format, and where dynamic rendering local read gives attachment 1 no
+    // location. It is right alone, with a hole at 1 and an attachment at 2, and with a full write
+    // mask at 1 whose writes `VK_EXT_color_write_enable` turns off in the pipeline. A Radeon RX 550
+    // draws an 8-bit one right in each of the forms. By the driver's source, read and not built
+    // with a change: on chips with RB+ an attachment of an empty mask has its shader export turned
+    // off (`radv_emit_rbplus_state`, `ac_set_sx_downconvert_state_for_mrt`), by the mask alone, and
+    // the second output leaves by attachment 1's. No other version is measured, and no fixed one is
+    // known, so the range is the whole of the driver, the cards without RB+ too, which its ID does
+    // not tell apart: a missed one draws a wrong picture, and one too many turns off writes that a
+    // mask turned off. There such a pipeline takes that form (`crate::render`'s `Fixed`).
+    DriverBug {
+        bug: DriverBug::SecondOutputBesideColors,
+        driver: vk::DriverId::MESA_RADV,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/dual_source_repro.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

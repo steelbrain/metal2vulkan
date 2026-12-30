@@ -70,7 +70,8 @@ const MESA_26_3_0: u32 = vk::make_api_version(0, 26, 3, 0);
 const MESA_19_1: u32 = vk::make_api_version(0, 19, 1, 0);
 
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
-/// open-source (AMDVLK) and proprietary drivers, the linear plane pitch and words beside texels rows on RADV and the
+/// open-source (AMDVLK) and proprietary drivers, the linear plane pitch, words beside texels and
+/// second output beside colours rows on RADV and the
 /// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
 /// every version; the opaque surface compression row on NVIDIA's in [`NVIDIA_COMPRESSED`] and the
 /// alias compression row from [`NVIDIA_580`] on, the quantize row below [`NVIDIA_581_29`], and the
@@ -145,8 +146,13 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
             DriverBug::LinearPlanePitch,
             DriverBug::IntegerBounds,
             DriverBug::WordsBesideTexels,
+            DriverBug::SecondOutputBesideColors,
         ],
-        vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch, DriverBug::WordsBesideTexels],
+        vk::DriverId::MESA_RADV => &[
+            DriverBug::LinearPlanePitch,
+            DriverBug::WordsBesideTexels,
+            DriverBug::SecondOutputBesideColors,
+        ],
         vk::DriverId::INTEL_OPEN_SOURCE_MESA if bounds => &[
             DriverBug::IntegerBounds,
             DriverBug::WordAtomicLevels,
@@ -178,7 +184,10 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// drives the same cards, and none of the other IDs Vulkan has named.
 /// The linear plane pitch row applies to RADV at Mesa 26.3.2, where its repro ran, and at every
 /// version below and past it, its range being open, and to no other driver ID: not AMDVLK's or
-/// AMD's proprietary driver's, which drive the same cards.
+/// AMD's proprietary driver's, which drive the same cards. The second output beside colours row
+/// applies to the same driver at 26.3.2, where its repro drew wrong texels on a Radeon 780M, and at
+/// every version below and past it, its range being open as no fixed version is known, and to no
+/// other driver ID.
 /// The capture-replay row applies to NVIDIA's proprietary driver at 620.70.06 and 620.85.02, where
 /// its repro read wrong, and at every version below and past them, its range being open at both
 /// ends, and not to NVK's ID, which drives the same cards; and to Intel's driver for Windows, where

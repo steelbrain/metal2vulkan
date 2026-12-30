@@ -333,6 +333,8 @@ mod sample_positions;
 mod sampler;
 mod sampler_biases;
 mod sampling;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod second_outputs;
 mod set_pools;
 mod set_reuse;
 mod settle;

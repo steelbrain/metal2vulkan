@@ -196,6 +196,14 @@ pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr] = &[
 /// on every such read).
 pub const TILE_IMAGE_EXTENSIONS: &[&CStr] = &[ash::ext::shader_tile_image::NAME];
 
+/// No Metal counterpart: the device extension that turns a colour attachment's writes off beside
+/// its write mask (`VK_EXT_color_write_enable`). Device creation enables it, with its feature
+/// `colorWriteEnable`, on a driver of the row [`DriverBug::SecondOutputBesideColors`] alone, where
+/// the device lists it and reports that feature, and not otherwise. There a render pipeline that
+/// blends colour attachment 0 by a second output beside an attachment 1 its function does not write
+/// keeps that attachment's writes off by it, in the pipeline.
+pub const COLOR_WRITE_EXTENSIONS: &[&CStr] = &[ash::ext::color_write_enable::NAME];
+
 /// No Metal counterpart: the device extension of unified image layouts
 /// (`VK_KHR_unified_image_layouts`, which ash 0.38 does not bind), through which the general
 /// layout serves every use of an image as well as each use's own layout does. Device creation
@@ -748,6 +756,10 @@ pub struct Features {
     /// `provokingVertexLast` enabled where [`Capabilities::provoking_vertex_last`] holds; never its
     /// transform feedback feature.
     pub provoking_vertex: vk::PhysicalDeviceProvokingVertexFeaturesEXT<'static>,
+    /// `VkPhysicalDeviceColorWriteEnableFeaturesEXT`, of `VK_EXT_color_write_enable`
+    /// ([`COLOR_WRITE_EXTENSIONS`]): read where the device lists it, and `colorWriteEnable` enabled
+    /// on a driver of the row [`DriverBug::SecondOutputBesideColors`] alone.
+    pub color_writes: vk::PhysicalDeviceColorWriteEnableFeaturesEXT<'static>,
 }
 
 impl Features {
@@ -791,6 +803,7 @@ impl Features {
             unified_layouts,
             graphics_pipeline_library,
             provoking_vertex,
+            color_writes,
         } = self;
         let mut chain = vk::PhysicalDeviceFeatures2::default()
             .features(*core)
@@ -836,6 +849,7 @@ impl Features {
             unified_layouts: UNIFIED_LAYOUT_EXTENSIONS[0];
             graphics_pipeline_library: ash::ext::graphics_pipeline_library::NAME;
             provoking_vertex: ash::ext::provoking_vertex::NAME;
+            color_writes: ash::ext::color_write_enable::NAME;
         }
         chain
     }
@@ -973,6 +987,9 @@ macro_rules! feature {
     };
     (@structure provoking_vertex) => {
         "VkPhysicalDeviceProvokingVertexFeaturesEXT"
+    };
+    (@structure color_writes) => {
+        "VkPhysicalDeviceColorWriteEnableFeaturesEXT"
     };
     (@translator) => {
         None
@@ -1378,6 +1395,11 @@ pub(crate) const PIPELINE_LIBRARIES: &[Feature] = &[feature!(
 /// it.
 pub(crate) const PROVOKING_VERTEX: &[Feature] = &[feature!(provoking_vertex.provoking_vertex_last)];
 
+/// The feature of `VK_EXT_color_write_enable` ([`COLOR_WRITE_EXTENSIONS`]): enabled with the
+/// extension on a driver of the row [`DriverBug::SecondOutputBesideColors`], where the device lists
+/// it and reports the feature. The translator does not name it.
+pub(crate) const COLOR_WRITES: &[Feature] = &[feature!(color_writes.color_write_enable)];
+
 /// The feature of [`INDIRECT_COMMANDS`]: enabled where the device offers indirect command buffers
 /// ([`IndirectCommandLimits`]).
 pub(crate) const INDIRECT_COMMAND_FEATURES: &[Feature] =
@@ -1443,6 +1465,9 @@ pub(crate) const GROUPS: &[Group] = &[
     }),
     Group(PROVOKING_VERTEX_EXTENSIONS, PROVOKING_VERTEX, |device| {
         (device.provoking_vertex).provoking_vertex_mode_per_pipeline == vk::TRUE
+    }),
+    Group(COLOR_WRITE_EXTENSIONS, COLOR_WRITES, |device| {
+        (device.driver_bugs).contains(&DriverBug::SecondOutputBesideColors)
     }),
     Group(&[], INDIRECT_DRAWS, |device| {
         !device.offers(INDIRECT_COMMANDS, &[]) || !device.lists(ash::khr::maintenance5::NAME)
@@ -1732,6 +1757,15 @@ pub enum DriverBug {
     /// the first kind. The translator's modules add the halves of such a sum apart there
     /// (`DeviceDescription::counter_sums_unusable`).
     CounterSums,
+    /// RADV (`VK_DRIVER_ID_MESA_RADV`), every version: a blend of colour attachment 0 by a second
+    /// output of the fragment function loses that output at two texels of each 2x2 where the pass
+    /// has a colour attachment 1 that the function does not write, its write mask empty. Measured
+    /// at Mesa 26.3.2 on a Radeon 780M and an RX 7900 XTX; a Radeon RX 550 is right. There such a
+    /// pipeline gives attachment 1 a full write mask and turns its writes off by
+    /// `VK_EXT_color_write_enable` ([`COLOR_WRITE_EXTENSIONS`]), which the driver holds apart from
+    /// the mask, and is refused where the device does not offer the extension
+    /// ([`RenderPipelineKind::SecondOutput`](crate::RenderPipelineKind::SecondOutput)).
+    SecondOutputBesideColors,
     /// Mesa's Intel and Radeon drivers (`VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA`,
     /// `VK_DRIVER_ID_MESA_RADV`), from 26.2.0 to 26.2.6 and at 26.3.0: the compiler takes the largest
     /// number a product by a constant that wraps can be too low, and drops a mask or a comparison by
@@ -2024,8 +2058,10 @@ pub struct Capabilities {
     /// control's where [`depth_clip_control`](Self::depth_clip_control) holds,
     /// the tile image's colour read where [`tile_image_color_read`](Self::tile_image_color_read)
     /// holds, unified image layouts where [`unified_layouts`](Self::unified_layouts) holds,
-    /// the pipeline-library one where [`pipeline_libraries`](Self::pipeline_libraries) holds, and
-    /// `provokingVertexLast` where [`provoking_vertex_last`](Self::provoking_vertex_last) holds.
+    /// the pipeline-library one where [`pipeline_libraries`](Self::pipeline_libraries) holds,
+    /// `provokingVertexLast` where [`provoking_vertex_last`](Self::provoking_vertex_last) holds,
+    /// and `colorWriteEnable` where the device reports it on a driver of the row
+    /// [`DriverBug::SecondOutputBesideColors`].
     pub features: Features,
     /// The device extensions device creation enables: [`DEVICE_EXTENSIONS`], then each of
     /// [`OPTIONAL_EXTENSIONS`] the device lists, then [`ATTACHMENT_READ_EXTENSIONS`] where
@@ -2047,7 +2083,9 @@ pub struct Capabilities {
     /// [`UNIFIED_LAYOUT_EXTENSIONS`] where [`unified_layouts`](Self::unified_layouts) holds, then
     /// [`PIPELINE_LIBRARY_EXTENSIONS`] where [`pipeline_libraries`](Self::pipeline_libraries)
     /// holds, then [`PROVOKING_VERTEX_EXTENSIONS`] where
-    /// [`provoking_vertex_last`](Self::provoking_vertex_last) holds.
+    /// [`provoking_vertex_last`](Self::provoking_vertex_last) holds, then
+    /// [`COLOR_WRITE_EXTENSIONS`] where the device lists it and reports its feature on a driver of
+    /// the row [`DriverBug::SecondOutputBesideColors`].
     pub extensions: Vec<&'static CStr>,
     /// The first queue family with graphics and compute, whose timestamps the floor checked.
     pub queue_family: u32,

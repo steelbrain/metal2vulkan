@@ -184,3 +184,10 @@ name = "words_beside_texels_repro"
 # so and exits.
 [[example]]
 name = "word_atomic_level_repro"
+
+# A program, for the driver-bug table's row of second outputs beside other attachments
+# (`metal2vulkan-runtime/src/driver_bugs.rs`, its `repro`): a minimal repro of a driver that loses a
+# fragment shader's second output where the rendering has a colour attachment 1 it does not write,
+# with no part of this repository in it. Linux and Windows; elsewhere it says so and exits.
+[[example]]
+name = "dual_source_repro"
