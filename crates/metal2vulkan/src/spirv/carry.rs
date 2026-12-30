@@ -48,8 +48,6 @@
 //! of variables, and each variable's loops in the function's block order. In one block, a store
 //! written later stands before the earlier ones.
 
-use std::collections::BTreeMap;
-
 use crate::budget::Meter;
 use crate::error::{invariant, Error};
 use crate::spirv::ids::{BlockId, FuncId, TypeId, Value};
@@ -60,9 +58,6 @@ use crate::spirv::ir::{
 
 /// No block, or no variable: the sentinel of the per-block tables.
 const NONE: u32 = u32::MAX;
-
-/// The bytes one entry of a `BTreeMap<Value, u32>` is charged.
-const MAP_ENTRY: usize = 32;
 
 /// Write the stores of the module docs into every function of `m` that has a marked variable.
 /// Returns the stores written.
@@ -215,7 +210,8 @@ fn select(
         .saturating_add(n.saturating_mul(1 + 3 * 4 + 2 * vec))
         .saturating_add(edges.saturating_mul(2 * 4))
         .saturating_add(insts.saturating_mul(std::mem::size_of::<Event>() + 4))
-        .saturating_add(marked.len().saturating_mul(MAP_ENTRY + 2 * vec + 1));
+        .saturating_add(m.values.len().saturating_mul(4))
+        .saturating_add(marked.len().saturating_mul(2 * vec + 1));
     meter.hold::<u8>(held, bytes)?;
 
     // Local block numbers, in layout order.
@@ -310,14 +306,16 @@ fn select(
 
     // The marked variables' pointers, and the variables some use of whose pointer is neither a
     // load nor a store through it (written or read by parts, or the pointer passed on).
-    let own: BTreeMap<Value, u32> = marked
-        .iter()
-        .enumerate()
-        .map(|(k, v)| (v.value, u32_of(k)))
-        .collect();
+    let mut own = vec![NONE; m.values.len()];
+    for (k, v) in marked.iter().enumerate() {
+        if let Some(x) = own.get_mut(v.value.index()) {
+            *x = u32_of(k);
+        }
+    }
+    let own = |v: Value| own.get(v.index()).copied().filter(|&k| k != NONE);
     let mut parts = vec![false; marked.len()];
     let mut by_parts = |v: Value| {
-        if let Some(x) = own.get(&v).and_then(|&k| parts.get_mut(k as usize)) {
+        if let Some(x) = own(v).and_then(|k| parts.get_mut(k as usize)) {
             *x = true;
         }
     };
@@ -360,12 +358,12 @@ fn select(
         for node in &block_of(m, func, i)?.insts {
             match &node.inst {
                 Inst::Load { ptr, .. } => {
-                    if let Some(&k) = own.get(ptr) {
+                    if let Some(k) = own(*ptr) {
                         note(k, true);
                     }
                 }
                 Inst::Store { ptr, .. } => {
-                    if let Some(&k) = own.get(ptr) {
+                    if let Some(k) = own(*ptr) {
                         note(k, false);
                     }
                 }
@@ -385,6 +383,13 @@ fn select(
             continue;
         };
         if parts.get(k).copied().unwrap_or(true) {
+            continue;
+        }
+        // The loops whose bodies hold every store: none, and nothing else is asked.
+        let mut holding = (loops_of.get(s0 as usize).into_iter().flatten())
+            .filter(|&&l| a.stores.iter().all(|&s| in_loop(s, l)))
+            .peekable();
+        if holding.peek().is_none() {
             continue;
         }
         let k = u32_of(k);
@@ -416,18 +421,11 @@ fn select(
                 stack.push(p);
             }
         }
-        for &l in loops_of
-            .get(s0 as usize)
-            .map(Vec::as_slice)
-            .unwrap_or_default()
-        {
+        for &l in holding {
             let Some(&first) = firsts.get(l as usize) else {
                 continue;
             };
-            if a.stores.iter().all(|&s| in_loop(s, l))
-                && stamped(&live, first, k)
-                && !stamped(&reads, first, k)
-            {
+            if stamped(&live, first, k) && !stamped(&reads, first, k) {
                 let b = func
                     .blocks
                     .get(first)
