@@ -289,9 +289,11 @@ in its memory.
   whose memory the driver never compresses, and the pool keeps those blocks' allocations apart, with
   a unit made ahead and a reserve of their own, freed by the same rules. No optimal image takes that
   type: on an RTX 5080 Laptop GPU the 21 kinds of optimal image asked list the first two memory
-  types alone, so a block a heap may lie in stays in the Private type. Known gaps of memory blocks
-  says what the word is for. A consumer that knows what a block will hold says it; the runtime's own
-  buffers are in such blocks too.
+  types alone, so a block a heap may lie in stays in the Private type.
+  `Device::keeps_buffer_blocks_apart` answers whether the device does so. Where it is false the word
+  changes no memory, so a consumer that pools blocks needs no pool apart for buffers there. Known
+  gaps of memory blocks says what the word is for. A consumer that knows what a block will hold says
+  it; the runtime's own buffers are in such blocks too.
 - A block is a range of one of the device's allocations of its class: the length asked rounded up
   to 64 KiB (to `bufferImageGranularity` where that is larger), at an offset that is a multiple of
   that length rounded up to a power of two, up to 2 MiB. A take is the first free range of the
@@ -2808,10 +2810,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   - `Metrics::textures_over_compressible_no_type`: the card's host-visible device memory is a small
     heap of its own (an RTX 2080's is 246 MiB; a card or a system without resizable BAR), so no type
     fits the guest's buffers. Turning resizable BAR on closes it where the card has it. A form for
-    such a card is known and not built: on the RTX 2080, in memory for capture and replay,
-    exported memory imported again as a dma-buf read right with its textures in place, but there
-    exported memory's fills took 5.5 % longer and a kernel's writes of a gradient 8.9 %, and no Vulkan
-    answer tells a card that needs it from one that does not.
+    such a card is known and not built: on the RTX 2080 memory for capture and replay that is
+    allocated as exportable too, with nothing exported or imported, reads right with its textures in
+    place, where without that pictures down to 256x256 texels read wrong. But that card's ordinary
+    memory, which reads right, is slower as exportable: fills of 46 MiB took 0.53 ms against
+    0.49, and a kernel's writes of a gradient, over exported memory, 8.9 % longer. No Vulkan answer
+    tells a card that needs it from one that does not.
   - `Metrics::textures_over_compressible_heap`: the buffer was placed in a heap, whose block may hold
     optimal images and so stays in the Private type. A consumer that gives a heap's buffers and its
     textures blocks of their own closes it for the buffers.
@@ -5234,34 +5238,34 @@ same colour with the larger mantissas.
   usage, renders through an image of floats as a
   two-plane RGB texture does (above), but that a `float` a fragment function writes into one of the
   three 10-bit formats goes to its `half` toward zero, as Metal's tile takes it (an Apple M4, macOS
-  27.0.1; into the `_sRGB` twins, not measured, to the nearest-even `half`), its planes made for
-  shader read and write, never as attachments. A pass that loads it draws each texel's colour into
-  the image as a read of the texture gives it: the planes' codes converted by the texture's range
-  and matrix to a step of 1/2048, which a `half` holds exactly, a 4:2:0 texel's chroma by the 9, 3,
-  3 and 1 filter (`Metrics::ycbcr_load_draws`). A pass that stores it, by an action other than
-  `DontCare`, and begins its rendering ends with one dispatch of the runtime's store kernel
-  (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes through
-  storage views of their own, out of every resource ID's reach, each plane at home in the general
-  layout. A plane already in the counted copy for another cause is at home in the general layout
-  too, and that layout's cost on its image is not measured. The kernel works each texel's codes by Metal's rule, in integers: each
-  channel's `half` clamped to `[0, 1]` and taken to its step of 1/2048, each code a fixed-point
-  row of the three steps rounded half up and clamped, a 4:2:0 chroma code the mean of its 2 x 2
-  group's sums rounded half up, a 10-bit code the high ten bits of its word
-  (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`). It writes each code to its plane's
-  normalized storage view as a `float`, the code over 255 or the word over 65535, which the
+  27.0.1, and into the `_sRGB` twins of the 4:2:0 and the 4:4:4 one an Apple M3 Max), its planes
+  made for shader read and write, never as attachments. A pass that loads it draws each texel's
+  colour into the image as a read of the texture gives it: the planes' codes converted by the
+  texture's range and matrix to a step of 1/2048, which a `half` holds exactly, a 4:2:0 texel's
+  chroma by the 9, 3, 3 and 1 filter (`Metrics::ycbcr_load_draws`). A pass that stores it, by an
+  action other than `DontCare`, and begins its rendering ends with one dispatch of the runtime's
+  store kernel (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes
+  through storage views of their own, out of every resource ID's reach, each plane at home in the
+  general layout. A plane already in the counted copy for another cause is at home in the general
+  layout too, and that layout's cost on its image is not measured. The kernel works each texel's
+  codes by Metal's rule, in integers: each channel's `half` clamped to `[0, 1]` and taken to its
+  step of 1/2048, each code a fixed-point row of the three steps rounded half up and clamped, a
+  4:2:0 chroma code the mean of its 2 x 2 group's sums rounded half up, a 10-bit code the high ten
+  bits of its word (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`). It writes each code to its
+  plane's normalized storage view as a `float`, the code over 255 or the word over 65535, which the
   device rounds to the plane's code, either code nearest the value times the format's largest
   code (`PrecisionNote::DeviceColorConversion`, which the pass carries). That rule, fitted to the conformance family
-  `ycbcr-converted-targets` (33 cases over `420v`, `420f`, `444v`, `444f`, `x420` and `xf20`
-  surfaces under BT.601, BT.709 and BT.2020: every step of each channel alone and of gray, the
-  values a store clamps, random colours, and colours chosen where another table that fits the
-  sweeps stores another code; an Apple M3 Max, macOS 27.0.1), stores every code Metal stored
-  there. Of `YCBCR8_422_2P` and `YCBCR10_422_2P` it stores every code of our probe's draws over
-  `422v`, `x422` and `xf22`, a pair the mean of its 2 x 1 texels' sums, and of `YCBCR10_444_2P` of
-  its draws and clears over `x444` under BT.601 and `xf44` under BT.709 (an Apple M4, macOS 27.0.1:
-  random colours, most beside a tie, and a gray ramp; the translator's test
-  `the_rule_stores_every_code_of_our_probes_passes`); the loads
-  and blends of the three are the other formats', not recorded of them. The device test
-  `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
+  `ycbcr-converted-targets` (44 cases over `420v`, `420f`, `422v`, `444v`, `444f`, `x420`, `xf20`,
+  `x422`, `xf22`, `x444` and `xf44` surfaces under BT.601, BT.709 and BT.2020: every step of each
+  channel alone and of gray, the values a store clamps, random colours, and colours chosen where
+  another table that fits the sweeps stores another code; an Apple M3 Max, macOS 27.0.1), stores
+  every code Metal stored there. Of `YCBCR8_422_2P` and `YCBCR10_422_2P` it stores every code of our
+  probe's draws over `422v`, `x422` and `xf22`, a pair the mean of its 2 x 1 texels' sums, and of
+  `YCBCR10_444_2P` of its draws and clears over `x444` under BT.601 and `xf44` under BT.709 (an
+  Apple M4, macOS 27.0.1: random colours, most beside a tie, and a gray ramp; the translator's test
+  `the_rule_stores_every_code_of_our_probes_passes`); among the cases are draws over a loaded `x422`
+  and a loaded `x444` texture and a blend over `x444`, none of a blend into a 4:2:2 one. The device
+  test `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
   checks the codes each device it runs on stores against it, under each range and matrix, its full-range BT.601
   planes holding every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of `YCBCR10_420_2P`,
   `YCBCR10_422_2P` and
@@ -5307,11 +5311,9 @@ same colour with the larger mantissas.
   channel's step of 1/8192 through the curve and then the same rows. That curve is the inverse of
   the one Metal's read decodes by, 512 straight segments; it gives every code Metal stored in the
   conformance cases `ycbcr-converted-targets-*-srgb*` but the blended ones (an Apple M3 Max, macOS
-  27.0.1: every step of each channel alone and of gray over `444v`, `420f` and `x420` surfaces,
-  every `half` below 1/8, loads, a clear). Of `YCBCR10_444_2P_sRGB` Metal's codes are known for
-  eight colours alone, cleared by a pass and written by a kernel over an `x444` surface under BT.601
-  (the same Mac), and the pass's eight are the rule's; a sweep, a load and a blend of it are not
-  measured.
+  27.0.1: every step of each channel alone and of gray over `444v`, `420f`, `x420` and `x444`
+  surfaces, every `half` below 1/8, loads, a clear). A load and a blend of `YCBCR10_444_2P_sRGB` are
+  not measured.
 - A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of

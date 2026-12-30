@@ -902,8 +902,8 @@ pub enum AccessCause {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TessellationCause {
     /// A post-tessellation vertex function's attribute whose step function its input has no
-    /// element for: a control-point attribute that steps per patch, per vertex or per instance, or
-    /// a patch attribute that steps per vertex or per patch control point.
+    /// element for: one that steps per vertex, or a patch attribute that steps per patch control
+    /// point.
     AttributeStep,
     /// A builtin of a post-tessellation vertex function other than those the evaluation stage
     /// hands it: the position in the patch, the patch's index, the instance, the base instance,

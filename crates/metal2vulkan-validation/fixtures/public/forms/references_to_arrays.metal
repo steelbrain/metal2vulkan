@@ -3,6 +3,7 @@
 // element's size and members of each, whatever the length of the array its pointer has for a type,
 // so a stride or a member read off the wrong one of the two shows in the numbers: every element
 // holds numbers of its own. The `.air` beside the text is kept because only its pointers have types.
+// metal-dies-with: -g: the compiler ends by a signal on the file, and takes each function alone
 #include <metal_stdlib>
 using namespace metal;
 

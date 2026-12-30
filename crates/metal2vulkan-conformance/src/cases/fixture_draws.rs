@@ -156,6 +156,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "drawn-interpolants-chosen-a-pixel",
             "drawn-lost-writes",
             "drawn-multisample",
+            "drawn-nested-stage-members",
             "drawn-patch-open-count",
             "drawn-patch-quad-buffer",
             "drawn-placed-by-constants-macos12",

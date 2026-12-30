@@ -1,0 +1,249 @@
+{
+  "format": 1,
+  "case": "drawn-references-to-arrays",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/references_to_arrays.ll",
+      "entry": "places_corners",
+      "source_sha256": "ba816bbe91f83f2504097604fd85f0752cde7a1219f871822f49e6d4440abce2"
+    },
+    {
+      "fixture": "forms/references_to_arrays.air.ll",
+      "entry": "places_corners",
+      "source_sha256": "06fcb4dcaddfb0b81d6a8a18601905822b17d74d98e42d8c07c026376a4328a8"
+    },
+    {
+      "fixture": "forms/references_to_arrays.ll",
+      "entry": "shows_cells",
+      "source_sha256": "ba816bbe91f83f2504097604fd85f0752cde7a1219f871822f49e6d4440abce2"
+    },
+    {
+      "fixture": "forms/references_to_arrays.air.ll",
+      "entry": "shows_cells",
+      "source_sha256": "06fcb4dcaddfb0b81d6a8a18601905822b17d74d98e42d8c07c026376a4328a8"
+    },
+    {
+      "fixture": "forms/references_to_arrays.ll",
+      "entry": "places_many",
+      "source_sha256": "ba816bbe91f83f2504097604fd85f0752cde7a1219f871822f49e6d4440abce2"
+    },
+    {
+      "fixture": "forms/references_to_arrays.air.ll",
+      "entry": "places_many",
+      "source_sha256": "06fcb4dcaddfb0b81d6a8a18601905822b17d74d98e42d8c07c026376a4328a8"
+    },
+    {
+      "fixture": "forms/references_to_arrays.ll",
+      "entry": "shows_many",
+      "source_sha256": "ba816bbe91f83f2504097604fd85f0752cde7a1219f871822f49e6d4440abce2"
+    },
+    {
+      "fixture": "forms/references_to_arrays.air.ll",
+      "entry": "shows_many",
+      "source_sha256": "06fcb4dcaddfb0b81d6a8a18601905822b17d74d98e42d8c07c026376a4328a8"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:forms/references_to_arrays",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ba816bbe91f83f2504097604fd85f0752cde7a1219f871822f49e6d4440abce2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/references_to_arrays",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "06fcb4dcaddfb0b81d6a8a18601905822b17d74d98e42d8c07c026376a4328a8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "corners and cells by reference",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "876050315bb61d38457e8202dc888eea84a0df8b22ea7ccf9a695e0c44a7ecef"
+                        }
+                      }
+                    },
+                    {
+                      "name": "twenty-five references in one fragment function",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e0517fb089f6b5164211018ca77d549ddfbdf61ebb391f169e0e588df5049a2b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library forms/references_to_arrays",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "corners and cells by reference",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "tJkCAGhcDAAOnxsANwEAALSZAgBWfw4ADp8bAEkBAAC0mQIARKIQAA6fGwBbAQAAtJkCADLFEgAOnxsAbQEAALSZAgBWfw4AQF4eADcBAAC0mQIARKIQAEBeHgBJAQAAtJkCADLFEgBAXh4AWwEAALSZAgAg6BQAQF4eAG0BAAAirgEARKIQAHIdIQA3AQAAIq4BADLFEgByHSEASQEAACKuAQAg6BQAch0hAFsBAAAirgEADgsXAHIdIQBtAQAAIq4BADLFEgCk3CMANwEAACKuAQAg6BQApNwjAEkBAAAirgEADgsXAKTcIwBbAQAAIq4BAPwtGQCk3CMAbQEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "twenty-five references in one fragment function",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "Vw0DAA13EgDD4CEAd941ACu0QADhHVAAl4dfAE3xbgD+pIAAtcSNAGsunQAhmKwA0wG8AN14zgA/1doA9T7qAKeo+QBdEgkBvEwcAcnlJwF7TzcBMblGAeciVgGbIGoBT/Z0AaFvBAAGAAAAAAAAAL33AwCVrxMAbWcjAEFHPACRnkEAaVZRAEEOYQAZxnAAY9mDAD39jgAVtZ4A7WyuADnsvAC5vtIA6VvcAMET7AANk/oA5UoKAQ+kIQGVuikB4Tk4AbnxRwGRqVcBZYlwAbXgdQGhbwQABgAAAAEAAAAj4gQAHegUABfuJAALsEIA94hCAPGOUgDrlGIA5ZpyAMgNhwDFNZAAvzugALlBsACf1r0AlQTXAJPi3QCN6O0Ac337AG2DCwFi+yYBYY8rAUckOQFBKkkBOzBZAS/ydgEby3YBoW8EAAYAAAACAAAAicwFAKUgFgDBdCYA1RhJAF1zQwB5x1MAlRtkALFvdAAtQooATW6RAGnCoQCFFrIABcG+AHFK2wA9ad8AWb3vANln/AD1uwwBtVIsAS1kLQGtDjoByWJKAeW2WgH5Wn0BgbV3AaFvBAAGAAAAAwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 448
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 28,
+                            "row_pitch": 112,
+                            "rows": 4,
+                            "image_pitch": 448,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

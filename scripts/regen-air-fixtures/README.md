@@ -60,6 +60,10 @@ toolchain directory of `xcrun -f metal`, its symbolic links resolved, and `xcrun
 So no host path reaches the output, and a run gives the same text from any directory. No other
 value is accepted.
 
+The line `// metal-dies-with: <setting>: <why>` is for the translator's test
+`a_function_translates_under_every_compiler_setting` alone: Apple's compiler ends by a signal on
+the source under that setting (`-g`), which the test then passes over.
+
 Every source compiles for a stated macOS deployment target: the version of a line
 `// metal-macos-min: <version>` (a fixture whose framework headers spell their ABI by deployment
 target, such as MetalPerformancePrimitives' 26.2 tensor-op names, or one that needs AIR 2.9's

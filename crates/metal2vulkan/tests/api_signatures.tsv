@@ -6474,6 +6474,7 @@ method	metal2vulkan-runtime::Device::import_dma_bufs_replayed	#[cfg(unix)] pub f
 method	metal2vulkan-runtime::Device::import_host_memory	pub unsafe fn import_host_memory(&self, pointer: NonNull<u8>, len: u64, release: Option<Box<dyn FnOnce() + Send>>) -> Result<(Block, u32), Error>
 method	metal2vulkan-runtime::Device::indirect_command_buffer_size_and_align	pub fn indirect_command_buffer_size_and_align(&self, descriptor: &IndirectCommandBufferDescriptor, max_command_count: u32) -> Result<SizeAndAlign, Error>
 method	metal2vulkan-runtime::Device::indirect_command_zeros	pub fn indirect_command_zeros(&self) -> Result<Option<BlockCaptureInfo>, Error>
+method	metal2vulkan-runtime::Device::keeps_buffer_blocks_apart	pub fn keeps_buffer_blocks_apart(&self) -> bool
 method	metal2vulkan-runtime::Device::loss	pub fn loss(&self) -> Option<DeviceLoss>
 method	metal2vulkan-runtime::Device::loss_timing	pub fn loss_timing(&self) -> Option<LossTiming>
 method	metal2vulkan-runtime::Device::max_threadgroup_memory_length	pub fn max_threadgroup_memory_length(&self) -> u32
