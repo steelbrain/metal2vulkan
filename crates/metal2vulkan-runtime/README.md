@@ -2613,13 +2613,20 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   small pieces, the kernel compacts for them. Beside makes of 16 MiB, three runs of 10 a card, the
   longest wait of a submit in each run was 16.3, 16.1 and 3.6 ms on an RX 7900 XTX and 12.8, 5.5 and
   40.1 ms on an RX 550. On a Radeon 780M it was 11.2 ms with the memory in pieces, and with whole
-  memory no make took over 1.3 ms. The block-maker thread makes a class's next unit off every
-  caller's path, which spares the takes and not the submits.
+  memory no make took over 1.3 ms. A host short of memory makes it longer: in a consumer's session on
+  a 780M, on a machine with 4 GiB free, one make of 16 MiB took 204 ms and held a submit for 198 ms,
+  and the 13 command buffers committed behind it for up to as long. The block-maker thread makes a
+  class's next unit off every caller's path, which spares the takes and not the submits.
 
   Having the kernel gather the large pages ahead of the call, outside the driver, made the makes
   faster and a consumer's game no smoother: as many frames over 20 ms on the RX 7900 XTX, a page
   that took up to 239 ms, and 44,000 of the host's pages reclaimed against 8,000. Taking only the
   large pages that are free would change nothing, since the driver finds those without compacting.
+  A unit made as exportable memory is gathered under a lock of its own: on a Radeon 780M, makes that
+  took up to 17 ms held a submit for 1.6 ms at most, where plain ones held it for up to 24 ms. It is
+  not built either, for every submission then locks and checks each such unit the device has: a
+  submission took 8 to 12 µs beside any number of plain blocks, 45 µs beside 100 exportable ones and
+  450 µs beside 1,000.
   A unit in pieces of 1 MiB behind a sparse buffer held a submit for 0.8 ms at most on the first two
   cards. It is not built: an RTX 2080 and an RTX 5080 offer a sparse buffer no host-cached memory,
   and a linear texture over a buffer needs its bytes in one allocation.
