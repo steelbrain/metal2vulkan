@@ -12,6 +12,9 @@
 //! - `visibility-counts-offsets`: 32 modes of one pass, each at its own word; and the words at the
 //!   ends of a 64 KiB buffer, the last at 65528, the largest offset every Metal GPU takes, with
 //!   every word beside them left as it was.
+//! - `visibility-counts-side-by-side`: 257 modes of one pass at words that follow each other, and 21 of
+//!   which the last leaves a word out; each word holds its own mode's count and the words between
+//!   and beside them what they held.
 //! - `visibility-counts-read-by-the-gpu`: in the command buffer that counted them, a blit copies a
 //!   result, a kernel reads it, and a later pass's indirect draw takes it as its instance count: a
 //!   box that passed no sample draws nothing.
@@ -44,11 +47,13 @@ use metal2vulkan::metal::{
 };
 
 /// Every case of the family.
-pub fn all() -> [Scene; 6] {
+pub fn all() -> [Scene; 7] {
     [
         Scene::new("visibility-counts-fragment-fates", fates),
         Scene::new("visibility-counts-many-draws", many_draws),
         Scene::new("visibility-counts-offsets", offsets),
+        // Row: none, core Metal
+        Scene::new("visibility-counts-side-by-side", side_by_side),
         Scene::new("visibility-counts-read-by-the-gpu", read_by_the_gpu),
         Scene::new("visibility-counts-layers", layers),
         Scene::new("visibility-counts-beside-disabled", beside_disabled),
@@ -397,6 +402,27 @@ fn offsets(b: &mut Bench<'_>) {
         b.shows_value("every-other-word-is-as-it-was", Value::Bool(beside));
         Ok(())
     });
+}
+
+/// The words of the buffer of [`side_by_side`]'s passes.
+const WORDS: u32 = 260;
+
+fn side_by_side(b: &mut Bench<'_>) {
+    let whole: Vec<u64> = (1..=257).collect();
+    let with_a_gap: Vec<u64> = (0..20).chain([21]).collect();
+    for (name, places) in [("257-words", whole), ("a-word-left-out", with_a_gap)] {
+        b.row(name, |b| {
+            let counts = b.buffer(&[BEFORE; 8 * WORDS as usize])?;
+            let mut steps = white(b, FULL, 0.5)?;
+            // One, two and three times the target's samples, in turn.
+            for (place, instances) in places.iter().zip((1..=3).cycle()) {
+                steps.extend([counting(8 * place), triangles(instances)]);
+            }
+            let work = pass(b, counts, steps)?;
+            b.render(&[work])?;
+            shows_counts(b, counts, WORDS)
+        });
+    }
 }
 
 // ---- The words as later work reads them ----------------------------------------------------------
