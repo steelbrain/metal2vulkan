@@ -22,7 +22,8 @@ an unsigned 32-bit constant of the last 128 divided by a value, `madsat` with a 
 factors, and a signed `subsat` of two constants.
 
 Usage:
-  drawn_programs.py SEED COUNT [--constants] [--unoptimized]   print a module of COUNT kernels
+  drawn_programs.py SEED COUNT [--constants] [--unoptimized]   print a module of COUNT kernels,
+                                                                less those `passes_in_loop` refuses
   drawn_programs.py --fixtures                                  rewrite the committed fixtures
   drawn_programs.py --check                                     fail where a fixture is not so written
 """
@@ -1022,6 +1023,19 @@ def drawn(seed, count, constants):
     return kernels
 
 
+def passes_in_loop(kernel):
+    """Whether a loop of the kernel calls `turned`, which takes and returns a large structure by value out
+    of line: such a loop has held a Mac's GPU for a minute, and no new lot has one."""
+    blocks = []
+    for line in "\n".join(kernel.lines).split("\n"):
+        looped = any(blocks) or bool(re.search(r"\b(?:for|while|do)\b", line))
+        if looped and re.search(r"\bturned\(", line):
+            return True
+        for one in re.findall(r"[{}]", line):
+            blocks.append(looped) if one == "{" else blocks.pop()
+    return False
+
+
 def module(kernels, constants, plain):
     text = HEAD + (PLAIN if plain else "") + BEGIN + (CONSTANTS if constants else "") + SUPPORT
     return text + "".join(f'\n{kernel.text(f"drawn_{at}")}' for at, kernel in enumerate(kernels))
@@ -1072,6 +1086,7 @@ def main():
         sys.exit(__doc__)
     constants, plain = "--constants" in flags, "--unoptimized" in flags
     kernels = drawn(int(numbers[0]), int(numbers[1]), constants)
+    kernels = [kernel for kernel in kernels if not passes_in_loop(kernel)]
     print(module(kernels, constants, plain), end="")
 
 

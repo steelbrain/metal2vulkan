@@ -1,0 +1,2008 @@
+{
+  "format": 1,
+  "case": "buffers-counted-by-lot-in-fragments",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_0_0",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_0_0",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_0_1",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_0_1",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_0_2",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_0_2",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "covers",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "covers",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_2_0",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_2_0",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_2_1",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_2_1",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_2_2",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_2_2",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_2_3",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_2_3",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_4_0",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_4_0",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_4_1",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_4_1",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_4_2",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_4_2",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_4_3",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_4_3",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_6_0",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_6_0",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_6_1",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_6_1",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_6_2",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_6_2",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_8_0",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_8_0",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_8_1",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_8_1",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_8_2",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_8_2",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_8_3",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_8_3",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_10_0",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_10_0",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_10_1",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_10_1",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.ll",
+      "entry": "counted_10_2",
+      "source_sha256": "57a6bfa0b4746a7a411b12139dd204b7f231d1af3c6bc812554284263449685b"
+    },
+    {
+      "fixture": "shader_programs/stage_counted.air.ll",
+      "entry": "counted_10_2",
+      "source_sha256": "af71197feeb197e3202979f9e57e9f8213a680599bba9f71c2a833f08eb26187"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "row:counted_0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "976f57e75cadb026da7ef4523f191a54d8e36afff36bc3b28e8357a17d4a8881"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:counted_2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6dec97d45415fec4d8ae7d09f5566fc88460f23a474b69edfbc5b966edec1992"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:counted_4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "043c2091cdebebc4e0d2416a4b516d1ecd8937c0c63b80e3bc52c283be307dd6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:counted_6",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "afddc76c9e8fd7e745e5039091fab78730bf74d5446e6f5c87b154400c4e8698"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:counted_8",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4aa8d566c232b12a0e4a3afb802d7ef0e5ed96edf97ca5ff8d044dbce1e15c2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:counted_10",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab1576d86e5f02b6cdeed5511dd86401017c68d475eddaa4a06c7df1eb91253f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Repeat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec8dd83adeba70bc4f7a692e25b17f82dc993c6411d35769d06f8f5b805ca11c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Clamp",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe49d153be76f3ad0f109b0e495a7b49d0623845e19205b2a23566bb876a677"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "counted_0/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/buffer/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/buffer/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library/shader_programs/stage_counted",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/pipeline/counted_0_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/pipeline/counted_0_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/pipeline/counted_0_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/read-back/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/read-back/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0/read-back/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/3",
+                      "observed": {
+                        "value": {
+                          "bytes": "/fb//7Xr+/+/XP//3e38/979//+O/v//X/T+//9ZBwCt+vv/fvYHAP8//P/v7v//d7/5/4/1+/+1t/v/e/r///bSBwDTvAcA/fP5/+vv+//2rwcA39z+/96/AgC/rf7/t9j+/7n3AwCeef//22n+///v/v/7/gUA0y3///+UBwDX////5nH4/8/+BgDv////P3/7/3su///rF///vb/+/+29/f////v/+/7+//8rBwD3jv//Pf///19d//9/n/3/v737//+7/P+v+/r/f6sHAHns//99uwcAfN/+/8t/BQD7ff//9//7//fqBQDt/wcA82v+//Z9AAC/2f3//5j9/0BIBwBU1gcADv8HAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "i32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABeQwAAgEIAAGtDAAAYQgAAQkMAAGpDAAB9QwAAFEIAABBBAADYQgAAUEIAAKhCAAAmQwAAkkIAAFFDAAAwQQAAZEIAAGtDAABgQgAA9kIAAEpDAABRQwAAjEIAALhBAABDQwAAPUMAALZCAAAiQwAAU0MAAM5CAAD6QgAAkEIAAIA/AADUQgAA+EIAAG5DAABLQwAAfEIAACxDAAAhQwAAc0MAAGxDAAALQwAAVEIAAGxDAAAmQwAABEMAAEFDAAAZQwAAOEMAAExCAABGQwAAF0MAAMRCAABAQwAAMEEAACBCAACGQgAAM0MAAJJCAAAEQgAA8EEAADRDAABZQwDgSkUAYDZFAGAXRQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "counted_2/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/buffer/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/buffer/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/pipeline/counted_2_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/pipeline/counted_2_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/pipeline/counted_2_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/pipeline/counted_2_3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/read-back/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/read-back/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2/read-back/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/2",
+                      "observed": {
+                        "value": {
+                          "bytes": "tddObTVhQfqdCvpIGVSmEYr3mlaKK6ZYvzc8jFMRRQfFIXLTEKJspjpSPxRTH4P1AzHkQqhGA2OlzB+2EAcoUG4tsbNlnsWSpimCak+jsQdFi9XtpbYM/9kk0lGmzgrm9Itdp4SxI9GIHklBsMVGNuZ5sXz5cF6T5B9uo02YugzDrG4AA6wbb1rTZsL7IMWQt03i1gKkCoW/PxP1APaLKfJpUJQX4re+fsmcXMBy12W2xJlW6amPmQMWTg7l93lAyATeeotOBq3XoyjMrp7JfKNRpgoGqLhI0uwUGUK/X6FXGePYKuDQGAarCbcTEKVECWEqYHCXOiPLeDlDRoU7ef///////////////xbY+0jk/Qad/ZH7wAzVoo0OyiPx8a9hgZ/w9LASARX2mc+Zwy9GUtcZiRWjdrbe5gtm1/w="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/3",
+                      "observed": {
+                        "value": {
+                          "bytes": "7dT+/9INAgBSsgIAw+79/4+JBgBnGgEAK/H8/3h0/f8UaPj/dev5/zxQ//8UwP7/Ggz4/xxV+/+DU///J9AAAP+bAwBM9AcAL78EABNKAwDk+QMA2Pb9/0TTAABjyQAAcSECABF4//9Xz/v/7Df6/yiS+P9CwPv/N476/1nu//9l+QEAk17//880AgDTagYAShkFAOFgAQDmcAcAzwMCAJQK+//yGP7/nggCAOyCBABnCwIADvT8/1Iz+P8dAwEA3msBAH5k/f93O/7/q6f9/2uDBABotfz/Phn9/7jdAgCAnf7/EfIGAF8yAwBTzf//6Ev//xgh/f8MRgYAGb0GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "i32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAOQwAAeUMAADBDAAAgQwAAR0MAAJBBAAAdQwAABUMAAE5DAACoQgAAaEIAAG1DAAAgQwAA2EIAAMxCAADKQgAAXUMAACBDAAApQwAACUMAAJ5CAABpQwAAcEMAAIxCAACqQgAAP0MAAGlDAAC6QgAAUEMAAGhCAADgQAAAoEEAAGpDAABJQwAA9kIAAFdDAADMQgAA/EIAAGBCAAD6QgAAxEIAACBDAADsQgAAfEMAAEJDAADIQQAAHEMAADhDAABFQwAAN0MAANBBAACiQgAAbkMAAClDAADYQQAAyEEAAORCAAC0QgAAeUMAAHdDAABwQgAAQUMAAAFDAACAPwCA/MQAEDDFALAjxQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "counted_4/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/buffer/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/buffer/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/pipeline/counted_4_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/pipeline/counted_4_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/pipeline/counted_4_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/pipeline/counted_4_3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/read-back/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/read-back/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4/read-back/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/2",
+                      "observed": {
+                        "value": {
+                          "bytes": "tddObZZ4B+qMGMGTFnsEGH7v5YISqKkSYfp9I229rz6IYMeo+Ku6l55AFuPq0kliE4I9m7zVaVXTNjuXW5qXbQnn4Kq8ylJX0ClBzWoyAmVzepaQ8kmR0So3CZKDsHDRCU1PMXrdg/F0XF25ixtKW4FSeo7XSxcX+xZ1zhlavnWD5x94FH+FYvDdHYGDQOlji+EkKSjKb5VqKQfKKdJ+YzQRIr9QURgfFQ23gFfo3dbI9NZjd7h3hoYawhoKtUztMgej4NorvvF/bZlV976D3YdF+C1D+MFWbf9auYAIOgFcBjnA1qWEK/mIVCoyS8U1IrmFxaFZugoIryaD38zpthD2ypqf3BHlsiEts1mqBcAvB9jJ6EWf02d8mIcBNuE1ohAQopVY09q/Yg/6TZr5S0e7UKfGwAjhQsleExBji9w="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/3",
+                      "observed": {
+                        "value": {
+                          "bytes": "aIr9/11uAgDthAYA9PT4/6uJAABu7QYAlZcFAExyBAAk6AEAe2oFABETAQBkYAAA/Wn7/4dx///YF/3/dQgAAAZi//9mVAIAyAkFABLHAQBi/v7/Us38/wVLAQBAa///Rlz+/2M0/f+aLv//Aqb9/wSw/f+wrAIAa/v//25p+v+BQQUAuVT+/zIsBQDUcfr/CusDAKCJ/f8V9vj/NiwBALYWAwAW8QMA4g34/8bJBgAR3vn/QCQFAJXf+f8Szv7/y9IDAODr/v8AXgUAZAsBADG3BACWfwQAxGoEAMRu/v9YS/3/ZHgAAFy9+P+Hw/3/1uEDAN11BQC8bwcAvhYGAP/////////////////3///////////////////////////////////////////////////////////9//////8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "i32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACwQQAABcMAAFRCAICGwwAAAEEAABPDAAANwwAAlEIAABbDAADQwQAAysIAAEBAAADWwgCAp8MAAEzDAAANwwAAHcMAAAAAAICiwwCAm8MAANjBAAD8wgAA0MEAAAnDAACOwwAALcMAAA3DAACEwgAAmEIAAIBAAADmQgAAGMMAANrCAAA6wwAAkMMAAJzCAACYwgAA6EEAAA/DAADewgAAvsIAAADDAACFwwAAwMIAAKDBAAAQQQAAKcMAAGLDAAAkwgAAtMIAAKLCAACaQgAAzcMAALRCAABcwgCAtcMAAFzDAADQQgAACMMAAAzDAABQwgAA5sIAABzDAACywgCwLkUA8GdFAEA0RQCArkMAgKpDAMA3RAAAn0MAAPFDAIDOQwCAL0QAQA1EAAANRAAATUQAQAVEAIDwQwAA/EM="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "counted_6/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/buffer/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/buffer/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/pipeline/counted_6_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/pipeline/counted_6_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/pipeline/counted_6_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/read-back/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/read-back/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6/read-back/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_6",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/2",
+                      "observed": {
+                        "value": {
+                          "bytes": "woco6QWn0x9wehDj7qkr2YC15aARBiozN+IHmXjTvcYUopqsuoOw77RUXB0tQD84YPtzoXngrS7XA9nyrAoeuB65UPwwCaMnXjNF3kqXQVyryfzS+x4CE1995ygZ0J/6Gw1sAURzLj13sDNtl/pJn3Uq3eI0J3B1BSyTgpiebdkVar0nyKC73IjyuqsOKTfEs7nmWHnIeZmsa2Tq886ayk5iM2nkj/SupJ5TchkwpUSn8e/ghM6McwVAc05nDL9SJzEAb5MDV3WZHRU5NC/x6AybvrBFKBxi5MgHrzgoNGsLrCyeSv4P7OGpwGw+7Ft4CR59QLYLCRfqp6nRIzGOsTCosvvEt7L2bXojhkGOxL8iswCulrC7bFM6ws4cUZWBy+x0uaSaR/o6u6TwJFMz2v/+j+a/g9btC50YqJkUVvU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/3",
+                      "observed": {
+                        "value": {
+                          "bytes": "7dT+/wNe/f9wbwYABX8AALCM/f/mfvn/pdn//1p1BwB58QcAVmr5/5ALBQCT6v//5x37/zVsAACt6wMA0eT8/8QM+f+nZfr/tEX//9gs/P9Oqf3/HNv5/42tAAC5HgEAlWsCAHW2AQCp8Pz/iRQFAA3uAwAfFAMAAe/5/0ea///mjwIAsxj6/zQXBwDUBwIAp0kFAJVOAAC3yQUA330CAOdEBgBeqQEAFioFAITP/f95Hv3/R5f+/4R8BADxMgEA0BwDAOVpAABIXAYAvEwBAG7MBgAbtvv/GY8DACxR/v/S8fn/55EGAFfk///7uf7/PDsHAF8m+/8fwPr/vUsCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "i32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAGMUAsCjFAEACxQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "counted_8/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/buffer/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/buffer/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/pipeline/counted_8_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/pipeline/counted_8_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/pipeline/counted_8_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/pipeline/counted_8_3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/read-back/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/read-back/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8/read-back/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_8",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/2",
+                      "observed": {
+                        "value": {
+                          "bytes": "hYK9ummNpPvn+ssXMB5xjmP7GpIMv4+D2u7knwVbVbexHOximU0apG0cylnhCZvTxeHONggxADX5UKe4+Gdcy0OjitTCgrHLKGyPhtye+WhBQGe6FXbntgWQ0Ew8GnNNiLGOgEYCDpoCoFrQ/NDVOxYJ/axR4rB7WQfxxS76SSrwROeVqfKHU+8Z5MRvGVnTTlTsTft0wP/mcRbn0RseYms7pp1UuGF1O59Py4QdI0Kg56be+YLgS8Bh5IqtNjV+R1RM/VWpyo0yakyRD1upmNuNfvaFT6SOBjlL1KXA78qS2aDUekmR/sNosNYO00a1fOX/LjUJtc4iGDSrW7mjOPMW0FAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/3",
+                      "observed": {
+                        "value": {
+                          "bytes": "YXAFAD+qBgCvrgEAeD8HAOirBwATHf7/Z3D//9KTBgBHswEAt9IAAErrBAAQz/3/uwYHAJXnAQBn5wQA00oBAGmHBQAVvQEAqvEFAMmJAwCGdwYAXPoAANkcBQCp0QUAo8gFACXOBgAhDwYARUwGADuMBQCHxAAA5FUBAErq/v/ApPz/1z0GAMPJBgCWlQMA6bAGAGQZBgA0lwQA3zYBAMPjBgBGpgEApyQHAIwMBgB5lwUAAPoHAFSEBgCD6wQAF1wDAKYi/f85DAcALh8DAL3wBQAmfwUAETwCABalBADx2QQAdwYHAMhQAwBU5wEAwjEEADNwBQBhqAUAy/oEAP///////////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "i32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABIDUYAYLxEAABXRABAYEQAAIJEAEBPRACAbEQAQFVEAGCFRABAb0QAYJ5EAEBuRACAcEQAQE1EAIBgRAAAdEQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "counted_10/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/buffer/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/buffer/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/pipeline/counted_10_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/pipeline/counted_10_1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/pipeline/counted_10_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/read-back/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/read-back/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10/read-back/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted_10",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFz///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAmP///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADd////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHP///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADu////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAN////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABv///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABP////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFH///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAhv///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABk////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA3P///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADc////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEj///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAW////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACz///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACv///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC6////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAj///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAk////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJj///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAW////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABP////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJz///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXv///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABf////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGz///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALf///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAv////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOP///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACt////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHP///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0f///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACU////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABf///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABW////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOj///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqf///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABH////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADH///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAvf///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAk////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFH///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAd////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADy////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHn///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAApf///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD7////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKv///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZ////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADZ////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGb///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABP////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHv///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA2////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABq////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEv///8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/2",
+                      "observed": {
+                        "value": {
+                          "bytes": "3oimWLI+syOHcer1mVDwhTyTCLZbMYkSiMN7w1AMGeTh+iuJpg/8dTxZtvLPTJ+Eo83GH5SjwVfb6hvINTJ25z3MZuFLFs/i0TcWhQmXfShpkSEkhM4zN6oPbP+Y/sx3RI4m0Rl13vvEAtMlRM9a01s1FMD5zX2Jc5nnKI5su7IJpbK6Dq3oGL8EVviU2m8JhX7SUR6GuM/z0KD1FDzz4rhRePTwvlQPNI3I2GYXHFgIoJMBGkeWlpCx/ePb5PsOdhfmZyKn3qLGeogjqbIxOO+xZivq7zJtcYYZ4t+Fm4n6Bd/i3SegbKQQbUgVX61vl/RoQ+1BmgI1y6Y5V/E9mQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbgGgAx2fX/7vTu/3+7EQDlsvn/ulUAAF7j9f+/bQAAUzT+/5XzDQAfOfv/YX74/1mx/P+UmPz/gMn+/50mEwA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "i32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAFwwAAFMIAABbDAAA1wwAAJMMAANDCAAAMwgAAfcMAAGTDAACQwQAABMIAAHrDAAAxwwAAL8MAAPTCAAAcwwAAgsIAABDCAAAQwgAAOMMAACXDAABCwwAAVMMAAHbDAACMwgAAeMMAANrCAABowwAA0MIAACXDAAAxwwAAyMIAACLDAAAhwwAAFMMAAFPDAABRwwAAgL8AAEjDAACmwgAADcMAADzCAADYwgAAacMAAHnDAAAqwwAAwMEAAK7CAAA5wwAAT8MAAIbCAABcwwAAL8MAAAnDAABgwQAAB8MAALbCAACgwAAAqsIAABnDAAAcwgAAGsMAAAAAAAAxwwAQKcUAMF3FALAzxQDAH8QAgATEAMBKxACAqsMAgKDDAIAXxACAuMMAgEfEAAAAxACAosMAwATEAMAsxAAA48M="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

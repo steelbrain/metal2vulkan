@@ -428,6 +428,7 @@ pub mod stage_frames;
 pub mod stage_in_regions;
 pub mod stage_in_unread;
 pub mod stage_words;
+pub mod stages_by_lot;
 pub mod stencil_beside_depth_samples;
 pub mod stencil_resolve_pairs;
 pub mod stencil_resolved_sample;
@@ -597,6 +598,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(pipeline_option_reflection::all()),
         boxed(binary_archives::all()),
         boxed(bindings_by_lot::all()),
+        boxed(stages_by_lot::all()),
         boxed(command_edits_by_lot::all()),
         boxed(payloads_by_lot::all()),
         boxed(command_state_orders::all()),

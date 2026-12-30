@@ -45,7 +45,7 @@ pub fn all() -> Vec<ShaderPrograms> {
 
 /// What a device may answer otherwise and none of these words shows: a coordinate in texels lies well
 /// inside one, and a depth lies in `[0, 1]`.
-fn notices() -> Vec<Allowance> {
+pub(super) fn notices() -> Vec<Allowance> {
     [
         Degradation::ArgumentPixelSamplerScaling,
         Degradation::RestrictedDepthUpload,
@@ -89,13 +89,14 @@ fn rows(fixture: &'static str) -> Vec<Row> {
     KERNELS.iter().map(row).collect()
 }
 
-fn number(text: &str) -> u64 {
+pub(super) fn number(text: &str) -> u64 {
     text.parse().expect("a number")
 }
 
 /// Eight bytes of a buffer as the list writes them.
-fn word(text: &str) -> Word {
+pub(super) fn word(text: &str) -> Word {
     match text.as_bytes()[0] {
+        b'w' => Word::Texture(Image::Stored(number(&text[1..]) as u32)),
         b't' => Word::Texture(Image::Lot(number(&text[1..]) as u32)),
         b's' => Word::Sampler(match &text[1..] {
             "0" => State::Repeat,

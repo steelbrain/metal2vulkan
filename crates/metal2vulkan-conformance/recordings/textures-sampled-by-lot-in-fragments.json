@@ -1,0 +1,1238 @@
+{
+  "format": 1,
+  "case": "textures-sampled-by-lot-in-fragments",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/stage_sampled.ll",
+      "entry": "sampled_0",
+      "source_sha256": "974dfe9d2932e46e8893992da46043b33feae8d42ab3ae7b931f1d2107310b6e"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.air.ll",
+      "entry": "sampled_0",
+      "source_sha256": "758ab29d011d5c75a6d7994e0237fb42d79712d2852c26144b0beb2e86080210"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.ll",
+      "entry": "covers",
+      "source_sha256": "974dfe9d2932e46e8893992da46043b33feae8d42ab3ae7b931f1d2107310b6e"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.air.ll",
+      "entry": "covers",
+      "source_sha256": "758ab29d011d5c75a6d7994e0237fb42d79712d2852c26144b0beb2e86080210"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.ll",
+      "entry": "sampled_2",
+      "source_sha256": "974dfe9d2932e46e8893992da46043b33feae8d42ab3ae7b931f1d2107310b6e"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.air.ll",
+      "entry": "sampled_2",
+      "source_sha256": "758ab29d011d5c75a6d7994e0237fb42d79712d2852c26144b0beb2e86080210"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.ll",
+      "entry": "sampled_4",
+      "source_sha256": "974dfe9d2932e46e8893992da46043b33feae8d42ab3ae7b931f1d2107310b6e"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.air.ll",
+      "entry": "sampled_4",
+      "source_sha256": "758ab29d011d5c75a6d7994e0237fb42d79712d2852c26144b0beb2e86080210"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.ll",
+      "entry": "sampled_6",
+      "source_sha256": "974dfe9d2932e46e8893992da46043b33feae8d42ab3ae7b931f1d2107310b6e"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.air.ll",
+      "entry": "sampled_6",
+      "source_sha256": "758ab29d011d5c75a6d7994e0237fb42d79712d2852c26144b0beb2e86080210"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.ll",
+      "entry": "sampled_8",
+      "source_sha256": "974dfe9d2932e46e8893992da46043b33feae8d42ab3ae7b931f1d2107310b6e"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.air.ll",
+      "entry": "sampled_8",
+      "source_sha256": "758ab29d011d5c75a6d7994e0237fb42d79712d2852c26144b0beb2e86080210"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.ll",
+      "entry": "sampled_10",
+      "source_sha256": "974dfe9d2932e46e8893992da46043b33feae8d42ab3ae7b931f1d2107310b6e"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.air.ll",
+      "entry": "sampled_10",
+      "source_sha256": "758ab29d011d5c75a6d7994e0237fb42d79712d2852c26144b0beb2e86080210"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.ll",
+      "entry": "sampled_12",
+      "source_sha256": "974dfe9d2932e46e8893992da46043b33feae8d42ab3ae7b931f1d2107310b6e"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.air.ll",
+      "entry": "sampled_12",
+      "source_sha256": "758ab29d011d5c75a6d7994e0237fb42d79712d2852c26144b0beb2e86080210"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.ll",
+      "entry": "sampled_14",
+      "source_sha256": "974dfe9d2932e46e8893992da46043b33feae8d42ab3ae7b931f1d2107310b6e"
+    },
+    {
+      "fixture": "shader_programs/stage_sampled.air.ll",
+      "entry": "sampled_14",
+      "source_sha256": "758ab29d011d5c75a6d7994e0237fb42d79712d2852c26144b0beb2e86080210"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "row:sampled_0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae769de1c9ab61577ad730124101e5bf918e5ee1398b0d77a248294fd511a878"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Lot(0)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Lot(1)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:sampled_2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "943cf17bb56ed94add7a0a19631efa95833d00de34c6afe3f9766501acf1cd76"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Lot(12)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:sampled_4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0eab68f37aa42a10136bcf05a386c7a270822dafa1b5d77544a7fe5eb8f71f5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:sampled_6",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "37d5ee53600ef190b522fb70f83b72ba0f71594aee3badf3ae6cb49a7f10a560"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:sampled_8",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d671650ca6f3de51269fd4b9bf48934771369ee2363f4a2b7040ebd7bab33498"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Lot(8)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Lot(5)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:sampled_10",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "37eafe493f07fbc74198497787b38bccef948636042dd6d1f9cbde0214cf5385"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Lot(3)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:sampled_12",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7ffefce741fa9ae82e331d84cb7499cc3b14212dc969cb30dbf6837035ba008e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Lot(4)",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:sampled_14",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fdcb806f79d1fd5a6c9d5d5978b939e597efa1f426b84a50d8cc9a69ac25a68c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Repeat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec8dd83adeba70bc4f7a692e25b17f82dc993c6411d35769d06f8f5b805ca11c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Clamp",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe49d153be76f3ad0f109b0e495a7b49d0623845e19205b2a23566bb876a677"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "texture/Lot(0)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture/Lot(1)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_0/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_0/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library/shader_programs/stage_sampled",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_0/pipeline/sampled_0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampler/Repeat",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_0/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_0/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "5GwxAKwEAACQoPICGQEAAAcCFAJvBAAAAAAAAHEEAAB/KDwCrAQAAJCg8gKBAQAA0OnWAtAHAAAcAgAAAAAAAF8j5wCsBAAA0OnWArwEAACQoPICFwUAAAAAAAAAAAAAKGL3AKwEAACQnnYCGQEAAL7WtgGJAwAAAAAAAAAAAADkbDEArAQAAH7rCgIZAQAAx/46AlMCAADMAQAAYQMAAH8oPAKsBAAA/k/1ARkBAAB+6woC0wEAAAAAAAAAAAAAfyg8AqwEAACHzEUCcQQAAJCg8gJmAAAAAAAAANMBAACfNZgBrAQAABBoagIlAwAAPq0OAbwEAAAAAAAAuQIAAJ/PSAGsBAAAfqJFAfcDAACQoPICbwQAAAAAAAAAAAAAP022AKwEAAAHxBcCUQIAAAcCFAJhAwAAAAAAAAAAAAAffMoBrAQAAP6dDwKKAQAAkKDyArwEAADpAQAAvAQAAB+j3wGsBAAAB8QXAooBAAD+nQ8CFwUAAAAAAAAAAAAAPzP1AqwEAAC+QVMBvQUAAJCg8gLTAQAAAAAAABwCAAC/cRgCrAQAAJCg8gJxBAAA0OnWAugDAAAAAAAAAAAAAF9nZgKsBAAAkKDyAmEDAAA+7YYBvQUAAAAAAAAAAAAAZCB2AKwEAACQoPIC+AAAAH73MAGvAAAAAAAAAAAAAAAfo98BrAQAAJCg8gL4AAAA/ot1AQsHAAAAAAAAgQUAAH+b1wGsBAAA/p0PAvcDAACQnnYCHAIAAAAAAAAAAAAAXwEXAqwEAAD+jLMBQQEAAJCg8gK9BQAAAAAAAL0FAAAm1vACrAQAAMf+OgLMAQAA0OnWAmMGAAAAAAAAAAAAAH/5FwGsBAAA/puTAegDAAA+rQ4BvAQAAIEBAAAAAAAAJHqYAKwEAABQ8IgC0wEAAP7azQH4AAAA0wEAALkCAACkLd0ArAQAAJCg8gLLAwAAkKDyAtMBAAAAAAAAAAAAAD9NtgCsBAAAPl/0AOgDAABHLTgCvAQAAAAAAAAAAAAAv6V5AawEAAAQmMQCrwAAAAcCFAL2BAAAAAAAAAAAAAC/cRgCrAQAAL7WtgGvAAAAZ7MOAMsDAAAAAAAACwcAAF9nZgKsBAAAEIHVAhwCAAAHAhQCgQUAAAAAAAAAAAAAv89YAawEAAA+rQ4BHAIAAJCg8gKKAQAAAAAAAAAAAADfrZgCrAQAAP5P9QEhAwAAkKDyAvcDAAAAAAAAAAAAAB+j3wGsBAAA/ot1AWMGAABHLTgC6QEAAPYEAAAAAAAAZCB2AKwEAACQoPICUQIAABCYxAIlAwAAvQUAAAAAAABfZ2YCrAQAANDp1gIlAwAA/trNAUYGAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "texture/Lot(12)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_2/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_2/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_2/pipeline/sampled_2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_2/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_2/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "rAQAAH+9rwAAAAAAgDyAAQwAAAB/m9cB0gMAAB/xVgCsBAAAVqhaAAAAAADgXPUCAAAAAJ81mAFdAQAAVlpAAKwEAACo65cDAAAAAN9pGQEAAAAAgGP9ADoGAAD/qacCrAQAAH+DgwMAAAAAXwEXAggAAAAfd4UAhwAAAN9Z4wGsBAAA3+02AQAAAAAgwd8BBwAAAD9NtgDWAAAA367tAqwEAAD/VfoBAAAAACDB3wENAAAAv3EYApUDAAD/4DEArAQAAL869QIAAAAAfyg8Ag8AAABfZ2YC4gIAAAjclwOsBAAA/0oqAwAAAABfZ2YCAAAAAF9nZgJGBgAAP9chA6wEAAA/S0EBAAAAAOA3gwEMAAAA6S9TAO4EAABfLXoCrAQAAN8gPAIAAAAAfyg8Ag8AAAB/+RcBZAQAAGjSOwOsBAAA/xsGAgAAAAB/+RcBAAAAAF8j5wCVAQAAXyPvAKwEAADflXsCAAAAAB+j3wEAAAAAXyPnABgHAADfZNsArAQAAL8gLAIAAAAA35AuAQAAAAA/TbYAGwQAAF8APwCsBAAAf6hTAQAAAACfNZgBDQAAAJ/PSAGRBgAACH5oA6wEAAB/FooCAAAAAJ+4UQMCAAAAH3zKAdYAAAC/syMDrAQAAN/tNgEAAAAAX2dmAggAAABfZ2YClAUAAP+jFAKsBAAAXzsTAgAAAAA/TbYADAAAAMnuMACOBwAA38R4AqwEAAAfxbYBAAAAAB+j3wEAAAAA4F9UAqUCAAC/OvUCrAQAAN+L8AAAAAAAXyPnAAAAAADfaRkB4wAAAKjrlwOsBAAA/3QAAQAAAABfZ2YCDwAAACDT/wIPAgAA6CtNA6wEAAB/qFMBywMAAIA8gAEPAAAA362YAo4HAAB/VHcCrAQAAF+T6AAAAAAAX2dmAgAAAABfI+cAGgQAAB+tkQGsBAAA/zB5AgAAAAD/A9oAAAAAAIBj/QA4BQAASNdxA6wEAAD/aTACAAAAAOBc9QIAAAAAP022AHkAAACfBTcDrAQAAB9PCwMAAAAAIMHfAQAAAADJ7jAAOAUAAB8M2AKsBAAAaHJ/AwAAAAB/+RcBAAAAAP9ctAJOAgAAn2pOAawEAAB/rWIDAAAAAH8oPAIPAAAA/wPaAJAGAAD//P8CrAQAAAjclwMAAAAA362YAg8AAABpNNwAKgUAAGiZlAOsBAAAXxaiAgAAAADg54MADwAAAF8BFwKkAAAAHwzYAqwEAAC/7MoCAAAAAL8dgwEPAAAAf4Z8Aa0EAACfk/cBrAQAAH+j7gIAAAAAf5vXAQAAAAA/M/UCrQQAAF8eqQCsBAAAH19IAwAAAAD/A9oADwAAAD9NtgCGAgAAnzWgAQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sampled_4/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_4/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_4/pipeline/sampled_4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampler/Clamp",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_4/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_4/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "GQEAAOEImAAZAQAAHAIAAAcCFAIAAAAAkJ52AmYAAADaAgAAn8uVABkBAAC9BQAA/p0PAgAAAACQnnYCHAIAAMsDAABhXacBYwYAAIoBAACQoPICAAAAAIfMRQIcAgAAFwUAAL8ZuABGBgAAzAEAAAcCFAKKAQAABwIUAjIDAADaAgAAvx2DAb0FAABjBgAAkKDyAgAAAAD+nQ8CZgAAAMsDAADBunUAuQIAAOgDAACQoPICigEAAP6dDwJGBgAAvQUAAOD/LwCBBQAAQQEAAIfMRQIAAAAAkJ52AmMGAAAlAwAAXy9RAIEBAAAyAwAAkJ52AgAAAAD+nQ8CZgAAAEYGAACgd9wArwAAAOgDAACQoPICAAAAAAcCFAJmAAAACwcAACBm7wKJAwAA0wEAAJCedgIAAAAA/p0PAjIDAADTAQAAoBSEAPgAAABRAgAAh8xFAoEBAAAHAhQCZgAAALwEAAC/z1gBfwIAACEDAAD+nQ8CAAAAAJCedgK8BAAA2gIAAGAuAAMZAQAAGQEAAP6dDwIAAAAABwIUAhwCAABjBgAAXwEXAiUDAABTAgAAkKDyAhwCAACQnnYC9wMAAPgAAACBHjEAGQEAAL0FAACQoPICvQUAAJCedgIZAQAA9gQAAB+xpwGJAwAAMgMAAJCg8gJBAQAAh8xFAq8AAABmAAAAIaXcAFECAADTAQAA/p0PAjIDAAAHAhQCZgAAAMsDAADhs9kBMgMAABcFAAD+nQ8CAAAAAIfMRQIcAgAAzAEAAN9n2gDoAwAAFwUAAIfMRQIAAAAA/p0PAkEBAABGBgAAoHfcAK8AAAD3AwAAh8xFAswBAACQnnYCZgAAAGEDAACgeKgD9gQAACEDAACQnnYCQQEAAIfMRQLQBwAA6QEAACFn5wBGBgAAigEAAP6dDwJRAgAAh8xFAkEBAACKAQAA4EHaAMwBAACJAwAA/p0PAgAAAAD+nQ8CfwIAAH8CAAAhpdwAUQIAAFECAACQoPICYQMAAAcCFALQBwAAvAQAAD+sUgJhAwAA9wMAAJCg8gIAAAAAkJ52AjIDAADMAQAAfyg8ArkCAABxBAAAh8xFAgAAAAAHAhQCZgAAAPcDAADfscUB0AcAAGEDAACQoPICAAAAAIfMRQILBwAAQQEAAN+tmAIyAwAA9wMAAJCedgIAAAAAh8xFAtAHAABjBgAAoE5TAOkBAACKAQAAkJ52AgAAAACHzEUC0AcAAHEEAABfp/0CcQQAAMwBAACHzEUCAAAAAJCedgIyAwAA6AMAAGFoYQLMAQAAfwIAAIfMRQIAAAAABwIUAvcDAADaAgAAX2OUAdAHAADTAQAABwIUAgAAAAD+nQ8CZgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sampled_6/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_6/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_6/pipeline/sampled_6",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_6/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_6/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_6",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAADgBOcBPq0OAQcCFAKQoPICkKDyAij3jwMAAAAAAAAAAAAAAADH/joCkJ52An5A9gGQoPIC/pQCAAAAAAAAAAAAAJxDAFDwiAKHzEUCvvoJAZCg8gIwB4ADAAAAAAfFVQLJPWkAvkFTAZCedgKQoPICkKDyAj9grQEAAAAAB8VVAgAAAAB+9zABBwIUAn5A9gGQoPICKPePAwAAAAAAAAAA4LGWAFDwiAKHzEUCkKDyApCg8gI/RuQAAAAAAAAAAAAAAAAA/sFiAf6dDwIHxVUCkKDyAj9grQEAAAAAAAAAAEBjRAEHxBcC/p0PAlDwiAKQoPICH1m8AgAAAAAAAAAAAAAAAP7BYgGQnnYCPvRXAZCg8gLfoYEBAAAAAAAAAAAAAAAAxy1XApCedgKHzEUCkKDyAh9ZvAIAAAAAAAAAAAAAAAD+wWIBkJ52Aj5f9ACQoPICvyGKAgAAAAA+5/MBAAAAAL7WtgGQnnYCkJ52ApCg8gJ//R4CAAAAAAAAAAAAAAAA/k/1AQcCFAL+nQ8CkKDyAl9OAwIAAAAAAAAAAAAAAAC+1rYBh8xFAgcCFAKQoPIChzIsAQAAAAAAAAAAYNs+AQfEFwL+nQ8Ch8xFApCg8gI/EoMBAAAAAAAAAACgxuoAx/46Av6dDwIQ7HECkKDyAv/XlgEAAAAAAAAAAOAE5wF+9zABh8xFApCg8gKQoPICJ71pAAAAAAAAAAAAAAAAAH7rCgL+nQ8Ch8xFApCg8gJ/77IAAAAAAAAAAACggQAAfvcwAQcCFAKQoPICkKDyAuemXQMAAAAAAAAAAAAAAAB+9zABh8xFAsf+OgKQoPICPxKDAQAAAAAAAAAAAAAAAMf+OgIHAhQCvvbyAZCg8gJ2rEQAAAAAAAAAAAAAAAAAB8QXAv6dDwK+mLoBkKDyAp/sIQAAAAAAAAAAAAAAAAD+wWIBBwIUAgcCFAKQoPICP6bWAAAAAAAAAAAAAAAAAD6tDgH+nQ8CZwEpAJCg8gL/AggAAAAAAAAAAAAAAAAA0OnWAofMRQI+rQ4BkKDyAj++7QAAAAAAAAAAAAAAAAD+wWIBh8xFAsctVwKQoPICpyJZAwAAAAD+5bUAIPCSAcctVwKHzEUCkKDyApCg8gL/yKYBAAAAAAAAAAAAAAAA/k/1AYfMRQK+7aUBkKDyAl8cFQEAAAAAELOrAwAAAAD+dcQBkJ52Av5P9QGQoPIC/ybnAAAAAAAAAAAAAAAAAP5P9QH+nQ8CkKDyApCg8gLfoYEBAAAAAAAAAAAAnEMAvta2AQcCFAL+nQ8CkKDyAt8H0QEAAAAAAAAAAOCxlgDHLVcCh8xFApCg8gKQoPICP0bkAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "texture/Lot(8)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture/Lot(5)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_8/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_8/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_8/pipeline/sampled_8",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_8/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_8/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_8",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "cgMAAFAuhQIHEjICAAAAAAAAAABQ1EQDAAAAAJBzUgNxBQAAB+xiAlCIpgMAAAAAAAAAAL4rogEAAAAAPsT9AHEFAAAH7GIC0KqcAgAAAAAAAAAAJ3I5AAAAAABQiKYD3wQAANDS5wIH7GICAAAAAAAAAADQCRMDAAAAABDpmAPfBAAA0NLnAr4rogEAAAAAAAAAAD7QBAIAAAAAUIXsAnIDAABQLoUCUNREAwAAAABQnlcDUNREAwAAAAA+GekAKAUAAND4tgIQ3w0DAAAAAIe0GAI+0AQCAAAAAId+KwJyAwAA0Pi2AlAvwwIAAAAAvvL6AH7hfwEAAAAAPoc/AXEFAAAH7GICJ0MdAAAAAABQnlcDviuiAQAAAADQNXUCuwMAAFAuhQJQd0oDAAAAAAAAAABHNAkCAAAAAFDzQgOWBAAAB+xiAr4rogEAAAAAAAAAAJC/8AIAAAAAUGyBAk0EAADQ+LYCUHdKAwAAAAAAAAAA0NBrAgAAAABQL8MCcgMAAND4tgJHNAkCAAAAAAAAAACQC48CAAAAABBayAJxBQAA0NLnAn7j+wEAAAAAAAAAABDpmAMAAAAAvl7VAN8EAAAH7GICUHdKAwAAAAAAAAAAkL/wAgAAAAA+pMEAcQUAAFAuhQL+edsAAAAAAAAAAACQ5b8CAAAAAFDURAOWBAAAUC6FAoc5XgIAAAAAAAAAAH7hfwEAAAAA/uR3AN8EAABQLoUCB+xiAgAAAAA+HKMBPtAEAsf+OgIQNTcDcgMAAND4tgIQD2gDAAAAAAAAAADQCRMDAAAAAFDzQgPfBAAAUC6FAtD4tgIAAAAA/jD3ARAbjgIAAAAA0DV1ApYEAAAH7GICvi0eAgAAAAAAAAAAkL/wAgAAAAD+5HcAlgQAANDS5wK+H5sAAAAAAAAAAADQ0GsCAAAAAIdfLQJNBAAAB+xiAudWMwAAAAAAAAAAAD7QBAIAAAAAhzleApYEAADQ0ucCUC6FAgAAAAAAAAAAUPoTAwAAAAB+zqcA3wQAAFAuhQJQd0oD/nnbAAAAAADQCRMDAAAAAFCudQOWBAAAB+xiAr4fmwAAAAAAAAAAAL4rogEAAAAAh7QYAigFAABQLoUCUC6FAgAAAABnASkAxyQKAgAAAABQnlcDTQQAAND4tgIH7GICAAAAAFCeVwPQCRMDAAAAABBq5gK7AwAAUC6FAsfITQIAAAAAAAAAABDpmAMAAAAAvhI3AXEFAAAH7GIC/jD3AQAAAAAAAAAAkL/wAgAAAABQ1EQD3wQAAFAuhQLQ+LYCAAAAAH5NWgFQ1EQDAAAAAL4SNwG7AwAAB+xiAgfEFwIAAAAAAAAAABDpmAMAAAAAkL/wAg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "texture/Lot(3)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_10/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_10/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_10/pipeline/sampled_10",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_10/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_10/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_10",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "+OYAANiuAACABPgCuJIAAL8VVANArTgDWKwAACAAAAAPTgAA2IkAACCqaAOY3QAAAOuMAJ9YAwCPKQAAIAAAAC9XAACPBQAAgIwWAtiJAABAPzoBQH95AY8pAAAgAAAAGNcAAFjXAACAbRgCGOwAAODzigGAjBYC70wAACAAAACPKQAAT3QAACDAjQDvRAAAQD86AcCb3ACvbAAAIAAAAPi3AAA4jgAAAJxtALiiAACARSUAQH95Ae9EAABPPgAAjwwAAA9oAACg4N0B2OgAAADMjgDoGZUDWKwAACAAAAAvVwAAb10AAMDJmwK4oAAAQD86ASC3QADvgAAAIAAAAHiRAADvQAAAgG0YAniRAADgDxkBgKOtAzj2AAAgAAAAzx8AAHikAABgsaICb08AAEDAoQK/rDsC+KIAACAAAADPWAAAb4EAACBMmQGYrAAA4OaPAL9TQQMPKQAAIAAAANiJAACPFAAAgAT4Ao8UAAAgwI0AwLtRAbiiAAAgAAAAeMoAABjsAABAPzoBOPoAAADrjADfScUCuKIAACAAAACPKQAA74AAAMC7UQG4zgAAAMyOAICMFgLvZgAAIAAAAK8zAABYrAAAIDGyAC9XAAAgwI0AQP1+AA+DAAD4twAAb10AAJjCAAAA64wAGNcAAADrjAAgwI0AjykAACAAAAD4twAAGNcAAPY3QwBYoAAAgNxzAoCutABYrAAAuKUAAPi3AAC46QAAQH95AbjOAAD/CpsCgK60AJjdAAAvHgAAuMcAALi3AAAAzI4AbxUAAADrjABfL+4CuLcAALitAAB4kQAAeMwAAEA/OgFYmgAAAOuMACAVWQM49gAAuLoAANiJAAAY1wAAwODDArigAABAPzoBn1gDAO+IAAAgAAAAeM0AALiTAABAPzoBuLAAAIDccwKfWAMAuKIAACAAAADvgAAAmJMAAADrjAAPgwAAIBVZA0DZDAOPDAAAIAAAAO9dAABYigAAIDGyAHjMAACgCN8BwLtRAQ8pAAAgAAAAWK0AANjFAADgr/sB720AAEA/OgG27mYA2JEAACAAAACYwgAAb4EAAAAQ/wG4kgAAIN82AUAW6gAPeAAAuOEAAI8MAABYrAAAQD86AViKAABAPzoBIMCNAO+AAAAgAAAAr4oAAHiTAADgs0cDeM0AAADrjABfp88CD4MAANiJAABYigAA+MQAACCqaANYrQAAIN82AUCtOAPvcwAAIAAAAJjCAADvXQAAABD/ARjXAAAA+dYBQK04AziOAAAgAAAAL1cAAM82AAAA564BWOIAAADMjgAAzkMBmN0AALi6AABvXQAAWNcAACCbpwG44QAAAOuMAICutAAvZwAAIAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "texture/Lot(4)",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_12/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_12/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_12/pipeline/sampled_12",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_12/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_12/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_12",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAC77XQAuTd4AIHWUAuAip/wgQ/v/0QccACAVEgMgFZoCkXvc/+Ai4/wgJcYC4MKN/QAAAAAu3VwBSfo5AC5yiwEgJYoCJbglACB1lAK1YT4AAAAAAODCf/wg5ZwCAAAAACAligIuBIIAIHWUAtGsVQJAJlcCUnlU/uAiW/0AAAAA4CKn/C5N3gAgJcYCxXvN/SBD+/8ux4EBLt1cAQAAAAAuUXEASfo5ACD1bQNS4HP/ACVY/i7dXAHgIlv9UpqN/pF73P8u35YBIHWUAlLgc/9g/N39Lt1cAS63cwEAAAAAIOWbAy6WOgF9Ev3/0axVAgCWaP8uPwoBLvkEAQAAAACh9dj/LuoTAeDCjf3RrFUCYDjm/b0/BADF2LT/IAUiAyDlnAIgpfoCIPVtA5F73P8AAAAALt1cASDlnAIAAAAAICWKAuCygPwg9W0DUs5K/gAAAADgAqn8IAUiAwAAAADg8iH9IBWaAuDCjf3gogj9ACVY/r0/BAC9/FAC7dvW/SD1MQMu98oAIFVZAyDl9gItsWj/Jfun/SD1MQNSmo3+UkIh/y7qEwEg9W0DIFVZAwAAAABSeVT+IAUiA1Kajf7FfAIALpY6AeDCjf3gclb9ACVY/lLlQv4ux4EBAAAAAOAip/wucosBIHWUAlLOSv4AAAAAIDWYAuDyIf0AAAAA4HJ1/CAVPwPg8uX8xXvN/SDvAQJS5UL+IKX6AgAAAABJVuz/9er3/yD1bQPgcnX8AAAAAL0/BAAut5IAAAAAACDlmwMluCUAICXGAtGsVQIAJVj+Lt1cAVJEW/8gFZoC4HJ1/CAFIgMgVVkDICXGAgAAAADRBxwAUp89/gAAAABS+cT+UiDL/iB1lAJSLEb/AJZo/70/BAAut3MBAAAAAOBydfxS8Z7/fRL9/1KN1v4AAAAALgadAbW7yf0AAAAA4PIh/S7IngEg9W0D0axVAgAAAAC9PwQAIIWiAgAAAAAuj1ABoZkmACD1bQMu+10AYPzd/S7dXAHgUoX9AAAAACClNgMuljoB4MKN/SClNgMAAAAA0asZAiDlnAIAAAAAIFUdAyB1ogMgdZQCIKU2AwAAAABS5UL+Lk3eAAAAAAAu+10ALsieASB1lALg8uX8AAAAAC7HgQG9PwQALk3eAFJqRP/gcrH84MKN/bVhPgAAAAAA0asZAiDF+AIAAAAAkXvc/+Cynvwg9W0DIKU2AwAAAABSkmf/IHWiAwAAAAAg5boCLgSCACB1lALgIqf8AAAAAFLlQv7gsp78LsieAVIntf4ut3MB4MKN/eByVv0AAAAALseBAUn6OQBSmo3+ofXY/1Ly2v4gdZQCLkS6AAAAAAAu3VwBIKX6Ag=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sampled_14/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_14/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_14/pipeline/sampled_14",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_14/passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_14/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampled_14",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "IGUcAyaRnwEAAAAAxXwCACDlnAKsBAAAHAIAAKwEAAAgJYoC32kZAdAHAADFfAIALlYCAawEAAD3AwAArAQAAC7qEwG/z1gBUQIAAMV8AgAu5YIArAQAAMwBAACsBAAAUvnE/p81mAFvBAAALlFxAN18WAKsBAAAuQIAAKwEAAAuZNYApjNIAtMBAAAgpTYDILWAA6wEAAAlAwAArAQAAL0/BAA/M/UCrwAAAC77XQDggij9rAQAAIkDAACsBAAAIOWbA2QgdgAAAAAALkS6AA1bov2sBAAAigEAAKwEAADRqxkCKGL3AAAAAAAu+10ALvkEAawEAADaAgAArAQAAOBykv0fd4UAAAAAACClNgMux4EBrAQAANoCAACsBAAAJbglAL+leQEAAAAA4CKn/CDlnAKsBAAArwAAAKwEAAAuYpwAn89IAQAAAACRe9z/tbvJ/awEAAD4AAAArAQAAKH12P9fI+cAAAAAACClNgMut3MBrAQAAFMCAACsBAAALj8KAZ/PSAEAAAAA4CKn/FJ5VP6sBAAA2gIAAKwEAAAg9TEDf4Z8AQAAAADFfAIAIAUiA6wEAACKAQAArAQAAFIntf5fI+cA9wMAACClNgMut3MBrAQAAMsDAACsBAAA4AKp/L+leQFxBAAALvtdAC63cwGsBAAAuQIAAKwEAAAu3VwBJpGfAcwBAAAuUXEALuxsAKwEAAALBwAArAQAACCFogJkIHYAAAAAACClNgOhmSYArAQAAPcDAACsBAAAIOWcAr8dgwEAAAAA4CKn/C7dXAGsBAAAvAQAAKwEAABSRFv/5NO6AAAAAAAu+10ADVui/awEAACJAwAArAQAAOCCKP1fARcCAAAAAC5RcQAux4EBrAQAAK8AAACsBAAA4CJ6/KTGUwDMAQAALlFxAFJaNv+sBAAAvAQAAKwEAADgour8v89YAQAAAADgIqf8IOWcAqwEAAC8BAAArAQAAC75BAEmkZ8BAAAAAJF73P8ux4EBrAQAAFECAACsBAAA4HKS/WQgdgAAAAAALkS6AOBysfysBAAAiQMAAKwEAAAuuJABJpGfAWMGAAAgpTYDIMX4AqwEAAAXBQAArAQAACB1wQLfrZgC2gIAAC5EugAut3MBrAQAANAHAACsBAAA4KLq/H+b1wH2BAAAkXvc/y63cwGsBAAARgYAAKwEAAAuyJ4BJpGfAQAAAAAgpTYDIOWcAqwEAAAlAwAArAQAACAligK/z1gBAAAAAOAip/zRqxkCrAQAAFECAACsBAAA4CJb/d+QLgEAAAAA4CKn/OCCKP2sBAAAiQMAAKwEAAAgRWkDvx2DAQAAAAAuRLoAIMX4AqwEAAB/AgAArAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

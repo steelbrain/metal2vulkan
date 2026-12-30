@@ -14,10 +14,16 @@ use crate::pipeline::testing::{compile, llvm_assemble, profile};
 use metal2vulkan_devtools::fixtures_dir;
 use std::path::Path;
 
-/// The fixture whose text differs from its library's bitcode in what a reflection reads: up to macOS
-/// 12 only the type that holds a pointer in an argument buffer says it is a `constant` one, and
-/// this text's pointers are opaque, where the bitcode's are typed.
-const UNTYPED: &str = "reflection_void_buffers_10_13";
+/// What differs in the text of a fixture alone, and not in its library's bitcode: up to macOS 12
+/// only the type that holds a pointer in an argument buffer says it is a `constant` one, and the
+/// text's pointers are opaque, where the bitcode's are typed. So a reflection of the text takes such
+/// a member for a `device` one, and gives the pointee's own alignment where a `constant` one's is at
+/// least 4: 2 for the `constant ushort *` members of `walks_4`, the only function of its fixture
+/// with a `constant` pointer to less than 4 bytes.
+const UNTYPED: [&str; 2] = [
+    "reflection_void_buffers_10_13: ",
+    "stage_graphs_11: walks_4",
+];
 
 /// The functions of the library at `path` and its bitcode, or its refusal.
 fn library(path: &Path) -> Result<(Vec<u8>, Library), String> {
@@ -74,7 +80,7 @@ fn a_library_for_an_older_macos_translates_as_todays_does() {
             let reflected =
                 |of: &crate::library::Function| (of.reflection(&budget)).map_err(refused);
             let (a, b) = (reflected(&then), reflected(&now));
-            if a != b && !what.starts_with(UNTYPED) {
+            if a != b && !UNTYPED.iter().any(|untyped| what.starts_with(untyped)) {
                 differ.push(format!("{what}: reflection\n  {a:?}\n  {b:?}"));
             }
             let compiled = |bitcode: &[u8]| {

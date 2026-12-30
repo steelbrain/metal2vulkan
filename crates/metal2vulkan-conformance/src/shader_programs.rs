@@ -1,6 +1,9 @@
 //! Kernels whose shapes the translator once refused or answered wrongly, each compared with
 //! Metal's own answer.
 //!
+//! A row may also run its functions by turns, each in a pass of its own of one command buffer, some of
+//! them as the vertex or the fragment function of a draw ([`Turn`]).
+//!
 //! A case is a list of rows of one kind ([`crate::cases::shader_handles`],
 //! [`crate::cases::shader_words`]), and a row is one compute pass: a
 //! fixture's kernels in order over the row's buffers, textures and samplers, then the bytes of
@@ -31,10 +34,16 @@ use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::function_facts::ConstantValue;
 use crate::recording::ShaderRef;
+use crate::render::{
+    RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction, StepResource,
+};
 use crate::replay::notice_allowance;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites};
-use metal2vulkan::metal::{PixelFormat, SamplerAddressMode, TextureType, TextureUsage};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
+use metal2vulkan::metal::{
+    PixelFormat, PrimitiveType, RenderStages, ResourceUsage, SamplerAddressMode, TextureType,
+    TextureUsage,
+};
 
 /// One case: its rows, and the notices the runtime announces for them.
 #[derive(Clone, Copy)]
@@ -79,6 +88,106 @@ pub struct Row {
     imageblock: Option<[u32; 2]>,
     grid: [u32; 3],
     threads: [u32; 3],
+    /// The passes of a row that has several, in order; none for one whose kernels one pass runs.
+    turns: Vec<Turn>,
+}
+
+/// The stage whose function a turn runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// A vertex function that answers nothing: a vertex a thread of the row, drawn as points and not
+    /// rasterized.
+    Vertex,
+    /// A fragment function that answers nothing: a pixel a thread, eight a row, covered by the two
+    /// triangles of the fixture's vertex function `covers`.
+    Fragment,
+    Kernel,
+}
+
+/// One pass of a row: a function, and what it is bound, which is what it uses alone, as Metal's
+/// validation stops a program that binds more.
+#[derive(Clone, Debug)]
+pub struct Turn {
+    pub stage: Stage,
+    pub entry: &'static str,
+    /// The indices, each one a buffer of the row is bound at.
+    pub buffers: Vec<u32>,
+    pub textures: Vec<(u32, Image)>,
+    pub samplers: Vec<(u32, State)>,
+}
+
+/// The vertex function that covers a target, which a fixture whose fragment functions a row runs has.
+const COVERS: &str = "covers";
+/// The pixels of a row of a target, and the threads they stand for.
+const ACROSS: u32 = 8;
+
+/// A resource a turn is bound, or told of.
+enum Bound {
+    Buffer(Handle, u64, u32),
+    Texture(Handle, u32),
+    Sampler(Handle, u32),
+    Used(PassResource, bool),
+}
+
+impl Bound {
+    /// The call that binds it to a kernel.
+    fn of_kernel(self) -> ComputeStep {
+        match self {
+            Bound::Buffer(buffer, offset, index) => ComputeStep::Buffer {
+                buffer,
+                offset,
+                index,
+            },
+            Bound::Texture(texture, index) => ComputeStep::Texture { texture, index },
+            Bound::Sampler(sampler, index) => ComputeStep::Sampler { sampler, index },
+            Bound::Used(resource, written) => ComputeStep::UseResource {
+                resource,
+                usage: match written {
+                    true => USAGE_READ | USAGE_WRITE,
+                    false => USAGE_READ,
+                },
+            },
+        }
+    }
+
+    /// The call that binds it to the function of a draw.
+    fn of_draw(self, vertex: bool) -> RenderStep {
+        match (self, vertex) {
+            (Bound::Buffer(buffer, offset, index), true) => RenderStep::VertexBuffer {
+                buffer,
+                offset,
+                index,
+            },
+            (Bound::Buffer(buffer, offset, index), false) => RenderStep::FragmentBuffer {
+                buffer,
+                offset,
+                index,
+            },
+            (Bound::Texture(texture, index), true) => RenderStep::VertexTexture { texture, index },
+            (Bound::Texture(texture, index), false) => {
+                RenderStep::FragmentTexture { texture, index }
+            }
+            (Bound::Sampler(sampler, index), true) => RenderStep::VertexSampler { sampler, index },
+            (Bound::Sampler(sampler, index), false) => {
+                RenderStep::FragmentSampler { sampler, index }
+            }
+            (Bound::Used(resource, written), _) => RenderStep::UseResourceInStages {
+                resource: match resource {
+                    PassResource::Buffer(buffer) => StepResource::Buffer(buffer),
+                    PassResource::Texture(texture) => StepResource::Texture(texture),
+                    PassResource::Commands(commands) => StepResource::Commands(commands),
+                },
+                usage: match written {
+                    true => ResourceUsage::READ | ResourceUsage::WRITE,
+                    false => ResourceUsage::READ,
+                },
+                stages: match vertex {
+                    true => RenderStages::VERTEX,
+                    false => RenderStages::FRAGMENT,
+                },
+            },
+        }
+    }
 }
 
 impl Row {
@@ -105,7 +214,20 @@ impl Row {
             imageblock: None,
             grid: [threads, 1, 1],
             threads: [threads, 1, 1],
+            turns: Vec::new(),
         }
+    }
+
+    /// The row with the functions of another fixture, of the same names.
+    pub fn of_fixture(mut self, fixture: &'static str) -> Self {
+        self.fixture = fixture;
+        self
+    }
+
+    /// The row whose functions run by `turns`, each in a pass of its own.
+    pub fn turns(mut self, turns: impl IntoIterator<Item = Turn>) -> Self {
+        self.turns.extend(turns);
+        self
     }
 
     /// The row with these buffers.
@@ -256,6 +378,9 @@ impl Row {
             text("imageblock", &u32s(size));
         }
         text("grid", &u32s(self.grid.into_iter().chain(self.threads)));
+        for turn in &self.turns {
+            text("turn", &format!("{turn:?}"));
+        }
         out
     }
 
@@ -270,8 +395,9 @@ impl Row {
                 })
                 .collect(),
         });
+        let bound = (self.textures.iter()).chain(self.turns.iter().flat_map(|turn| &turn.textures));
         let mut images: Vec<Image> = Vec::new();
-        for image in (self.textures.iter().map(|(_, image)| *image)).chain(named) {
+        for image in bound.map(|(_, image)| *image).chain(named) {
             if !images.contains(&image) {
                 images.push(image);
             }
@@ -820,8 +946,132 @@ impl Bench {
         Ok(buffers)
     }
 
+    /// The pipeline of a turn's function.
+    fn turning(
+        &mut self,
+        side: &mut dyn Side,
+        sites: &mut Sites,
+        row: &Row,
+        turn: &Turn,
+    ) -> Result<Handle, Abort> {
+        let own = StageFunction::named(turn.entry);
+        let mut spec = match turn.stage {
+            Stage::Kernel => return self.pipeline(side, sites, row, turn.entry),
+            Stage::Vertex => RenderPipelineSpec::of(own, None, &[]),
+            Stage::Fragment => RenderPipelineSpec::of(StageFunction::named(COVERS), Some(own), &[]),
+        };
+        spec.rasterization = turn.stage == Stage::Fragment;
+        let library = self.library(side, sites, row.fixture, turn.entry)?;
+        made(
+            sites,
+            &format!("{}/pipeline/{}", row.name, turn.entry),
+            side.render_pipeline(library, &spec),
+        )
+    }
+
+    /// Run the turns of `row` in one command buffer, and its status.
+    fn turns(
+        &mut self,
+        side: &mut dyn Side,
+        sites: &mut Sites,
+        row: &Row,
+        images: &[(Image, Handle)],
+        buffers: &[Handle],
+    ) -> Result<Value, Abort> {
+        let held = |image: &Image| kept(images, image).expect("a row's images hold each it binds");
+        let mut work = Vec::new();
+        for turn in &row.turns {
+            let pipeline = self.turning(side, sites, row, turn)?;
+            let mut bound = Vec::new();
+            let mut led = false;
+            for (buffer, handle) in row.buffers.iter().zip(buffers) {
+                for (index, offset) in &buffer.at {
+                    if turn.buffers.contains(index) {
+                        bound.push(Bound::Buffer(*handle, *offset, *index));
+                        led |= matches!(buffer.holds, Holds::Argument(_));
+                    }
+                }
+            }
+            for (index, image) in &turn.textures {
+                bound.push(Bound::Texture(held(image), *index));
+            }
+            for (index, state) in &turn.samplers {
+                bound.push(Bound::Sampler(self.state(side, sites, *state)?, *index));
+            }
+            // What an argument buffer leads to, which nothing else names to the pass.
+            let words = (row.buffers.iter()).flat_map(|buffer| match &buffer.holds {
+                Holds::Bytes(_) => &[][..],
+                Holds::Argument(words) => words.as_slice(),
+            });
+            let mut told: Vec<PassResource> = Vec::new();
+            for word in words.filter(|_| led) {
+                let (resource, written) = match word {
+                    Word::Texture(image) => (PassResource::Texture(held(image)), image.written()),
+                    Word::Address(of, _) => {
+                        (PassResource::Buffer(buffers[*of]), row.buffers[*of].written)
+                    }
+                    _ => continue,
+                };
+                if !told.contains(&resource) {
+                    told.push(resource);
+                    bound.push(Bound::Used(resource, written));
+                }
+            }
+            let threads = row.grid[0];
+            let (primitive, count, size) = match turn.stage {
+                Stage::Kernel => {
+                    let mut steps = vec![ComputeStep::Pipeline(pipeline)];
+                    steps.extend(bound.into_iter().map(Bound::of_kernel));
+                    steps.push(ComputeStep::DispatchThreads {
+                        grid: row.grid,
+                        threads: row.threads,
+                    });
+                    work.push(RenderWork::Compute {
+                        dispatching: Dispatching::Serial,
+                        steps,
+                    });
+                    continue;
+                }
+                Stage::Vertex => (PrimitiveType::Point, threads, [1, 1]),
+                Stage::Fragment => (PrimitiveType::TriangleStrip, 4, [ACROSS, threads / ACROSS]),
+            };
+            let vertex = turn.stage == Stage::Vertex;
+            let mut steps = vec![RenderStep::Pipeline(pipeline)];
+            steps.extend(bound.into_iter().map(|one| one.of_draw(vertex)));
+            steps.push(RenderStep::Draw {
+                primitive,
+                first: 0,
+                count,
+                instances: 1,
+            });
+            work.push(RenderWork::Pass(RenderPass::sized(size).drawing(steps)));
+        }
+        let outcome = made(sites, &format!("{}/passes", row.name), side.render(&work))?;
+        if let Some((at, failure)) = (outcome.refused.iter().enumerate())
+            .find_map(|(at, refused)| Some((at, refused.as_ref()?)))
+        {
+            return Err(Abort {
+                at: format!("{}/pass/{at}/{}", row.name, row.turns[at].entry),
+                failure: failure.clone(),
+            });
+        }
+        match outcome.error {
+            Some(error) => Err(Abort {
+                at: format!("{}/passes", row.name),
+                failure: Failure::named("CommandBufferError", format!("{error:?}")),
+            }),
+            None => Ok(outcome.status),
+        }
+    }
+
     /// Run `row`, and emit what it left.
     fn run(&mut self, side: &mut dyn Side, sites: &mut Sites, row: &Row) -> Result<(), Abort> {
+        if !row.turns.is_empty() {
+            let images = self.images(side, sites, row)?;
+            let buffers = self.buffers(side, sites, row, &images)?;
+            let status = self.turns(side, sites, row, &images, &buffers)?;
+            return left(side, sites, row, status, &images, &buffers);
+        }
         let mut pipelines = Vec::new();
         for entry in row.entries {
             pipelines.push(self.pipeline(side, sites, row, entry)?);
@@ -934,43 +1184,55 @@ impl Bench {
                 failure: Failure::named("CommandBufferError", format!("{error:?}")),
             });
         }
-        let mut node = Node::branch(row.name.clone(), Vec::new())
-            .with(Node::leaf("status", Observed::value(outcome.status)));
-        for (n, (buffer, held)) in row.buffers.iter().zip(&buffers).enumerate() {
-            let (Some(element), Holds::Bytes(bytes)) = (buffer.compared, &buffer.holds) else {
-                continue;
-            };
-            let mut left = made(
+        left(side, sites, row, outcome.status, &images, &buffers)
+    }
+}
+
+/// Emit what `row` left: its command buffer's status, and the buffers and images it compares.
+fn left(
+    side: &mut dyn Side,
+    sites: &mut Sites,
+    row: &Row,
+    status: Value,
+    images: &[(Image, Handle)],
+    buffers: &[Handle],
+) -> Result<(), Abort> {
+    let mut node = Node::branch(row.name.clone(), Vec::new())
+        .with(Node::leaf("status", Observed::value(status)));
+    for (n, (buffer, held)) in row.buffers.iter().zip(buffers).enumerate() {
+        let (Some(element), Holds::Bytes(bytes)) = (buffer.compared, &buffer.holds) else {
+            continue;
+        };
+        let mut left = made(
+            sites,
+            &format!("{}/read-back/{n}", row.name),
+            side.read_buffer(*held, 0, bytes.len()),
+        )?;
+        for word in &buffer.undefined {
+            left[4 * word..][..4].fill(0);
+        }
+        let layout = ByteLayout::buffer(0, left.len() as u64, element);
+        node = node.with(Node::leaf(
+            format!("buffer/{n}"),
+            Observed::bytes(left, layout),
+        ));
+    }
+    for (image, held) in images {
+        if let Some((n, element, pitch)) = image.compared() {
+            let left = made(
                 sites,
-                &format!("{}/read-back/{n}", row.name),
-                side.read_buffer(*held, 0, bytes.len()),
+                &format!("{}/read-back/written-{n}", row.name),
+                side.read_texture(*held, [4, 4], pitch),
             )?;
-            for word in &buffer.undefined {
-                left[4 * word..][..4].fill(0);
-            }
-            let layout = ByteLayout::buffer(0, left.len() as u64, element);
+            let layout = ByteLayout::rows(4, element, 16, pitch, Gaps::Compared);
             node = node.with(Node::leaf(
-                format!("buffer/{n}"),
+                format!("written/{n}"),
                 Observed::bytes(left, layout),
             ));
         }
-        for (image, held) in &images {
-            if let Some((n, element, pitch)) = image.compared() {
-                let left = made(
-                    sites,
-                    &format!("{}/read-back/written-{n}", row.name),
-                    side.read_texture(*held, [4, 4], pitch),
-                )?;
-                let layout = ByteLayout::rows(4, element, 16, pitch, Gaps::Compared);
-                node = node.with(Node::leaf(
-                    format!("written/{n}"),
-                    Observed::bytes(left, layout),
-                ));
-            }
-        }
-        sites.push(node);
-        Ok(())
     }
+    sites.push(node);
+    Ok(())
 }
 
 impl Case for ShaderPrograms {
@@ -988,7 +1250,9 @@ impl Case for ShaderPrograms {
         for row in (self.rows)() {
             let linked = row.linked.iter().chain(&row.also_linked);
             let linked = linked.flat_map(|of| of.functions.iter().map(|name| (of.fixture, *name)));
-            let own = row.entries.iter().map(|entry| (row.fixture, *entry));
+            let covers = (row.turns.iter()).any(|turn| turn.stage == Stage::Fragment);
+            let covers = covers.then_some((row.fixture, COVERS));
+            let own = (row.entries.iter().map(|entry| (row.fixture, *entry))).chain(covers);
             let dynamic = (row.dynamic.iter()).map(|(name, _)| (*name, exporter(name).entry));
             for (name, entry) in own.chain(linked).chain(dynamic) {
                 if !seen.contains(&(name, entry)) {

@@ -38,7 +38,7 @@ pub fn all() -> Vec<ShaderPrograms> {
 
 /// What a device may answer otherwise and none of these words shows: a coordinate in texels lies well
 /// inside one, a depth lies in `[0, 1]`, and no texture has a swizzle.
-fn notices() -> Vec<Allowance> {
+pub(super) fn notices() -> Vec<Allowance> {
     [
         Degradation::PixelSamplerScaling,
         Degradation::RestrictedDepthRange,
@@ -228,7 +228,7 @@ const SAMPLED: [Sampled; 15] = [
 ];
 
 /// The words the kernels read through buffer 1.
-const GIVEN: [u32; 8] = [7, 1, 0x10, 3, 0x8000_0001, 12, 0xFFFF, 5];
+pub(super) const GIVEN: [u32; 8] = [7, 1, 0x10, 3, 0x8000_0001, 12, 0xFFFF, 5];
 /// The threads of a kernel, and the words each writes.
 const THREADS: u32 = 32;
 const WORDS: u32 = 8;
