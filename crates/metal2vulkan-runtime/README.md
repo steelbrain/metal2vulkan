@@ -10933,8 +10933,17 @@ cache is answered compile-required on both.
   other byte of the buffer keeps its value, as Metal's pass keeps it; a pass whose encoder
   enables no mode leaves the buffer as it was under either `visibility_result_type` (an Apple M3
   Max, macOS 27.0.1; the conformance cases `visibility-disabled-reset` and
-  `visibility-disabled-accumulate`). `Disabled` takes any offset, with
-  or without a buffer. A
+  `visibility-disabled-accumulate`). `Disabled` takes any offset, with or without a buffer, and
+  writes no word: the word at that offset keeps its value, whatever the pass did before. Metal keeps
+  it too, observed on one GPU and one macOS version (an Apple M3 Max, macOS 27.0.1), in an
+  `Accumulate` pass, where the pass itself counted into that word, where the `Disabled` stands ahead
+  of the pass's mode, and in a pass that sets `Disabled` alone. It writes 0 there where a `Reset`
+  pass sets a mode and then, as its last, `Disabled` at a word the pass did not count: an older
+  pass's count is lost, and so is what the program wrote (the conformance case
+  `visibility-counts-beside-disabled`, whose 27 rows of that shape are accepted differences,
+  docs/API.md). In other passes of that shape, drawn by lot, Metal kept the word, in all but one of
+  them behind a memory barrier right ahead of that `Disabled`, with a draw behind it, so no program
+  can rely on either answer; that the driver and no rule of Metal's decides it is our inference. A
   `Boolean` mode writes a nonzero word of the device's choice where a sample passed, else 0 (Metal
   documents a nonzero word; an Apple M3 Max writes 1). Which samples a device counts is its own
   (`RenderCommandEncoder::VISIBILITY_NOTE`, `PrecisionNote::DeviceOcclusionCount`). Metal's own

@@ -17,6 +17,11 @@
 //!   box that passed no sample draws nothing.
 //! - `visibility-counts-layers`: a draw into three slices of a layered pass counts every slice's
 //!   samples in one word.
+//! - `visibility-counts-beside-disabled`: what the words hold behind a pass that sets one mode and is
+//!   uncounted for the rest: `Disabled` said at a word an older pass counted into, at the pass's own,
+//!   at one nothing counted into, once or twice, behind the mode or ahead of it, with a draw behind it
+//!   or none; draws ahead of the first mode; and a pass that says `Disabled` alone. Each under `Reset` and under
+//!   `Accumulate`, `Counting` and `Boolean`, in the older pass's command buffer and in the next.
 //!
 //! No case here sets an offset past its buffer or a mode in a pass without one: Metal's documents
 //! give those no answer, and the GPU would write outside the buffer.
@@ -31,7 +36,7 @@ use crate::render::{
 };
 use crate::scene::{Bench, Scene};
 use crate::transcript::{Element, Value};
-use crate::values::VisibilityResultMode;
+use crate::values::{VisibilityResultMode, VisibilityResultType};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
     ColorWriteMask, CompareFunction, CullMode, DepthClipMode, IndexType, PixelFormat,
@@ -39,13 +44,14 @@ use metal2vulkan::metal::{
 };
 
 /// Every case of the family.
-pub fn all() -> [Scene; 5] {
+pub fn all() -> [Scene; 6] {
     [
         Scene::new("visibility-counts-fragment-fates", fates),
         Scene::new("visibility-counts-many-draws", many_draws),
         Scene::new("visibility-counts-offsets", offsets),
         Scene::new("visibility-counts-read-by-the-gpu", read_by_the_gpu),
         Scene::new("visibility-counts-layers", layers),
+        Scene::new("visibility-counts-beside-disabled", beside_disabled),
     ]
 }
 
@@ -492,4 +498,127 @@ fn layers(b: &mut Bench<'_>) {
         )])?;
         shows_counts(b, counts, 2)
     });
+}
+
+// ---- Beside draws that count nothing -------------------------------------------------------------
+
+/// What a pass does, whose mode lies at word 2.
+#[derive(Clone, Copy, Debug)]
+enum Does {
+    /// The mode, at word 2.
+    Mode,
+    /// `Disabled` at this word.
+    Disabled(u64),
+    /// The fullscreen triangle.
+    Draw,
+}
+
+/// The passes, by what they do.
+const PASSES: [(&str, &[Does]); 15] = {
+    use Does::{Disabled, Draw, Mode};
+    [
+        (
+            "disabled-at-an-older-word",
+            &[Mode, Draw, Disabled(0), Draw],
+        ),
+        (
+            "disabled-at-the-other-older-word",
+            &[Mode, Draw, Disabled(1), Draw],
+        ),
+        ("disabled-at-its-own-word", &[Mode, Draw, Disabled(2), Draw]),
+        ("disabled-at-another-word", &[Mode, Draw, Disabled(3), Draw]),
+        ("disabled-behind-the-last-draw", &[Mode, Draw, Disabled(0)]),
+        (
+            "disabled-at-another-word-behind-the-last-draw",
+            &[Mode, Draw, Disabled(3)],
+        ),
+        (
+            "disabled-twice-and-drawn-each-time",
+            &[Mode, Draw, Disabled(0), Draw, Disabled(0), Draw],
+        ),
+        (
+            "disabled-twice-and-drawn-once-behind-both",
+            &[Mode, Draw, Disabled(0), Disabled(0), Draw],
+        ),
+        (
+            "disabled-twice-and-drawn-once-between",
+            &[Mode, Draw, Disabled(0), Draw, Disabled(0)],
+        ),
+        (
+            "disabled-at-both-older-words",
+            &[Mode, Draw, Disabled(0), Draw, Disabled(1), Draw],
+        ),
+        ("disabled-ahead-of-the-mode", &[Disabled(1), Mode, Draw]),
+        (
+            "disabled-and-drawn-ahead-of-the-mode",
+            &[Disabled(1), Draw, Mode, Draw],
+        ),
+        ("drawn-ahead-of-the-mode", &[Draw, Mode, Draw]),
+        ("disabled-alone", &[Disabled(0)]),
+        ("disabled-alone-and-drawn", &[Draw, Disabled(1), Draw]),
+    ]
+};
+
+/// The words of the buffer, and what the program writes in the first.
+const HELD: u64 = 5;
+const FIRST: u64 = 100;
+
+fn beside_disabled(b: &mut Bench<'_>) {
+    use VisibilityResultMode::{Boolean, Counting, Disabled};
+    use VisibilityResultType::{Accumulate, Reset};
+    let ways = [
+        ("reset-counting", Reset, Counting, false),
+        ("reset-counting-in-the-next", Reset, Counting, true),
+        ("reset-boolean", Reset, Boolean, false),
+        ("accumulate-counting", Accumulate, Counting, false),
+        ("accumulate-boolean", Accumulate, Boolean, false),
+    ];
+    for (way, kind, mode, apart) in ways {
+        for (name, does) in PASSES {
+            b.row(&format!("{way}/{name}"), |b| {
+                let filled = (FIRST..FIRST + HELD).flat_map(u64::to_le_bytes);
+                let counts = b.buffer(&filled.collect::<Vec<u8>>())?;
+                let sets = |mode, word| RenderStep::VisibilityResultMode {
+                    mode,
+                    offset: 8 * word,
+                };
+                let bound = white(b, FULL, 0.5)?;
+                let mut older = bound.clone();
+                older.extend([sets(mode, 0), triangles(1), sets(mode, 1), triangles(2)]);
+                // Metal's validation layer refuses a binding that no draw reads.
+                let draws = does.iter().any(|does| matches!(does, Does::Draw));
+                let mut steps = if draws { bound } else { Vec::new() };
+                steps.extend(does.iter().map(|does| match *does {
+                    Does::Mode => sets(mode, 2),
+                    Does::Disabled(word) => sets(Disabled, word),
+                    Does::Draw => triangles(1),
+                }));
+                let mut passes = Vec::new();
+                for steps in [older, steps] {
+                    let target = b.target(&TargetSpec::plain(COLOR, SIZE))?;
+                    passes.push(RenderWork::Pass(
+                        RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])])
+                            .counting_into(counts)
+                            .typed(kind)
+                            .drawing(steps),
+                    ));
+                }
+                match apart {
+                    true => passes.chunks(1).try_for_each(|pass| b.render(pass))?,
+                    false => b.render(&passes)?,
+                }
+                let held = b.read(counts, 8 * HELD as usize)?;
+                let words = held.as_chunks::<8>().0.iter().copied();
+                // A `Boolean` mode writes any word but 0 where a sample passed.
+                let lines = words.map(u64::from_le_bytes).enumerate().map(|(at, word)| {
+                    match (mode, at, word) {
+                        (Boolean, 0..=2, 1..) => format!("{at}: not 0"),
+                        _ => format!("{at}: {word}"),
+                    }
+                });
+                b.shows_value("words", Value::Lines(lines.collect()));
+                Ok(())
+            });
+        }
+    }
 }

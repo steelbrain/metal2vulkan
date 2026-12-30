@@ -4301,6 +4301,15 @@ named states the rule in full.
   (`RenderCommandEncoder::set_visibility_result_mode`); a guest that expects the Intel Macs'
   answer reads the sum of its passes instead of the last pass's count. The
   `visibility-*-accumulate*` conformance rows are equal to the M3 Max's recordings.
+- **`Disabled` leaves the word at its offset as it is.** Apple's documents do not say what the
+  offset beside `MTLVisibilityResultModeDisabled` means. Observed on one GPU and one macOS version
+  (an Apple M3 Max, macOS 27.0.1), a `Reset` pass that sets a mode and then, as its last, `Disabled`
+  at a word it did not count ends with 0 in that word, over an older pass's count or the program's
+  own bytes; in other passes of that shape, drawn by lot, most with a memory barrier right ahead of
+  that `Disabled` and a draw behind it, Metal kept the word. We infer that the driver decides it and
+  no rule of Metal's. The runtime writes nothing there (the runtime's README, visibility results).
+  The conformance case `visibility-counts-beside-disabled` records 27 such rows and 48 in which
+  Metal keeps every word.
 - **A render pipeline state whose fragment function writes depth, with no depth attachment format,
   is made, and its depth output goes nowhere**, where the driver of an Apple M3 Max (macOS
   27.0.1) refuses it outside the private OpenGL mode with "depthAttachmentPixelFormat is not valid
