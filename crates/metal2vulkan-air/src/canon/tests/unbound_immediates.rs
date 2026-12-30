@@ -100,10 +100,12 @@ fn a_barrier_whose_flags_are_its_callers_binds_each_call_site_with_its_own() {
 
 /// Binding is no pass of its own: the kernel whose callee passes its parameter on as the
 /// barrier's flags specializes to the module of the kernel whose callee writes the same constant,
-/// metering no more work than it.
+/// metering no more work than it. Both kernels hold a sum to fold: SCCP leaves a body it changes
+/// nothing of as it is, without the work of a rewrite.
 #[test]
 fn binding_a_callers_flags_does_no_work_of_its_own() {
-    let calls = "  tail call fastcc void @wait(i32 2)\n";
+    let calls = "  %one = add i32 0, 1\n  store i32 %one, ptr addrspace(1) %x, align 4\n\
+                 \x20 tail call fastcc void @wait(i32 2)\n";
     let (passed, passed_work) = specialized(&barrier_module("%flags", calls));
     let (written, written_work) = specialized(&barrier_module("2", calls));
     let (passed, written) = (passed.expect("passed on"), written.expect("written"));

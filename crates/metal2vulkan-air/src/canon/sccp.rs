@@ -300,7 +300,9 @@ pub(super) fn run(
             s.check(cx)?;
             s.edit(cx, m, edit_held)
         })?;
-        apply(body, &edit, &|c| c, m)?;
+        if !edit.keeps_all() {
+            apply(body, &edit, &|c| c, m)?;
+        }
         Ok(reads)
     });
     // Every SCCP a unit test runs is solved again with each PHI's slot checked at every visit.
@@ -1383,14 +1385,8 @@ impl<'b> Solver<'b> {
                 continue;
             }
             if let Some(i) = self.ssa.pop() {
-                m.tick(1)?;
-                let live = self
-                    .block_of
-                    .get(i.index())
-                    .and_then(|b| self.exec.get(b.index()))
-                    .copied()
-                    .unwrap_or(false);
-                if live {
+                if self.may_change(i) && self.live(i) {
+                    m.tick(1)?;
                     self.visit(i, cx, m, held)?;
                 }
                 continue;
@@ -1499,10 +1495,29 @@ impl<'b> Solver<'b> {
         if let Some(slot) = self.val.get_mut(i.index()) {
             *slot = merged;
         }
-        let users = self.users.get(i);
-        room(&mut self.ssa, users.len(), m, held)?;
-        self.ssa.extend_from_slice(users);
+        // A user whose value is overdefined keeps it, and one in a block that has not run is visited
+        // when the block does.
+        for &user in self.users.get(i) {
+            if self.may_change(user) && self.live(user) {
+                room(&mut self.ssa, 1, m, held)?;
+                self.ssa.push(user);
+            }
+        }
         self.phis.changed(i, merged, m)
+    }
+
+    /// Whether a visit of instruction `i` may change anything: not once its value is overdefined,
+    /// the lowest there is. A terminator has no value, so it is visited again.
+    fn may_change(&self, i: InstId) -> bool {
+        self.val.get(i.index()).is_some_and(|&v| v != Lat::Bottom)
+    }
+
+    /// Whether instruction `i`'s block runs.
+    fn live(&self, i: InstId) -> bool {
+        let b = self.block_of.get(i.index());
+        b.and_then(|b| self.exec.get(b.index()))
+            .copied()
+            .unwrap_or(false)
     }
 
     /// The value of PHI `i` of block `b`: the meet its slot keeps.

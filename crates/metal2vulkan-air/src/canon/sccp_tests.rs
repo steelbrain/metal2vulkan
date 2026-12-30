@@ -453,6 +453,42 @@ fn a_phi_costs_work_linear_in_its_entries() {
     );
 }
 
+/// An instruction whose value is overdefined is not visited again: each of a chain of sums, each of
+/// the one before it twice, costs one visit, not one more for each operand that changed.
+#[test]
+fn an_overdefined_value_is_visited_once() {
+    const SUMS: u32 = 1 << 10;
+    let mut f = Fixture::new();
+    let mut insts: Vec<Inst> = (0..SUMS)
+        .map(|k| {
+            let before = match k.checked_sub(1) {
+                Some(k) => Value::Inst(InstId::new(k)),
+                None => Value::Arg(ArgIdx::new(1)),
+            };
+            Inst {
+                ty: f.i64t,
+                kind: InstKind::bin(BinOp::Add, before, before),
+            }
+        })
+        .collect();
+    insts.push(Inst {
+        ty: f.void,
+        kind: InstKind::Ret(None),
+    });
+    let body = lay_out(vec![insts]);
+    let mut cx = f.context();
+    let mut m = Meter::with_caps(&Budget::default(), u64::MAX, u64::MAX);
+    let work = scoped(&mut m, |m, held| {
+        let mut s = Solver::new(&body, &cx, m, held)?;
+        let before = m.work();
+        s.solve(&mut cx, m, held)?;
+        assert!(!s.val.contains(&Lat::Top));
+        Ok(m.work() - before)
+    });
+    let work = work.expect("a solve");
+    assert!(work <= u64::from(SUMS) + 8, "{work} units for {SUMS} sums");
+}
+
 /// A value that changes after its edge opened is met into the PHI again. A loop counter `%i = phi
 /// [0, entry], [%j, latch]` exits on an argument, so the exit edge opens while `%i` is still 0 and
 /// the exit's `%r = phi [%i, header]` meets 0; `%i` then becomes overdefined when the latch edge

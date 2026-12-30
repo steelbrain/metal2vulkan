@@ -59,6 +59,16 @@ impl BodyEdit {
         })
     }
 
+    /// Whether the edit changes nothing: the body it describes is the one it read.
+    pub fn keeps_all(&self) -> bool {
+        self.rewrite.is_empty()
+            && self.moved.is_empty()
+            && self.retype.is_empty()
+            && !self.keep.contains(&false)
+            && !self.delete.contains(&true)
+            && self.replace.iter().all(Option::is_none)
+    }
+
     /// Whether block `b` survives.
     fn keeps(&self, b: BlockId) -> bool {
         self.keep.get(b.index()).copied().unwrap_or(false)
