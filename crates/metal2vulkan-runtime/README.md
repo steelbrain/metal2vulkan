@@ -584,14 +584,15 @@ in its memory.
   the thread frees everything idle at once, the staging regions past the first, the ring's idle
   blocks past the first, the idle preprocess regions and the idle recorders' command buffers over
   their bound (above) included, and makes nothing ahead of need
-  until the next event. It keeps the reserve (below) of a class that holds a block, and the first
-  staging region while the device holds a block of the pool (a block the consumer took, a texture
-  block, or one of the runtime's own): at most 16 MiB a class and 16 MiB of staging, 48 MiB a
-  device, kept through the quiet. So the take that ends a quiet second, of up to 16 MiB in a class
-  that holds a block, lands in memory made ahead, and the copy that ends it finds the first
-  region. A class that holds no block gives its reserve back, and a device that holds none its
-  first region; the first take of such a class after a quiet second, and the first copy after one
-  with no block held, make their memory on their own thread: on a Radeon 780M (RADV, Mesa
+  until the next event. While the device holds a block of the pool (a block the consumer took, a
+  texture block, or one of the runtime's own) it keeps each class's reserve (below) and the first
+  staging region: at most 16 MiB a class and 16 MiB of staging, 48 MiB a
+  device, kept through the quiet, and 16 MiB more where a driver-bug row keeps the Private blocks
+  taken for buffers alone apart from the rest. So the take that ends a quiet second, of up to 16
+  MiB, lands in memory made ahead, the first of its class among them, and the copy that ends it
+  finds the first region. A device that holds no block gives the reserves and the first region
+  back; the first take of each class and the first copy after a quiet second
+  with no block held make their memory on their own thread: on a Radeon 780M (RADV, Mesa
   26.3.2), in one guest session, such a make took 30.7 ms for a 16 MiB Shared unit and 34.3 ms
   for a staging region. Each free is made
   one at a time, after `BlockMappings::unmap` of it, once every command buffer committed before it
@@ -614,8 +615,8 @@ in its memory.
   So a program that keeps committing gives back what it stopped using once 250 ms and 1,024
   events have passed, plus the frees ahead of it and the work in flight at its release that may
   reach past what it keeps, and a program that stops gives back what it held within a second of
-  its last call and its work's end; while it holds a block, the reserve of each class it holds
-  one of and the first staging region stay (at most 48 MiB). A command
+  its last call and its work's end; while it holds a block, the reserve of each class
+  and the first staging region stay (at most 48 MiB, or 64 as above). A command
   buffer that may reach past what it keeps and waits at an event
   (`CommandBuffer::encode_wait_for_event`) holds every such free released after its commit until it
   retires, as a free waits for those command buffers committed before it in commit order; one that
@@ -626,7 +627,7 @@ in its memory.
   within 12 more; and `slow_reuse`, long lengths given back and taken again every 300 ms, then
   with a command buffer in flight for 1.2 s, to make each length once and free none. It
   frees between the allocations it makes, never beside one. While the device is in use, and
-  through a quiet second while the class holds a block, each class keeps a reserve that the idle
+  through a quiet second while it holds a block, each class keeps a reserve that the idle
   rule does not free: its last idle 16 MiB allocation in the
   order the allocations were made, its wholly free unit, one that did not spill where it has one,
   and one that held a block before one that never did.

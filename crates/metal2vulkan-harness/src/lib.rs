@@ -168,8 +168,8 @@
 //! harness-new/<row>`, which fails the matrix's leg. `idle_frees` and
 //! `idle_frees_under_commits` hold the idle rule's bounds as their check, absolute: with no
 //! commits, the first free is to begin within 25 ms past the quiet second after the last take,
-//! none before it, every free the quiet second's, and the Shared reserve, which a small block held
-//! keeps, is to stay; with a commit every 2 ms, each free, first that
+//! none before it, every free the quiet second's, and each class's reserve, which a small block
+//! held keeps, is to stay; with a commit every 2 ms, each free, first that
 //! of the unit made ahead that no block was taken in, then those of the blocks in the order they
 //! were given back, is to begin from the 1,023rd to the 1,036th commit after its own allocation
 //! went idle, every free passed over. They record no time; their counts are their frees

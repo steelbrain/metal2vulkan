@@ -19,8 +19,8 @@
 //! two reads [`STILL`] apart that agree. The runtime keeps idle memory until 1,024 of the device's
 //! events have passed since it went idle, which a row's hundred iterations may not reach, and frees
 //! it once the device is quiet, nothing in flight and no event for a second: all of it, the staging
-//! regions included, but the reserve of a class that holds a block and, while the device holds a
-//! block of its memory pool, the first staging region. So the leak reads, after the 100th and the
+//! regions included, but, while the device holds a block of its memory pool, each class's reserve
+//! and the first staging region. So the leak reads, after the 100th and the
 //! 200th, wait past that second, for no idle memory but what the quiet keeps ([`kept_alone`]), and
 //! for no free of the pool's in flight (`Gauges::frees_in_flight`), since an idle allocation leaves
 //! the idle bytes as its free begins and `blocks` only as it ends: the memory pool's allocations
@@ -406,24 +406,15 @@ fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool)
 }
 
 /// Whether the device's idle memory, read once it is quiet with no free in flight, is what the
-/// runtime's quiet keeps alone: of each class, its reserve where the class holds a block (its
-/// allocations' bytes past its idle bytes) and none where it holds none; the first staging region
-/// at most, [`FIRST_REGION`], where the device holds a block of its memory pool
-/// (`Gauges::allocations_in_use`), and none where it holds none; and no idle preprocess region.
+/// runtime's quiet keeps alone: where the device holds a block of its memory pool
+/// (`Gauges::allocations_in_use`), each class's reserve, and the first staging region at most,
+/// [`FIRST_REGION`]; none of them where it holds none; and no idle preprocess region.
 fn kept_alone(g: &rt::Gauges) -> bool {
-    let class = |allocation: u64, idle: u64, reserve: u64| {
-        idle == if allocation > idle { reserve } else { 0 }
-    };
     let held = g.allocations_in_use > 0;
-    class(
-        g.shared_allocation_bytes,
-        g.shared_idle_bytes,
-        g.shared_reserve_bytes,
-    ) && class(
-        g.private_allocation_bytes,
-        g.private_idle_bytes,
-        g.private_reserve_bytes,
-    ) && g.staging_bytes <= if held { FIRST_REGION } else { 0 }
+    let reserve = |bytes: u64| if held { bytes } else { 0 };
+    g.shared_idle_bytes == reserve(g.shared_reserve_bytes)
+        && g.private_idle_bytes == reserve(g.private_reserve_bytes)
+        && g.staging_bytes <= if held { FIRST_REGION } else { 0 }
         && g.preprocess_idle_bytes == 0
 }
 

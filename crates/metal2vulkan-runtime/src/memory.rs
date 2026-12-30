@@ -112,15 +112,16 @@ pub(crate) const IDLE_EVENTS: u64 = 1024;
 /// the block-maker thread frees everything it keeps idle, the further staging regions and the
 /// parameter ring's blocks past the first included, cuts the idle recorders to 32 command buffers
 /// past their first ones (`crate::record::QUIET_SPARE`), and makes nothing ahead of need until the
-/// device's next event. A class that holds a block keeps its reserve, one unit of 16 MiB, and the
-/// device keeps its first staging region, 16 MiB, while it holds a block of the pool: at most
-/// 48 MiB a device kept through a quiet second, so the take that ends the quiet and the copy that
-/// ends it make nothing on their threads. A class's reserve goes once the device is quiet and
-/// the class holds no block, and the first region once the device holds none. So a program that
+/// device's next event. While it holds a block of the pool, of any class, the device keeps each
+/// store's reserve, one unit of 16 MiB, and its first staging region, 16 MiB: at most 48 MiB kept
+/// through a quiet second, and 16 MiB more where the driver-bug table has a store beside the
+/// classes' two ([`Store::Buffers`]). So the take that ends the quiet, of a class the program took
+/// no block of before among them, and the copy that ends it make nothing on their threads. Once
+/// the device is quiet and holds no block, they go too. So a program that
 /// stops and gives its blocks back gives back what it held within a second of its last call; the
 /// clock runs only while nothing is in flight, so no device's frame time starts it. The price:
-/// the first take of a class that held no block, after a quiet second, and the first copy after
-/// one with no block held, make their memory on their own thread. A further staging region goes
+/// the first take of each class and the first copy after a quiet second with no block held
+/// make their memory on their own thread. A further staging region goes
 /// once no span of it has been live for this long, whether or not the device is in use
 /// ([`crate::submit::Work::idle_region`]).
 pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
@@ -251,8 +252,8 @@ pub(crate) enum Pass {
     /// short of memory ([`free_idle_inline`]); each class's reserve stays.
     Short,
     /// Everything idle, the further staging regions and every idle ring block past the first
-    /// included, and the reserve of a class that holds no block and the first staging region
-    /// where the device holds no block of the pool, and the idle recorders' command buffers over
+    /// included, and each store's reserve and the first staging region where the device holds no
+    /// block of the pool, and the idle recorders' command buffers over
     /// [`QUIET_SPARE`](crate::record::QUIET_SPARE): the device is quiet ([`QUIET_NANOS`]).
     Quiet,
 }
@@ -1396,7 +1397,7 @@ impl Reached {
 /// one at a time, once the work committed before it went idle completed ([`Wait`]); so wait the
 /// frees of imported and exported blocks, and the objects released under work in flight
 /// ([`Pool::release`]). Once the device is quiet ([`QUIET_NANOS`]) it frees every idle allocation
-/// but the reserve of a class that holds a block, and makes none ahead until the next event. An
+/// but each store's reserve while it holds a block, and makes none ahead until the next event. An
 /// call that failed for want of memory frees every idle allocation the rule weighs at once, whatever
 /// its age, on its own thread ahead of its retry: an allocation, a take's on the consumer's thread
 /// or the block-maker thread's own ([`allocate_spilling`]), and a submission or a recording of the
@@ -3111,7 +3112,7 @@ impl Pool {
     /// store's idle long allocations hold more than [`IDLE_LONG_BYTES`] ([`State::over_bound`]),
     /// whatever its age; else the oldest idle one it weighs ([`State::aging`]), once it is due
     /// ([`idle_due`]), whatever its age for a call short of memory, and with the store's reserve
-    /// weighed too once the device is quiet and the store holds no block.
+    /// weighed too once the device is quiet and holds no block.
     fn rule(&self, state: &State, store: Store, pass: Pass) -> Rule {
         let allocations = &state.allocations[store.index()];
         if let Some(retiring) = (allocations.iter()).find(|allocation| allocation.retiring) {
@@ -3673,13 +3674,13 @@ impl State {
     /// none ([`run`]), and the idle rule keeps one such unit, the reserve
     /// ([`aging`](Self::aging)): once the store's other idle allocations are due ([`idle_due`]), it
     /// holds that one wholly free unit and no other, and so it does through a quiet second
-    /// ([`QUIET_NANOS`]) while it holds a block; a store that holds no block holds none once the
-    /// device is quiet, until the device's next event. With as many units in use as its program
-    /// last needed, a store holds none either ([`owes`](Self::owes)). The trade: a small take that
-    /// breaks the store's last whole unit sets off an allocation beside the consumer's next calls,
-    /// where a rule on the store's free bytes would wait until they ran low; in return a take of up to a
-    /// unit, the 16 MiB ones among them, lands in memory made ahead once the block-maker thread has
-    /// made it, the take that ends a quiet second among them.
+    /// ([`QUIET_NANOS`]) while the device holds a block, of this store or another; no store holds
+    /// one once a device that holds none is quiet, until its next event. With as many units in use
+    /// as its program last needed, a store holds none either ([`owes`](Self::owes)). The trade: a
+    /// small take that breaks the store's last whole unit sets off an allocation beside the
+    /// consumer's next calls, where a rule on the store's free bytes would wait until they ran low;
+    /// in return a take of up to a unit, the 16 MiB ones among them, lands in memory made ahead
+    /// once the block-maker thread has made it, the take that ends a quiet second among them.
     fn whole(&self, store: Store) -> bool {
         (self.allocations[store.index()].iter()).any(Allocation::spare)
     }
@@ -3790,14 +3791,15 @@ impl State {
     /// holding no block since, while another unit is idle: the rule weighs it as any other, so the
     /// store's takes go back to device-local memory; but a `pass` for a call short of memory
     /// ([`Pass::Short`]) frees the device-local unit and keeps that one, as device memory is what
-    /// the call wants. In a quiet `pass` ([`Pass::Quiet`]) a store that holds a block keeps its
-    /// reserve, so the take that ends the quiet lands in memory made ahead, and a store that holds
-    /// none has no reserve, and the rule weighs every idle allocation of it.
+    /// the call wants. In a quiet `pass` ([`Pass::Quiet`]) each store keeps its reserve while the
+    /// device holds a block ([`holds_blocks`](Self::holds_blocks)), so the take that ends the quiet
+    /// lands in memory made ahead, the first of its class too: a make beside a process's first
+    /// pipeline may wait for as long as the driver takes to load its compiler. Where the device
+    /// holds none, no store has a reserve then, and the rule weighs every idle allocation.
     fn aging(&self, store: Store, pass: Pass) -> (Option<(Stamp, vk::DeviceMemory)>, u64) {
         let index = store.index();
         let idle = (self.allocations[index].iter())
             .filter(|allocation| allocation.live == 0 && !allocation.retiring);
-        let in_use = self.shares[index].in_use > 0;
         let mut units = idle.clone().filter(|allocation| allocation.unit());
         let last = |takes: fn(&Allocation) -> bool| {
             (units.clone())
@@ -3807,7 +3809,8 @@ impl State {
         let own = last(|unit| unit.spare() && unit.ahead.is_none())
             .or_else(|| last(Allocation::spare))
             .or_else(|| last(|_| true));
-        let reserve = (own.or_else(|| units.next_back())).filter(|_| pass != Pass::Quiet || in_use);
+        let reserve = (own.or_else(|| units.next_back()))
+            .filter(|_| pass != Pass::Quiet || self.holds_blocks());
         let oldest = idle
             .filter(|allocation| reserve.is_none_or(|reserve| reserve.memory != allocation.memory))
             .map(|allocation| (allocation.idle_since, allocation.memory))
@@ -3816,8 +3819,8 @@ impl State {
     }
 
     /// Whether an allocation of the pool holds a block: the device holds a block of the pool (a
-    /// block the consumer took, a texture block, or one of the runtime's own), which keeps the
-    /// first staging region through a quiet second
+    /// block the consumer took, a texture block, or one of the runtime's own), which keeps each
+    /// store's reserve ([`aging`](Self::aging)) and the first staging region through a quiet second
     /// ([`Work::idle_region`](crate::submit::Work::idle_region)).
     fn holds_blocks(&self) -> bool {
         self.shares.iter().any(|share| share.in_use > 0)
@@ -3987,7 +3990,7 @@ pub(crate) fn stock(core: &Core) {
 /// objects or frees at most one thing given back, and then weighs the idle rule, so what is idle
 /// goes while releases keep coming, one free a pass of each. Once the device is quiet
 /// ([`QUIET_NANOS`]) it frees everything idle, the further staging regions and the ring's idle
-/// blocks past the first included, but the reserve of a store that holds a block, and the first
+/// blocks past the first included, but each store's reserve and the first
 /// staging region while the device holds a block of the pool, and the idle recorders' command
 /// buffers over their bound ([`crate::record::Recorders::cut_idle`]) and the free descriptor pools
 /// over theirs ([`crate::bound::SetPools::cut_idle`]), and makes nothing ahead of

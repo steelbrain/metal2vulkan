@@ -9,12 +9,12 @@
 //! everything idle, each class's reserve and the staging region included, then makes the reserves
 //! again at its next event; and the quiet time runs from the device's last event, however late the
 //! block-maker thread first looks at it, a read through the staging region, which wakes no one,
-//! among them. A class that holds a block keeps its reserve through a quiet second, one unit and no
-//! more, so the take that ends the quiet makes nothing on its thread, and gives it back once it
-//! holds none; and the first staging region stays through a quiet second while the device holds a
-//! block of the pool, so the copy that ends the quiet makes no region. A program that gives units
-//! back and takes as many again, past the idle rule each time, has no unit made that no take lands
-//! in, and one that takes more makes the next unit itself.
+//! among them. While the device holds a block of the pool, each class keeps its reserve through a
+//! quiet second, one unit and no more, so the take that ends the quiet, of a class that held no
+//! block too, makes nothing on its thread, and gives it back once the device holds none; and the
+//! first staging region stays with them, so the copy that ends the quiet makes no region. A program
+//! that gives units back and takes as many again, past the idle rule each time, has no unit made
+//! that no take lands in, and one that takes more makes the next unit itself.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -698,55 +698,59 @@ mod on_device {
         });
     }
 
-    /// A class that holds a block keeps its reserve through a quiet second, so the take that ends
-    /// the quiet lands in memory made ahead and makes nothing on its thread: with a Shared and a
-    /// Private block of a MiB held, each class's wholly free unit made after them, the
-    /// block-maker thread's makes held (a make that has not ended) and the device quiet, each
-    /// class's reserve stays, and a take of a whole unit of each lands in it, at its start: no
-    /// take makes its allocation, none is counted at its class's take site, and no allocation is
-    /// made on this thread. Under a quiet rule that frees each class's reserve, the held thread
-    /// makes none again, and each take makes its own.
+    /// While the device holds a block, of either class, each class keeps its reserve through a quiet
+    /// second, so the take that ends the quiet lands in memory made ahead and makes nothing on its
+    /// thread: with a block of a MiB of one class held and none of the other, each class's wholly
+    /// free unit made, the block-maker thread's makes held (a make that has not ended) and the
+    /// device quiet, each class's reserve stays, and a take of a whole unit of each lands in it, at
+    /// its start: no take makes its allocation, none is counted at its class's take site, and no
+    /// allocation is made on this thread. Under a quiet rule that frees the reserve of a class that
+    /// holds no block, the held thread makes none again, and the take of that class makes its own.
     #[test]
-    fn every_device_quiet_keeps_the_reserve_of_a_class_that_holds_a_block() {
+    fn every_device_quiet_keeps_each_class_s_reserve_while_it_holds_a_block_of_either() {
         each_device(|name, _, device| {
             let core = device.core();
             let pool = &core.pool;
             let counters = device.counters();
             let unit = MemoryClass::Shared.block_len();
-            let held = CLASSES.map(|class| take(name, &device, class, MIB));
-            let Stocked { clock, ahead } = stocked(core);
-            clock.advance(QUIET_NANOS);
-            assert!(pool.is_quiet(), "{name}: quiet at the quiet time");
-            let quiet = counters.gauges();
-            let before = counters.metrics();
-            let whole = CLASSES.map(|class| take(name, &device, class, unit));
-            let after = counters.metrics();
-            let sites = |m: &Metrics| {
-                (
-                    m.shared_take_allocations.count,
-                    m.private_take_allocations.count,
-                )
-            };
-            let (sites_before, sites_after) = (sites(&before), sites(&after));
-            assert_eq!(
-                (
-                    (quiet.shared_reserve_bytes, quiet.private_reserve_bytes),
-                    after.take_makes.count - before.take_makes.count,
+            // Of a store the pool keeps beside a class's first too, which is Private.
+            let private = unit * (pool.stores().count() - 1) as u64;
+            for holding in CLASSES {
+                let held = take(name, &device, holding, MIB);
+                let Stocked { clock, ahead } = stocked(core);
+                clock.advance(QUIET_NANOS);
+                assert!(pool.is_quiet(), "{name}: quiet at the quiet time");
+                let quiet = counters.gauges();
+                let before = counters.metrics();
+                let whole = CLASSES.map(|class| take(name, &device, class, unit));
+                let after = counters.metrics();
+                let sites = |m: &Metrics| {
                     (
-                        sites_after.0 - sites_before.0,
-                        sites_after.1 - sites_before.1
+                        m.shared_take_allocations.count,
+                        m.private_take_allocations.count,
+                    )
+                };
+                let (sites_before, sites_after) = (sites(&before), sites(&after));
+                assert_eq!(
+                    (
+                        (quiet.shared_reserve_bytes, quiet.private_reserve_bytes),
+                        after.take_makes.count - before.take_makes.count,
+                        (
+                            sites_after.0 - sites_before.0,
+                            sites_after.1 - sites_before.1
+                        ),
+                        after.consumer_allocations - before.consumer_allocations,
+                        whole.each_ref().map(|block| block.offset),
                     ),
-                    after.consumer_allocations - before.consumer_allocations,
-                    whole.each_ref().map(|block| block.offset),
-                ),
-                ((unit, unit), 0, (0, 0), 0, [0, 0]),
-                "{name}: the reserves once quiet with a block of each class held, and the takes \
-                 of a whole unit that end the quiet: the takes that made their allocation, those \
-                 counted at each class's take site, the allocations made on this thread, and the \
-                 blocks' offsets"
-            );
-            drop((ahead, clock));
-            give_back(&device, whole.into_iter().chain(held));
+                    ((unit, private), 0, (0, 0), 0, [0, 0]),
+                    "{name}: the reserves once quiet with a {holding:?} block alone held, and the \
+                     takes of a whole unit that end the quiet: the takes that made their \
+                     allocation, those counted at each class's take site, the allocations made on \
+                     this thread, and the blocks' offsets"
+                );
+                drop((ahead, clock));
+                give_back(&device, whole.into_iter().chain([held]));
+            }
             drop(device);
             assert_eq!(
                 counters.gauges(),
@@ -754,25 +758,24 @@ mod on_device {
                 "{name}: gauges after teardown"
             );
             println!(
-                "idle: {name}: each class's reserve kept through a quiet second with a block held; \
-                 the takes that ended the quiet made nothing"
+                "idle: {name}: each class's reserve kept through a quiet second with a block of \
+                 one class held; the takes that ended the quiet made nothing"
             );
         });
     }
 
     /// The reserve kept through a quiet second is one unit a class, however many units the class
-    /// gave back, and none once the class holds no block: with a MiB block of each class held, six
+    /// gave back, and none once the device holds no block: with a MiB block of each class held, six
     /// blocks of a whole unit of each, each taken once the block-maker thread made its unit
     /// ahead, are given back, which leaves seven wholly free units a class. Quiet, the device frees
     /// six of each, each counted quiet, and keeps one: each class holds its held block's
     /// allocation and one wholly free unit, a unit of idle and of reserve bytes. The held blocks
     /// given back in the quiet, the device frees both allocations of each class, the reserve among
     /// them, each counted quiet, and the allocation gauges read 0. A store the pool keeps beside a
-    /// class's first holds no block here, so its unit is among those the first quiet frees. At the
+    /// class's first, which is Private and holds no block here, keeps its unit as long. At the
     /// device's drop every gauge reads 0.
     #[test]
-    fn every_device_quiet_keeps_one_unit_per_class_that_holds_a_block_and_none_once_it_holds_none()
-    {
+    fn every_device_quiet_keeps_one_unit_per_class_and_none_once_it_holds_no_block() {
         each_device(|name, _, device| {
             let core = device.core();
             let pool = &core.pool;
@@ -802,7 +805,13 @@ mod on_device {
                     .count()
             };
             let kept = CLASSES.map(|class| (pool.allocations(class).len(), whole(class)));
-            let beside = (pool.stores().count() - CLASSES.len()) as u64;
+            let beside = pool.stores().count() - CLASSES.len();
+            let expected = CLASSES.map(|class| match class {
+                MemoryClass::Shared => (2, 1),
+                MemoryClass::Private => (2 + beside, 1 + beside),
+            });
+            let beside = beside as u64;
+            let private = unit * (1 + beside);
             let gauges = counters.gauges();
             assert_eq!(
                 (
@@ -811,7 +820,7 @@ mod on_device {
                     (gauges.shared_idle_bytes, gauges.private_idle_bytes),
                     (gauges.shared_reserve_bytes, gauges.private_reserve_bytes),
                 ),
-                ([(2, 1); 2], 12 + beside, (unit, unit), (unit, unit)),
+                (expected, 12, (unit, private), (unit, private)),
                 "{name}: once quiet with a block of each class held, each class's allocations and \
                  wholly free units, the allocations freed quiet, and the idle and reserve bytes"
             );

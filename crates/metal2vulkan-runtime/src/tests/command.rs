@@ -423,8 +423,8 @@ pub(crate) mod on_device {
     /// Waits until the device made its internals and holds a wholly free unit of each class, and
     /// holds the pool there, so its allocations move only with the test's own calls.
     ///
-    /// The idle clock is held first. A device quiet for a second gives back the unit of a class
-    /// that holds no block and makes no other before its next event, so a wait for the units with
+    /// The idle clock is held first. A device that holds no block, quiet for a second, gives back
+    /// each class's unit and makes no other before its next event, so a wait for the units with
     /// the clock running never ends on a host that runs the test or the block-maker thread a
     /// second late. A class whose make failed (a card whose memory others hold) gets none before
     /// its next take, so a failed make is tried again.

@@ -316,7 +316,7 @@ fn a_take_beside_a_recorders_cut_allocates_itself() {
         let core = device.core();
         let clock = stocked(core).clock;
         let queue = device.new_command_queue(4).expect("a queue");
-        // Its Shared block has the class keep its reserve through the quiet.
+        // Its Shared block has the device keep the class's reserve through the quiet.
         let mut arena = Arena::new(&device);
         let buffer = arena.buffer();
         let deep = deep(&queue, &buffer, SEGMENTS);
