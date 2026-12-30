@@ -1085,7 +1085,7 @@ codec_struct! {
     ExtendedUnormColor { pixel_format, blend, plane }
     ExtendedUnormBlend {
         source_rgb, destination_rgb, rgb_operation, source_alpha, destination_alpha,
-        alpha_operation, by_constants,
+        alpha_operation, by_constants, without_second_output,
     }
     PulledInput { index, ty, fetch }
     StageInInput { index, ty, fetch }

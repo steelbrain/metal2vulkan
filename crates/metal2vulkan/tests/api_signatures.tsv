@@ -2315,6 +2315,7 @@ field	metal2vulkan::pipeline::ExtendedUnormBlend.destination_rgb	pub destination
 field	metal2vulkan::pipeline::ExtendedUnormBlend.rgb_operation	pub rgb_operation: metal::BlendOperation
 field	metal2vulkan::pipeline::ExtendedUnormBlend.source_alpha	pub source_alpha: metal::BlendFactor
 field	metal2vulkan::pipeline::ExtendedUnormBlend.source_rgb	pub source_rgb: metal::BlendFactor
+field	metal2vulkan::pipeline::ExtendedUnormBlend.without_second_output	pub without_second_output: bool
 field	metal2vulkan::pipeline::ExtendedUnormColor.blend	pub blend: Option<ExtendedUnormBlend>
 field	metal2vulkan::pipeline::ExtendedUnormColor.pixel_format	pub pixel_format: metal::PixelFormat
 field	metal2vulkan::pipeline::ExtendedUnormColor.plane	pub plane: Option<u32>

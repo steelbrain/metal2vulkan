@@ -1557,13 +1557,14 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   attachments, so beside one whose blend needs another order the fragment function fades. The blend
   carries `PrecisionNote::ExtendedRangeBlend`, and `PrecisionNote::ExtendedRangeBlendWindow` where
   `X` can leave `[0, 1]` for a source in Metal's range.
-  Where this would need a second output and the device lacks `dualSrcBlend`, the fragment
-  function blends instead. This applies to a destination factor of the source's color or one
-  minus it on either linear format, and of the source's alpha or one minus it on `BGRA10_XR`.
-  On both formats a destination color factor or reverse subtraction also runs in the
-  function, with or without `dualSrcBlend`. On `BGR10_XR` the destination alpha is one,
-  so a saturated source alpha weighs RGB by zero. On `BGRA10_XR` a destination alpha
-  factor or saturated source alpha can require a read of that field.
+  A second output is there at color attachment 0 of a function that writes no other attachment, and
+  with the device's `dualSrcBlend`. Where the blend would need one and has none, the fragment
+  function blends instead (`ExtendedUnormBlend::without_second_output`). This applies to a
+  destination factor of the source's color or one minus it on either linear format, and of the
+  source's alpha or one minus it on `BGRA10_XR`. On both formats a destination color factor or
+  reverse subtraction also runs in the function, with or without `dualSrcBlend`. On `BGR10_XR` the
+  destination alpha is one, so a saturated source alpha weighs RGB by zero. On `BGRA10_XR` a
+  destination alpha factor or saturated source alpha can require a read of that field.
   The function blends in `float` with Vulkan blending off. It evaluates color and alpha
   separately and stores whole codes, 0 to 1023 for color and 384 to 894 for `BGRA10_XR` alpha.
   The alpha factor of saturated source alpha is one. On `BGR10_XR` the function writes the two
@@ -3313,18 +3314,18 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   fragment function blends an XR color attachment by more than storing its source as it is
   (`ColorForm::Unorm`). The shader blends linear values in `float` for
   `BGR10_XR_sRGB` and `BGRA10_XR_sRGB`, for a linear XR blend that would need a second output on a device without
-  `dualSrcBlend`, and for equations on either linear target outside Vulkan's blend of codes. It clamps
-  the source and destination colors to `[-0.7529, 1.2510]` and alpha to `[0, 1]` and encodes
-  the result at each draw. A `BGRA10_XR` store writes whole codes with six low bits zero.
-  A destination read decodes the quantized codes (`ExtendedRangeFetch`) and carries the usual
-  fetch ordering note where applicable. On `BGR10_XR_sRGB` Metal rounds
-  the decoded destination to its table's step (`1 / 8192`) and then to `half`, ties away from zero,
-  a factor of one minus the source's alpha to `half`, and the sum to `half`, which together give
-  every texel an Apple M3 Max recorded; the shader rounds the destination alone, to `half` by the
-  device's narrowing. Of the 8,192 texels of the conformance cases `xr-blend-bgr10xr-srgb-add` and
-  `-premul`, 584 and 713 differ on lavapipe, the AMD and Intel GPUs and KosmicKrisp, the largest
-  differences 3 and 4 codes of red, and 682 and 741 on the NVIDIA GPUs. Overlapping fragments
-  in a draw can see different results without ordered attachment reads.
+  `dualSrcBlend`, at an attachment other than 0 or beside another written one, and for equations on
+  either linear target outside Vulkan's blend of codes. It clamps the source and destination colors
+  to `[-0.7529, 1.2510]` and alpha to `[0, 1]` and encodes the result at each draw. A `BGRA10_XR`
+  store writes whole codes with six low bits zero. A destination read decodes the quantized codes
+  (`ExtendedRangeFetch`) and carries the usual fetch ordering note where applicable. On
+  `BGR10_XR_sRGB` Metal rounds the decoded destination to its table's step (`1 / 8192`) and then to
+  `half`, ties away from zero, a factor of one minus the source's alpha to `half`, and the sum to
+  `half`, which together give every texel an Apple M3 Max recorded; the shader rounds the
+  destination alone, to `half` by the device's narrowing. Of the 8,192 texels of the conformance
+  cases `xr-blend-bgr10xr-srgb-add` and `-premul`, 584 and 713 differ on lavapipe, the AMD and Intel
+  GPUs and KosmicKrisp, the largest differences 3 and 4 codes of red, and 682 and 741 on the NVIDIA
+  GPUs. Overlapping fragments in a draw can see different results without ordered attachment reads.
   Otherwise on `BGR10_XR` and `BGRA10_XR`, and on `RGB10A8_2P_XR10`, the device blends the image's
   UNORM codes, with a source term the function corrects so the blend
   is Metal's blend of the values, in its own precision, and rounds the result to the field at every

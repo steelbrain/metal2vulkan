@@ -475,7 +475,11 @@ fn read_colors(pf: PixelFormat, writes_read: bool) -> Vec<Option<ColorAttachment
 fn fetch_inputs(colors: &[Option<ColorAttachmentDescriptor>], p: &DeviceProfile) -> LoweringInputs {
     let mut inputs = LoweringInputs::new();
     let modes = (false, false, Default::default());
-    inputs.held_colors = crate::pipeline::color_writes::held_colors(colors, modes, p);
+    inputs.held_colors = crate::pipeline::color_writes::held_colors(
+        crate::pipeline::color_writes::Attachments::written(colors),
+        modes,
+        p,
+    );
     inputs
 }
 

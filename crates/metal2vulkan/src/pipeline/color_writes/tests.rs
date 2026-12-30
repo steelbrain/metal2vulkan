@@ -35,7 +35,7 @@ fn a_32_bit_float_attachment_the_device_blends_takes_no_rule() {
             let map = |blend| {
                 let colors = [Some(attachment(pf, blend))];
                 held_colors(
-                    &colors,
+                    Attachments::written(&colors),
                     (false, false, TextureWriteRoundingMode::TowardZero),
                     p,
                 )
@@ -46,7 +46,7 @@ fn a_32_bit_float_attachment_the_device_blends_takes_no_rule() {
         }
         let colors = [Some(attachment(PixelFormat::RGBA32Uint, None))];
         let integer = held_colors(
-            &colors,
+            Attachments::written(&colors),
             (false, false, TextureWriteRoundingMode::TowardZero),
             p,
         );
@@ -72,7 +72,7 @@ fn a_blend_sweep_of_a_rule_the_device_converts_compiles_under_one_map() {
             [None, Some(false), Some(true)].map(|blend| {
                 let colors = [Some(attachment(pf, blend))];
                 (
-                    held_colors(&colors, rounding, p),
+                    held_colors(Attachments::written(&colors), rounding, p),
                     takes_metal_rule(0, &colors, rounding, p),
                 )
             })
@@ -128,7 +128,11 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
     let (no_ord, fb_loop) = (dev(false, &[]), dev(false, &[ro, fl]));
     let tz = TextureWriteRoundingMode::TowardZero;
     let cw = |c: ColorAttachmentDescriptor, (a2c, a2o): (bool, bool), d: &Device| {
-        let held = held_colors(&[Some(c)], (a2c, a2o, tz), d.profile());
+        let held = held_colors(
+            Attachments::written(&[Some(c)]),
+            (a2c, a2o, tz),
+            d.profile(),
+        );
         held.get(&0).copied().unwrap_or_default().rules
     };
     let unruled = [None; 4];
@@ -196,6 +200,10 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
     chk(att(RG32, M::ALL, s1c, omsa, O::Add), ff, rg_d);
     let mut last = [None; 8];
     last[7] = Some(rg);
-    let held = held_colors(&last, (false, false, tz), mali.profile());
+    let held = held_colors(
+        Attachments::written(&last),
+        (false, false, tz),
+        mali.profile(),
+    );
     assert_eq!(held.get(&7).map(|h| h.rules), Some(rg_fb), "the last color");
 }

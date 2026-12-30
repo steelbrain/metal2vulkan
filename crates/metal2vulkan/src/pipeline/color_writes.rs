@@ -84,16 +84,54 @@ use crate::pipeline::rotated_blend::{inexact, rotated_blend, rotates_blend_color
 use crate::pipeline::stage_io::{IoNumeric, IoRole, StageIo};
 use crate::pipeline::sym::PushField;
 
-/// How each of the color attachments `colors` of a render pipeline on profile `p` (`modes` holds
+/// The color attachments of a render pipeline as the blend of one of them goes by them.
+#[derive(Clone, Copy)]
+pub(crate) struct Attachments<'a> {
+    /// The pipeline's.
+    pub(crate) colors: &'a [Option<ColorAttachmentDescriptor>],
+    /// A bit for each color the fragment function writes and the pipeline attaches.
+    written: u8,
+}
+
+impl<'a> Attachments<'a> {
+    /// `colors`, of which the fragment function writes `written`.
+    pub(crate) fn of(
+        colors: &'a [Option<ColorAttachmentDescriptor>],
+        written: impl IntoIterator<Item = u32>,
+    ) -> Self {
+        let attached = |&color: &u32| colors.get(color as usize).is_some_and(Option::is_some);
+        let written = (written.into_iter().filter(attached))
+            .filter_map(|color| 1u8.checked_shl(color))
+            .fold(0, |all, one| all | one);
+        Self { colors, written }
+    }
+
+    /// `colors`, each of which the fragment function writes.
+    #[cfg(test)]
+    pub(crate) fn written(colors: &'a [Option<ColorAttachmentDescriptor>]) -> Self {
+        Self::of(colors, 0..colors.len() as u32)
+    }
+
+    /// Whether the pipeline gives the blend of its color attachment `color` a second output of the
+    /// fragment function's to read: at color 0, where the function writes no other attachment.
+    /// Vulkan has room for no more under a `maxFragmentDualSrcAttachments` of 1, which every GPU we
+    /// have measured states; the pipeline decides, the same on every device.
+    pub(crate) fn second_output(&self, color: u32) -> bool {
+        color == 0 && self.written & !1 == 0
+    }
+}
+
+/// How each of the color attachments of a render pipeline on profile `p` (`modes` holds
 /// alpha-to-coverage, alpha-to-one and `textureWriteRoundingMode`) holds what the fragment function
 /// writes there, by color index (`LoweringInputs::held_colors`): each one that is not the default.
 /// A channel's rule is there as far as it changes the function's words ([`words`]), so pipelines
 /// whose rules differ only where the words do not compile the function under one map.
 pub(crate) fn held_colors(
-    colors: &[Option<ColorAttachmentDescriptor>],
+    attachments: Attachments<'_>,
     modes: (bool, bool, TextureWriteRoundingMode),
     p: &DeviceProfile,
 ) -> BTreeMap<u32, HeldColor> {
+    let colors = attachments.colors;
     let formats: Vec<Option<metal::PixelFormat>> =
         colors.iter().map(|c| c.map(|c| c.pixel_format)).collect();
     let planes = metal::format::second_plane_attachments(&formats);
@@ -108,8 +146,8 @@ pub(crate) fn held_colors(
             let rules = metal_rules(color, colors, modes, p).unwrap_or_default();
             let held = HeldColor {
                 rules: words(rules),
-                form: color_form((color, c), (colors, plane), modes, p),
-                factors: second_output_lanes(c, colors, p),
+                form: color_form((color, c), (attachments, plane), modes, p),
+                factors: second_output_lanes((color, c), attachments, p),
             };
             (held != HeldColor::default()).then_some((color, held))
         })
@@ -117,11 +155,11 @@ pub(crate) fn held_colors(
 }
 
 /// What the image of color attachment `color`, described by `c`, holds on `p`
-/// ([`HeldColor::form`]), one of `colors`; `plane` is the Vulkan color attachment of its alpha
+/// ([`HeldColor::form`]), one of `attachments`; `plane` is the Vulkan color attachment of its alpha
 /// plane, where it has one.
 fn color_form(
     (color, c): (u32, &ColorAttachmentDescriptor),
-    (colors, plane): (&[Option<ColorAttachmentDescriptor>], Option<u32>),
+    (attachments, plane): (Attachments<'_>, Option<u32>),
     (alpha_to_coverage, _, rounding): (bool, bool, TextureWriteRoundingMode),
     p: &DeviceProfile,
 ) -> ColorForm {
@@ -132,7 +170,7 @@ fn color_form(
     }
     if metal::format::extended_unorm(pf) {
         let mut write = ExtendedUnormColor::new(pf);
-        (write.blend, write.plane) = (extended_unorm_blend(c, colors, p), plane);
+        (write.blend, write.plane) = (extended_unorm_blend((color, c), attachments, p), plane);
         return ColorForm::Unorm(write);
     }
     if let Some(word) = word_color(color, c, alpha_to_coverage, p) {
@@ -171,7 +209,12 @@ pub(crate) fn wanted(
         (fragment.interface.push.fields.iter())
             .any(|f| matches!(f.field, PushField::FetchedColor { color: c, .. } if c == color))
     };
-    (held_colors(colors, modes, p).into_iter())
+    let all = fragment.interface.io.outputs.iter();
+    let all = all.filter_map(|v| match v.role {
+        IoRole::Color { attachment, .. } => Some(attachment),
+        _ => None,
+    });
+    (held_colors(Attachments::of(colors, all), modes, p).into_iter())
         .map(|(color, held)| {
             let first = written(color, Some(0));
             let form = match held.form {
@@ -721,21 +764,34 @@ fn blends_in_function(pf: metal::PixelFormat, b: &ExtendedUnormBlend, p: &Device
         || crate::pipeline::extended_blend::takes_shader_blend(pf, b, p).is_some()
 }
 
-/// The blend of extended UNORM attachment `c`, one of `colors`, on `p`: by the blend constants
-/// where the other attachments' blends take them in its order
-/// ([`ExtendedUnormBlend::by_constants`]) and the device takes their alpha as a color factor.
+/// The blend of extended UNORM attachment `color`, described by `c`, one of `attachments`, on `p`:
+/// by the blend constants where the other attachments' blends take them in its order
+/// ([`ExtendedUnormBlend::by_constants`]) and the device takes their alpha as a color factor, and
+/// without a second output where it reads one that the pipeline does not give it
+/// ([`Attachments::second_output`]).
 pub(crate) fn extended_unorm_blend_of(
-    c: &ColorAttachmentDescriptor,
-    colors: &[Option<ColorAttachmentDescriptor>],
+    (color, c): (u32, &ColorAttachmentDescriptor),
+    attachments: Attachments<'_>,
     p: &DeviceProfile,
 ) -> ExtendedUnormBlend {
+    let mut blend = ExtendedUnormBlend::of(c);
+    blend.by_constants = blend.by_constants && fades_by_constants(c, &blend, attachments, p);
+    blend.without_second_output = !attachments.second_output(color)
+        && crate::pipeline::extended_blend::reads_second(c.pixel_format, &blend);
+    blend
+}
+
+/// Whether Vulkan's blend constants, one state of all of `attachments`, hold what the fade `blend`
+/// of extended UNORM attachment `c` reads of them, on `p`.
+fn fades_by_constants(
+    c: &ColorAttachmentDescriptor,
+    blend: &ExtendedUnormBlend,
+    attachments: Attachments<'_>,
+    p: &DeviceProfile,
+) -> bool {
     use crate::pipeline::extended_blend::{constant_order, ConstantOrder};
     use metal::BlendFactor as F;
-    let mut blend = ExtendedUnormBlend::of(c);
-    if !blend.by_constants {
-        return blend;
-    }
-    let order = constant_order(c.pixel_format, &blend);
+    let order = constant_order(c.pixel_format, blend);
     let fits = |other: &ColorAttachmentDescriptor| {
         let other = other.specialized();
         let pf = other.pixel_format;
@@ -752,17 +808,16 @@ pub(crate) fn extended_unorm_blend_of(
     };
     let withheld = order == ConstantOrder::Alpha
         && (p.fields().enabled).portability_withholds(VkFeature::ConstantAlphaColorBlendFactors);
-    blend.by_constants = !withheld && colors.iter().flatten().all(fits);
-    blend
+    !withheld && attachments.colors.iter().flatten().all(fits)
 }
 
-/// The blend of extended UNORM attachment `c`, one of `colors`, on `p`. A blend the function
-/// computes ([`blends_in_function`]) must not add an attachment read for a masked-out write:
-/// neither `BGR10_XR` format has alpha to write. A specialization bit keeps every channel, as in
-/// `metal::state::color_write_mask`.
+/// The blend of extended UNORM attachment `color`, described by `c`, one of `attachments`, on `p`.
+/// A blend the function computes ([`blends_in_function`]) must not add an attachment read for a
+/// masked-out write: neither `BGR10_XR` format has alpha to write. A specialization bit keeps every
+/// channel, as in `metal::state::color_write_mask`.
 fn extended_unorm_blend(
-    c: &ColorAttachmentDescriptor,
-    colors: &[Option<ColorAttachmentDescriptor>],
+    (color, c): (u32, &ColorAttachmentDescriptor),
+    attachments: Attachments<'_>,
     p: &DeviceProfile,
 ) -> Option<ExtendedUnormBlend> {
     use metal::ColorWriteMask as M;
@@ -772,7 +827,7 @@ fn extended_unorm_blend(
         .union(M::UNSPECIALIZED);
     let blend = c
         .blending_enabled
-        .then(|| extended_unorm_blend_of(c, colors, p))?;
+        .then(|| extended_unorm_blend_of((color, c), attachments, p))?;
     let channels = if metal::format::ExtendedRange::alpha_codes(c.pixel_format) {
         rgb.union(M::ALPHA)
     } else {
@@ -782,14 +837,15 @@ fn extended_unorm_blend(
     (!masked || !blends_in_function(c.pixel_format, &blend, p)).then_some(blend)
 }
 
-/// Whether this attachment, one of `colors`, blends by more than storing its source as it is, on
-/// `p`.
+/// Whether attachment `color`, described by `c`, one of `attachments`, blends by more than storing
+/// its source as it is, on `p`.
 pub(crate) fn extended_unorm_blended(
-    c: &ColorAttachmentDescriptor,
-    colors: &[Option<ColorAttachmentDescriptor>],
+    (color, c): (u32, &ColorAttachmentDescriptor),
+    attachments: Attachments<'_>,
     p: &DeviceProfile,
 ) -> bool {
-    extended_unorm_blend(c, colors, p).is_some_and(|b| !b.stores_source(c.pixel_format))
+    extended_unorm_blend((color, c), attachments, p)
+        .is_some_and(|b| !b.stores_source(c.pixel_format))
 }
 
 /// The word view through which profile `p`'s device renders color attachment `index` of a
@@ -866,22 +922,22 @@ pub(crate) fn add_plane_inputs(inputs: &mut crate::pipeline::LoweringInputs, cou
     }
 }
 
-/// The second output's lanes of color attachment `c`, one of `colors`, on `p`
-/// ([`HeldColor::factors`]): those of an attachment held with its channels rotated, or of
+/// The second output's lanes of color attachment `color`, described by `c`, one of `attachments`,
+/// on `p` ([`HeldColor::factors`]): those of an attachment held with its channels rotated, or of
 /// `BGR10_XR` or `BGRA10_XR`, whose blend Vulkan's factors read from a second output the rotation
 /// or the codes need (`rotated_blend::RotatedBlend::Synthesized`,
 /// `extended_blend::ExtendedBlend::lanes`). One whose blend no Vulkan state gives has none; link
 /// refuses its pipeline.
 fn second_output_lanes(
-    c: &ColorAttachmentDescriptor,
-    colors: &[Option<ColorAttachmentDescriptor>],
+    (color, c): (u32, &ColorAttachmentDescriptor),
+    attachments: Attachments<'_>,
     p: &DeviceProfile,
 ) -> Option<[FactorLane; 4]> {
     if metal::format::extended_unorm(c.pixel_format) {
-        if !extended_unorm_blended(c, colors, p) {
+        if !extended_unorm_blended((color, c), attachments, p) {
             return None;
         }
-        return crate::pipeline::extended_blend::extended_blend(c, colors, p)
+        return crate::pipeline::extended_blend::extended_blend((color, c), attachments, p)
             .ok()??
             .lanes;
     }

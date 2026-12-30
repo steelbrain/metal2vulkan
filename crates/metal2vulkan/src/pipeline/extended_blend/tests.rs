@@ -6,6 +6,11 @@
 
 use super::*;
 
+/// [`extended_blend`] of `c` as the pipeline's only attachment.
+fn alone(c: &ColorAttachmentDescriptor, p: &DeviceProfile) -> Result<Option<ExtendedBlend>, Error> {
+    extended_blend((0, c), Attachments::written(&[Some(*c)]), p)
+}
+
 /// Metal's factor `f` in a term of the color (`alpha` false) or the alpha at an attachment of
 /// `pf`, for the clamped source whose channel in the term is `s` and alpha `a`, as Metal's
 /// documentation states each factor, with `BGR10_XR`'s destination alpha 1; `None` for a factor
@@ -431,10 +436,7 @@ fn bgr10_xr_blends_of_the_source_color_are_dual_source_or_the_functions() {
                 c.source_rgb_blend_factor = src;
                 c.destination_rgb_blend_factor = dst;
                 c.rgb_blend_operation = op;
-                let (on_dual, on_single) = (
-                    extended_blend(&c, &[], &dual),
-                    extended_blend(&c, &[], &single),
-                );
+                let (on_dual, on_single) = (alone(&c, &dual), alone(&c, &single));
                 if regular.is_some() {
                     assert!(matches!(on_dual, Ok(None)), "{what}: a Vulkan blend");
                     assert!(matches!(on_single, Ok(None)), "{what}: a Vulkan blend");
@@ -480,6 +482,56 @@ fn bgr10_xr_blends_of_the_source_color_are_dual_source_or_the_functions() {
     assert_eq!(candidates, 10 * 2 * 3);
 }
 
+/// The pipeline decides whether a blend of the codes reads its destination factor from a second
+/// output, the same on a device with dual-source blending and on one without that a fetch serves:
+/// at color 0 of a function that writes no other attachment, however many the pipeline has, and
+/// nowhere else, where the function computes the blend. A blend that reads no second output is
+/// Vulkan's at every attachment.
+#[test]
+fn a_second_output_is_of_color_0_written_alone() {
+    use BlendFactor as F;
+    let p = crate::pipeline::testing::profile("lavapipe").expect("profile");
+    let at = |pf, destination| {
+        let mut c = ColorAttachmentDescriptor::new(pf);
+        c.blending_enabled = true;
+        c.destination_rgb_blend_factor = destination;
+        c.destination_alpha_blend_factor = destination;
+        c
+    };
+    for pf in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR] {
+        let screen = at(pf, F::OneMinusSourceColor);
+        let over = at(pf, F::OneMinusSourceAlpha);
+        let plain = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+        for (colors, color, written, second) in [
+            (vec![Some(screen)], 0, vec![0], true),
+            (vec![Some(screen), Some(plain)], 0, vec![0], true),
+            // A color the function writes that the pipeline does not attach goes nowhere.
+            (vec![Some(screen), None], 0, vec![0, 1, 7], true),
+            (vec![Some(screen), Some(plain)], 0, vec![0, 1], false),
+            (vec![Some(plain), Some(screen)], 1, vec![0, 1], false),
+            (vec![Some(plain), Some(screen)], 1, vec![1], false),
+            (vec![None, Some(screen)], 1, vec![1], false),
+        ] {
+            let what = format!("{pf:?} at {color}, of {written:?}");
+            let attachments = Attachments::of(&colors, written.iter().copied());
+            let b = extended_unorm_blend_of((color, &screen), attachments, &p);
+            assert_eq!(b.without_second_output, !second, "{what}");
+            let function = takes_shader_blend(pf, &b, &p);
+            assert_eq!(function.is_none(), second, "{what}: {function:?}");
+            let made = extended_blend((color, &screen), attachments, &p).expect("a blend");
+            assert_eq!(made.is_some_and(|m| m.lanes.is_some()), second, "{what}");
+            let mut others = colors.clone();
+            others[color as usize] = Some(over);
+            let attachments = Attachments::of(&others, written.iter().copied());
+            let b = extended_unorm_blend_of((color, &over), attachments, &p);
+            // `BGRA10_XR`'s source alpha weighs its codes from a second output too.
+            let synthesized = reads_second(pf, &b);
+            assert_eq!(synthesized, pf == PixelFormat::BGRA10XR, "{what}");
+            assert_eq!(b.without_second_output, synthesized && !second, "{what}");
+        }
+    }
+}
+
 /// A fade by the blend color or its alpha is Vulkan's, by its blend constants, over the plain
 /// source term, whatever the device's dual-source blending: the source's factor the destination's
 /// complement, the alpha equation's its own. Beside an attachment that takes the constants in
@@ -516,7 +568,12 @@ fn a_fade_by_the_blend_color_is_vulkans_where_the_constants_are_its_own() {
             assert!(b.by_constants && covered(pf, &b), "{what}");
             assert_eq!(shader_blend(pf, &b, false), None, "{what}");
             let made = |beside: &[Option<ColorAttachmentDescriptor>]| {
-                let made = extended_blend(&c, beside, &p).expect("a blend");
+                let made = extended_blend(
+                    (beside.len() as u32 - 1, &c),
+                    Attachments::written(beside),
+                    &p,
+                )
+                .expect("a blend");
                 assert!(made.is_none_or(|made| made.lanes.is_none()), "{what}");
                 made.map(|made| made.state)
             };
@@ -970,7 +1027,7 @@ fn two_plane_blends_split_between_the_planes() {
         ("plus", [F::One, F::One], V::ONE),
     ] {
         let c = two_plane(factors[0], factors[1], O::Add);
-        let b = extended_blend(&c, &[], &p)
+        let b = alone(&c, &p)
             .unwrap_or_else(|e| panic!("{name}: {e}"))
             .unwrap_or_else(|| panic!("{name}: a blend"));
         assert_eq!(
@@ -1012,16 +1069,14 @@ fn two_plane_blends_split_between_the_planes() {
         ("second", two_plane(F::One, F::OneMinusSource1Alpha, O::Add)),
         ("reverse", two_plane(F::One, F::One, O::ReverseSubtract)),
     ] {
-        let e = extended_blend(&c, &[], &p).expect_err(name);
+        let e = alone(&c, &p).expect_err(name);
         assert!(two_plane_refusal(&e), "{name}: {e}");
     }
     // The mask uses the color output's alpha lane independently of the alpha equation.
     let mut mask = two_plane(F::DestinationColor, F::Zero, O::Add);
     mask.source_alpha_blend_factor = F::Zero;
     mask.destination_alpha_blend_factor = F::One;
-    let b = extended_blend(&mask, &[], &p)
-        .expect("multiply")
-        .expect("blend");
+    let b = alone(&mask, &p).expect("multiply").expect("blend");
     assert_eq!(
         (
             b.state.src_color,

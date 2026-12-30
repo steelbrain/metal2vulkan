@@ -370,6 +370,8 @@ pub fn graphics_state(
             .collect()
     };
     let written = colors(false);
+    // The same colors decide as in the function's inputs (`color_writes::wanted`).
+    let attachments = color_writes::Attachments::of(&r.color_attachments, colors(true));
     let declared = colors(true);
     // A blend into a bfloat attachment is Metal's pipeline error, whatever the fragment function
     // writes there and whatever the mask: its pipeline validation asserts that the format is not
@@ -435,11 +437,14 @@ pub fn graphics_state(
                         use vk::ColorComponentFlags as C;
                         let written_here = written.contains(&(index as u32));
                         let blend = match written_here
-                            && color_writes::extended_unorm_blended(a, &r.color_attachments, p)
-                        {
+                            && color_writes::extended_unorm_blended(
+                                (index as u32, a),
+                                attachments,
+                                p,
+                            ) {
                             true => crate::pipeline::extended_blend::extended_blend(
-                                a,
-                                &r.color_attachments,
+                                (index as u32, a),
+                                attachments,
                                 p,
                             )?,
                             false => None,

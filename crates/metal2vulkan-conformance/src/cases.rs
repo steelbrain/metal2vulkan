@@ -185,6 +185,7 @@ pub mod freed_targets;
 pub mod fresh_contents;
 pub mod fresh_pipelines;
 pub mod function_bindings;
+pub mod function_blends;
 pub mod function_constant_setters;
 pub mod function_constants_half3;
 pub mod function_facts;
@@ -1019,6 +1020,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         seldom_forms::all(),
         boxed(whole_programs::all()),
         quiet_words::all(),
+        function_blends::all(),
         drawn_by_lot::all(),
         boxed(encoders_by_lot::all()),
         copies_by_lot::all(),

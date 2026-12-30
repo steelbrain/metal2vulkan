@@ -1041,6 +1041,11 @@ pub struct ExtendedUnormBlend {
     /// in another order ([`GraphicsState::blend_color_order`](crate::pipeline::GraphicsState)): the
     /// function then computes them.
     pub by_constants: bool,
+    /// Vulkan's blend of the codes would read a factor from a second output of the function's,
+    /// which the pipeline has no room for: the attachment is not color 0, or the function writes
+    /// another one beside it. The function then computes the blend. False where the blend reads
+    /// none.
+    pub without_second_output: bool,
 }
 
 impl ExtendedUnormBlend {
@@ -1056,6 +1061,7 @@ impl ExtendedUnormBlend {
             destination_alpha: c.destination_alpha_blend_factor,
             alpha_operation: c.alpha_blend_operation,
             by_constants: false,
+            without_second_output: false,
         };
         blend.by_constants = crate::pipeline::extended_blend::fades(c.pixel_format, &blend);
         blend

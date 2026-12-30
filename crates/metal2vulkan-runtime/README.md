@@ -4337,12 +4337,13 @@ same colour with the larger mantissas.
   (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`). Minimum and maximum ignore the factors.
 - A `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it
   (screen: `One` and `OneMinusSourceColor`) reads that factor from a second output, Vulkan's
-  dual-source blend (below), on a device with `dualSrcBlend` (Chosen by a query, under Floor). On a
-  device without it, the blend is the fragment function's own over its read of the destination
-  (docs/API.md), within one code of Metal's on every texel of the runtime's device tests, which open
-  each device without the feature: through the attachment feedback loop, else in place in
-  rasterization order. A device with neither refuses the state, an `Error::Translation` naming
-  `FramebufferFetch`.
+  dual-source blend (below), on a device with `dualSrcBlend` (Chosen by a query, under Floor), at
+  colour attachment 0 of a fragment function that writes no other attachment. On a device without
+  it, and on every device at another attachment or beside another written one, the blend is the
+  fragment function's own over its read of the destination (docs/API.md), within one code of Metal's
+  on every texel of the runtime's device tests, which open each device without the feature: through
+  the attachment feedback loop, else in place in rasterization order. A device with neither refuses
+  the state, an `Error::Translation` naming `FramebufferFetch`.
   A destination colour factor or a reverse subtraction uses the fragment function even
   with `dualSrcBlend`. Destination alpha is one. A saturated source alpha therefore
   weighs RGB by zero, so as a destination factor it needs no destination value.
@@ -4357,10 +4358,11 @@ same colour with the larger mantissas.
   function clamps it as it does the source.
 - On `BGRA10_XR` a blend that would take a second output for a destination factor (the
   source's colour or alpha, or one minus either) also runs in the fragment function without
-  `dualSrcBlend`. Equations that use the destination colour or alpha as a factor, saturated
-  source alpha or reverse subtraction run there even with `dualSrcBlend`. The function blends
-  colour and alpha independently in `float` and writes whole codes at every draw, where Metal's
-  tile can keep `half` values through the pass (`PrecisionNote::ExtendedRangeBlend`).
+  `dualSrcBlend`, and on every device at an attachment other than 0 or beside another written one,
+  premultiplied source-over among them. Equations that use the destination colour or alpha as a
+  factor, saturated source alpha or reverse subtraction run there even with `dualSrcBlend`. The
+  function blends colour and alpha independently in `float` and writes whole codes at every draw,
+  where Metal's tile can keep `half` values through the pass (`PrecisionNote::ExtendedRangeBlend`).
   A source-only blend and a fully masked write need no read. Otherwise it decodes the
   destination through the attachment feedback loop or an ordered colour input as above.
   Without ordered reads, overlapping fragments in a draw can miss earlier writes.
@@ -4377,13 +4379,13 @@ same colour with the larger mantissas.
   A blend that needs a second output of the function's own is refused
   (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`). With `dualSrcBlend` a Vulkan blend whose destination factor
   reads the source's colour, or `BGRA10_XR`'s source alpha, reads it from a second output at
-  attachment 0. Such a blend at another attachment, or beside another written one, is refused where
-  it passes the device's `maxFragmentDualSrcAttachments` (`DualSourceBlending`, naming the limit),
-  premultiplied source-over into `BGRA10_XR` among them, though the fragment function could blend
-  it. A `BGR10_XR` blend whose destination factor reads the source's alpha reads it from
-  the first output, beside any other attachment, and writes the format's two top bits as zeros,
-  the padding's value Apple's documentation gives, where Metal's measured store writes ones under
-  every color mask, full or partial (`PrecisionNote::ExtendedRangeDocumentedPadding`).
+  attachment 0 of a function that writes no other attachment. Such a blend at another attachment,
+  or beside another written one, is the fragment function's on every device, whatever its
+  `maxFragmentDualSrcAttachments`, which is 1 on each GPU we have read. A `BGR10_XR` blend whose
+  destination factor reads the source's alpha reads it from the first output, beside any other
+  attachment, and writes the format's two top bits as zeros, the padding's value Apple's
+  documentation gives, where Metal's measured store writes ones under every color mask, full or
+  partial (`PrecisionNote::ExtendedRangeDocumentedPadding`).
 - An `RGB10A8_2P_XR10` attachment's colour plane uses Vulkan blending, reading the source's
   alpha from the first output (Vulkan takes no dual-source factor past colour attachment 0), and
   its alpha plane blends its byte in the device's precision, rounded at every draw

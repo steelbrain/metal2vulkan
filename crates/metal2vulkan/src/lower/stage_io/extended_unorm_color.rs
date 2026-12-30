@@ -30,9 +30,10 @@
 //! `BGRA10_XR_sRGB`'s both to the values of its own codes 0 and 1022. The blend's result can reach
 //! code 1023 at the signed sRGB store.
 //!
-//! A linear XR blend that needs a second output on a device without `dualSrcBlend` also
-//! blends in the function. Both linear formats also blend here for equations the
-//! device cannot express on the codes. The function writes the
+//! A linear XR blend that needs a second output also blends in the function on a device without
+//! `dualSrcBlend`, and on every device where the pipeline gives it none
+//! (`ExtendedUnormBlend::without_second_output`). Both linear formats also blend here for equations
+//! the device cannot express on the codes. The function writes the
 //! result as whole codes, clamping the alpha code to `384..=894`. Where it needs a
 //! destination it reads the attachment through the feedback loop or an ordered input
 //! attachment ([`blend_read`]). It needs no extra image.
