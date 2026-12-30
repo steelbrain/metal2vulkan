@@ -11,8 +11,9 @@
 //!
 //! A shader without an end is no fault to Metal: its command buffer does not complete, and the GPU
 //! stays with it until the process is killed. Whoever runs a case bounds it and kills it, so the
-//! process says each site as the case passes it ([`says_sites`]), and the last one said is where to
-//! look.
+//! process says each row as the case begins it and each site as the case has emitted it
+//! ([`says_sites`]). A row's site is emitted behind its work, so the row begun and not ended is
+//! where to look, and [`stop`] names it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -26,24 +27,51 @@ pub const DOMAIN: &str = "MTLCommandBufferErrorDomain";
 /// The case the process runs, which [`stop`] names.
 static CASE: Mutex<String> = Mutex::new(String::new());
 
+/// Where in its case the process is.
+#[derive(Debug, PartialEq, Eq)]
+enum At {
+    Start,
+    /// In a row that has begun and not ended.
+    In(String),
+    /// Behind a site, and in no row that said its beginning.
+    Behind(String),
+}
+
+static AT: Mutex<At> = Mutex::new(At::Start);
+
+fn is_at(at: At) {
+    *AT.lock().unwrap_or_else(PoisonError::into_inner) = at;
+}
+
 /// Name `case` as the one the process runs from here.
 pub fn starts(case: &str) {
     case.clone_into(&mut CASE.lock().unwrap_or_else(PoisonError::into_inner));
+    is_at(At::Start);
 }
 
-/// Whether the process says the sites its case passes.
+/// Whether the process says the rows its case begins and the sites it emits.
 static SAYS_SITES: AtomicBool = AtomicBool::new(false);
 
-/// Have [`passed`] say each site from here.
+/// Have [`begins`] and [`passed`] say each row and site from here.
 pub fn says_sites() {
     SAYS_SITES.store(true, Ordering::Relaxed);
 }
 
-/// The case the process runs has emitted `site`: a line `row SITE` on the standard error where the
+/// The case the process runs begins the row `row`: a line `row ROW` on the standard error where the
 /// process says them.
-pub fn passed(site: &str) {
+pub fn begins(row: &str) {
+    is_at(At::In(row.to_owned()));
     if SAYS_SITES.load(Ordering::Relaxed) {
-        eprintln!("row {site}");
+        eprintln!("row {row}");
+    }
+}
+
+/// The case the process runs has emitted `site`, a row's behind its work: a line `ended SITE` where
+/// the process says them.
+pub fn passed(site: &str) {
+    is_at(At::Behind(site.to_owned()));
+    if SAYS_SITES.load(Ordering::Relaxed) {
+        eprintln!("ended {site}");
     }
 }
 
@@ -73,12 +101,18 @@ pub fn check(domain: &str, code: i64, says: &str) {
     }
 }
 
-/// Print the case and `why`, and end the process.
+/// Print the case, the row it is in, or the last site it emitted, and `why`, and end the process.
 pub fn stop(why: &str) -> ! {
     let case = CASE.lock().unwrap_or_else(PoisonError::into_inner);
+    let place = match &*AT.lock().unwrap_or_else(PoisonError::into_inner) {
+        At::Start => String::new(),
+        At::In(row) => format!(" in row {row}"),
+        At::Behind(site) => format!(" behind {site}"),
+    };
     eprintln!(
-        "{case}: STOPPED, a command buffer of it faulted the GPU: {why}\nNothing runs after it. \
-         The case must not run on Metal again: take the shape out, or carry its answer."
+        "{case}: STOPPED{place}, a command buffer of it faulted the GPU: {why}\n\
+         Nothing runs after it. The case must not run on Metal again: take the shape out, or carry \
+         its answer."
     );
     std::process::exit(STOPPED)
 }
@@ -102,23 +136,24 @@ mod tests {
         }
     }
 
-    /// The sites a case passes are said, in order, by a process that was told to and by no other:
-    /// this test in a child process, told by its environment.
+    /// The rows a case begins and the sites it emits are said, in order, by a process that was told
+    /// to and by no other: this test in a child process, told by its environment.
     #[test]
-    fn a_process_says_the_sites_it_passes_where_it_is_told_to() {
+    fn a_process_says_the_rows_it_begins_where_it_is_told_to() {
         const SAYS: &str = "M2V_CONFORMANCE_SAYS_SITES";
         if let Some(says) = std::env::var_os(SAYS) {
             if says == "yes" {
                 says_sites();
             }
             let mut sites = crate::transcript::Sites::new();
-            for site in ["first", "second"] {
-                sites.value(site, crate::transcript::Value::Absent);
-            }
+            sites.value("first", crate::transcript::Value::Absent);
+            begins("second");
+            sites.value("second", crate::transcript::Value::Absent);
             return;
         }
-        let name = "gpu_fault::tests::a_process_says_the_sites_it_passes_where_it_is_told_to";
-        for (says, lines) in [("yes", ["row first", "row second"].as_slice()), ("no", &[])] {
+        let name = "gpu_fault::tests::a_process_says_the_rows_it_begins_where_it_is_told_to";
+        let said_in_order = ["ended first", "row second", "ended second"];
+        for (says, lines) in [("yes", said_in_order.as_slice()), ("no", &[])] {
             let output = std::process::Command::new(std::env::current_exe().expect("this test"))
                 .args([name, "--exact", "--nocapture"])
                 .env(SAYS, says)
@@ -126,19 +161,24 @@ mod tests {
                 .expect("a child");
             assert!(output.status.success());
             let said = String::from_utf8_lossy(&output.stderr);
-            let rows: Vec<&str> = said.lines().filter(|of| of.starts_with("row ")).collect();
+            let is_said = |line: &&str| line.starts_with("row ") || line.starts_with("ended ");
+            let rows: Vec<&str> = said.lines().filter(is_said).collect();
             assert_eq!(rows, lines);
         }
     }
 
-    /// A process whose command buffer faulted ends there with [`STOPPED`] and the case's name, and
-    /// runs nothing after it; one whose command buffer failed as a case asks goes on. Each is this
-    /// test in a child process, told what error to read by its environment.
+    /// A process whose command buffer faulted ends there with [`STOPPED`], the case's name and the
+    /// row that had begun and not ended, and runs nothing after it; one whose command buffer failed
+    /// as a case asks goes on. Each is this test in a child process, told what error to read by its
+    /// environment.
     #[test]
     fn a_fault_ends_the_process_and_names_the_case() {
         const CODE: &str = "M2V_CONFORMANCE_FAULT_CODE";
         if let Some(code) = std::env::var_os(CODE) {
             starts("a-case");
+            begins("the-first");
+            passed("the-first");
+            begins("the-second");
             let code = code.to_str().and_then(|code| code.parse().ok());
             check(DOMAIN, code.expect("a code"), "said");
             eprintln!("went on");
@@ -152,7 +192,11 @@ mod tests {
                 .output()
                 .expect("a child");
             let said = String::from_utf8_lossy(&output.stderr).into_owned();
-            assert_eq!(said.contains("a-case: STOPPED"), stopped, "{said}");
+            assert_eq!(
+                said.contains("a-case: STOPPED in row the-second,"),
+                stopped,
+                "{said}"
+            );
             assert_eq!(said.contains("went on"), !stopped, "{said}");
             let status = output.status.code();
             assert_eq!(status, Some(if stopped { STOPPED } else { 0 }), "{said}");

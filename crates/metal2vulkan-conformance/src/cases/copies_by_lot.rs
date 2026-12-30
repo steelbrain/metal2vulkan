@@ -586,7 +586,7 @@ impl Kit {
 }
 
 /// The bytes the buffers and the images hold.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Held {
     buffers: Vec<Vec<u8>>,
     images: Vec<(Image, Vec<u8>)>,
@@ -926,7 +926,7 @@ impl<'a> Table<'a> {
 
 fn copies(b: &mut Bench<'_>) {
     for row in 0..ROWS {
-        b.row(&format!("copies-{row}"), |b| {
+        b.lone_row(&format!("copies-{row}"), |b| {
             let mut lot = Lot::of_row(row);
             let kit = Kit::drawn(&mut lot, row);
             let turns = kit.turns(&mut lot);
@@ -938,7 +938,7 @@ fn copies(b: &mut Bench<'_>) {
 fn last_blocks(b: &mut Bench<'_>) {
     for (at, &texels) in WHOLE[BLOCKS].iter().enumerate() {
         for (corner, &area) in LAST_BOXES.iter().enumerate() {
-            b.row(&format!("{:?}-{corner}", texels.format), |b| {
+            b.lone_row(&format!("{:?}-{corner}", texels.format), |b| {
                 let mut lot = Lot::of_row((100 + 4 * at + corner) as u32);
                 let kit = Kit::alone(texels);
                 let image = Image {
@@ -965,8 +965,9 @@ fn shown(b: &mut Bench<'_>, kit: &Kit, turns: Vec<Turn>) -> Result<(), Abort> {
     let table = Table::new(b, kit)?;
     let left = table.left(b, &turns)?;
     b.shows_value("held", Value::Lines(left.lines()));
-    if b.has_a_side() && left != Held::behind(kit, &turns) {
+    if let Some(parted) = b.parted(&left, || Some(Held::behind(kit, &turns))) {
         let smallest = shrunk(
+            parted,
             turns,
             |_| true,
             |fewer| Ok::<_, Abort>(table.left(b, fewer)? != Held::behind(kit, fewer)),

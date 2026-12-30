@@ -292,12 +292,15 @@ mod tests {
     /// One pair shares a name: `RenderStep::UseBuffer`, an indirect command's own residency call,
     /// and `RenderStep::UseResource`. The vocabulary holds two kinds for one selector there
     /// (`useResource:usage:stages:` is `UseResourceInStages`'s too), so a rename moves which pair
-    /// shares a site and leaves none unshared. It is sound only while no case holds both.
+    /// shares a site and leaves none unshared. It is sound only while no case holds both. So it is
+    /// with a wait for one of several shared events and a signal of it, `RenderWork::WaitForEventAt`
+    /// and `RenderWork::SignalEventAt`, and those of a call's one event.
     #[test]
     fn every_kind_names_a_call_of_its_own() {
+        let events = ["encodeSignalEvent", "encodeWaitForEvent"];
         for (vocabulary, calls, shared) in [
             ("RenderStep", RenderStep::CALLS, &["useResource"][..]),
-            ("RenderWork", RenderWork::CALLS, &[]),
+            ("RenderWork", RenderWork::CALLS, &events),
             ("ComputeStep", ComputeStep::CALLS, &[]),
             ("ComputeCommandStep", ComputeCommandStep::CALLS, &[]),
             ("RenderCommandStep", RenderCommandStep::CALLS, &[]),

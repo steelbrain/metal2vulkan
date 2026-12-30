@@ -40,7 +40,7 @@ use crate::pipeline::artifact::{
 use crate::pipeline::descriptor::TessellationDescriptor;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::graphics::{
-    BlendState, ColorAttachmentState, GraphicsState, TessellationState,
+    BlendColorOrder, BlendState, ColorAttachmentState, GraphicsState, TessellationState,
 };
 use crate::pipeline::interface::{
     AccessSet, BufferForm, BufferKind, BufferSlot, MeshOutputShape, NumberedSampler, PatchDomain,
@@ -835,6 +835,7 @@ codec_newtype!(AirUserKey, VaryingKey, PipelineKey, FunctionCompileKey);
 codec_enum! {
     Stage { Vertex, Fragment, Kernel, Object, Mesh }
     Axis { X, Y, Z }
+    BlendColorOrder { Metal, Rotated, Exchanged }
     SlotClass { Buffer, Texture, Sampler }
     ImageDim { D1, D2, D3, Cube, Buffer }
     SampledType { Float, Sint, Uint, Uint64 }
@@ -897,6 +898,7 @@ codec_enum! {
         HandleWords,
         TexelBufferMemory(f0),
         ViewportFolds,
+        BlendColor,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
@@ -1083,7 +1085,7 @@ codec_struct! {
     ExtendedUnormColor { pixel_format, blend, plane }
     ExtendedUnormBlend {
         source_rgb, destination_rgb, rgb_operation, source_alpha, destination_alpha,
-        alpha_operation,
+        alpha_operation, by_constants, without_second_output,
     }
     PulledInput { index, ty, fetch }
     StageInInput { index, ty, fetch }
@@ -1245,7 +1247,7 @@ codec_struct! {
     PulledAttribute { attribute, buffer_index, format, offset, step_function, step_rate, stride }
     GraphicsState {
         topology, color_attachments, depth_format, stencil_format, rasterization_samples,
-        alpha_to_coverage, alpha_to_one, rotated_blend_color, rasterizer_discard, dynamic_states,
+        alpha_to_coverage, alpha_to_one, blend_color_order, rasterizer_discard, dynamic_states,
         max_vertex_amplification_count, declares_layer,
         tessellation, vertex_writes_memory, writes_viewport_index, writes_point_size,
         reads_barycentric_coord, reads_flat_input, reads_primitive_id, interpolates_at_sample,

@@ -51,6 +51,7 @@ pub(super) fn words_behind_texels(b: &mut Bench<'_>) {
 fn turns(apart: bool, last: bool) -> Vec<Turn> {
     let draw = |from, area| Command::Draw {
         from,
+        told: None,
         salt: 0,
         blend: 0,
         masked: false,

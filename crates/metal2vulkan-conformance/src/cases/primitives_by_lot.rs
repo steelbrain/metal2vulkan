@@ -777,15 +777,15 @@ fn in_plane(b: &mut Bench<'_>) {
 /// The rows, whose triangles are drawn with the fragment function `triangles`.
 fn drawn(b: &mut Bench<'_>, rows: std::ops::Range<u32>, triangles: &str) {
     for row in rows {
-        b.row(&format!("primitives-{row}"), |b| {
+        b.lone_row(&format!("primitives-{row}"), |b| {
             let (turns, vertices) = turns(row);
             let table = Table::new(b, triangles, &vertices)?;
             let texels = table.left(b, &turns)?;
             let layers = texels.chunks((SIDE * SIDE) as usize);
             b.shows_value("layers", Value::Lines(layers.map(hashed).collect()));
-            if b.has_a_side() && texels != left(&turns) {
+            if let Some(parted) = b.parted(&texels, || Some(left(&turns))) {
                 let differs = |fewer: &[Turn]| Ok::<_, Abort>(table.left(b, fewer)? != left(fewer));
-                let smallest = shrunk(turns, sound, differs)?;
+                let smallest = shrunk(parted, turns, sound, differs)?;
                 let mut shown: Vec<_> = (smallest.iter())
                     .map(|turn| {
                         let Turn {

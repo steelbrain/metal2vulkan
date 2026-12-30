@@ -45,7 +45,7 @@ pub(super) fn in_constants(
         };
         for (id, init, ty) in globals {
             m.tick(1)?;
-            let Some(new) = to.ty(parts, ty, 0, m, held)? else {
+            let Some(new) = to.ty(parts, ty, m, held)? else {
                 continue;
             };
             if new == ty {
@@ -78,23 +78,64 @@ impl Words<'_> {
     fn ty(
         &mut self,
         parts: &mut ModuleParts,
-        ty: TypeId,
-        depth: u64,
+        mut ty: TypeId,
         m: &mut Meter,
         held: &mut usize,
     ) -> Result<Option<TypeId>, Error> {
         if let Some(&new) = self.types.get(&ty) {
             return Ok(Some(new));
         }
-        if depth > LAYOUT_NESTING {
-            return Ok(None);
+        // Visit the children in field order, one tick on entry and one memo entry on return.
+        // A parent needs only its type and the next field, even for a very wide struct.
+        let mut parents = [(ty, 0usize); LAYOUT_NESTING as usize];
+        let (mut depth, mut next) = (0usize, 0usize);
+        loop {
+            if next == 0 {
+                m.tick(1)?;
+            }
+            let child = match parts.types.get(ty) {
+                Some(Type::Array { elem, .. }) if next == 0 => Some(*elem),
+                Some(Type::Struct { fields, .. }) => fields.get(next).copied(),
+                _ => None,
+            };
+            if let Some(child) = child {
+                next += 1;
+                // A known child needs no descent, even at the nesting limit.
+                if self.types.contains_key(&child) {
+                    continue;
+                }
+                let Some(parent) = parents.get_mut(depth) else {
+                    return Ok(None);
+                };
+                *parent = (ty, next);
+                depth += 1;
+                (ty, next) = (child, 0);
+                continue;
+            }
+            let Some(new) = self.finish_type(parts, ty, m, held)? else {
+                return Ok(None);
+            };
+            let Some(parent) = depth.checked_sub(1).and_then(|i| parents.get(i)) else {
+                return Ok(Some(new));
+            };
+            depth -= 1;
+            (ty, next) = *parent;
         }
-        m.tick(1)?;
+    }
+
+    /// Rebuild one type once each of its members has a word type in the memo.
+    fn finish_type(
+        &mut self,
+        parts: &mut ModuleParts,
+        ty: TypeId,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<TypeId>, Error> {
         let new = match parts.types.get(ty).cloned() {
             Some(Type::Ptr {
                 space: AddrSpace::Thread,
             }) => parts.types.intern(Type::Int(64), m)?,
-            Some(Type::Array { elem, len }) => match self.ty(parts, elem, depth + 1, m, held)? {
+            Some(Type::Array { elem, len }) => match self.types.get(&elem).copied() {
                 None => return Ok(None),
                 Some(e) if e == elem => ty,
                 Some(elem) => parts.types.intern(Type::Array { elem, len }, m)?,
@@ -102,7 +143,7 @@ impl Words<'_> {
             Some(Type::Struct { fields, packed, .. }) => {
                 let mut new = Vec::with_capacity(fields.len());
                 for &f in fields.iter() {
-                    match self.ty(parts, f, depth + 1, m, held)? {
+                    match self.types.get(&f).copied() {
                         Some(f) => new.push(f),
                         None => return Ok(None),
                     }

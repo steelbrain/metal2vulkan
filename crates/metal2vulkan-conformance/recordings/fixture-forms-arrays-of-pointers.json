@@ -1,0 +1,580 @@
+{
+  "format": 1,
+  "case": "fixture-forms-arrays-of-pointers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/arrays_of_pointers.ll",
+      "entry": "follows_wide",
+      "source_sha256": "d5056c175e88503aa8e4f7430e46f7281f51ce8de5d51060a532a8f06e07c873"
+    },
+    {
+      "fixture": "forms/arrays_of_pointers.air.ll",
+      "entry": "follows_wide",
+      "source_sha256": "b17e620d0942cbf75826e4978142b5af19819c04cbe6f4373850a43bbc3ecf73"
+    },
+    {
+      "fixture": "forms/arrays_of_pointers.ll",
+      "entry": "follows_wide_in_device",
+      "source_sha256": "d5056c175e88503aa8e4f7430e46f7281f51ce8de5d51060a532a8f06e07c873"
+    },
+    {
+      "fixture": "forms/arrays_of_pointers.air.ll",
+      "entry": "follows_wide_in_device",
+      "source_sha256": "b17e620d0942cbf75826e4978142b5af19819c04cbe6f4373850a43bbc3ecf73"
+    },
+    {
+      "fixture": "forms/arrays_of_pointers.ll",
+      "entry": "follows_holders",
+      "source_sha256": "d5056c175e88503aa8e4f7430e46f7281f51ce8de5d51060a532a8f06e07c873"
+    },
+    {
+      "fixture": "forms/arrays_of_pointers.air.ll",
+      "entry": "follows_holders",
+      "source_sha256": "b17e620d0942cbf75826e4978142b5af19819c04cbe6f4373850a43bbc3ecf73"
+    },
+    {
+      "fixture": "forms/arrays_of_pointers.ll",
+      "entry": "follows_twice",
+      "source_sha256": "d5056c175e88503aa8e4f7430e46f7281f51ce8de5d51060a532a8f06e07c873"
+    },
+    {
+      "fixture": "forms/arrays_of_pointers.air.ll",
+      "entry": "follows_twice",
+      "source_sha256": "b17e620d0942cbf75826e4978142b5af19819c04cbe6f4373850a43bbc3ecf73"
+    },
+    {
+      "fixture": "forms/arrays_of_pointers.ll",
+      "entry": "follows_numbers",
+      "source_sha256": "d5056c175e88503aa8e4f7430e46f7281f51ce8de5d51060a532a8f06e07c873"
+    },
+    {
+      "fixture": "forms/arrays_of_pointers.air.ll",
+      "entry": "follows_numbers",
+      "source_sha256": "b17e620d0942cbf75826e4978142b5af19819c04cbe6f4373850a43bbc3ecf73"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5056c175e88503aa8e4f7430e46f7281f51ce8de5d51060a532a8f06e07c873"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b17e620d0942cbf75826e4978142b5af19819c04cbe6f4373850a43bbc3ecf73"
+                        }
+                      }
+                    },
+                    {
+                      "name": "structs behind pointers of both spaces",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "08872fa7def7ebbcc51ca0c8bad03cafbdb62e860b1e5e0fadcca5c9219021e2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an array of pointers in the device space",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "435ac5c5830f857d1c1baed5d15a95a9e0b40d7ed0ce06da00c090e558debb6a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "structs that hold pointers themselves",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dcb0ffda727dc5903b4fb7baf4089bf037221f793508a28405ea785bf2c5154c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pointers to pointers to structs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b77fddd3e15159a8f4f9e4cb911265e52797583a4f156a0e306b3fa646caba00"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pointers to numbers, vectors, matrices and arrays",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb161560033bbb9fdb42b1fa3c1aad6436b5be9bd4debda65402940a70364230"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "structs behind pointers of both spaces",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "NQUAACAFAAAVBAAAWwQAAHsFAADOBgAAHQUAANQEAAAJBAAA9AMAAGEEAABzBAAA3wUAAKIFAAAUBQAA1AQAANEEAAC8BAAAxQQAAGEEAABDBgAAagYAABoFAADUBAAAbQQAAFgEAABBBQAAdgQAAKcGAAAGBgAAFwUAANQEAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "eAUAAHsFAAB+BQAAgQUAAIQFAACcBQAAigUAAI0FAACQBQAAkwUAAJYFAACZBQAAnAUAAJ8FAACiBQAApQUAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "3AUAAN8FAADiBQAA5QUAAOgFAAABBgAA7gUAAPEFAAD0BQAA9wUAAPoFAAD9BQAAAAYAAAMGAAAGBgAACQYAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "QAYAAEMGAABGBgAASQYAAEwGAABmBgAAUgYAAFUGAABYBgAAWwYAAF4GAABhBgAAZAYAAGcGAABqBgAAbQYAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 5",
+                      "observed": {
+                        "value": {
+                          "bytes": "pAYAAKcGAACqBgAArQYAALAGAADLBgAAtgYAALkGAAC8BgAAvwYAAMIGAADFBgAAyAYAAMsGAADOBgAA0QYAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "an array of pointers in the device space",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QQUAAO4DAAAVBAAAUgQAAN0EAAC2BAAAeQQAABoFAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "structs that hold pointers themselves",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAMIEAACdEwAAsAQAAAIAAAA+BQAAfhcAALAEAAACAAAAJgUAAJYTAACwBAAAAwAAANoEAACFFwAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "pointers to pointers to structs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "pQUAAOgFAACTBQAAFgAAAEEFAACEBQAALwUAACAAAADdBAAAhAUAAMsEAAAWAAAACQYAAOgFAAD3BQAAIAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAACYFAAApBQAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "IwUAAAAAAAAAAAAAIwUAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "pointers to numbers, vectors, matrices and arrays",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "TAQAAJUBAAA5AAAA4wYAAOsDAADcAAAATwEAAJcGAADuAwAA6wAAADUAAAB/BgAAVQQAAMIBAABbAQAA+wYAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

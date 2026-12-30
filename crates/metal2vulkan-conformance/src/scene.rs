@@ -27,14 +27,15 @@ use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::pipeline_facts::ComputeStateSpec;
 use crate::recording::ShaderRef;
 use crate::render::{
-    CommitsAt, Dispatch, MeshPipelineSpec, Plane, Queued, ReadAt, Released, RenderPipelineSpec,
-    RenderStep, RenderWork, StageFunction, TargetSpec,
+    CommitsAt, Dispatch, MeshPipelineSpec, OnQueue, Plane, Queued, ReadAt, Released,
+    RenderPipelineSpec, RenderStep, RenderWork, StageFunction, TargetSpec,
 };
 use crate::texture::TextureRequest;
 use crate::texture_views::ViewRequest;
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use std::collections::BTreeMap;
+use std::fmt::Debug;
 
 /// A render case stated as one function.
 pub struct Scene {
@@ -153,6 +154,56 @@ struct Stated {
     failed: Option<String>,
 }
 
+/// The place where a row shows that it parts from the answer worked out beside the device, on a
+/// machine that draws it no more ([`Bench::parted`]).
+pub(crate) const PARTED: &str = "parted";
+
+/// A row's word that it parted from the answer worked out beside the device on a machine that may
+/// draw it many times over ([`Bench::parted`]).
+pub struct Parted(());
+
+#[cfg(test)]
+impl Parted {
+    /// That of a test, which draws on no device.
+    pub(crate) fn of_a_test() -> Parted {
+        Parted(())
+    }
+}
+
+/// How many values lie ahead of the first in which `left` and `right`, printed, part, and a line of
+/// each from that one on.
+fn parting(left: &str, right: &str) -> Vec<String> {
+    let same = (left.bytes().zip(right.bytes()))
+        .take_while(|(left, right)| left == right)
+        .count();
+    let from = (left.as_bytes()[..same].iter())
+        .rposition(|byte| b" [".contains(byte))
+        .map_or(0, |at| at + 1);
+    let ahead = left.as_bytes()[..from].iter().filter(|&&byte| byte == b',');
+    let line = |all: &str| -> String {
+        let shown = all.as_bytes()[from..].iter().take(120);
+        shown.map(|&byte| char::from(byte)).collect()
+    };
+    vec![
+        format!("behind {} values", ahead.count()),
+        line(left),
+        format!("worked out: {}", line(right)),
+    ]
+}
+
+/// Lets go of what `kept` took past its first `from`. The handles of those name the first it ever took
+/// from then on: no handle is another's again, and rows one after another leave one object of a pool
+/// between them. How many it let go of.
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn leaves_one<T: Clone>(kept: &mut [T], from: usize) -> usize {
+    let [one, rest @ ..] = kept else {
+        return 0;
+    };
+    let past = rest.get_mut(from.saturating_sub(1)..).unwrap_or_default();
+    past.fill(one.clone());
+    past.len()
+}
+
 /// Where a bench's calls go.
 enum On<'a> {
     Paper(&'a mut Stated),
@@ -178,6 +229,9 @@ impl Bench<'_> {
     pub fn row(&mut self, name: &str, run: impl FnOnce(&mut Self) -> Result<(), Abort>) {
         self.row = name.to_owned();
         self.made = 0;
+        if let On::Side { .. } = self.on {
+            crate::gpu_fault::begins(name);
+        }
         let answer = run(self);
         match (&mut self.on, answer) {
             (On::Paper(_), Ok(())) => {}
@@ -196,6 +250,28 @@ impl Bench<'_> {
                     sites.device_gap(name, needs.clone());
                 }
             }
+        }
+    }
+
+    /// [`Bench::row`] of a row that alone names what it makes, which a side may let go of once the row
+    /// has ended: so a case of many rows holds on a Mac the objects of one at a time. There the row
+    /// has an autorelease pool of its own too. Metal answers command buffers and encoders autoreleased,
+    /// and without a pool each stands until the program ends.
+    pub fn lone_row(&mut self, name: &str, run: impl FnOnce(&mut Self) -> Result<(), Abort>) {
+        #[cfg(target_os = "macos")]
+        objc2::rc::autoreleasepool(|_| self.row_let_go_of(name, run));
+        #[cfg(not(target_os = "macos"))]
+        self.row_let_go_of(name, run);
+    }
+
+    /// [`Bench::row`], and the side told where it begins and ends.
+    fn row_let_go_of(&mut self, name: &str, run: impl FnOnce(&mut Self) -> Result<(), Abort>) {
+        if let On::Side { side, .. } = &mut self.on {
+            side.lone_row_begins();
+        }
+        self.row(name, run);
+        if let On::Side { side, .. } = &mut self.on {
+            side.lone_row_ends();
         }
     }
 
@@ -557,6 +633,22 @@ impl Bench<'_> {
         })
     }
 
+    /// The compute pipeline of `fixture`'s kernel `entry` whose `stageInputDescriptor` is
+    /// `stage_input`.
+    pub fn kernel_fetching(
+        &mut self,
+        (fixture, entry): (&'static str, &str),
+        stage_input: &StageInput,
+    ) -> Result<Handle, Abort> {
+        let library = self.library(fixture)?;
+        self.runs(fixture, entry.to_owned());
+        let words = format!("{entry} {stage_input:?}");
+        let what = "compute-pipeline-fetching";
+        self.make(what, words.as_bytes(), Handle(0), |side| {
+            side.compute_pipeline_with_stage_input(library, entry, stage_input)
+        })
+    }
+
     /// The compute pipeline of `fixture`'s kernel `entry` whose descriptor sets
     /// `supportIndirectCommandBuffers`.
     pub fn kernel_for_commands(
@@ -619,21 +711,7 @@ impl Bench<'_> {
 
     /// The argument buffer of `slots`, eight bytes each.
     pub fn arguments(&mut self, slots: &[ArgumentSlot]) -> Result<Handle, Abort> {
-        let mut words = Vec::new();
-        for slot in slots {
-            let (kind, word) = match *slot {
-                ArgumentSlot::Texture(_) => (0, 0),
-                ArgumentSlot::Sampler(_) => (1, 0),
-                ArgumentSlot::Address { buffer: _, offset } => (2, offset),
-                ArgumentSlot::Plain(word) => (3, word),
-                ArgumentSlot::Commands(_) => (4, 0),
-                ArgumentSlot::RenderPipeline(_) => (5, 0),
-                ArgumentSlot::ComputePipeline(_) => (6, 0),
-            };
-            words.push(kind);
-            words.extend(word.to_le_bytes());
-        }
-        self.make("argument-buffer", &words, Handle(0), |side| {
+        self.make("argument-buffer", &slot_words(slots), Handle(0), |side| {
             side.argument_buffer(slots)
         })
     }
@@ -926,7 +1004,7 @@ impl Bench<'_> {
     /// ([`Side::render_on_queues`]): a piece the side refused ends the row, and so does a status other
     /// than `Completed`.
     pub fn render_on_queues(&mut self, queued: &[Queued]) -> Result<(), Abort> {
-        self.queued(queued, CommitsAt::AfterTheLast)
+        self.queued(&on_queues(queued), CommitsAt::AfterTheLast)
     }
 
     /// [`Bench::render_on_queues`] with each command buffer committed as soon as it is encoded: what
@@ -935,25 +1013,27 @@ impl Bench<'_> {
     /// ([`RenderWork::SetEvent`]) once it is written. A command buffer may wait for one before it,
     /// or for such a value, alone.
     pub fn render_as_encoded(&mut self, queued: &[Queued]) -> Result<(), Abort> {
-        self.queued(queued, CommitsAt::AsEncoded)
+        self.queued(&on_queues(queued), CommitsAt::AsEncoded)
     }
 
     /// [`Bench::render_on_queues`] with each command buffer's place taken first, in their order, and
     /// their work encoded and committed from the last to the first ([`CommitsAt::FromTheLast`]).
     pub fn render_from_the_last(&mut self, queued: &[Queued]) -> Result<(), Abort> {
-        self.queued(queued, CommitsAt::FromTheLast)
+        self.queued(&on_queues(queued), CommitsAt::FromTheLast)
     }
 
-    fn queued(&mut self, queued: &[Queued], commits: CommitsAt) -> Result<(), Abort> {
+    /// Command buffers of any number of queues, committed as `commits` says
+    /// ([`Side::render_on_queues`]).
+    pub fn queued(&mut self, queued: &[OnQueue<'_>], commits: CommitsAt) -> Result<(), Abort> {
         let mut words = match commits {
             CommitsAt::AfterTheLast => Vec::new(),
             CommitsAt::AsEncoded => b"committed-as-encoded".to_vec(),
             CommitsAt::FromTheLast => b"committed-from-the-last".to_vec(),
         };
-        for Queued { other, work } in queued {
-            words.push(u8::from(*other));
+        for OnQueue { queue, work } in queued {
+            words.push(*queue as u8);
             words.extend((work.len() as u32).to_le_bytes());
-            for piece in work {
+            for piece in *work {
                 piece_words(piece, &mut words);
             }
         }
@@ -994,6 +1074,41 @@ impl Bench<'_> {
     /// Whether the case runs on a side, whose answers [`Bench::read`] gives.
     pub fn has_a_side(&self) -> bool {
         matches!(self.on, On::Side { .. })
+    }
+
+    /// A row drawn by lot left `left`, where the answer worked out beside the device is `right`'s, or
+    /// none is: whether the two part, and the row may shrink itself to what the wrong answer needs.
+    ///
+    /// That draws the row many times over and keeps every try's objects. A Mac that records does not
+    /// do that, as its one GPU also draws its screen: there the row shows at `parted` where the two
+    /// part first and what each holds, and is drawn no more.
+    pub fn parted<T: PartialEq + Debug>(
+        &mut self,
+        left: &T,
+        right: impl FnOnce() -> Option<T>,
+    ) -> Option<Parted> {
+        self.parted_on(std::env::consts::OS, left, right)
+    }
+
+    /// [`Bench::parted`] on a machine of the operating system `os`.
+    pub(crate) fn parted_on<T: PartialEq + Debug>(
+        &mut self,
+        os: &str,
+        left: &T,
+        right: impl FnOnce() -> Option<T>,
+    ) -> Option<Parted> {
+        let On::Side { held, .. } = &mut self.on else {
+            return None;
+        };
+        let right = right().filter(|right| right != left)?;
+        if os != "macos" {
+            return Some(Parted(()));
+        }
+        if !held.iter().any(|node| node.name == PARTED) {
+            let lines = Value::Lines(parting(&format!("{left:x?}"), &format!("{right:x?}")));
+            held.push(Node::leaf(PARTED, Observed::value(lines)));
+        }
+        None
     }
 
     /// The first `length` bytes of `buffer`, which are zeros where there is no side.
@@ -1191,6 +1306,30 @@ fn plane_words(over: &PlaneTexture) -> Vec<u8> {
     words
 }
 
+/// Each of `queued` as the sides take it.
+fn on_queues(queued: &[Queued]) -> Vec<OnQueue<'_>> {
+    queued.iter().map(Queued::on_queue).collect()
+}
+
+/// What the slots of an argument buffer say but for which objects they name.
+fn slot_words(slots: &[ArgumentSlot]) -> Vec<u8> {
+    let mut words = Vec::new();
+    for slot in slots {
+        let (kind, word) = match *slot {
+            ArgumentSlot::Texture(_) => (0, 0),
+            ArgumentSlot::Sampler(_) => (1, 0),
+            ArgumentSlot::Address { buffer: _, offset } => (2, offset),
+            ArgumentSlot::Plain(word) => (3, word),
+            ArgumentSlot::Commands(_) => (4, 0),
+            ArgumentSlot::RenderPipeline(_) => (5, 0),
+            ArgumentSlot::ComputePipeline(_) => (6, 0),
+        };
+        words.push(kind);
+        words.extend(word.to_le_bytes());
+    }
+    words
+}
+
 /// The words `piece` fingerprints as: its call, and everything it states but the handles.
 fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
     words.extend(piece.call().as_bytes());
@@ -1271,6 +1410,11 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
         | RenderWork::SetEvent(value) => {
             words.extend(value.to_le_bytes());
         }
+        RenderWork::WaitForEventAt { event, value }
+        | RenderWork::SignalEventAt { event, value } => {
+            words.extend((*event as u32).to_le_bytes());
+            words.extend(value.to_le_bytes());
+        }
         RenderWork::Compute { dispatching, steps } => {
             let pass = ComputePass {
                 dispatching: *dispatching,
@@ -1319,6 +1463,7 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             }
             words.extend(bytes);
         }
+        RenderWork::WriteArguments { buffer: _, slots } => words.extend(slot_words(slots)),
         RenderWork::ReplaceRegion {
             texture: _,
             origin,

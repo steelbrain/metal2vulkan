@@ -18,7 +18,7 @@
 //! - **The blend color's own channel.** The encoder sets the blend constants as Metal's, unrotated,
 //!   where a blend reads no more of them than its alpha. Where a blend reads the channel itself,
 //!   the encoder sets them rotated as the image's channels are ([`rotates_blend_color`],
-//!   `GraphicsState::rotated_blend_color`), and each constant is the channel's own. The blend
+//!   `GraphicsState::blend_color_order`), and each constant is the channel's own. The blend
 //!   constants are one state of all of a draw's attachments, so a pipeline whose attachments need
 //!   both is refused (`link::graphics`).
 //! - **Factors of a second output.** Where Metal's factors read a source channel the image's
@@ -311,7 +311,7 @@ pub(crate) fn rotated_blend(
 }
 
 /// Whether the blend of attachment `a`, held with its channels rotated, on `p` reads the blend
-/// constants rotated as the image's channels are (`GraphicsState::rotated_blend_color`). `false`
+/// constants rotated as the image's channels are (`GraphicsState::blend_color_order`). `false`
 /// for one [`rotated_blend`] refuses.
 pub(crate) fn rotates_blend_color(a: &ColorAttachmentDescriptor, p: &DeviceProfile) -> bool {
     matches!(solve(a, p), Ok(Some((_, true))))

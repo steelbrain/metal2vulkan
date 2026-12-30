@@ -29,6 +29,23 @@
 //! - `mixed-encoders-of-children-drawn-by-lot`: such rows where the draws of half the passes are those
 //!   of up to four children of a parallel render encoder. Metal draws them in the order the children
 //!   were made, whichever is encoded first; the runtime's side joins them.
+//! - `mixed-encoders-of-barriers-drawn-by-lot`: rows of targets where a draw in three reads something
+//!   in its vertex function too, vertex functions store texels and words that later draws of the pass
+//!   read, and a memory barrier of a scope or of named resources, after the vertex stage, orders the
+//!   two (`stores`).
+//! - `mixed-encoders-over-three-queues-by-lot`: such rows whose encoders lie on three queues, in an
+//!   order that shared events alone state (`queues`).
+//! - `mixed-encoders-in-places-behind-fences-by-lot`: such rows whose textures and private buffers take
+//!   three places of an untracked heap by turns, in an order that fences alone state (`places`).
+//! - `mixed-encoders-of-tables-drawn-by-lot`: the first case's kinds again, where every draw and
+//!   every dispatch finds what it reads and writes in a table in memory, textures by their resource
+//!   IDs and buffers by their addresses. In two rows of four an encoder has one table and says first
+//!   that it uses each resource there; in the others each step has its own, and the encoder says so
+//!   before the first step that takes one. The host writes a table as the encoder is encoded, over
+//!   another's once that one is through. No pass turns back to how its draws read the bytes under a
+//!   texture first, as texels or as words, and none with one table turns at all: a Radeon needs a
+//!   barrier at each turn, and an encoder says once that it uses a resource (the runtime's README,
+//!   Known gaps of textures).
 //! - `words-read-behind-their-texels`: two draws alone, which read the same bytes of a buffer as a
 //!   texture's texels and as words (`behind`).
 //!
@@ -55,32 +72,40 @@
 //! loops, and every read and write lies inside its resource. No draw reads an image or a buffer its
 //! pass writes, a texture its pass has a colour target in but as `[[color(n)]]`, or its attached
 //! depths and stencils, at any level, behind a draw that may write them. No two draws of a pass
-//! write one buffer, and no command reads the image or the words it writes.
+//! write one buffer, and no command reads the image or the words it writes. A vertex function stores a
+//! word or a texel a point. Every event waited for is signalled, and every fence updated, by a command
+//! committed before.
 
 mod behind;
 mod blocks;
 mod deep;
 mod held;
 mod lot;
+mod places;
+mod queues;
+mod stores;
 mod table;
 #[cfg(test)]
 mod tests;
+mod things;
 
 use deep::{Deep, Tests};
 use held::Held;
 use lot::turns;
+use stores::{Before, Ordered, Told};
 use table::{hashed, lines, right, Table};
 
 use super::by_lot::{shrunk, Lot, Turn as AnyTurn};
 use crate::case::{Abort, Handle};
-use crate::compute_pass::{ComputeStep, Dispatching, PassResource};
+use crate::compute_pass::{ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE};
 use crate::degradation::Degradation;
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::heap_query::HeapSpec;
 use crate::render::{
-    AttachmentPlace, Blend, BlitPass, BlitStep, BufferRows, ColorState, OverBuffer, PassColor,
-    PassDepth, PassStencil, Plane, Queued, ReadAt, Released, RenderPass, RenderPipelineSpec,
-    RenderStep, RenderWork, ScissorBox, StageFunction, TargetShape, TargetSpec, TexelPlace,
+    AttachmentPlace, Blend, BlitPass, BlitStep, BufferRows, ColorState, CommitsAt, OnQueue,
+    OverBuffer, PassColor, PassDepth, PassStencil, Plane, Queued, ReadAt, Released, RenderPass,
+    RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction, StepResource,
+    TargetShape, TargetSpec, TexelPlace,
 };
 use crate::scene::{Bench, Scene};
 use crate::texture_views::{ViewCall, ViewRequest};
@@ -118,6 +143,25 @@ pub fn all() -> Vec<Scene> {
         })
         .announcing(DECODES),
         // Row: none, core Metal
+        Scene::new("mixed-encoders-of-barriers-drawn-by-lot", |b| {
+            commands(b, BARRIERS)
+        })
+        .announcing(FETCHES),
+        // Row: none, core Metal
+        Scene::new("mixed-encoders-over-three-queues-by-lot", |b| {
+            commands(b, QUEUES)
+        })
+        .announcing(FETCHES),
+        // Row: none, core Metal
+        Scene::new("mixed-encoders-in-places-behind-fences-by-lot", |b| {
+            commands(b, PLACES)
+        })
+        .announcing(FETCHES),
+        // Row: none, core Metal
+        Scene::new("mixed-encoders-of-tables-drawn-by-lot", |b| {
+            commands(b, TABLES)
+        }),
+        // Row: none, core Metal
         Scene::new(
             "words-read-behind-their-texels",
             behind::words_behind_texels,
@@ -141,6 +185,10 @@ const DEEP_FIXTURE: &str = "shader_programs/mixed_encoders_with_depth_by_lot";
 const OWN_FIXTURE: &str = "shader_programs/mixed_encoders_of_targets_by_lot";
 /// Those, and those that sample.
 const BLOCK_FIXTURE: &str = "shader_programs/mixed_encoders_of_blocks_by_lot";
+/// Those of targets, and vertex functions that read and store.
+const BARRIER_FIXTURE: &str = "shader_programs/mixed_encoders_of_barriers_by_lot";
+/// Functions of the first that find what they read and write in a table in memory.
+const TABLE_FIXTURE: &str = "shader_programs/mixed_encoders_of_tables_by_lot";
 const ROWS: u32 = 32;
 const ENCODERS: u32 = 24;
 /// The texels along each side of a texture's first level.
@@ -209,6 +257,34 @@ struct Kinds {
     blocks: bool,
     /// Passes of a parallel render encoder.
     children: bool,
+    /// Vertex functions that store, and barriers inside a pass.
+    barriers: bool,
+    /// Encoders on three queues, ordered by events alone.
+    queues: bool,
+    /// Resources that take places of an untracked heap by turns, ordered by fences alone, and the row
+    /// that says which share one.
+    places: Option<u32>,
+    /// Steps that find what they read and write in tables in memory, by resource IDs and addresses,
+    /// and the row that says how many an encoder has.
+    tables: Option<u32>,
+}
+
+impl Kinds {
+    /// Whether each encoder has one table for all its steps, whose resources it says it uses first,
+    /// or each step one of its own, whose resources it says it uses then; `None` where no step has
+    /// one.
+    fn one_table(self) -> Option<bool> {
+        self.tables.map(|row| row / 2 % 2 == 0)
+    }
+
+    /// Those of a row.
+    fn of_row(self, row: u32) -> Self {
+        Self {
+            places: self.places.map(|_| row),
+            tables: self.tables.map(|_| row),
+            ..self
+        }
+    }
 }
 
 const COLORS: Kinds = Kinds {
@@ -216,32 +292,43 @@ const COLORS: Kinds = Kinds {
     own: false,
     blocks: false,
     children: false,
+    barriers: false,
+    queues: false,
+    places: None,
+    tables: None,
+};
+const TABLES: Kinds = Kinds {
+    tables: Some(0),
+    ..COLORS
 };
 const DEEP: Kinds = Kinds {
     deep: true,
-    own: false,
-    blocks: false,
-    children: false,
+    ..COLORS
 };
-const OWN: Kinds = Kinds {
-    deep: true,
-    own: true,
-    blocks: false,
-    children: false,
-};
+const OWN: Kinds = Kinds { own: true, ..DEEP };
 const BLOCKS: Kinds = Kinds {
-    deep: true,
-    own: true,
     blocks: true,
-    children: false,
+    ..OWN
 };
 const CHILDREN: Kinds = Kinds {
     children: true,
     ..BLOCKS
 };
+const BARRIERS: Kinds = Kinds {
+    barriers: true,
+    ..OWN
+};
+const QUEUES: Kinds = Kinds {
+    queues: true,
+    ..BARRIERS
+};
+const PLACES: Kinds = Kinds {
+    places: Some(0),
+    ..BARRIERS
+};
 
 /// One level of one slice of a texture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Image {
     texture: usize,
     level: u32,
@@ -345,7 +432,7 @@ enum At {
 }
 
 /// What memory a command meets.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Memory {
     Image(Image),
     Buffer(usize),
@@ -455,6 +542,8 @@ struct Target {
 enum Command {
     Draw {
         from: At,
+        /// What its vertex function reads for its fragments, which add it to the salt.
+        told: Option<Told>,
         salt: u32,
         blend: usize,
         /// Whether it writes the first and the third channel alone.
@@ -470,6 +559,19 @@ enum Command {
         salt: u32,
         into: At,
         area: Area,
+    },
+    /// The same of a draw's vertex functions, which renders nothing.
+    Store {
+        from: At,
+        salt: u32,
+        into: At,
+        area: Area,
+    },
+    /// A render encoder's memory barrier after the vertex stage, the only one an Apple GPU takes it
+    /// after.
+    Barrier {
+        of: Ordered,
+        before: Before,
     },
     /// So many words of one buffer into another.
     Bytes {
@@ -522,42 +624,48 @@ fn blends(format: usize, blend: usize) -> Option<BlendOperation> {
 
 fn commands(b: &mut Bench<'_>, kinds: Kinds) {
     for row in 0..ROWS {
-        b.row(&format!("encoders-{row}"), |b| {
-            let turns = turns(row, kinds);
-            let sound = |turns: &[Turn]| Held::behind(kinds, turns).ok();
-            let held = sound(&turns).expect("every encoder of a row is sound");
-            let left = Table::new(b, row, kinds)?.left(b, &turns, &held)?;
-            b.shows_value("held", Value::Lines(lines(kinds, &left, hashed)));
-            if b.has_a_side() && left != right(&held) {
-                // Each asks new objects, whose memory holds nothing of the last.
-                let smallest = shrunk(
-                    turns,
-                    |fewer| sound(fewer).is_some(),
-                    |fewer| {
-                        let held = sound(fewer).expect("only sound ones are asked");
-                        let left = Table::new(b, row, kinds)?.left(b, fewer, &held)?;
-                        Ok::<_, Abort>(left != right(&held))
-                    },
-                )?;
-                let mut shown: Vec<_> = (smallest.iter())
-                    .map(|turn| format!("{} {:?} {:?}", turn.begins, turn.drawn, turn.sets))
-                    .collect();
-                let held = sound(&smallest).expect("only sound ones are kept");
-                let left = Table::new(b, row, kinds)?.left(b, &smallest, &held)?;
-                let parted: Vec<_> = (left.iter().zip(&right(&held)))
-                    .map(|(left, right)| {
-                        let at = (0..left.len()).find(|&at| left[at] != right[at]);
-                        at.map_or(Vec::new(), |at| {
-                            let to = (at + 16).min(left.len());
-                            [&at.to_le_bytes()[..4], &left[at..to], &right[at..to]].concat()
-                        })
-                    })
-                    .collect();
-                let told = lines(kinds, &parted, |bytes| format!("{bytes:02x?}"));
-                shown.extend(told.into_iter().filter(|line| !line.ends_with("[]")));
-                b.shows_value("smallest", Value::Lines(shown));
-            }
-            Ok(())
-        });
+        a_row(b, row, kinds);
     }
+}
+
+fn a_row(b: &mut Bench<'_>, row: u32, kinds: Kinds) {
+    let kinds = kinds.of_row(row);
+    b.lone_row(&format!("encoders-{row}"), |b| {
+        let turns = turns(row, kinds);
+        let sound = |turns: &[Turn]| Held::behind(kinds, turns).ok();
+        let held = sound(&turns).expect("every encoder of a row is sound");
+        let left = Table::new(b, row, kinds)?.left(b, &turns, &held)?;
+        b.shows_value("held", Value::Lines(lines(kinds, &left, hashed)));
+        if let Some(parted) = b.parted(&left, || Some(right(&held))) {
+            // Each asks new objects, whose memory holds nothing of the last.
+            let smallest = shrunk(
+                parted,
+                turns,
+                |fewer| sound(fewer).is_some(),
+                |fewer| {
+                    let held = sound(fewer).expect("only sound ones are asked");
+                    let left = Table::new(b, row, kinds)?.left(b, fewer, &held)?;
+                    Ok::<_, Abort>(left != right(&held))
+                },
+            )?;
+            let mut shown: Vec<_> = (smallest.iter())
+                .map(|turn| format!("{} {:?} {:?}", turn.begins, turn.drawn, turn.sets))
+                .collect();
+            let held = sound(&smallest).expect("only sound ones are kept");
+            let left = Table::new(b, row, kinds)?.left(b, &smallest, &held)?;
+            let parted: Vec<_> = (left.iter().zip(&right(&held)))
+                .map(|(left, right)| {
+                    let at = (0..left.len()).find(|&at| left[at] != right[at]);
+                    at.map_or(Vec::new(), |at| {
+                        let to = (at + 16).min(left.len());
+                        [&at.to_le_bytes()[..4], &left[at..to], &right[at..to]].concat()
+                    })
+                })
+                .collect();
+            let told = lines(kinds, &parted, |bytes| format!("{bytes:02x?}"));
+            shown.extend(told.into_iter().filter(|line| !line.ends_with("[]")));
+            b.shows_value("smallest", Value::Lines(shown));
+        }
+        Ok(())
+    });
 }

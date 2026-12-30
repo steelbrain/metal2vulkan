@@ -217,6 +217,8 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::ViewportFolds => FieldShape::UVec4Array(2 * MAX_VIEWPORTS),
         // The alpha test reference's code.
         PushField::AlphaTestReference => FieldShape::U32,
+        // The blend color, four `f32`s' bits.
+        PushField::BlendColor => FieldShape::UVec4Array(1),
         // Eight samples' positions, two bytes each.
         PushField::SamplePositions => FieldShape::UVec4Array(1),
         // The stencil bit a draw keeps.

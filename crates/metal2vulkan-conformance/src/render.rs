@@ -57,7 +57,7 @@
 //! multisample resolve filters by its raw ordinal on the Metal side, and reaches the runtime's
 //! descriptor unchanged. There is no second spelling to keep in step.
 
-use crate::case::{Answer, Failure, Handle};
+use crate::case::{Answer, ArgumentSlot, Failure, Handle};
 use crate::compute_pass::{ComputeStep, Dispatching};
 use crate::function_facts::ConstantValue;
 use crate::steps::{calls, steps};
@@ -3355,6 +3355,39 @@ pub struct Queued {
     pub work: Vec<RenderWork>,
 }
 
+impl Queued {
+    /// The same, as the sides take it.
+    pub fn on_queue(&self) -> OnQueue<'_> {
+        OnQueue {
+            queue: usize::from(self.other),
+            work: &self.work,
+        }
+    }
+}
+
+/// One command buffer of [`crate::case::Side::render_on_queues`]: the number of its queue, of which 0
+/// is the device's own, and its work.
+#[derive(Clone, Copy, Debug)]
+pub struct OnQueue<'a> {
+    pub queue: usize,
+    pub work: &'a [RenderWork],
+}
+
+impl OnQueue<'_> {
+    /// How many shared events the work of `queued` names, one at least.
+    pub fn events(queued: &[Self]) -> usize {
+        let named = queued
+            .iter()
+            .flat_map(|queued| queued.work)
+            .map(|piece| match piece {
+                RenderWork::WaitForEventAt { event, .. }
+                | RenderWork::SignalEventAt { event, .. } => event + 1,
+                _ => 1,
+            });
+        named.max().unwrap_or(1)
+    }
+}
+
 /// When a call of several command buffers commits them ([`crate::case::Side::render_on_queues`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitsAt {
@@ -3592,6 +3625,11 @@ pub enum RenderWork {
     /// `setSignaledValue:` of the same event by the host, made at this place of the list, as
     /// [`RenderWork::EncodeCommand`]'s calls are.
     SetEvent(value: u64) => "setSignaledValue",
+    /// `encodeWaitForEvent:value:` of the call's shared event of that number, of which
+    /// [`RenderWork::WaitForEvent`] takes the first.
+    WaitForEventAt { event: usize, value: u64 } => "encodeWaitForEvent",
+    /// `encodeSignalEvent:value:` of the same.
+    SignalEventAt { event: usize, value: u64 } => "encodeSignalEvent",
     /// One compute dispatch.
     Dispatch(value: Dispatch) => "dispatchThreads",
     /// `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:`.
@@ -3625,6 +3663,13 @@ pub enum RenderWork {
         offset: u64,
         bytes: Vec<u8>,
     } => "didModifyRange",
+    /// The arguments `slots` written by the host into a buffer from its first byte, as
+    /// [`RenderWork::ModifyBuffer`] writes bytes: a resource ID or an address is that of the object
+    /// its handle names here, behind each [`RenderWork::Release`] before it.
+    WriteArguments {
+        buffer: Handle,
+        slots: Vec<ArgumentSlot>,
+    } => "gpuResourceID",
     /// `replaceRegion:mipmapLevel:withBytes:bytesPerRow:` of `size` texels at `origin` of a 2D
     /// texture's level 0, called at this place of the list: after the pieces before it are encoded
     /// and before the command buffer is committed.

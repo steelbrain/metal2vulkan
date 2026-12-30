@@ -168,6 +168,149 @@ fn the_rows_of_children_split_their_draws() {
     }
 }
 
+/// The rows of barriers have vertex functions that store into and read from each kind of place, each
+/// kind of barrier, and behind one a draw of each stage that reads what they stored; draws like the one
+/// before but for their bytes, on either side of a barrier; and those of three queues too.
+#[test]
+fn the_rows_of_barriers_store_and_read_behind_them() {
+    for kinds in [BARRIERS, QUEUES] {
+        let met = reached(kinds);
+        let mut must: Vec<String> = Vec::new();
+        must.extend((0..8).map(|kind| format!("store of {kind}")));
+        must.extend((1..8).map(|kind| format!("store into {kind}")));
+        must.extend([3, 6, 7].map(|kind| format!("told of {kind}")));
+        for before in ["Both", "Vertices", "Fragments"] {
+            must.push(format!("barrier before {before}"));
+        }
+        for of in ["buffers", "textures", "both", "named"] {
+            must.push(format!("barrier of {of}"));
+        }
+        for reader in ["store", "told", "draw"] {
+            must.push(format!("{reader} of what a store wrote"));
+        }
+        must.extend(["draw", "store"].map(|what| format!("{what} again behind a barrier")));
+        must.extend(["draw", "store"].map(|what| format!("{what} again")));
+        all_met(&met, must);
+    }
+}
+
+/// The rows of tables find each kind of what a step reads and writes there.
+#[test]
+fn the_rows_of_tables_reach_each_kind() {
+    let met = reached(TABLES);
+    let steps = (0..8).flat_map(|kind| ["draw", "kernel"].map(|step| format!("{step} of {kind}")));
+    let into = (1..8).map(|kind| format!("kernel into {kind}"));
+    all_met(&met, steps.chain(into).chain(["keeps true".to_owned()]));
+    // No pass turns back to how it read the bytes under a texture first, and none with one table
+    // turns at all; some pass turns once.
+    let mut turned = 0;
+    let rows = (0..ROWS).flat_map(|row| {
+        let kinds = TABLES.of_row(row);
+        turns(row, kinds)
+            .into_iter()
+            .map(move |turn| (kinds.one_table(), turn))
+    });
+    for (one, turn) in rows {
+        let mut ways: Vec<bool> = (turn.sets.iter())
+            .filter_map(|command| match command {
+                Command::Draw { from, .. } => from.is_under(),
+                _ => None,
+            })
+            .collect();
+        ways.dedup();
+        let most = if one == Some(true) { 1 } else { 2 };
+        assert!(ways.len() <= most, "{turn:?}");
+        turned += u32::from(ways.len() == 2);
+    }
+    assert!(turned > 0, "no pass reads the bytes both ways");
+}
+
+/// Behind the barriers of a row, the runtime does each of the two things it does at one: it ends the
+/// rendering around a barrier where a draw stored, and orders a read of a target inside it.
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+#[test]
+fn the_rows_of_barriers_end_a_rendering_and_order_inside_one() {
+    use crate::device::Venues;
+    use crate::rt_side::{RtDevice, RtSide};
+    let venue = match cfg!(m2v_gpu) {
+        true => Venues::Gpu,
+        false => Venues::Cpu,
+    };
+    let device = RtDevice::open(venue).unwrap();
+    let mut both = 0;
+    for row in 0..ROWS {
+        let before = device.device().counters().metrics();
+        let mut sites = crate::transcript::Sites::default();
+        crate::scene::on_side(&mut RtSide::new(&device), &mut sites, |b| {
+            a_row(b, row, BARRIERS);
+        });
+        let after = device.device().counters().metrics();
+        let ended = after.rendering_interrupts - before.rendering_interrupts;
+        let inside = after.in_pass_barriers - before.in_pass_barriers;
+        println!("row {row}: {ended} renderings ended, {inside} barriers inside one");
+        assert!(ended > 0, "row {row}");
+        both += u32::from(inside > 0);
+    }
+    assert!(
+        both > ROWS / 3,
+        "{both} rows have a barrier inside a rendering"
+    );
+}
+
+/// The encoders of three queues wait for one another often, in the middle of a command buffer where
+/// the command buffers are committed behind the last; and each queue has some of every row.
+#[test]
+fn the_rows_of_three_queues_wait_for_one_another() {
+    for row in 0..ROWS {
+        let turns = turns(row, QUEUES);
+        for at_once in [false, true] {
+            let orders = queues::Orders::of(row, &turns, at_once);
+            let [waits, middles] = orders.counted();
+            assert!(waits > 3, "{row}: {waits}");
+            assert!(at_once || middles > 1, "{row}: {middles}");
+            let mut works = [0; 3];
+            let placed = orders.placed(&turns, |_| Ok(None));
+            for (queue, _) in placed.unwrap_or_else(|why| panic!("{}", why.stopped())) {
+                works[queue] += 1;
+            }
+            assert!(works.iter().all(|&works| works > 0), "{row}: {works:?}");
+        }
+    }
+}
+
+/// In the rows of places each of the resources of the heap takes a place another was in, and is read
+/// there; and what is left is known in part.
+#[test]
+fn the_rows_of_places_take_each_by_turns() {
+    let mut taken = Vec::new();
+    for row in 0..ROWS {
+        let kinds = PLACES.of_row(row);
+        let turns = turns(row, kinds);
+        let mut held = Held::new(kinds);
+        for turn in &turns {
+            let encoder = turn.drawn.as_ref().expect("a row's encoder");
+            let before = held.holders.taken;
+            let sound = held.takes(encoder, &turn.sets).is_ok();
+            assert!(sound, "{row}: {turn:?}");
+            if held.holders.taken > before {
+                taken.extend(queues::Touched::of(encoder, &turn.sets).written());
+            }
+        }
+        assert!(held.holders.taken > 3, "row {row}: {}", held.holders.taken);
+    }
+    let textures = [CODES, FLOATS, 2, LOOSE, DEPTH, BOTH].map(queues::Unit::Texture);
+    let buffers = [PRIVATE, UNDER].map(queues::Unit::Buffer);
+    for unit in textures.into_iter().chain(buffers) {
+        assert!(taken.contains(&unit), "{unit:?}");
+    }
+    let met = reached(PLACES);
+    let kinds = (0..13).map(|kind| format!("draw of {kind}"));
+    all_met(
+        &met,
+        kinds.chain((0..8).map(|kind| format!("store of {kind}"))),
+    );
+}
+
 /// Every texel of a block the host writes is known.
 #[test]
 fn each_block_is_decoded() {
@@ -190,35 +333,119 @@ fn each_block_is_decoded() {
     }
 }
 
-/// No draw reads words of the buffer under a texture behind a draw of its pass that read the texture.
+/// Passes read the bytes under a texture as words behind their texels and as texels behind their
+/// words, and no draw reads them both ways itself.
 #[test]
-fn no_row_reads_words_behind_their_texels() {
-    let mut behind = 0;
-    for kinds in [COLORS, DEEP, OWN, BLOCKS, CHILDREN] {
+fn rows_read_the_bytes_under_a_texture_both_ways() {
+    let mut met = [0; 2];
+    for kinds in [COLORS, BARRIERS, QUEUES, PLACES] {
         for turn in (0..ROWS).flat_map(|row| turns(row, kinds)) {
-            let mut draws = turn
-                .sets
-                .iter()
-                .skip_while(|draw| !draw.reads_laid())
-                .skip(1);
-            let words = |draw: &Command| {
-                matches!(
-                    draw,
-                    Command::Draw {
-                        from: At::Words(UNDER, _),
-                        ..
-                    }
-                )
-            };
-            behind += draws.clone().count();
-            let found = draws.any(words);
-            assert!(!found, "{turn:?}");
+            // Whether a draw of the pass read them as texels, and whether one did as words.
+            let mut seen = [false; 2];
+            for command in &turn.sets {
+                let (from, told) = match *command {
+                    Command::Draw { from, told, .. } => (from, told),
+                    Command::Store { from, .. } => (from, None),
+                    _ => continue,
+                };
+                assert!(!from.both_ways(told), "{turn:?}");
+                let texels = from.is_laid();
+                let words = [Some(from), told.map(|(at, _)| at)]
+                    .into_iter()
+                    .flatten()
+                    .any(|at| matches!(at, At::Words(UNDER, _)));
+                met[0] += u32::from(words && seen[0]);
+                met[1] += u32::from(texels && seen[1]);
+                seen[0] |= texels;
+                seen[1] |= words;
+            }
         }
     }
-    assert!(
-        behind > 0,
-        "no pass draws behind a draw that reads the texture"
-    );
+    assert!(met.iter().all(|met| *met > 0), "{met:?}");
+}
+
+/// What the draws of a pass do behind its stores and its barriers: which read a place one stored, and
+/// which are the one before again.
+fn behind_stores(commands: &[Command]) -> Vec<String> {
+    let mut met = Vec::new();
+    let mut stored: Vec<Option<Memory>> = Vec::new();
+    // The last draw and the last store, and whether a barrier came since.
+    let mut last: [Option<(Command, bool)>; 2] = [None; 2];
+    for command in commands {
+        let mut reads = |what: &str, at: At| {
+            if at.memory().is_some() && stored.contains(&at.memory()) {
+                met.push(format!("{what} of what a store wrote"));
+            }
+        };
+        let (at, what, bare) = match *command {
+            Command::Draw { from, told, .. } => {
+                reads("draw", from);
+                told.into_iter().for_each(|(at, _)| reads("told", at));
+                (0, "draw", bare(command))
+            }
+            Command::Store { from, into, .. } => {
+                reads("store", from);
+                stored.push(into.memory());
+                (1, "store", bare(command))
+            }
+            Command::Barrier { .. } => {
+                last.iter_mut()
+                    .flatten()
+                    .for_each(|(_, since)| *since = true);
+                continue;
+            }
+            _ => continue,
+        };
+        if let Some((held, since)) = last[at] {
+            if held == bare {
+                met.push(format!(
+                    "{what} again{}",
+                    if since { " behind a barrier" } else { "" }
+                ));
+            }
+        }
+        last[at] = Some((bare, false));
+    }
+    met
+}
+
+/// `command` without what it states in bytes and by its scissor.
+fn bare(command: &Command) -> Command {
+    let place = |at| match at {
+        At::Words(buffer, _) => At::Words(buffer, 0),
+        at => at,
+    };
+    let nowhere = Area {
+        origin: [0; 2],
+        size: [0; 2],
+    };
+    match *command {
+        Command::Draw {
+            from,
+            told,
+            blend,
+            masked,
+            tests,
+            keeps,
+            ..
+        } => Command::Draw {
+            from: place(from),
+            told: told.map(|(at, _)| (place(at), [0; 2])),
+            salt: 0,
+            blend,
+            masked,
+            area: nowhere,
+            keeps,
+            tests,
+        },
+        Command::Store { from, into, .. } => Command::Store {
+            from: place(from),
+            salt: 0,
+            into: place(into),
+            area: nowhere,
+        },
+        command => command,
+    }
 }
 
 /// How often the rows of the cases of `every` have each thing, together.
@@ -235,6 +462,7 @@ fn reached(kinds: Kinds) -> BTreeMap<String, u32> {
     let mut met: BTreeMap<String, u32> = BTreeMap::new();
     let (mut known, mut all) = (0, 0);
     for row in 0..ROWS {
+        let kinds = kinds.of_row(row);
         let turns = turns(row, kinds);
         let held = Held::behind(kinds, &turns).ok().expect("a sound row");
         for words in shown(&held) {
@@ -281,10 +509,14 @@ fn reached(kinds: Kinds) -> BTreeMap<String, u32> {
                 Encoder::Host { buffer, .. } => meets(format!("host {buffer}")),
                 Encoder::Anew(object) => meets(format!("anew {object:?}")),
             }
+            for what in behind_stores(&turn.sets) {
+                meets(what);
+            }
             for command in &turn.sets {
                 match command {
                     Command::Draw {
                         from,
+                        told,
                         blend,
                         masked,
                         keeps,
@@ -292,6 +524,9 @@ fn reached(kinds: Kinds) -> BTreeMap<String, u32> {
                         ..
                     } => {
                         meets(format!("draw of {}", from.kind()));
+                        if let Some((at, _)) = told {
+                            meets(format!("told of {}", at.kind()));
+                        }
                         if let At::Sampled(from) = from {
                             meets(format!("sample of texture {}", from.image.texture));
                         }
@@ -337,6 +572,23 @@ fn reached(kinds: Kinds) -> BTreeMap<String, u32> {
                             meets(format!("read of texture {}", from.image.texture));
                         }
                     }
+                    Command::Store { from, into, .. } => {
+                        meets(format!("store of {}", from.kind()));
+                        meets(format!("store into {}", into.kind()));
+                    }
+                    Command::Barrier { of, before } => {
+                        meets(format!("barrier before {before:?}"));
+                        let of = match of {
+                            Ordered::Named(_) => "named",
+                            Ordered::Scope {
+                                buffers: true,
+                                textures: true,
+                            } => "both",
+                            Ordered::Scope { buffers: true, .. } => "buffers",
+                            Ordered::Scope { .. } => "textures",
+                        };
+                        meets(format!("barrier of {of}"));
+                    }
                     Command::Bytes { .. } => meets("bytes".into()),
                     Command::Fill { .. } => meets("fill".into()),
                     Command::Rows { image, inward, .. } => {
@@ -350,6 +602,8 @@ fn reached(kinds: Kinds) -> BTreeMap<String, u32> {
             }
         }
     }
-    assert!(2 * known > all, "{known} of {all} are known");
+    // A resource whose place another took holds nothing.
+    let least = if kinds.places.is_some() { 8 } else { 2 };
+    assert!(least * known > all, "{known} of {all} are known");
     met
 }

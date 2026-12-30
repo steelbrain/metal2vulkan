@@ -445,7 +445,7 @@ pub fn fragment_inputs(
     inputs.opaque_color = opaque.is_some();
     let r = opaque.as_ref().unwrap_or(r);
     inputs.held_colors = crate::pipeline::color_writes::held_colors(
-        &r.color_attachments,
+        crate::pipeline::color_writes::Attachments::written(&r.color_attachments),
         (
             r.alpha_to_coverage,
             r.alpha_to_one,

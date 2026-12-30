@@ -1785,18 +1785,21 @@ pub(crate) mod on_device {
         }
     }
 
-    /// Each idle allocation is freed once passed over, oldest first: four Shared blocks of 16 MiB,
-    /// taken beside a small block once the block-maker thread made each one's allocation ahead,
-    /// and given back, leave their allocations idle beside the one made ahead after them, the
-    /// class's reserve, the oldest idle age gauge no older than the first give-back. A take of
+    /// Each idle allocation but the reserve is freed once passed over, oldest first: four Shared
+    /// blocks of 16 MiB, taken beside a small block once the block-maker thread made each one's
+    /// allocation ahead, and given back, leave their allocations idle beside the one made ahead
+    /// after them, which no block was ever taken from. The class's reserve is the fourth's
+    /// allocation, the last of those that held a block; the one made ahead is weighed as the rest,
+    /// idle since it was made. The oldest idle age gauge is no older than the held clock. A take of
     /// their length, the idle clock held from before the give-back, lands in the oldest, the first
     /// fit, counted in the bucket of its idle time, and holds it. The clock moved past the idle
     /// age frees none of the other three while fewer than the idle events came; once they came,
-    /// the three are freed, one at a time, after the hook's unmap of each, on the block-maker
-    /// thread. Given back again, the first is freed once both have passed from then, and so is the
-    /// small block's allocation once its block is given back. The reserve, the last made, stays
-    /// past both, unweighed: the oldest idle age gauge reads 0. Every free is counted passed over.
-    /// Nothing commits, and the held clock keeps the device from being quiet.
+    /// the second's, the third's and the one made ahead are freed, one at a time, after the hook's
+    /// unmap of each, on the block-maker thread: all three idle since the held clock's one time,
+    /// they go in the order they were made. Given back again, the first is freed once both have
+    /// passed from then, and so is the small block's allocation once its block is given back. The
+    /// reserve stays past both, unweighed: the oldest idle age gauge reads 0. Every free is counted
+    /// passed over. Nothing commits, and the held clock keeps the device from being quiet.
     #[test]
     fn every_device_frees_each_idle_allocation_once_passed_over() {
         let instance = crate::tests::validation::instance(&[]);
@@ -1823,6 +1826,11 @@ pub(crate) mod on_device {
                 core.pool.stocked(MemoryClass::Shared)
             });
             let four: Vec<AllocationId> = taken.iter().map(|block| block.allocation).collect();
+            // The one no block was taken from.
+            let unused = (core.pool.allocations(MemoryClass::Shared).iter())
+                .find(|&&(_, _, live, _)| live == 0)
+                .map(|&(allocation, ..)| allocation)
+                .unwrap_or_else(|| panic!("{name}: the unit made ahead"));
             let ids: Vec<BlockId> = taken.iter().map(|block| block.id).collect();
             let small_id = small.id;
             let before = counters.metrics();
@@ -1883,7 +1891,8 @@ pub(crate) mod on_device {
                 0,
                 "{name}: freed past the idle age before the idle events came"
             );
-            // The idle events come: the other three freed, oldest first.
+            // The idle events come: the second's, the third's and the one never used are freed, in
+            // the order they were made; the fourth's is the reserve.
             pass_events(&device, IDLE_EVENTS);
             within("three idle Shared allocations freed", || {
                 core.pool.frees().len() == 3 && !core.submit_calls.freeing()
@@ -1891,8 +1900,8 @@ pub(crate) mod on_device {
             assert_freed_at_the_idle_age(name, &core.pool.frees());
             let unmapped = hook.unmapped();
             assert_eq!(unmapped.len(), 3, "{name}: {unmapped:?}");
-            for (unmapped, allocation) in unmapped.iter().zip(&four[1..]) {
-                assert_eq!(unmapped.allocation, *allocation, "{name}: the oldest first");
+            for (unmapped, allocation) in unmapped.iter().zip([four[1], four[2], unused]) {
+                assert_eq!(unmapped.allocation, allocation, "{name}: {unmapped:?}");
                 assert_eq!(unmapped.thread.as_deref(), Some("m2v-blocks"), "{name}");
             }
             clock.advance(IDLE_AGE_NANOS);
@@ -1922,6 +1931,11 @@ pub(crate) mod on_device {
             );
             assert_freed_at_the_idle_age(name, &frees[3..]);
             assert_eq!(hook.unmapped()[3].allocation, four[0], "{name}: the first");
+            let whole: Vec<AllocationId> = (core.pool.allocations(MemoryClass::Shared).iter())
+                .filter(|&&(_, _, live, _)| live == 0)
+                .map(|&(allocation, ..)| allocation)
+                .collect();
+            assert_eq!(whole, [four[3]], "{name}: the reserve, the fourth's");
 
             // The small block's allocation freed once passed over too; the reserve kept past it,
             // unweighed.
@@ -1984,8 +1998,10 @@ pub(crate) mod on_device {
     /// A class whose idle allocations were passed over holds one wholly free unit and no other: in
     /// each class, three blocks of 16 MiB, each taken once the block-maker thread made its unit
     /// ahead, leave the class four units, three in use and the reserve made after them. Given
-    /// back, the three are freed once the idle age and the idle events have passed; the reserve,
-    /// the last made, stays, unweighed, and nothing more is made or freed past them again.
+    /// back, the third's is the class's reserve, the last of those that held a block; the first's,
+    /// the second's and the one made ahead, which no block was ever taken from, are freed once the
+    /// idle age and the idle events have passed; the reserve stays, unweighed, and nothing more is
+    /// made or freed past them again.
     /// Nothing commits, and the held clock keeps the device from being quiet. Each store the pool
     /// keeps of a class has a reserve of its own.
     #[test]
@@ -2025,6 +2041,7 @@ pub(crate) mod on_device {
                 );
             }
             let made = counters.metrics().blocks_made;
+            let thirds = [blocks[2].allocation, blocks[5].allocation];
             let ids: Vec<BlockId> = blocks.iter().map(|block| block.id).collect();
             // The idle clock held until the units are counted: none reaches the idle age before,
             // however late this thread runs.
@@ -2052,12 +2069,16 @@ pub(crate) mod on_device {
             pass_events(&device, IDLE_EVENTS);
             core.pool.await_pass();
             let gauges = counters.gauges();
-            for class in CLASSES {
+            for (class, third) in CLASSES.into_iter().zip(thirds) {
                 let allocations = core.pool.allocations(class);
                 assert_eq!(
                     (allocations.len(), whole(class)),
                     (reserves(class), reserves(class)),
                     "{name}: {class:?}: one wholly free unit and no other: {allocations:?}"
+                );
+                assert!(
+                    allocations.iter().any(|&(kept, ..)| kept == third),
+                    "{name}: {class:?}: the third's unit, {third:?}: {allocations:?}"
                 );
             }
             assert_eq!(
@@ -2271,14 +2292,17 @@ pub(crate) mod on_device {
     /// Steady commits hold no idle allocation past the idle events, and a submission during a free
     /// is counted. A command buffer is committed every 2 ms, each one of the device's events;
     /// 0.5 seconds in, a Shared block of 16 MiB that fills an allocation is given back, which
-    /// leaves the class two wholly free units, one too many: the one made ahead last stays, the
-    /// class's reserve; a second is given back once the first free ended and the Shared idle bytes
-    /// were seen back at the made-ahead amount, one too many in turn; the commits stop once the
-    /// second free ended. Each free begins after the give-back that set it off, at its idle age or
-    /// after and once the idle events were committed after it, one at a time, while the commits go
-    /// on, and once they stop the Shared idle bytes are the made-ahead amount they were before. Then the free a third give-back sets off is held open: a command buffer
-    /// committed with a fill during it is counted as a submission during a free, and one committed
-    /// once the free ended is not.
+    /// leaves the class two wholly free units, one too many: the one given back stays, the class's
+    /// reserve, and the one made ahead, which no block was ever taken from, goes once passed over
+    /// since it was made. A second is given back once that free ended and the Shared idle bytes
+    /// were seen back at the made-ahead amount: the later made of the two given back stays, and the
+    /// first's goes once passed over since its own give-back; the commits stop once that free
+    /// ended. Each free begins after the give-back that set it off, at the freed unit's own idle
+    /// age or after and once the idle events were committed since that unit became idle, one at a
+    /// time, while the commits go on, and once they stop the Shared idle bytes are the made-ahead
+    /// amount they were before. Then the free a third give-back sets off is held open: a command
+    /// buffer committed with a fill during it is counted as a submission during a free, and one
+    /// committed once the free ended is not.
     #[test]
     fn every_device_frees_idle_allocations_once_passed_over_under_steady_commits() {
         let instance = crate::tests::validation::instance(&[]);
@@ -2310,6 +2334,17 @@ pub(crate) mod on_device {
             });
             let made_ahead = counters.gauges().shared_idle_bytes;
             assert_eq!(made_ahead, len, "{name}: one Shared allocation made ahead");
+            let three: Vec<AllocationId> = blocks.iter().map(|block| block.allocation).collect();
+            let units = || -> Vec<AllocationId> {
+                (core.pool.allocations(MemoryClass::Shared).iter())
+                    .map(|&(allocation, ..)| allocation)
+                    .collect()
+            };
+            assert!(
+                units().len() == 4 && units().starts_with(&three),
+                "{name}: the three blocks' units and the one made ahead: {:?}",
+                units()
+            );
             let before = counters.metrics();
             // From here on the frees are the host clock's, while the commits go on.
             drop(core.pool.hold_idle_clock());
@@ -2333,7 +2368,7 @@ pub(crate) mod on_device {
                     given.push(crate::host_time());
                     device.release_block(blocks.remove(0)).expect("a release");
                 } else if given.len() == 1 && ended(1) {
-                    between = Some(counters.gauges().shared_idle_bytes);
+                    between = Some((counters.gauges().shared_idle_bytes, units()));
                     given.push(crate::host_time());
                     device.release_block(blocks.remove(0)).expect("a release");
                 }
@@ -2347,25 +2382,32 @@ pub(crate) mod on_device {
             let frees = core.pool.frees();
             assert_eq!(frees.len(), 2, "{name}: both freed during the commits");
             assert_freed_at_the_idle_age(name, &frees);
-            for ((_, began, end), given) in frees.iter().zip(&given) {
+            for ((since, began, end), given) in frees.iter().zip(&given) {
                 assert!(
                     began >= given && *end < stopped,
                     "{name}: freed after the give-back that set it off, while the commits went on"
                 );
-                // Each commit returned between the give-back and the free's beginning was
-                // counted before the free began; the one returning as it began may have been too.
+                // Each commit returned between the freed unit becoming idle, its make or its
+                // give-back, and the free's beginning was counted before the free began; the one
+                // returning as it began may have been too.
                 let between = (committed.iter())
-                    .filter(|&&at| at > *given && at < *began)
+                    .filter(|&at| at > since && at < began)
                     .count() as u64;
                 assert!(
                     between + 1 >= IDLE_EVENTS,
-                    "{name}: freed after {between} commits, fewer than the idle events"
+                    "{name}: freed {between} commits after it became idle, fewer than the idle \
+                     events"
                 );
             }
             assert_eq!(
-                (between, counters.gauges().shared_idle_bytes),
-                (Some(made_ahead), made_ahead),
-                "{name}: the idle bytes back to the made-ahead amount"
+                (between, counters.gauges().shared_idle_bytes, units()),
+                (
+                    Some((made_ahead, three.clone())),
+                    made_ahead,
+                    three[1..].to_vec()
+                ),
+                "{name}: the idle bytes back to the made-ahead amount, the unit made ahead freed \
+                 first and the first given back second"
             );
             let steady = counters.metrics();
             println!(

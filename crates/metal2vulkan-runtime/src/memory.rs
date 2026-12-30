@@ -1214,9 +1214,11 @@ struct Allocation {
     /// ([`Gauges::shared_long_reused_bytes`](crate::Gauges::shared_long_reused_bytes)).
     reused: bool,
     /// Made by the block-maker thread while its store held no wholly free unit ([`run`]), and no
-    /// take has landed in it yet: the first take that does is counted at its site
-    /// ([`SiteAllocations::takes_ahead`](crate::SiteAllocations::takes_ahead)).
-    ahead: bool,
+    /// take has landed in it yet: how many units of the store held a block as its make began. The
+    /// first take that lands in it is counted at its site
+    /// ([`SiteAllocations::takes_ahead`](crate::SiteAllocations::takes_ahead)); freed before one
+    /// did, it was made for nothing ([`State::enough`]).
+    ahead: Option<u64>,
 }
 
 impl Allocation {
@@ -1264,7 +1266,7 @@ impl Allocation {
         self.live += 1;
         self.placed += len;
         self.texture |= texture;
-        self.ahead = false;
+        self.ahead = None;
     }
 }
 
@@ -1803,6 +1805,11 @@ struct State {
     /// Per store, why the block-maker thread could not make the last allocation it tried, where it
     /// could not.
     unmade: [Option<Unmade>; STORES],
+    /// Per store, the units that held a block as the last unit made ahead for nothing was made: one
+    /// the idle rule freed before any take landed in it. While as many hold a block, the store is
+    /// as large as its program last needed it, and the block-maker thread makes it no unit ahead
+    /// ([`owes`](Self::owes)). None once a take of up to a unit finds no room: the program grows.
+    enough: [Option<u64>; STORES],
     /// Per store, the idle allocations of it freed last ([`Freed`]).
     freed: [Freed; STORES],
     /// End of the last unit freed by ordinary expiry in the store for buffers alone.
@@ -2071,6 +2078,7 @@ impl Pool {
                 held: VecDeque::new(),
                 handing_off_release: false,
                 unmade: [None; STORES],
+                enough: [None; STORES],
                 freed: Default::default(),
                 buffer_freed: None,
                 freeing: Vec::new(),
@@ -2783,6 +2791,10 @@ impl Pool {
         // count the thread waits for, or the device was quiet.
         let owed = cleared || due || quiet;
         let Some(fit) = state.fit(store, want) else {
+            // The program grows past what was enough.
+            if want.len <= ALLOCATION_LEN {
+                state.enough[index] = None;
+            }
             return Ok(Err(Missed { block: id, owed }));
         };
         let block = self.landed(state, store, fit, (id, want), site, owed);
@@ -2959,7 +2971,7 @@ impl Pool {
                 made: (0, 0),
                 retiring: false,
                 reused: false,
-                ahead: false,
+                ahead: None,
             });
         }
     }
@@ -3713,13 +3725,14 @@ impl State {
     /// ([`Allocation::spare`]), so any other take of up to a whole unit has a free range with no
     /// Vulkan call. An idle unit that did hold one serves the takes that fit it and is weighed as
     /// any idle allocation. The block-maker thread makes the store's next allocation while it holds
-    /// none ([`run`]), and the idle rule keeps the last such unit in the order made, the reserve
+    /// none ([`run`]), and the idle rule keeps one such unit, the reserve
     /// ([`aging`](Self::aging)): once the store's other idle allocations have been freed, it
     /// holds that one wholly free unit and no other, and so it does through a quiet second
     /// ([`QUIET_NANOS`]) while it holds a block; a store that holds no block holds none once the
-    /// device is quiet, until the device's next event. The trade: a small take that breaks the
-    /// store's last whole unit sets off an allocation beside the consumer's next calls, where a
-    /// rule on the store's free bytes would wait until they ran low; in return a take of up to a
+    /// device is quiet, until the device's next event. With as many units in use as its program
+    /// last needed, a store holds none either ([`owes`](Self::owes)). The trade: a small take that
+    /// breaks the store's last whole unit sets off an allocation beside the consumer's next calls,
+    /// where a rule on the store's free bytes would wait until they ran low; in return a take of up to a
     /// unit, the 16 MiB ones among them, lands in memory made ahead once the block-maker thread has
     /// made it, the take that ends a quiet second among them.
     fn whole(&self, store: Store) -> bool {
@@ -3740,8 +3753,14 @@ impl State {
     }
 
     /// Whether the block-maker thread owes `store` a unit it can make, at a host charge of
-    /// `charge`: the store holds no wholly free one ([`whole`](Self::whole)), and nothing it met at
-    /// its last make ([`Unmade`]) still stops it.
+    /// `charge`: the store holds no wholly free one ([`whole`](Self::whole)), nothing it met at
+    /// its last make ([`Unmade`]) still stops it, and the last unit made ahead with as many units
+    /// in use was not freed unused ([`enough`](Self::enough)). Without the last, a program that
+    /// gives a unit back and takes one again, seconds apart, has a unit made at each take and one
+    /// freed after each give-back, and none of those made is ever used: on Mesa's AMD driver a
+    /// make of Shared memory may hold every submission for hundreds of milliseconds (the README's
+    /// known gaps). The trade: a program that grows past that many units waits for one make on
+    /// its own thread, the take that finds no room.
     fn owes(&self, store: Store, charge: u64) -> bool {
         // The device tests' hold of the makes ahead of need, where they hold it.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -3753,7 +3772,8 @@ impl State {
             Some(Unmade::Failed) => true,
             Some(Unmade::Limited(held)) => charge >= held,
         };
-        !stopped && !self.whole(store)
+        let index = store.index();
+        !stopped && !self.whole(store) && self.enough[index] != Some(self.shares[index].units)
     }
 
     /// The allocation of `store` whose memory is `memory`.
@@ -3771,7 +3791,7 @@ impl State {
             .find_map(|allocation| allocation.take(want).map(|base| (allocation, base)))?;
         let out = Share::of(allocation);
         let idle_since = (allocation.live == 0).then_some(allocation.idle_since);
-        let (long, ahead) = (!allocation.unit(), allocation.ahead);
+        let (long, ahead) = (!allocation.unit(), allocation.ahead.is_some());
         allocation.place(want.len, want.holds.image().is_some());
         allocation.reused |= long;
         let (carve, in_) = (allocation.carve(base), Share::of(allocation));
@@ -3813,7 +3833,9 @@ impl State {
     /// The oldest idle allocation the idle rule weighs, as when it became idle and its memory, and
     /// the bytes of the store's reserve. The last idle unit allocation, of [`ALLOCATION_LEN`], in
     /// the order the allocations were made is the reserve, the store's wholly free unit
-    /// ([`whole`](Self::whole)); where no device-local unit is one, as each that is idle held a
+    /// ([`whole`](Self::whole)), one that held a block before one made ahead and never used, so
+    /// that where one of the two goes it is the unused one, and tells how many units are enough
+    /// ([`enough`](Self::enough)); where no device-local unit is one, as each that is idle held a
     /// depth or stencil image, the last of those: while the device is in use the rule neither
     /// weighs nor frees it. Takes land in the first allocation with room, so the last is the one
     /// they reach last, and a store whose takes come and go within a unit's bytes keeps its reserve
@@ -3832,12 +3854,14 @@ impl State {
             .filter(|allocation| allocation.live == 0 && !allocation.retiring);
         let in_use = self.shares[index].in_use > 0;
         let mut units = idle.clone().filter(|allocation| allocation.unit());
-        let last = |open: bool| {
+        let last = |takes: fn(&Allocation) -> bool| {
             (units.clone())
-                .filter(|allocation| !open || allocation.spare())
+                .filter(|allocation| takes(allocation))
                 .rfind(|allocation| !allocation.spilled || pass == Pass::Short)
         };
-        let own = last(true).or_else(|| last(false));
+        let own = last(|unit| unit.spare() && unit.ahead.is_none())
+            .or_else(|| last(Allocation::spare))
+            .or_else(|| last(|_| true));
         let reserve = (own.or_else(|| units.next_back())).filter(|_| pass != Pass::Quiet || in_use);
         let oldest = idle
             .filter(|allocation| reserve.is_none_or(|reserve| reserve.memory != allocation.memory))
@@ -4332,6 +4356,7 @@ fn make_unit<'a>(
 ) -> MutexGuard<'a, State> {
     let pool = &core.pool;
     state.maker = Maker::Making(store);
+    let in_use = state.shares[store.index()].units;
     drop(state);
     let made = ahead(core, store);
     state = pool.lock();
@@ -4339,7 +4364,7 @@ fn make_unit<'a>(
     match made {
         // Idle from now: the reserve, which the idle rule does not weigh.
         Ok(mut allocation) => {
-            allocation.ahead = true;
+            allocation.ahead = Some(in_use);
             state.push(allocation);
             state.unmade[store.index()] = None;
         }
@@ -4537,13 +4562,21 @@ fn idle_step<'a>(
     };
     let free = Freeing::begin(pool, &mut state);
     drop(state);
-    let (store, len) = (allocation.store, allocation.len);
+    let (store, len, ahead) = (allocation.store, allocation.len, allocation.ahead);
     free_idle(core, allocation, cause);
     free.ended();
     let mut state = pool.lock();
     let ended = crate::host_time();
     if store == Store::Buffers && cause == Cause::PassedOver && len == ALLOCATION_LEN {
         state.buffer_freed = Some(pool.clock_at(ended));
+    }
+    // Made for nothing. A unit made while none held a block is what the device stocks a store with,
+    // whatever its program did before; one freed for a call short of memory says nothing of the
+    // program.
+    if matches!(cause, Cause::PassedOver | Cause::Quiet) {
+        if let Some(units) = ahead.filter(|&units| units > 0) {
+            state.enough[store.index()] = Some(units);
+        }
     }
     state.freed[store.index()].note(len, ended);
     (state, Idle::Freed)
@@ -5134,7 +5167,7 @@ fn make_allocation(
         wait: Wait::default(),
         retiring: false,
         reused: false,
-        ahead: false,
+        ahead: None,
     };
     core.counters.count(Metric::BlocksMade);
     core.counters.count_by(Metric::BlockBytesMade, len);

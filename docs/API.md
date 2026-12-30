@@ -754,12 +754,10 @@ for info in sampling.functions() {
   where a function constant computes an argument's index; the pipeline's answer gives that one.
 - A structure with pointers or resources in it that a function takes as a reference to an array of no
   length (`constant T (&)[]`) is plain data to AIR, which states each such member's place and the
-  name of the type it leads to. The answer is Metal's: the member has that type (`device uint *` is
-  `DataType::UInt`), or `DataType::None` where the name is a structure's, an atomic's, `void`, a
-  texture's, a sampler's or a command buffer's, and no pointer, texture or argument index.
-  **Known gap:** what Metal answers for an acceleration structure, an intersection function table, a
-  pipeline or depth stencil state, a tensor, an `array<>` of anything but textures and samplers or a
-  C array of pointers to structures in such a structure was not recorded, and is
+  name of the type it leads to. The answer is Metal's: the member has that type where it is a
+  number, a vector, a matrix or a function table (`device uint *` is `DataType::UInt`), and
+  `DataType::None` where it is anything else, and no pointer, texture or argument index.
+  **Known gap:** what Metal answers for a tensor in such a structure was not recorded, and is
   `Unsupported(Feature::Reflection)`.
 - `function.argument_buffer_layout(index, &constants, &budget)` gives the layout of the argument
   buffer the function takes at a buffer index, as `newArgumentEncoderWithBufferIndex:` encodes it:
@@ -1518,13 +1516,15 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   RGB blend factors. Source-over then needs no destination read.
   It fetches the destination at the current pixel and sample only when the equation uses
   its color, sharing the fetch plan with any explicit color input. A mask of alpha alone
-  or none adds no blend or destination read. Minimum and maximum ignore the factors. A weighted RGB term that needs a blend constant or a second source
-  returns `NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`. The runtime refuses resolves that would average
-  nonlinear codes.
-  A linear `BGR10_XR` or `BGRA10_XR` attachment is the UNORM image of its bits: the function writes each
-  channel as the code Metal stores (its `float` output rounded to `half`, nearest even, then a
-  kernel write's code) as its field's value a little up over the field's maximum (a quarter of a
-  16-bit field's unit, 1/2000 of a 10-bit code), which a device's conversion to nearest, toward
+  or none adds no blend or destination read. Minimum and maximum ignore the factors. A factor of the
+  blend color or its alpha is the encoder's, which the consumer pushes (`PushField::BlendColor`, its
+  four floats as they were set) and the function clamps as it does the source. A weighted RGB term
+  that needs a second source returns `NotImplemented(Format)` naming
+  `FormatCause::ExtendedRangeBlend`. The runtime refuses resolves that would average nonlinear
+  codes. A linear `BGR10_XR` or `BGRA10_XR` attachment is the UNORM image of its bits: the function
+  writes each channel as the code Metal stores (its `float` output rounded to `half`, nearest even,
+  then a kernel write's code) as its field's value a little up over the field's maximum (a quarter
+  of a 16-bit field's unit, 1/2000 of a 10-bit code), which a device's conversion to nearest, toward
   zero, or through 16 bits stores as the code (`BGRA10_XR`'s six low bits zero, `BGR10_XR`'s two
   top bits ones), Metal's mask applies to the image's color channels (`BGR10_XR`'s two top bits
   written with any color channel the mask holds, as Metal's store writes them under every color
@@ -1547,16 +1547,22 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   destination factor Vulkan's: on `BGR10_XR`, the source's alpha from the first output's alpha lane
   (`SRC_ALPHA`), where the function writes the clamped source alpha; the source's colour, and
   `BGRA10_XR`'s source alpha, from a second output, which needs dual-source blending at attachment
-  0; or a constant (`BGR10_XR`'s destination alpha, 1). It carries
-  `PrecisionNote::ExtendedRangeBlend`, and `PrecisionNote::ExtendedRangeBlendWindow` where `X` can
-  leave `[0, 1]` for a source in Metal's range.
-  Where this would need a second output and the device lacks `dualSrcBlend`, the fragment
-  function blends instead. This applies to a destination factor of the source's color or one
-  minus it on either linear format, and of the source's alpha or one minus it on `BGRA10_XR`.
-  On both formats a destination color factor or reverse subtraction also runs in the
-  function, with or without `dualSrcBlend`. On `BGR10_XR` the destination alpha is one,
-  so a saturated source alpha weighs RGB by zero. On `BGRA10_XR` a destination alpha
-  factor or saturated source alpha can require a read of that field.
+  0; or a constant (`BGR10_XR`'s destination alpha, 1). A fade by the blend color, the source times
+  it and the destination times one minus it, added, or the other way round, and either by its
+  alpha, takes both factors from Vulkan's blend constants over the plain `X`, `(v + 384/510) 510/m`.
+  The consumer sets the constants in the order `GraphicsState::blend_color_order` names: red and
+  blue exchanged for a fade by the color's own channels, one order for all of a pipeline's
+  attachments, so beside one whose blend needs another order the fragment function fades. The blend
+  carries `PrecisionNote::ExtendedRangeBlend`, and `PrecisionNote::ExtendedRangeBlendWindow` where
+  `X` can leave `[0, 1]` for a source in Metal's range.
+  A second output is there at color attachment 0 of a function that writes no other attachment, and
+  with the device's `dualSrcBlend`. Where the blend would need one and has none, the fragment
+  function blends instead (`ExtendedUnormBlend::without_second_output`). This applies to a
+  destination factor of the source's color or one minus it on either linear format, and of the
+  source's alpha or one minus it on `BGRA10_XR`. On both formats a destination color factor or
+  reverse subtraction also runs in the function, with or without `dualSrcBlend`. On `BGR10_XR` the
+  destination alpha is one, so a saturated source alpha weighs RGB by zero. On `BGRA10_XR` a
+  destination alpha factor or saturated source alpha can require a read of that field.
   The function blends in `float` with Vulkan blending off. It evaluates color and alpha
   separately and stores whole codes, 0 to 1023 for color and 384 to 894 for `BGRA10_XR` alpha.
   The alpha factor of saturated source alpha is one. On `BGR10_XR` the function writes the two
@@ -1574,8 +1580,9 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   is 0 by Apple's documentation of the format (`MTLPixelFormat.bgr10_xr`), and Metal's store on the
   measured device writes them as ones under every color mask, full or partial: a blend that reads
   the source's alpha from the first output writes them as zeros (alpha factors of zero), with
-  `PrecisionNote::ExtendedRangeDocumentedPadding`. Every other store writes ones. A blend
-  needing a blend constant or a second output of the function's own is refused
+  `PrecisionNote::ExtendedRangeDocumentedPadding`. Every other store writes ones. A factor of the
+  blend color or its alpha outside such a fade is the function's, over `PushField::BlendColor` as
+  above, and a blend needing a second output of the function's own is refused
   (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`).
   An `RGB10A8_2P_XR10` texture's own image is its color plane, `BGR10_XR`'s, and its second plane
   (`metal::format::second_plane`) an `R8_UNORM` image read with its byte in every lane, the element
@@ -1603,10 +1610,14 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   independent. Vulkan clamps that complement, so the mask, to `[0, 1]`, where Metal clamps the
   mask to the values of codes 0 and 1022, `[-0.7529, 1.2510]`
   (`PrecisionNote::ExtendedRangeBlendWindow`).
-  Refused at the attachment: a blend whose color terms read the destination alpha (a factor of it,
-  or the saturated source alpha), the source's colour as a destination factor, the destination
-  colour outside that product, the blend colour, a second output, or a reverse
-  subtraction (`Unsupported{Format}` naming `FormatCause::TwoPlaneBlend`); a pipeline of more than
+  Under any other equation of the color (a factor of the destination alpha or the saturated source
+  alpha, the source's color as a destination factor, the destination color outside that product,
+  the blend color, a reverse subtraction) the color plane takes no Vulkan blend: the function
+  blends it, as it does a linear attachment above, over its read of the color plane and, for a
+  destination alpha, of the alpha plane (`PushField::FetchedPlane` or its input attachment), with
+  the same notes and refusals.
+  Refused at the attachment: a blend by the function's second output (`Unsupported{Format}` naming
+  `FormatCause::TwoPlaneBlend`); a pipeline of more than
   one raster sample (`FormatCause::TwoPlaneSamples`); and a plane past the device's
   `maxColorAttachments` (`Unsupported{InterfaceComponents}` naming the limit). A write the
   function would compute over its own read of the attachment, where no Vulkan blend or write mask
@@ -3305,20 +3316,20 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   fragment function blends an XR color attachment by more than storing its source as it is
   (`ColorForm::Unorm`). The shader blends linear values in `float` for
   `BGR10_XR_sRGB` and `BGRA10_XR_sRGB`, for a linear XR blend that would need a second output on a device without
-  `dualSrcBlend`, and for equations on either linear target outside Vulkan's blend of codes. It clamps
-  the source and destination colors to `[-0.7529, 1.2510]` and alpha to `[0, 1]` and encodes
-  the result at each draw. A `BGRA10_XR` store writes whole codes with six low bits zero.
-  A destination read decodes the quantized codes (`ExtendedRangeFetch`) and carries the usual
-  fetch ordering note where applicable. On `BGR10_XR_sRGB` Metal rounds
-  the decoded destination to its table's step (`1 / 8192`) and then to `half`, ties away from zero,
-  a factor of one minus the source's alpha to `half`, and the sum to `half`, which together give
-  every texel an Apple M3 Max recorded; the shader rounds the destination alone, to `half` by the
-  device's narrowing. Of the 8,192 texels of the conformance cases `xr-blend-bgr10xr-srgb-add` and
-  `-premul`, 584 and 713 differ on lavapipe, the AMD and Intel GPUs and KosmicKrisp, the largest
-  differences 3 and 4 codes of red, and 682 and 741 on the NVIDIA GPUs. Overlapping fragments
-  in a draw can see different results without ordered attachment reads.
-  Otherwise on `BGR10_XR` and `BGRA10_XR`, and on `RGB10A8_2P_XR10`, the device blends the image's
-  UNORM codes, with a source term the function corrects so the blend
+  `dualSrcBlend`, at an attachment other than 0 or beside another written one, and for equations on
+  either linear target or of `RGB10A8_2P_XR10`'s color outside Vulkan's blend of codes. It clamps
+  the source and destination colors to `[-0.7529, 1.2510]` and alpha to `[0, 1]` and encodes the
+  result at each draw. A `BGRA10_XR` store writes whole codes with six low bits zero. A destination
+  read decodes the quantized codes (`ExtendedRangeFetch`) and carries the usual fetch ordering note
+  where applicable. On `BGR10_XR_sRGB` Metal rounds the decoded destination to its table's step (`1
+  / 8192`) and then to `half`, ties away from zero, a factor of one minus the source's alpha to
+  `half`, and the sum to `half`, which together give every texel an Apple M3 Max recorded; the
+  shader rounds the destination alone, to `half` by the device's narrowing. Of the 8,192 texels of
+  the conformance cases `xr-blend-bgr10xr-srgb-add` and `-premul`, 584 and 713 differ on lavapipe,
+  the AMD and Intel GPUs and KosmicKrisp, the largest differences 3 and 4 codes of red, and 682 and
+  741 on the NVIDIA GPUs. Overlapping fragments in a draw can see different results without ordered
+  attachment reads. Otherwise on `BGR10_XR` and `BGRA10_XR`, and on `RGB10A8_2P_XR10`, the device
+  blends the image's UNORM codes, with a source term the function corrects so the blend
   is Metal's blend of the values, in its own precision, and rounds the result to the field at every
   draw, where Metal blends `half` values and its tile keeps them through the pass;
   `RGB10A8_2P_XR10`'s alpha plane blends its byte so, uncorrected, rounded to the byte at every
@@ -3339,7 +3350,12 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   attachment's blend (`RGB10A8_2P_XR10`'s color plane's) whose corrected source term can leave
   `[0, 1]` for a source in Metal's range, or whose
   destination factor Vulkan reads from a second output where Metal's value of it can leave
-  `[0, 1]`, decided from the blend's factors and operations at the corners of the source's range.
+  `[0, 1]`, decided from the blend's factors and operations at the corners of the source's range,
+  or that fades by the blend color's own channels from Vulkan's blend constants, which Vulkan clamps
+  to `[0, 1]` too, where Metal clamps them to the values of codes 0 and 1022 (its alpha to `[0, 1]`,
+  so a fade by that carries no such note). A color inside `[0, 1]` fades to Metal's code or one
+  beside it; one outside it stores a code up to 439 from Metal's (the same model, over constants
+  across Metal's range). For the first two,
   Vulkan clamps both to `[0, 1]`, so a source outside the window stores a code up to 770 from
   Metal's, under `OneMinusSourceAlpha` and `SourceColor`, subtracted, into `BGR10_XR`, the worst
   blend the note covers (a model of both blends' stores over a grid of sources and destination
@@ -3483,7 +3499,12 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   under edge, border and mirror addressing (an `x420` surface, `ycbcr-plane-samples-x420-codes-*`)
   is up to 0.1424 on the RTX 2080 and 5080, 0.1418 on the RX 7900 XTX, RX 550 and 780M, the Iris
   Xe and KosmicKrisp on the M3, and 0.1408 on lavapipe; its nearest samples, gathers and reads are
-  Metal's on each of them. A linear sample of an `_sRGB` twin (of any of the six converted formats
+  Metal's on each of them. Over odd widths and heights, 3 x 5 to 13 x 7 texels of noise codes under
+  every address mode (`ycbcr-odd-sizes-*`), a linear sample differs by up to 0.3228 for
+  `YCBCR8_420_2P`, 0.3741 for `YCBCR10_420_2P`, 0.3634 for `YCBCR8_422_2P`, 0.3439 for
+  `YCBCR10_422_2P`, 0.1116 for `RGB8_420_2P` and 0.1507 for `RGB10_420_2P` on the RTX 2080, the
+  Radeon 780M and lavapipe; nearest samples and gathers are Metal's there too. A linear sample of an
+  `_sRGB` twin (of any of the six converted formats
   above) samples no plane: the shader mixes the four texels
   Metal reads there, each through the sRGB curve, by the coordinate's fractions in `f32`, where
   Metal mixes the same four by fractions to the nearest 256th and rounds to `1 / 8192`. The bound is
@@ -4280,6 +4301,15 @@ named states the rule in full.
   (`RenderCommandEncoder::set_visibility_result_mode`); a guest that expects the Intel Macs'
   answer reads the sum of its passes instead of the last pass's count. The
   `visibility-*-accumulate*` conformance rows are equal to the M3 Max's recordings.
+- **`Disabled` leaves the word at its offset as it is.** Apple's documents do not say what the
+  offset beside `MTLVisibilityResultModeDisabled` means. Observed on one GPU and one macOS version
+  (an Apple M3 Max, macOS 27.0.1), a `Reset` pass that sets a mode and then, as its last, `Disabled`
+  at a word it did not count ends with 0 in that word, over an older pass's count or the program's
+  own bytes; in other passes of that shape, drawn by lot, most with a memory barrier right ahead of
+  that `Disabled` and a draw behind it, Metal kept the word. We infer that the driver decides it and
+  no rule of Metal's. The runtime writes nothing there (the runtime's README, visibility results).
+  The conformance case `visibility-counts-beside-disabled` records 27 such rows and 48 in which
+  Metal keeps every word.
 - **A render pipeline state whose fragment function writes depth, with no depth attachment format,
   is made, and its depth output goes nowhere**, where the driver of an Apple M3 Max (macOS
   27.0.1) refuses it outside the private OpenGL mode with "depthAttachmentPixelFormat is not valid
@@ -4511,6 +4541,12 @@ named states the rule in full.
   held, while the same kernel's store of the run value is written (the fixture
   `sfold_fast_poison`, case `2d9a7e3091e1f9d9`; the case stays out of the corpus, whose comparisons
   are exact).
+- **A buffer a function reads only for an `fma` that a NaN function constant decides reflects as
+  unused.** One NaN operand makes a fused multiply-add a NaN whatever the others hold, so the
+  translation folds it, and the pipeline's reflection answers `isUsed` false for a buffer whose
+  every read went into such an operation. Metal keeps the read, and answers true on an Apple M3 Max
+  under macOS 27.0.1 (the conformance case `reflection-folded-operations`). No value the function
+  computes differs by it.
 - **A linked function's constant without a value reads as zero too**, where the function was made
   specialized (section 3, "Linked functions: names and constants"). Metal makes that pipeline,
   and its read is undefined: a kernel storing `x * scale + 1` of such a function stored nothing on

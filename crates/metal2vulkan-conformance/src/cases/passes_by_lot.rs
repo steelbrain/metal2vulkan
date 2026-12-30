@@ -12,6 +12,10 @@
 //!   indices, with strips that start again, base vertices and base instances, and their counts from
 //!   the call or from a buffer. Now and then an encoder ends and another goes on in the same
 //!   targets, with Metal's defaults for every state again.
+//! - `passes-with-patches-drawn-by-lot`: such rows where every other pipeline draws patches of three
+//!   control points in place of triangles, of a tessellation factor of 1 or of 2 and wound either way.
+//!   Their draws take control points in a row or by indices, and their counts from the call or from
+//!   a buffer, among draws of triangles that take the state they left.
 //!
 //! A row draws its pass eight times over, one draw longer each time, and shows a hash of every sample
 //! of every target behind each: the first that differs names the draw, and stands beside the state it
@@ -54,24 +58,39 @@ mod tests;
 use super::by_lot::{shrunk, Lot};
 use super::sample_words::SampleWords;
 use crate::case::{Abort, Handle};
+use crate::degradation::Degradation;
 use crate::render::{
     BlendColorChannels, ColorState, DepthBiasValues, PassColor, PassDepth, PassStencil, Plane,
-    ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, TargetSpec, VertexAttribute,
-    VertexBufferLayout, VertexLayout, VertexStride,
+    ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, TargetSpec, TessellationState,
+    VertexAttribute, VertexBufferLayout, VertexLayout, VertexStride,
 };
 use crate::scene::{Bench, Scene};
 use crate::transcript::{Element, Value};
 use crate::values::LoadAction;
 use answers::{sound, Planes, Targets};
 use lot::{Drawn, Held, Kit, Set, Turn, PLACES, WIDTHS};
-use metal2vulkan::metal::{PixelFormat, VertexFormat, VertexStepFunction};
+use metal2vulkan::metal::{
+    PixelFormat, TessellationControlPointIndexType, TessellationPartitionMode, VertexFormat,
+    VertexStepFunction,
+};
 
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
-    vec![Scene::new("passes-drawn-by-lot", passes)]
+    vec![
+        Scene::new("passes-drawn-by-lot", |b| passes(b, false)),
+        // Row: Tessellation, from Apple3
+        // Row: Indirect tessellation arguments, from Apple5
+        Scene::new("passes-with-patches-drawn-by-lot", |b| passes(b, true)).announcing(&[
+            Degradation::TessellationWinding,
+            Degradation::TessellationFactorEdgeCases,
+            Degradation::TessellationTriangleOrder,
+        ]),
+    ]
 }
 
 const FIXTURE: &str = "shader_programs/passes_by_lot";
+/// The same functions, and a post-tessellation vertex function.
+const PATCH_FIXTURE: &str = "shader_programs/patches_by_lot";
 const ROWS: u32 = 32;
 const DRAWS: u32 = 8;
 /// The texels along each side of a target.
@@ -97,6 +116,8 @@ struct Table<'a> {
     indices: [Handle; 2],
     /// The draws' counts, [`ARGUMENTS`] bytes a draw.
     arguments: Handle,
+    /// Four factors of 1 and four of 2, of 16 bits.
+    factors: Handle,
     /// The targets, the depth last.
     targets: [Handle; 4],
     /// What reads the samples of targets of several, plane by plane.
@@ -120,11 +141,16 @@ impl<'a> Table<'a> {
                 rate: 1,
             },
         ];
+        let control_points = [VertexBufferLayout {
+            step: VertexStepFunction::PerPatchControlPoint,
+            ..layouts[0]
+        }];
         let mut pipelines = Vec::new();
         for pipeline in &kit.pipelines {
-            let vertex = match pipeline.two {
-                true => "placed_in_one_of_two",
-                false => "placed_by_lot",
+            let vertex = match (pipeline.patches, pipeline.two) {
+                (Some(_), _) => "patched_by_lot",
+                (_, true) => "placed_in_one_of_two",
+                (_, false) => "placed_by_lot",
             };
             let [quarters, thirds] = pipeline.colors;
             let colors = [Some(quarters), Some(ColorState::new(NAMES)), Some(thirds)];
@@ -133,7 +159,23 @@ impl<'a> Table<'a> {
                 .multisampled(kit.samples);
             spec.vertex_layout = Some(VertexLayout::new(&attributes, &layouts));
             spec.alpha_to_coverage = pipeline.alpha_to_coverage;
-            pipelines.push(b.pipeline(FIXTURE, &spec)?);
+            let Some(patches) = pipeline.patches else {
+                pipelines.push(b.pipeline(FIXTURE, &spec)?);
+                continue;
+            };
+            let index_type = match patches.indexed {
+                None => TessellationControlPointIndexType::None,
+                Some(0) => TessellationControlPointIndexType::UInt16,
+                Some(_) => TessellationControlPointIndexType::UInt32,
+            };
+            let state = TessellationState::new()
+                .partitioned(TessellationPartitionMode::Integer)
+                .indexed_by(index_type)
+                .wound(patches.winding);
+            spec.tessellation = Some(state);
+            // The instances are no vertex layout's: the function reads them of their buffer.
+            spec.vertex_layout = Some(VertexLayout::new(&attributes[..2], &control_points));
+            pipelines.push(b.pipeline(PATCH_FIXTURE, &spec)?);
         }
         let mut tests = Vec::new();
         for state in &kit.tests {
@@ -146,6 +188,10 @@ impl<'a> Table<'a> {
         let [narrow, wide, arguments] = counts(turns);
         let indices = [b.buffer(&narrow)?, b.buffer(&wide)?];
         let arguments = b.buffer(&arguments)?;
+        let factors = match kit.with_patches() {
+            true => b.words(&[0x3c00_3c00, 0x3c00_3c00, 0x4000_4000, 0x4000_4000])?,
+            false => Handle(0),
+        };
         let mut targets = [Handle(0); 4];
         for (target, format) in targets.iter_mut().zip(kit.formats()) {
             *target = b.target(&match kit.samples {
@@ -162,6 +208,7 @@ impl<'a> Table<'a> {
             buffers,
             indices,
             arguments,
+            factors,
             targets,
             readers: Vec::new(),
         };
@@ -215,6 +262,9 @@ impl<'a> Table<'a> {
         let count = drawn.vertices.len() as u32;
         let primitive = drawn.primitive;
         let place = u64::from(at) * ARGUMENTS;
+        if drawn.patches.is_some() {
+            return self.patches(drawn, at);
+        }
         match drawn.indexed {
             None if drawn.indirect => RenderStep::DrawIndirect {
                 primitive,
@@ -248,12 +298,64 @@ impl<'a> Table<'a> {
         }
     }
 
+    /// The row's draw `at`, of patches.
+    fn patches(&self, drawn: &Drawn, at: u32) -> RenderStep {
+        const POINTS: u32 = 3;
+        let (first, count) = (drawn.first / POINTS, drawn.vertices.len() as u32 / POINTS);
+        let (arguments, offset) = (self.arguments, u64::from(at) * ARGUMENTS);
+        let (instances, base_instance) = (drawn.instances, drawn.first_instance);
+        let indices = drawn
+            .indexed
+            .map(|wide| (self.indices[wide], u64::from(at * PLACES) * WIDTHS[wide].1));
+        match indices {
+            None if drawn.indirect => RenderStep::DrawPatchesIndirect {
+                control_points: POINTS,
+                patch_indices: None,
+                patch_index_offset: 0,
+                arguments,
+                offset,
+            },
+            None => RenderStep::DrawPatches {
+                control_points: POINTS,
+                first,
+                count,
+                patch_indices: None,
+                patch_index_offset: 0,
+                instances,
+                base_instance,
+            },
+            Some((indices, from)) if drawn.indirect => RenderStep::DrawIndexedPatchesIndirect {
+                control_points: POINTS,
+                patch_indices: None,
+                patch_index_offset: 0,
+                control_point_indices: indices,
+                control_point_index_offset: from,
+                arguments,
+                offset,
+            },
+            Some((indices, from)) => RenderStep::DrawIndexedPatches {
+                control_points: POINTS,
+                first,
+                count,
+                patch_indices: None,
+                patch_index_offset: 0,
+                control_point_indices: indices,
+                control_point_index_offset: from,
+                instances,
+                base_instance,
+            },
+        }
+    }
+
     /// The passes of `turns`, each encoder behind the first going on in the targets.
     fn passes(&self, turns: &[Turn]) -> Vec<RenderWork> {
         let mut encoders: Vec<Vec<RenderStep>> = Vec::new();
+        // The factors the encoder holds.
+        let mut factor = None;
         for turn in turns {
             if turn.begins || encoders.is_empty() {
                 encoders.push(Vec::new());
+                factor = None;
             }
             let encoder = encoders.last_mut().expect("the first turn begins one");
             encoder.extend(turn.sets.iter().map(|set| self.set(set)));
@@ -262,6 +364,15 @@ impl<'a> Table<'a> {
                     bytes: turn.at.to_le_bytes().to_vec(),
                     index: 0,
                 });
+                let patches = drawn.patches.map(|patches| patches.factor);
+                if let Some(of) = patches.filter(|of| factor != Some(*of)) {
+                    factor = Some(of);
+                    encoder.push(RenderStep::TessellationFactorBuffer {
+                        buffer: Some(self.factors),
+                        offset: 8 * (of as u64 - 1),
+                        instance_stride: 0,
+                    });
+                }
                 encoder.push(self.draw(drawn, turn.at));
             }
         }
@@ -370,9 +481,12 @@ fn shape(drawn: &Drawn) -> String {
         Some(vertex) => vertex.to_string(),
         None => "again".to_owned(),
     });
+    let primitive = match drawn.patches {
+        Some(patches) => format!("{patches:?}"),
+        None => format!("{:?}", drawn.primitive),
+    };
     format!(
-        "{:?} from {}, {:?}{}: {}; {} instances from {}",
-        drawn.primitive,
+        "{primitive} from {}, {:?}{}: {}; {} instances from {}",
         drawn.first,
         drawn.indexed.map(|wide| WIDTHS[wide].0),
         if drawn.indirect { " indirect" } else { "" },
@@ -429,11 +543,11 @@ fn samples(row: u32) -> u32 {
     [1, 4][row as usize % 2]
 }
 
-fn passes(b: &mut Bench<'_>) {
+fn passes(b: &mut Bench<'_>, patches: bool) {
     for row in 0..ROWS {
-        b.row(&format!("pass-{row}"), |b| {
+        b.lone_row(&format!("pass-{row}"), |b| {
             let mut lot = Lot::of_row(row);
-            let kit = Kit::new(&mut lot, samples(row));
+            let kit = Kit::new(&mut lot, samples(row), patches);
             let turns = lot::turns(&mut lot, &kit);
             let table = Table::new(b, &kit, &turns)?;
             let right = |turns: &[Turn]| Targets::behind(&kit, turns).planes(&kit);
@@ -444,10 +558,11 @@ fn passes(b: &mut Bench<'_>) {
                 let mut lines = vec![format!("{:016x}", hashed(&left))];
                 lines.extend(words(&kit, held, drawn));
                 b.shows_value(&format!("draw-{at}"), Value::Lines(lines));
-                if !parted && b.has_a_side() && left != right(so_far) {
+                let first = (!parted).then(|| b.parted(&left, || Some(right(so_far))));
+                if let Some(once) = first.flatten() {
                     parted = true;
                     let sound = |fewer: &[Turn]| sound(&kit, fewer);
-                    let smallest = shrunk(so_far.to_vec(), sound, |fewer| {
+                    let smallest = shrunk(once, so_far.to_vec(), sound, |fewer| {
                         Ok(table.left(b, fewer)? != right(fewer))
                     })?;
                     let both = [&table.left(b, &smallest)?, &right(&smallest)];

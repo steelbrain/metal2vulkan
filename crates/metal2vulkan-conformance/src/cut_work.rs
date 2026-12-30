@@ -679,6 +679,7 @@ mod tests {
                 });
             });
             assert_eq!(queued.len(), 2, "{sites:?}");
+            let queued: Vec<_> = queued.iter().map(Queued::on_queue).collect();
             let outcomes = side.render_on_queues(&queued, commits).unwrap();
             let refused = |of: PassOutcome| Vec::from_iter(of.refused.into_iter().flatten());
             let cuts = side.cuts.map_or(0, |cuts| cuts.pieces_so_far());

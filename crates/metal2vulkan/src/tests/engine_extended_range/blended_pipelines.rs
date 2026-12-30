@@ -10,9 +10,9 @@
 //! on MoltenVK's, on lavapipe's and on the runtime's floor:
 //!
 //! - For `BGRA10_XR` Vulkan blends the codes where it can, reading a second output
-//!   when it needs one. Otherwise the fragment function blends decoded values. A
-//!   device with neither the loop nor ordered input reads refuses that fetch
-//!   ([`lacks_fetch`]), unless the mask drops the write. The floor also lacks the
+//!   when it needs one, which a pipeline gives at color 0 written alone. Otherwise the fragment
+//!   function blends decoded values. A device with neither the loop nor ordered input reads refuses
+//!   that fetch ([`lacks_fetch`]), unless the mask drops the write. The floor also lacks the
 //!   UNORM image as a color attachment and as a blended one ([`floor_lacks_the_image`]).
 //! - For `BGRA10_XR_sRGB` the fragment function blends every equation of these in linear light, as
 //!   it does for `BGR10_XR_sRGB`, reading the destination as an ordinary color fetch does, which
@@ -290,6 +290,129 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
     assert_eq!(made_count, FORMATS.len() * VENUES.len() * all - 5 * shapes);
     assert_eq!(no_read, (5 + 10) * shapes);
     assert_eq!(floor_count, FORMATS.len() * all - 10 * shapes);
+}
+
+/// A blend of a linear format whose destination factor Vulkan reads from a second output is
+/// Vulkan's at color 0 of a function that writes no other attachment, also where the pipeline
+/// attaches one, and the fragment function's everywhere else, on every device: at color 1, beside a
+/// written color 0, an unwritten one or none, and at color 0 beside a written color 1. No state
+/// then reads a second output, and a device that reads no attachment (MoltenVK's) refuses the fetch
+/// at that color, unless the mask drops the write. A blend that reads no second output is Vulkan's
+/// at every color.
+#[test]
+fn a_blend_beside_another_written_color_is_the_functions() {
+    use crate::device::VkFeature;
+    use crate::error::Attachment;
+    use vk::BlendFactor as V;
+    use BlendFactor as F;
+    let pair = Library::from_air(&llvm_assemble(
+        &crate::pipeline::testing::engine_dir().join("rt6_pair.ll"),
+    ))
+    .expect("library");
+    let fills = library();
+    let function = |library: &Library, name: &str| {
+        StageSource::Function(FunctionDescriptor::new(
+            library.function(name).expect("function"),
+        ))
+    };
+    let over = [
+        F::One,
+        F::OneMinusSourceAlpha,
+        F::One,
+        F::OneMinusSourceAlpha,
+    ];
+    let screen = [
+        F::One,
+        F::OneMinusSourceColor,
+        F::One,
+        F::OneMinusSourceColor,
+    ];
+    let plus = [F::One; 4];
+    let seconds = [
+        V::SRC1_COLOR,
+        V::ONE_MINUS_SRC1_COLOR,
+        V::SRC1_ALPHA,
+        V::ONE_MINUS_SRC1_ALPHA,
+    ];
+    // The format and its blend, and whether Vulkan's blend of the codes reads a second output.
+    let blends = [
+        (PixelFormat::BGRA10XR, over, true),
+        (PixelFormat::BGRA10XR, screen, true),
+        (PixelFormat::BGRA10XR, plus, false),
+        (PixelFormat::BGR10XR, screen, true),
+        (PixelFormat::BGR10XR, over, false),
+    ];
+    let two = [(&pair, "rt6_pair_vertex"), (&pair, "rt6_pair_two")];
+    let second = [(&pair, "rt6_pair_vertex"), (&pair, "rt6_pair_second")];
+    let first = [
+        (&fills, "rt6_fill_vertex"),
+        (&fills, "rt6_fill_rgba32float"),
+    ];
+    // The functions, the blended color, whether another is attached, and whether the pipeline gives
+    // the blend a second output.
+    let shapes = [
+        (two, 1, true, false),
+        (two, 0, true, false),
+        (second, 1, true, false),
+        (second, 1, false, false),
+        (first, 0, true, true),
+        (first, 0, false, true),
+    ];
+    let (mut vulkans, mut functions, mut refused) = (0, 0, 0);
+    for stem in VENUES {
+        let dev = device(stem);
+        for (pf, factors, reads) in blends {
+            for ([vertex, fragment], color, beside, gives) in shapes {
+                for mask in [ColorWriteMask::ALL, ColorWriteMask::NONE] {
+                    let what = format!(
+                        "{stem} {pf:?} {factors:?} {} at {color}, another {beside}, mask {}",
+                        fragment.1,
+                        mask.as_raw()
+                    );
+                    let mut d = RenderPipelineDescriptor::new(function(vertex.0, vertex.1));
+                    d.fragment = Some(function(fragment.0, fragment.1));
+                    d.color_attachments[color] = Some(attachment(pf, Some(factors), mask));
+                    d.color_attachments[1 - color] =
+                        beside.then(|| ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+                    let in_function = reads && !gives;
+                    let made = dev.compile_render_pipeline(&d, &Budget::standard());
+                    if in_function && !mask.is_empty() && stem == "moltenvk-m3" {
+                        match made {
+                            Err(Error::Unsupported(u))
+                                if u.feature == Feature::FramebufferFetch =>
+                            {
+                                let at = u.location.as_ref().and_then(|l| l.attachment());
+                                assert_eq!(at, Some(Attachment::Color(color as u32)), "{what}");
+                            }
+                            other => panic!("{what}: {:?}", other.map(|_| ())),
+                        }
+                        refused += 1;
+                        continue;
+                    }
+                    let pipe = made.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                    let blend = pipe.graphics.color_attachments[color].expect("color").blend;
+                    let read = blend.is_some_and(|b| {
+                        [b.src_color, b.dst_color, b.src_alpha, b.dst_alpha]
+                            .iter()
+                            .any(|f| seconds.contains(f))
+                    });
+                    assert_eq!(blend.is_none(), in_function, "{what}: {blend:?}");
+                    assert_eq!(read, reads && gives, "{what}: {blend:?}");
+                    let features = pipe.graphics.color_blend_features();
+                    assert_eq!(features.contains(&VkFeature::DualSrcBlend), read, "{what}");
+                    match in_function {
+                        true => functions += 1,
+                        false => vulkans += 1,
+                    }
+                }
+            }
+        }
+    }
+    // Three blends of five read a second output, and four shapes of six give none.
+    let venues = VENUES.len();
+    assert_eq!(refused, 3 * 4);
+    assert_eq!(functions, 3 * 4 * (2 * venues - 1));
+    assert_eq!(vulkans, (5 * 6 - 3 * 4) * 2 * venues);
 }
 
 /// A pipeline without a fragment function and one whose function writes no color (depth alone)

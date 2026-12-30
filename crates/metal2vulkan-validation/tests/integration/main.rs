@@ -23,6 +23,7 @@ macro_rules! bin_exe {
 mod audit_worker;
 mod authored_compile_census;
 mod bins;
+mod ci_workflow;
 mod committed_public_cases_check;
 mod committed_shards_keep_the_store_layout;
 mod compile_worker;

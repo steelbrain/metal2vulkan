@@ -422,14 +422,36 @@ const COMPILER_DIED: &str = "frontend command failed";
 /// A function's compiled module and interface, or the refusal.
 type Translated = Result<(RelocatableModule, StageInterface), String>;
 
+/// The folder of sources a Mac compiled, plain and under each of [`SETTINGS`], for a machine without
+/// Apple's compiler: beside `NAME.metal` it holds `NAME.SETTING.air`, or `NAME.SETTING.txt` with the
+/// compiler's words where it took none, SETTING being `plain` without one.
+fn compiled_elsewhere() -> Option<PathBuf> {
+    std::env::var_os("M2V_SETTINGS_COMPILED").map(PathBuf::from)
+}
+
+/// What Apple's compiler made of `source` with `options`, `setting` the last of them where there is
+/// one.
+fn made(source: &Path, options: &[&str], setting: Option<&str>) -> Result<Vec<u8>, AssembleError> {
+    if compiled_elsewhere().is_none() {
+        return metal_compile(source, options);
+    }
+    let named =
+        |kind: &str| source.with_extension(format!("{}.{kind}", setting.unwrap_or("plain")));
+    std::fs::read(named("air")).map_err(|_| match std::fs::read_to_string(named("txt")) {
+        Ok(why) => AssembleError::Rejected(why),
+        Err(e) => AssembleError::Missing(format!("{}: {e}", named("air").display())),
+    })
+}
+
 /// What each function of `source` gives with `options`, or the words of Apple's compiler where it
 /// does not take the source.
 fn translated(
     source: &Path,
     options: &[&str],
+    setting: Option<&str>,
     p: &DeviceProfile,
 ) -> Result<Vec<(String, Translated)>, String> {
-    let bitcode = match metal_compile(source, options) {
+    let bitcode = match made(source, options, setting) {
         Ok(bitcode) => bitcode,
         Err(AssembleError::Missing(why)) => panic!("{why}"),
         Err(AssembleError::Rejected(why)) => return Err(why),
@@ -453,14 +475,15 @@ fn translated(
 /// so, `// metal-dies-with: SETTING: why`, and is passed over under it where the compiler did die;
 /// whatever else the compiler does not take is a failure in its own words. Ignored: Apple's compiler
 /// runs thousands of times, minutes on half the cores of a Mac, which leaves the rest to who sits at
-/// it.
+/// it; on a machine of GitHub's, which sets `CI`, it takes them all. With `M2V_SETTINGS_COMPILED`
+/// naming a folder ([`compiled_elsewhere`]) it holds that folder's sources, on any machine.
 ///
 ///   cargo nextest run -p metal2vulkan --all-features --run-ignored only every_compiler_setting
 #[test]
 #[ignore]
 fn a_function_translates_under_every_compiler_setting() {
     let mut sources = Vec::new();
-    let mut folders = vec![fixtures_dir()];
+    let mut folders = vec![compiled_elsewhere().unwrap_or_else(fixtures_dir)];
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(&folder).expect("a fixtures folder") {
             let path = entry.expect("an entry").path();
@@ -477,8 +500,12 @@ fn a_function_translates_under_every_compiler_setting() {
     let (next, held) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let broken = Mutex::new(Vec::new());
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let taken = match std::env::var_os("CI") {
+        Some(_) => cores,
+        None => cores.div_ceil(2),
+    };
     std::thread::scope(|scope| {
-        for _ in 0..cores.div_ceil(2) {
+        for _ in 0..taken {
             scope.spawn(|| {
                 while let Some(source) = sources.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let text = std::fs::read_to_string(source).expect("a source");
@@ -495,7 +522,7 @@ fn a_function_translates_under_every_compiler_setting() {
                         options.push("-fno-fast-math");
                     }
                     let dies = stated("// metal-dies-with:").and_then(|v| v.split(':').next());
-                    let Ok(mut plain) = translated(source, &options, &p) else {
+                    let Ok(mut plain) = translated(source, &options, None, &p) else {
                         eprintln!("not taken without a setting: {}", source.display());
                         continue;
                     };
@@ -506,7 +533,7 @@ fn a_function_translates_under_every_compiler_setting() {
                     for (setting, same) in SETTINGS {
                         let mut with = options.clone();
                         with.push(setting);
-                        let built = match translated(source, &with, &p) {
+                        let built = match translated(source, &with, Some(setting), &p) {
                             Ok(built) => built,
                             Err(why) if dies == Some(setting) && why.contains(COMPILER_DIED) => {
                                 eprintln!("the compiler dies: {} {setting}", source.display());
@@ -547,7 +574,8 @@ fn a_function_translates_under_every_compiler_setting() {
         "{} sources, {held} functions under a setting",
         sources.len()
     );
-    assert!(held > 5000, "{held} functions compared");
+    let least = compiled_elsewhere().map_or(5000, |_| 0);
+    assert!(held > least, "{held} functions compared");
     assert!(
         broken.is_empty(),
         "{}:\n{}",

@@ -1,5 +1,6 @@
 use super::super::by_lot::{shrunk, Lot};
 use super::lot::{answers, turns, Kit, Set, Turn, FUNCTIONS};
+use crate::scene::Parted;
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 
@@ -99,7 +100,7 @@ fn a_device_that_keeps_a_slot_answers_a_row_wrong() {
             }
             parted += 1;
             let sound = |turns: &[Turn]| answers(kit, turns).is_some_and(|all| !all.is_empty());
-            let smallest = shrunk(turns.clone(), sound, |fewer| {
+            let smallest = shrunk(Parted::of_a_test(), turns.clone(), sound, |fewer| {
                 Ok::<_, Infallible>(wrong(fewer))
             });
             let Ok(smallest) = smallest;

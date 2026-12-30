@@ -66,6 +66,7 @@ use crate::error::{
     DrawInputCause, Error, Gap, Limit, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
 };
 use crate::fault::{Held, PipelinePart};
+use crate::floor::DriverBug;
 use crate::hazard::Access;
 use crate::kernel_map::{
     under_bindings, Aliases, Chroma, Handles, KernelKey, Kinds, Layered, MadeFor, MEMO_ENTRIES,
@@ -93,10 +94,10 @@ use metal2vulkan::metal::{
     BindingAccess, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureUsage,
 };
 use metal2vulkan::pipeline::{
-    specialize, Axis, BufferKind, CombinedSampler, LinkedFunctions, LoweringInputs,
-    MeshPipelineDescriptor, NumberedSampler, PrecisionNote, PushField, PushLoc, RenderPipeline,
-    RenderPipelineDescriptor, RenderStageInputs, RuntimeFact, SamplerRef, SlotClass, SlotInterface,
-    SlotRef, SpecKey, Stage, StageEntries, StageSource, VertexStride,
+    specialize, Axis, BlendColorOrder, BufferKind, CombinedSampler, LinkedFunctions,
+    LoweringInputs, MeshPipelineDescriptor, NumberedSampler, PrecisionNote, PushField, PushLoc,
+    RenderPipeline, RenderPipelineDescriptor, RenderStageInputs, RuntimeFact, SamplerRef,
+    SlotClass, SlotInterface, SlotRef, SpecKey, Stage, StageEntries, StageSource, VertexStride,
 };
 use std::collections::BTreeMap;
 use std::ffi::CStr;
@@ -647,9 +648,11 @@ pub(crate) struct Draws {
     pub(crate) strides: bool,
     /// Whether a function reads through an address that is not one of its slots.
     pub(crate) reads_unbound: bool,
-    /// The draws' blend constants are Metal's blend color rotated
-    /// (`GraphicsState::rotated_blend_color`).
-    pub(crate) rotated_blend_color: bool,
+    /// The order of Metal's blend color in the draws' blend constants
+    /// (`GraphicsState::blend_color_order`).
+    pub(crate) blend_color_order: BlendColorOrder,
+    /// Whether the fragment function reads the encoder's blend color (`PushField::BlendColor`).
+    pub(crate) pushes_blend_color: bool,
     /// Why, where a stage before the fragments may touch what an earlier pass rendered, or write what
     /// an earlier command reads: it uses a texture slot, writes memory, or reads through something
     /// other than its slots. A pass that draws it waits for the passes before
@@ -826,7 +829,8 @@ impl Draws {
             levels: _,
             bindings: _,
             strides: _,
-            rotated_blend_color: _,
+            blend_color_order: _,
+            pushes_blend_color: _,
             texel_swizzles: _,
             push_len: _,
             fields: _,
@@ -1636,6 +1640,9 @@ pub(crate) struct PipelineCall {
     pub(crate) last_vertex: bool,
     /// Its colour write masks, four bits an attachment from the lowest; 0 for a link, as above.
     pub(crate) masks: u32,
+    /// It turns an attachment's writes off by `VkPipelineColorWriteCreateInfoEXT`; false for a
+    /// link, as above.
+    pub(crate) writes_off: bool,
 }
 
 /// For the device tests: the meeting of the two forms' makes of one make of both
@@ -1893,6 +1900,10 @@ struct Fixed {
     /// every sample or the fragment function applies it itself.
     sample_mask: Option<u32>,
     blends: Vec<vk::PipelineColorBlendAttachmentState>,
+    /// Whether each attachment's writes are on (`VkPipelineColorWriteCreateInfoEXT`), of a content
+    /// that turns attachment 1's off ([`Fixed::beside_a_second_output`]); empty for every other,
+    /// whose masks alone say what is written.
+    writes: Vec<vk::Bool32>,
     /// The logic operation the translator states (private render state), the device's own
     /// (`logicOp`, which the floor requires); `None` with the operation off, or copy or no-op,
     /// which the attachments' states already draw.
@@ -1940,6 +1951,7 @@ impl Fixed {
             alpha_to_one,
             sample_mask,
             blends,
+            writes,
             logic_op,
             colors,
             planes: _,
@@ -1999,6 +2011,9 @@ impl Fixed {
                 ]);
             }
             states.extend(colors.iter().map(|color| color.as_raw() as u32));
+            // None, or one for each of `blends`, whose count stands above: no list reads as
+            // another, and a content that turns none off keeps its key.
+            states.extend(writes);
         }
         Key::of(&states)
     }
@@ -2622,6 +2637,9 @@ fn draws(
                 // The encoder's reference, which a fragment function under the private alpha test
                 // compares its color 0's alpha with.
                 PushField::AlphaTestReference => FieldValue::AlphaTestReference,
+                // The encoder's blend color, by which a fragment function that blends an
+                // attachment itself weighs a term.
+                PushField::BlendColor if at == FRAGMENT => FieldValue::BlendColor,
                 // The pass's sample positions, which a fragment function reads by index.
                 PushField::SamplePositions if at == FRAGMENT => FieldValue::SamplePositions,
                 // The element a fragment function reads a colour attachment through, which the
@@ -2802,7 +2820,8 @@ fn draws(
         bindings,
         strides: per_bind_strides(pipeline),
         reads_unbound: translated.reads_unbound_resources,
-        rotated_blend_color: pipeline.graphics.rotated_blend_color,
+        blend_color_order: pipeline.graphics.blend_color_order,
+        pushes_blend_color: pushes(pipeline, PushField::BlendColor),
         early,
         copies_commands: (pipeline.dependencies.iter())
             .any(|dependency| dependency.fact == RuntimeFact::CommandCopies),
@@ -3145,6 +3164,7 @@ impl Fixed {
             alpha_to_one: g.alpha_to_one,
             sample_mask: g.sample_mask,
             blends,
+            writes: Vec::new(),
             logic_op,
             colors,
             planes: 0,
@@ -3154,6 +3174,59 @@ impl Fixed {
             stencil: format(g.stencil_format),
             fold,
         }
+    }
+}
+
+impl Fixed {
+    /// These states, on a driver of the row [`DriverBug::SecondOutputBesideColors`] with attachment
+    /// 1's writes turned off by the pipeline (`VkPipelineColorWriteCreateInfoEXT`) under a full
+    /// write mask, where attachment 0 blends by a second output of the fragment function and
+    /// attachment 1 stands beside it with an empty mask: that driver takes such a mask for leave to
+    /// drop the second output. Neither form writes attachment 1. Any other content's states, and
+    /// every content's on another driver, are what they were.
+    ///
+    /// Err: [`RenderPipelineKind::SecondOutput`] for such a content on such a driver without the
+    /// extension's feature.
+    fn beside_a_second_output(mut self, core: &Core) -> Result<Fixed, Error> {
+        let reads_second = |factor: vk::BlendFactor| {
+            matches!(
+                factor,
+                vk::BlendFactor::SRC1_COLOR
+                    | vk::BlendFactor::ONE_MINUS_SRC1_COLOR
+                    | vk::BlendFactor::SRC1_ALPHA
+                    | vk::BlendFactor::ONE_MINUS_SRC1_ALPHA
+            )
+        };
+        let stands = (self.colors.get(1)).is_some_and(|&color| color != vk::Format::UNDEFINED);
+        let count = self.blends.len();
+        let [first, second, ..] = &mut self.blends[..] else {
+            return Ok(self);
+        };
+        let by_second = first.blend_enable == vk::TRUE
+            && [
+                first.src_color_blend_factor,
+                first.dst_color_blend_factor,
+                first.src_alpha_blend_factor,
+                first.dst_alpha_blend_factor,
+            ]
+            .into_iter()
+            .any(reads_second);
+        if !(by_second
+            && stands
+            && second.color_write_mask.is_empty()
+            && core.has_bug(DriverBug::SecondOutputBesideColors))
+        {
+            return Ok(self);
+        }
+        if core.capabilities.features.color_writes.color_write_enable != vk::TRUE {
+            return Err(Error::Unsupported(Gap::RenderPipeline {
+                kind: RenderPipelineKind::SecondOutput,
+            }));
+        }
+        *second = vk::PipelineColorBlendAttachmentState::default()
+            .color_write_mask(vk::ColorComponentFlags::RGBA);
+        self.writes = (0..count).map(|at| vk::Bool32::from(at != 1)).collect();
+        Ok(self)
     }
 }
 
@@ -3657,6 +3730,7 @@ impl RenderCompiled {
             words,
         };
         let mut no_inputs = None;
+        let fixed = fixed.beside_a_second_output(core)?;
         if !core.capabilities.feedback_loop {
             let passes = &core.render_passes;
             let pass = passes.compat(core, &fixed.form(), true)?;
@@ -4375,6 +4449,7 @@ impl RenderCompiled {
             line_width: false,
             last_vertex: false,
             masks: 0,
+            writes_off: false,
         });
         let began = host_time();
         // The libraries hold what the driver compiled: a link has nothing of its own to list.
@@ -4573,6 +4648,11 @@ impl RenderCompiled {
         if let Some(op) = fixed.logic_op {
             blend = blend.logic_op_enable(true).logic_op(op);
         }
+        let mut writes =
+            vk::PipelineColorWriteCreateInfoEXT::default().color_write_enables(&fixed.writes);
+        if !fixed.writes.is_empty() {
+            blend = blend.push_next(&mut writes);
+        }
         // A state without rasterization takes its discard as dynamic state, which the encoder sets
         // at each bind: a static discard would leave the fragment shader and output state out of
         // the pipeline, its attachment formats and the dynamic depth, stencil and blend state above
@@ -4682,6 +4762,7 @@ impl RenderCompiled {
             last_vertex: raster.last,
             masks: (fixed.blends.iter().rev())
                 .fold(0, |all, blend| all << 4 | blend.color_write_mask.as_raw()),
+            writes_off: fixed.writes.contains(&vk::FALSE),
         });
         if subset.is_empty() {
             return made_through_cache(core, &self.origin, key, CREATE, |cache, feedback| {

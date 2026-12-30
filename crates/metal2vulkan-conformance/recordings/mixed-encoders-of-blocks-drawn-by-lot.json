@@ -1177,7 +1177,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8219080e77a448c497768ac00eafcc8864a5a68cbdb30b89f033cd139a80cb54"
+                          "hex": "2232af597292441e5e1e6efc706fb605c3185000675a55e07e7869b418103034"
                         }
                       }
                     },
@@ -1207,7 +1207,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "9d629c7ec393c79d6bdd94c551fd4f1f670cb3237798425c50fc8e78e4f05ed4"
+                          "hex": "63128030e60d1911509db95060d13e1f5d3173ed70a77c67b2cca9674b29fc26"
                         }
                       }
                     },
@@ -3737,7 +3737,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "be8be35bad5a7fff3989b055a0b0ff350fc1e980e5fd4dc651868e75f704ec90"
+                          "hex": "33407582c6c810bc96d1025b1222b51df5dd8536703d0a1810e15f73d3176534"
                         }
                       }
                     },
@@ -6327,7 +6327,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "311d383e67a57c0dacb9c567cce99d1247cd1970d0ba1ec77232cf84f5485e3b"
+                          "hex": "484c3bed1b35702918e905c79887320fded7d7e5efccfe20df06502434a92609"
                         }
                       }
                     },
@@ -8437,7 +8437,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "763ed4091ba04d65a67f9a32a877502fb6f56baacefe4b85a2704330c4b6c665"
+                          "hex": "b0af65521be053c1aa93d40695aca0a3c73d3d7479197326fd02dd7c49d7d59a"
                         }
                       }
                     },
@@ -11137,7 +11137,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "55979cec4ee73abeccf41b26329eb6102b1e7e712f0503ed4e5e90f70da5245c"
+                          "hex": "3a4515d780cf2962f0a17e3f0054c872672b9ae0aca8c2ea0e8df8efffb3d236"
                         }
                       }
                     },
@@ -13717,7 +13717,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "eefd9ee3e0afe88c2ef17bf4c8f765174288a44683678549e48832c7078f7889"
+                          "hex": "0660cd4a6d158c790d6bab5e04a46c5a2f2a721e4969f47dee6dcc5f221942ea"
                         }
                       }
                     },
@@ -18277,7 +18277,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "b9fa6f2ffb46e31bc703811e757f34d4921ede8e3c265f35f8aad5797b7a53a1"
+                          "hex": "5cc7e462b5c24a03037ecedd867b974224e4b62f24de5b7e38e7426c95af31bf"
                         }
                       }
                     },
@@ -20977,7 +20977,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "5105286bc66db95d03cba923d70345a6b799e466bb3564c03b9cab0831b1c310"
+                          "hex": "a1230cc3c6c99c038b9e40c881282e32afcc61f2d7740e4cd30f3522f5ce4ba1"
                         }
                       }
                     },
@@ -21197,7 +21197,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "0b0528c5773fabca35c229ee82a3402c867733c5a57962375cb1b21bf48013c9"
+                          "hex": "2bee12a52540bbcc63de210f6b0c8d1425838f701749a2d18dd6f641f5537160"
                         }
                       }
                     },
@@ -28307,7 +28307,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "2f0a16a2041ddd48be8a64d9eccaf63c07d39e7075a6108972a25fb3fef95a11"
+                          "hex": "1573791dd54e473a0abe560c7e2d2743077410f2a1e8dbc69bc2183262df8440"
                         }
                       }
                     },
@@ -30597,7 +30597,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "9ad761443587efaea5dbd385c698f6c848860fbed0dd596368bf57640bf9f2d1"
+                          "hex": "128f7776ea368b9b391fb131f1130dc787331ad31befe5c59bce8c2e8540634f"
                         }
                       }
                     },
@@ -35547,7 +35547,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "0d5cf5734a797baa5ea0a2749b0cf16e34f7bef418376ee465d80488ce5e2ff4"
+                          "hex": "d35a6f22d47d33dd2c54900c01b6143bc41e4e16bb6bc83d58e9dc9d38a05973"
                         }
                       }
                     },
@@ -40117,7 +40117,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "d062a4937474e4afdabfc76c7de53e8c4710b7995d5e5b6d91bca1f97baf48f0"
+                          "hex": "fad1c9835ea5e7c0720a15babef29c3ad3c14ddbddec75d6b86f8128f735cd2c"
                         }
                       }
                     },
@@ -40307,7 +40307,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "ea6ed2c59ceb11338e13de190a79c2afc94280f0fc0d30ca7b19c510c5989704"
+                          "hex": "3db4329aafdf4e764c2f124c11410f6ca67bdd69bc075413f9bc5cf94bf4b914"
                         }
                       }
                     },
@@ -42727,7 +42727,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "0490a7c5b473281c61a7de5719b0c475f541d923e68b5f8ab65bd6e2a0f1f33c"
+                          "hex": "274b870667501e94a2639bf30edab00d0a49707bb5c8e5843b09b9798c5dd081"
                         }
                       }
                     },
@@ -45107,7 +45107,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "5d596db08c62f35d08c0e9c08b9d1b0c98eae58310e67c684bfde43c6068bcda"
+                          "hex": "211159dc8e38881a166aaaae5eb5346cbae0042f11c2d78c8a4151138ff8dfda"
                         }
                       }
                     },
@@ -47427,7 +47427,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "374e75a3855e9e0d2f4f902758adeb2b40450c226c2813a61520673260433bde"
+                          "hex": "a149783f47dffe6436860b30e1fd7518e5c208f0d1633ce8500b922a98780c1e"
                         }
                       }
                     },
@@ -47467,7 +47467,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "54005a806d82dee535c62c7d146579f358c89f5caccbae2458374b66ad67edd6"
+                          "hex": "a16e5f70210fe49c3854757c6dd4afe55b4c4e815e96eeeacab71bf5ae1a662e"
                         }
                       }
                     },
@@ -54767,7 +54767,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "304265448c664bd95b057eaf51fc82151aaeb3d953168bee7871ecaebd8afa6b"
+                          "hex": "b00198f97e042cf9ef0a07885041e7ca4663f90b5a25f71f96549929cac689df"
                         }
                       }
                     },
@@ -61977,7 +61977,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a498539ee10b9dfd61339bb965b74c63d4681e0baf7d06702c6153a69c162b9e"
+                          "hex": "c01f955f74d5eb71c60fdfee6ad10cee282ba3b809a912b34850b6312a9bae24"
                         }
                       }
                     },
@@ -64257,7 +64257,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "f06e180ac4ce593ee4fb7f54164c995fdef7825f1a3dceb4a2b5a3621bc606d1"
+                          "hex": "891b88d057b1bad36271ac83d1230ed2e6373fc8f3ef4702c6155700974bf7d6"
                         }
                       }
                     },
@@ -69257,7 +69257,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "4cfdc622ccf0fe2b93a652177d74e83035e85d857a93a99494a119536a70630d"
+                          "hex": "028cd9471a1354096b5ebefb89c646f62830f97ba89fbdeeb69d31e043a99f08"
                         }
                       }
                     },
@@ -71947,7 +71947,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "0f38f82e59f0c70366c9d05dd960319a6599af9ca844f4b939bae7c581a01035"
+                          "hex": "949c6486901c0a9a01f4e85c79ababca95b80f9f42a7cc7b6cb3a2897d484d46"
                         }
                       }
                     },
@@ -74257,7 +74257,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "02c2a8dddeb7f8d7790d906065f9791e218062c31ac007c0ab253d218c84da19"
+                          "hex": "55ff2804680b7491a309da44cbe0ea7a70546189d2d76b931048332df417809a"
                         }
                       }
                     },
@@ -76667,7 +76667,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "fab7a6d3c53e1a054f473353380a48c2ca7e8de18eca7936ec1166723d615642"
+                          "hex": "39d125da51aa4ef125a06ae2efb74f501e4a48e35c4f8ce5e89ddbed2884fbb6"
                         }
                       }
                     },
@@ -76917,7 +76917,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "72fbfe705de0ad01a7d23c69a4675eb5d88c3f7f3a7639b5d30d0b9ff6926eff"
+                          "hex": "e2c7fb85c2905e6c9d7a2e6b64b4498e281e3324cbeafebb48e1bcf2a3a38b93"
                         }
                       }
                     },
@@ -80827,7 +80827,7 @@
       "validated": {
         "stopped": {
           "call": "render_on_queues",
-          "message": "End Encoding Validation\nunused fragment binding in render encoder at Buffer index 0.\nEnd Encoding Validation\nunused fragment binding in render encoder at Buffer index 0."
+          "message": "Attachment (name:<null>) at index 1 previously used store action MTLStoreActionStore and now it is using loadAction MTLLoadActionDontCare. This is perfectly valid transition but it will result in reduced performance."
         }
       }
     }

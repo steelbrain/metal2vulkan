@@ -181,6 +181,9 @@ fn command() -> Result<bool, String> {
     if verb == "replay" && names.len() == 1 {
         metal2vulkan_conformance::gpu_fault::says_sites();
     }
+    if cases.len() == 1 {
+        metal2vulkan_conformance::held_memory::bound();
+    }
     if built && names.is_empty() {
         cases.retain(|case| {
             (case.shaders().iter().flatten()).any(|shader| fixture::is_built(&shader.fixture))
@@ -357,6 +360,9 @@ fn record(cases: &[Box<dyn metal2vulkan_conformance::case::Case>]) -> Result<boo
                 println!("{case}: {why}");
             }
         }
+    }
+    if let Some(seen) = metal2vulkan_conformance::held_memory::seen() {
+        println!("it held {} MiB at most", seen >> 20);
     }
     Ok(all)
 }

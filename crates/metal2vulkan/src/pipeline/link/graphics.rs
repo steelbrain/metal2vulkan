@@ -184,7 +184,9 @@ use crate::metal::state::{
 use crate::metal::PrimitiveTopologyClass;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::color_writes;
-use crate::pipeline::graphics::{ColorAttachmentState, GraphicsState, TessellationState};
+use crate::pipeline::graphics::{
+    BlendColorOrder, ColorAttachmentState, GraphicsState, TessellationState,
+};
 use crate::pipeline::interface::StageInterface;
 use crate::pipeline::link::RenderLinkInputs;
 use crate::pipeline::rotated_blend::{
@@ -368,6 +370,8 @@ pub fn graphics_state(
             .collect()
     };
     let written = colors(false);
+    // The same colors decide as in the function's inputs (`color_writes::wanted`).
+    let attachments = color_writes::Attachments::of(&r.color_attachments, colors(true));
     let declared = colors(true);
     // A blend into a bfloat attachment is Metal's pipeline error, whatever the fragment function
     // writes there and whatever the mask: its pipeline validation asserts that the format is not
@@ -432,9 +436,17 @@ pub fn graphics_state(
                     if metal::format::extended_unorm(a.pixel_format) {
                         use vk::ColorComponentFlags as C;
                         let written_here = written.contains(&(index as u32));
-                        let blend = match written_here && color_writes::extended_unorm_blended(a, p)
-                        {
-                            true => crate::pipeline::extended_blend::extended_blend(a, p)?,
+                        let blend = match written_here
+                            && color_writes::extended_unorm_blended(
+                                (index as u32, a),
+                                attachments,
+                                p,
+                            ) {
+                            true => crate::pipeline::extended_blend::extended_blend(
+                                (index as u32, a),
+                                attachments,
+                                p,
+                            )?,
                             false => None,
                         };
                         let mut usages = BTreeSet::from([FormatUsage::ColorAttachment]);
@@ -654,7 +666,7 @@ pub fn graphics_state(
                 .map_err(|e| e.at_attachment(Attachment::Color(index as u32)))?;
         }
     }
-    let rotated_blend_color = rotated_blend_color(r, &color_attachments, p)?;
+    let blend_color_order = blend_color_order(r, &color_attachments, p)?;
     let alpha_to_coverage = reads_alpha_to_coverage(r, fs)?;
     let ds = BTreeSet::from([FormatUsage::DepthStencilAttachment]);
     let depth_format = match r.depth_format {
@@ -747,7 +759,7 @@ pub fn graphics_state(
         rasterization_samples,
         alpha_to_coverage,
         alpha_to_one: r.alpha_to_one,
-        rotated_blend_color,
+        blend_color_order,
         rasterizer_discard: !r.rasterization_enabled,
         dynamic_states,
         max_vertex_amplification_count,
@@ -1072,17 +1084,20 @@ fn reads_alpha_to_coverage(
     Ok(reads)
 }
 
-/// Whether the blends of `states`, the attachments `r` describes, read the blend constants rotated
-/// (`rotated_blend::rotates_blend_color`), one state of all of a draw's attachments.
+/// The order the blends of `states`, the attachments `r` describes, read the blend constants in,
+/// one state of all of a draw's attachments: rotated (`rotated_blend::rotates_blend_color`), or
+/// exchanged, by an extended UNORM attachment's image, which blends by them only where no other
+/// attachment reads them otherwise (`color_writes::extended_unorm_blend_of`).
 ///
 /// Err: `NotImplemented(Format)` naming `FormatCause::RotatedBlend`, at the attachment that rotates
 /// them, where another's blend reads them unrotated.
-pub(super) fn rotated_blend_color(
+pub(super) fn blend_color_order(
     r: &RenderLinkInputs,
     states: &[Option<ColorAttachmentState>],
     p: &DeviceProfile,
-) -> Result<bool, Error> {
+) -> Result<BlendColorOrder, Error> {
     let mut read = [None; 2];
+    let mut exchanged = false;
     for (index, (state, of)) in states.iter().zip(&r.color_attachments).enumerate() {
         let (Some(state), Some(of)) = (state, of) else {
             continue;
@@ -1090,17 +1105,23 @@ pub(super) fn rotated_blend_color(
         // An attachment the draw writes nothing of takes any blend.
         let blend = state.blend.filter(|_| !state.write_mask.is_empty());
         if blend.is_some_and(|blend| blend.reads_constants()) {
+            let codes = ExtendedRange::of_codes(of.pixel_format).is_some();
+            if codes && blend.is_some_and(|blend| blend.reads_constant_color()) {
+                exchanged = true;
+                continue;
+            }
             let turned =
                 metal::format::rotated_channels(of.pixel_format) && rotates_blend_color(of, p);
             read[usize::from(turned)] = Some(index as u32);
         }
     }
     match read {
-        [None, Some(_)] => Ok(true),
+        [None, Some(_)] => Ok(BlendColorOrder::Rotated),
         [_, Some(index)] => Err(Unsupported::format_use(FormatCause::RotatedBlend)
             .at_attachment(Attachment::Color(index))
             .into()),
-        [_, None] => Ok(false),
+        [_, None] if exchanged => Ok(BlendColorOrder::Exchanged),
+        [_, None] => Ok(BlendColorOrder::Metal),
     }
 }
 

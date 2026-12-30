@@ -817,7 +817,8 @@ pub enum PrecisionNote {
     ExtendedRangeBlend,
     /// A blend of [`PrecisionNote::ExtendedRangeBlend`] whose source term, or a destination factor
     /// from a second output, can leave `[0, 1]`, where Vulkan clamps it. Such a source stores a
-    /// code up to 770 from Metal's under the worst factors.
+    /// code up to 770 from Metal's under the worst factors. A fade by a blend color outside
+    /// `[0, 1]`, which Vulkan clamps too, stores a code up to 439 from Metal's.
     ExtendedRangeBlendWindow,
     /// A linearly filtered sample of a texture held as its planes: the device filters each plane
     /// and the module converts the filtered codes, where Metal filters its own converted texels. A

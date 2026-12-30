@@ -1389,6 +1389,10 @@ pub(crate) enum FieldValue {
     /// 8-bit unorm code a fragment function under the private alpha test compares its color 0's
     /// alpha with (`metal2vulkan::bind::alpha_test_code`), Metal's 1 until the encoder sets it.
     AlphaTestReference,
+    /// Four `f32`s: the render encoder's blend color (`setBlendColorRed:green:blue:alpha:`), red
+    /// first, for a fragment function that blends an attachment itself by a factor of it
+    /// (`PushField::BlendColor`).
+    BlendColor,
     /// Four `u32`s: where the pass's samples lie, for a fragment function that calls
     /// `get_sample_position()` (`PushField::SamplePositions`, `crate::positions::words`).
     SamplePositions,

@@ -12,7 +12,7 @@ use crate::reflected_programs::{
     LibraryReflection, ProgramReflection, ReflectedProgram, ATTACHMENT,
 };
 use crate::render::{TessellationState, VertexLayout};
-use metal2vulkan::metal::PrimitiveTopologyClass;
+use metal2vulkan::metal::{PixelFormat, PrimitiveTopologyClass};
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -142,6 +142,7 @@ impl MetalSide {
                     inputs.as_ref(),
                     tessellation.as_ref(),
                     PrimitiveTopologyClass::Unspecified,
+                    ATTACHMENT,
                 )
             }
             ReflectedProgram::Specialized {
@@ -155,7 +156,23 @@ impl MetalSide {
                 let vertex = function(vertex, constants)?;
                 let fragment = function(fragment, constants)?;
                 let stages = [Some(&*vertex), Some(&*fragment)];
-                self.reflected_drawing(stages, inputs.as_ref(), tessellation.as_ref(), *topology)
+                self.reflected_drawing(
+                    stages,
+                    inputs.as_ref(),
+                    tessellation.as_ref(),
+                    *topology,
+                    ATTACHMENT,
+                )
+            }
+            ReflectedProgram::Into {
+                vertex,
+                fragment,
+                format,
+            } => {
+                let (vertex, fragment) = (function(vertex, &[])?, function(fragment, &[])?);
+                let stages = [Some(&*vertex), Some(&*fragment)];
+                let unspecified = PrimitiveTopologyClass::Unspecified;
+                self.reflected_drawing(stages, None, None, unspecified, *format)
             }
             ReflectedProgram::Tile(spec) => {
                 let descriptor = self.tile_descriptor_from(library, spec)?;
@@ -180,13 +197,15 @@ impl MetalSide {
         }
     }
 
-    /// The reflection of the drawing pipeline of `stages` and `topology`, fetching by `inputs`.
+    /// The reflection of the drawing pipeline of `stages` and `topology` into an attachment of
+    /// `format`, fetching by `inputs`.
     fn reflected_drawing(
         &mut self,
         [vertex, fragment]: [Option<&ProtocolObject<dyn MTLFunction>>; 2],
         inputs: Option<&VertexLayout<'_>>,
         tessellation: Option<&TessellationState>,
         topology: PrimitiveTopologyClass,
+        format: PixelFormat,
     ) -> Answer<ProgramReflection> {
         let descriptor: Retained<MTLRenderPipelineDescriptor> = MTLRenderPipelineDescriptor::new();
         descriptor.setVertexFunction(vertex);
@@ -207,7 +226,7 @@ impl MetalSide {
         let attachments = descriptor.colorAttachments();
         // SAFETY: attachment 0 is inside the fixed-size array every descriptor holds.
         let first = unsafe { attachments.objectAtIndexedSubscript(0) };
-        first.setPixelFormat(MTLPixelFormat(ATTACHMENT.as_raw() as usize));
+        first.setPixelFormat(MTLPixelFormat(format.as_raw() as usize));
         let mut reflection = None;
         let state = self
             .device

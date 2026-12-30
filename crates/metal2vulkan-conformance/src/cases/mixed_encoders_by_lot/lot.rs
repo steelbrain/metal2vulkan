@@ -2,12 +2,30 @@
 
 use super::blocks::{a_blit_of_blocks, a_pack};
 use super::deep::Kept;
+use super::queues::{Touched, Unit};
+use super::stores::{Among, Stage, Told};
 use super::*;
 
-impl Command {
-    /// Whether it is a draw that reads [`LAID`].
-    pub(super) fn reads_laid(&self) -> bool {
-        matches!(self, Command::Draw { from: At::Texels(bound), .. } if bound.image == Image::LAID)
+impl At {
+    /// Whether a draw that reads it, and `told` in its vertex function, reads the bytes under a
+    /// texture as texels and as words itself. None does: a Radeon reads some of them in another order
+    /// now and then, which is the driver's fault, and no barrier stands inside a draw (the runtime's
+    /// README, Known gaps of textures).
+    pub(super) fn both_ways(self, told: Option<Told>) -> bool {
+        self.is_laid() && matches!(told, Some((At::Words(UNDER, _), _)))
+    }
+
+    /// Whether it reads the bytes under [`LAID`] as texels, or as words; `None` for other bytes.
+    pub(super) fn is_under(self) -> Option<bool> {
+        match self {
+            At::Words(UNDER, _) => Some(false),
+            _ => self.is_laid().then_some(true),
+        }
+    }
+
+    /// Whether it is texels of [`LAID`].
+    pub(super) fn is_laid(self) -> bool {
+        matches!(self, At::Texels(bound) if bound.image == Image::LAID)
     }
 }
 
@@ -94,22 +112,64 @@ pub(super) fn a_part(lot: &mut Lot) -> (usize, u32) {
     (buffer, lot.below(WORDS - SIDE * SIDE + 1))
 }
 
-/// Something to read over `area` that is none of `written`, or is one of the targets `own` at the
-/// pixel itself, and that `held` knows there. It is no whole texture whose depths or stencils the
-/// pass attaches (`deep`) and loads, which the runtime refuses to read in a draw that may write them,
-/// whichever level the draw reads (its README, `AttachmentRead`); a pass that loads none of them has
-/// its draws read the texture's other levels and slices. None of the textures `rendered` is read but
-/// by `own`, at any level. Nor is it words of [`UNDER`] behind a draw of the pass that read the
-/// texture over them (`laid`): a Radeon RX 550 reads some of them in another order now and then,
-/// which is the driver's fault, and `words-read-behind-their-texels` holds it.
-pub(super) fn a_source(
-    lot: &mut Lot,
-    held: &Held,
-    (written, rendered, laid): (&[Memory], &[usize], bool),
-    own: &[Image],
-    deep: Option<&Deep>,
-    area: Area,
-) -> At {
+/// What a step of a pass keeps apart from, or one of no pass.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Apart<'a> {
+    /// What no step reads. The first is what a dispatch writes itself.
+    pub(super) written: &'a [Memory],
+    /// The textures none reads but by `own`, at any level.
+    pub(super) rendered: &'a [usize],
+    /// The targets a draw may read at the pixel itself.
+    pub(super) own: &'a [Image],
+    /// The pass's depth attachment. No draw reads its texture whole where the pass loads a plane of
+    /// it, which the runtime refuses in a draw that may write one, whichever level the draw reads (its
+    /// README, `AttachmentRead`); a pass that loads none of them has its draws read the texture's
+    /// other levels and slices.
+    pub(super) deep: Option<&'a Deep>,
+    /// The stage that reads, in a pass whose vertex functions store.
+    pub(super) stage: Option<Stage>,
+    /// How no draw reads the bytes under a texture any more: as texels, or as words.
+    pub(super) turned: Option<bool>,
+}
+
+impl Apart<'_> {
+    /// Whether the step may read `from` over `area`, and `held` knows it there.
+    pub(super) fn allows(&self, held: &Held, from: At, area: Area) -> bool {
+        if let At::Texels(Bound {
+            image,
+            viewed: false,
+        }) = from
+        {
+            let loaded = |(plane, kept): (Image, Kept)| {
+                plane.texture == image.texture && kept.load == LoadAction::Load
+            };
+            if self.deep.is_some_and(|deep| deep.planes().any(loaded)) {
+                return false;
+            }
+        }
+        let left_out = match from {
+            At::Texels(bound) | At::Sampled(bound) => self.rendered.contains(&bound.image.texture),
+            _ => false,
+        };
+        let apart = !(from.memory()).is_some_and(|memory| self.written.contains(&memory));
+        let ordered = || match self.stage.filter(|_| held.kinds.barriers) {
+            Some(stage) => {
+                let mut held = held.clone();
+                (area.texels()).all(|(x, y)| held.reads(from, stage, x, y).is_ok())
+            }
+            None => true,
+        };
+        apart
+            && !left_out
+            && (self.turned.is_none() || self.turned != from.is_under())
+            && (area.texels()).all(|(x, y)| held.found(from, x, y).is_ok())
+            && ordered()
+    }
+}
+
+/// Something to read over `area` that `apart` allows.
+pub(super) fn a_source(lot: &mut Lot, held: &Held, apart: &Apart<'_>, area: Area) -> At {
+    let own = apart.own;
     // The steps of compressed textures come first and leave fewer to depths.
     let deep_steps = match held.kinds.blocks {
         true => 2,
@@ -131,25 +191,7 @@ pub(super) fn a_source(
                 At::Words(buffer, first)
             }
         };
-        if let At::Texels(Bound {
-            image,
-            viewed: false,
-        }) = from
-        {
-            let loaded = |(plane, kept): (Image, Kept)| {
-                plane.texture == image.texture && kept.load == LoadAction::Load
-            };
-            if deep.is_some_and(|deep| deep.planes().any(loaded)) {
-                continue;
-            }
-        }
-        let left_out = match from {
-            At::Texels(bound) | At::Sampled(bound) => rendered.contains(&bound.image.texture),
-            At::Words(buffer, _) => laid && buffer == UNDER,
-            _ => false,
-        };
-        let apart = !(from.memory()).is_some_and(|memory| written.contains(&memory));
-        if apart && !left_out && (area.texels()).all(|(x, y)| held.found(from, x, y).is_ok()) {
+        if apart.allows(held, from, area) {
             return from;
         }
     }
@@ -216,12 +258,13 @@ pub(super) fn a_pass(lot: &mut Lot, held: &Held) -> (Encoder, Vec<Command>) {
         .any(|load| load == LoadAction::Clear);
     let draws = match lot.below(5) {
         0 if !clears => 1,
-        draws => draws,
+        draws => draws + u32::from(held.kinds.barriers),
     };
     let keeping = lot.below(10);
     let kept = loop {
         let part = a_part(lot);
-        if !written.contains(&Memory::Buffer(part.0)) {
+        let there = held.holds(Unit::Buffer(part.0));
+        if there && !written.contains(&Memory::Buffer(part.0)) {
             break part;
         }
     };
@@ -230,8 +273,10 @@ pub(super) fn a_pass(lot: &mut Lot, held: &Held) -> (Encoder, Vec<Command>) {
     if keeps {
         written.push(Memory::Buffer(kept.0));
     }
-    let mut laid = false;
     let mut held = held.clone();
+    let attached = (targets.iter().flatten().map(|target| target.into.image))
+        .chain(deep.iter().map(|deep| deep.into.image));
+    held.take_places(attached.map(Unit::of));
     held.begins(level, (&targets, deep.as_ref()));
     let children = match held.kinds.children && lot.one_in(2) {
         true => 1 + lot.below(draws.max(1)) as usize,
@@ -243,49 +288,100 @@ pub(super) fn a_pass(lot: &mut Lot, held: &Held) -> (Encoder, Vec<Command>) {
         true => BLENDS.len() - 1,
         false => BLENDS.len(),
     };
-    let draws = (0..draws)
-        .map(|at| {
-            let area = Area::drawn(lot, SIDE >> level);
-            let tests = deep.map(|deep| Tests::drawn(lot, deep.stencil.is_some()));
-            if tests.is_some_and(|tests| tests.may_write()) {
-                let planes = deep.iter().flat_map(Deep::planes);
-                rendered.extend(planes.map(|(image, _)| image.texture));
+    let side = SIDE >> level;
+    let mut among = Among::default();
+    let mut commands = Vec::new();
+    // How the last draw that read the bytes under a texture did, and how one before it did.
+    let mut under = [None; 2];
+    for at in 0..draws {
+        let apart = Apart {
+            written: &written,
+            rendered: &rendered,
+            own: &own,
+            deep: deep.as_ref(),
+            stage: Some(Stage::Fragment),
+            turned: None,
+        };
+        if held.kinds.barriers {
+            among.stores(lot, &mut held, &apart, &mut commands);
+            let again = lot.one_in(2).then(|| among.again(lot, &held, &apart, side));
+            if let Some(draw) = again.flatten() {
+                let drawn = held.draw((&targets, deep.as_ref()), &draw);
+                assert!(drawn.is_ok(), "a draw's source is known");
+                commands.push(draw);
+                continue;
             }
-            let draw = Command::Draw {
-                from: match alone {
-                    true => At::Place,
-                    false => a_source(
-                        lot,
-                        &held,
-                        (&written, &rendered, laid),
-                        &own,
-                        deep.as_ref(),
-                        area,
-                    ),
-                },
-                salt: lot.below(256),
-                blend: match lot.one_in(2) {
-                    true => 0,
-                    false => lot.below(blends as u32) as usize,
-                },
-                masked: lot.one_in(5),
-                area,
-                keeps: (keeps && at == keeping).then_some(kept),
-                tests,
-            };
-            let drawn = held.draw((&targets, deep.as_ref()), &draw);
-            assert!(drawn.is_ok(), "a draw's source is known");
-            laid |= draw.reads_laid();
-            draw
-        })
-        .collect();
+        }
+        let mut area = Area::drawn(lot, side);
+        let tests = deep.map(|deep| Tests::drawn(lot, deep.stencil.is_some()));
+        if tests.is_some_and(|tests| tests.may_write()) {
+            let planes = deep.iter().flat_map(Deep::planes);
+            rendered.extend(planes.map(|(image, _)| image.texture));
+        }
+        let apart = Apart {
+            written: &written,
+            rendered: &rendered,
+            own: &own,
+            deep: deep.as_ref(),
+            stage: Some(Stage::Fragment),
+            turned: match held.kinds.one_table() {
+                Some(true) => under[0].map(|way: bool| !way),
+                Some(false) => under[1],
+                None => None,
+            },
+        };
+        let mut from = None;
+        let mut told = None;
+        if held.kinds.barriers && !alone {
+            let stored = lot.one_in(2).then(|| among.source(lot, side)).flatten();
+            if let Some((stored, over)) =
+                stored.filter(|(at, area)| apart.allows(&held, *at, *area))
+            {
+                (from, area) = (Some(stored), over);
+            }
+            told = among.told(lot, &held, &apart);
+        }
+        let from = from.unwrap_or_else(|| match alone {
+            true => At::Place,
+            false => a_source(lot, &held, &apart, area),
+        });
+        if from.is_under().is_some() && from.is_under() != under[0] {
+            under = [from.is_under(), under[0]];
+        }
+        let draw = Command::Draw {
+            from,
+            // The fragment function that takes what its vertex function read reads these alone.
+            told: told.filter(|told| from.kind() < 8 && !from.both_ways(Some(*told))),
+            salt: lot.below(256),
+            blend: match lot.one_in(2) {
+                true => 0,
+                false => lot.below(blends as u32) as usize,
+            },
+            masked: lot.one_in(5),
+            area,
+            keeps: (keeps && at == keeping).then_some(kept),
+            tests,
+        };
+        let drawn = held.draw((&targets, deep.as_ref()), &draw);
+        assert!(drawn.is_ok(), "a draw's source is known");
+        among.draw = Some(draw);
+        commands.push(draw);
+    }
+    if held.kinds.barriers {
+        let apart = Apart {
+            written: &written,
+            rendered: &rendered,
+            ..Apart::default()
+        };
+        among.stores(lot, &mut held, &apart, &mut commands);
+    }
     let pass = Encoder::Pass {
         level,
         targets,
         deep,
         children,
     };
-    (pass, draws)
+    (pass, commands)
 }
 
 pub(super) fn a_dispatch(lot: &mut Lot, held: &Held) -> Command {
@@ -302,8 +398,12 @@ pub(super) fn a_dispatch(lot: &mut Lot, held: &Held) -> Command {
     };
     let written: Vec<_> = into.memory().into_iter().collect();
     let area = Area::drawn(lot, side);
+    let apart = Apart {
+        written: &written,
+        ..Apart::default()
+    };
     Command::Dispatch {
-        from: a_source(lot, held, (&written, &[], false), &[], None, area),
+        from: a_source(lot, held, &apart, area),
         salt: lot.below(256),
         into,
         area,
@@ -366,7 +466,13 @@ pub(super) fn a_blit(lot: &mut Lot, held: &Held) -> Command {
             }
             _ => Some(Command::Mipmaps(lot.of(&[CODES, FLOATS]))),
         };
-        if let Some(made) = made.filter(|made| held.clone().command(made).is_ok()) {
+        let sound = |made: &Command| {
+            let mut held = held.clone();
+            let touched = Touched::of(&Encoder::Blits, std::slice::from_ref(made));
+            held.take_places(touched.written());
+            held.command(made).is_ok()
+        };
+        if let Some(made) = made.filter(sound) {
             return made;
         }
     }
@@ -442,13 +548,16 @@ pub(super) fn an_encoder(lot: &mut Lot, held: &Held) -> (Encoder, Vec<Command>) 
 /// The encoders of a row, each beginning a command buffer or not.
 pub(super) fn turns(row: u32, kinds: Kinds) -> Vec<Turn> {
     let lot = &mut Lot::of_row(row);
-    let mut held = Held::new(kinds);
+    let mut held = Held::new(kinds.of_row(row));
     let mut turns = Vec::new();
     for at in 0..ENCODERS {
         let (encoder, commands) = loop {
             let (encoder, commands) = an_encoder(lot, &held);
             let mut next = held.clone();
-            if next.takes(&encoder, &commands).is_ok() {
+            let sound = next.takes(&encoder, &commands).is_ok();
+            // A place is taken in every other encoder that may, so that what lies there is read too.
+            let taken = next.holders.taken > held.holders.taken;
+            if sound && (!taken || lot.one_in(2)) {
                 held = next;
                 break (encoder, commands);
             }

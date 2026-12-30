@@ -130,9 +130,21 @@ impl Fragment {
     }
 }
 
+/// What a pipeline draws in place of triangles: patches of three control points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Patches {
+    /// The factor of each edge and of the inside: 1 draws one triangle and 2 several in its place.
+    pub(super) factor: usize,
+    /// The type of the control points' indices, where they have some.
+    pub(super) indexed: Option<usize>,
+    /// The way about its triangles go where the control points go counter-clockwise.
+    pub(super) winding: Winding,
+}
+
 /// A pipeline of a row.
 #[derive(Clone, Debug)]
 pub(super) struct Pipeline {
+    pub(super) patches: Option<Patches>,
     /// It sends each instance to one of two viewports.
     pub(super) two: bool,
     pub(super) fragment: Fragment,
@@ -201,7 +213,8 @@ pub(super) struct Kit {
 }
 
 impl Kit {
-    pub(super) fn new(lot: &mut Lot, samples: u32) -> Kit {
+    /// Every other pipeline of a row with `patches` draws them.
+    pub(super) fn new(lot: &mut Lot, samples: u32, patches: bool) -> Kit {
         let thirds = lot.of(&THIRDS);
         let color = |lot: &mut Lot, format| {
             let color = ColorState::new(format).masked(mask(lot));
@@ -218,7 +231,13 @@ impl Kit {
                 Fragment::Deep,
                 Fragment::SomeSamples,
             ]);
+            let patches = (patches && at % 2 == 0).then(|| Patches {
+                factor: 1 + lot.below(2) as usize,
+                indexed: lot.of(&[None, Some(0), Some(1)]),
+                winding: lot.of(&[Winding::Clockwise, Winding::CounterClockwise]),
+            });
             Pipeline {
+                patches,
                 two: at == 1,
                 fragment,
                 colors: [color(lot, QUARTERS), color(lot, thirds.0)],
@@ -233,6 +252,11 @@ impl Kit {
             tests: (0..STATES).map(|_| tests(lot)).collect(),
             shapes: Shapes::new(lot),
         }
+    }
+
+    /// Whether some of the row's draws are patches.
+    pub(super) fn with_patches(&self) -> bool {
+        (self.pipelines.iter()).any(|pipeline| pipeline.patches.is_some())
     }
 
     /// The formats of the targets: quarters, names, thirds, then depth with stencil.
@@ -369,6 +393,8 @@ impl Set {
 /// A draw of a row.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Drawn {
+    /// Its triangles are patches, whose first is numbered from the draw's first.
+    pub(super) patches: Option<Patches>,
     pub(super) primitive: PrimitiveType,
     /// The first vertex, or the base vertex under indices.
     pub(super) first: u32,
@@ -402,6 +428,17 @@ impl Triangle {
     fn sides(&self, p: [i64; 2]) -> [i64; 3] {
         let [a, b, c] = self.corners;
         [[a, b], [b, c], [c, a]].map(|edge| Self::side(edge, p) * self.area.signum())
+    }
+
+    /// Whether `p` lies two 256ths of a pixel or more from each edge. An edge's middle, which a patch of
+    /// several triangles has a corner at, may lie between two of those.
+    fn clear(&self, p: [i64; 2]) -> bool {
+        let [a, b, c] = self.corners;
+        [[a, b], [b, c], [c, a]].into_iter().all(|edge| {
+            let [across, down] = [0, 1].map(|axis| edge[1][axis] - edge[0][axis]);
+            let side = Self::side(edge, p);
+            side * side >= 4 * (across * across + down * down)
+        })
     }
 
     pub(super) fn holds(&self, p: [i64; 2]) -> bool {
@@ -447,6 +484,7 @@ impl Drawn {
             1
         };
         Drawn {
+            patches: None,
             primitive: match strip {
                 true => PrimitiveType::TriangleStrip,
                 false => PrimitiveType::Triangle,
@@ -457,6 +495,28 @@ impl Drawn {
             indirect,
             instances,
             first_instance: lot.below(from),
+        }
+    }
+
+    /// A draw of patches, which take three vertices each.
+    fn of(lot: &mut Lot, patches: Patches) -> Drawn {
+        let count = 3 * (1 + lot.below(COUNT / 3));
+        let span = VERTICES - 4;
+        let instances = 1 + lot.below(3);
+        Drawn {
+            patches: Some(patches),
+            primitive: PrimitiveType::Triangle,
+            first: match patches.indexed {
+                None => 3 * lot.below((span - COUNT) / 3),
+                Some(_) => 0,
+            },
+            vertices: (0..count)
+                .map(|at| Some(patches.indexed.map_or(at, |_| lot.below(span))))
+                .collect(),
+            indexed: patches.indexed,
+            indirect: lot.one_in(3),
+            instances,
+            first_instance: lot.below(INSTANCES - 2 - instances),
         }
     }
 
@@ -507,10 +567,11 @@ impl Drawn {
                     along(-(y + shift[1]), viewport.origin[1], viewport.size[1]),
                 ]
             });
+            let numbered = self.patches.map_or(0, |_| self.first / 3);
             Triangle {
                 corners,
                 area: Triangle::side([corners[0], corners[1]], corners[2]),
-                primitive,
+                primitive: numbered + primitive,
                 number: Shapes::number(first + three[0]),
             }
         });
@@ -524,10 +585,16 @@ impl Drawn {
         let Some(pipeline) = held.pipeline.map(|at| &kit.pipelines[at]) else {
             return false;
         };
+        if pipeline.patches != self.patches {
+            return false;
+        }
         let areas = if pipeline.two { 2 } else { 1 };
+        let (viewports, scissors) = (held.viewports.len(), held.scissors.len());
+        // Metal takes one scissor rectangle or as many as viewports.
         if held.offsets.contains(&None)
-            || held.viewports.len() < areas
-            || held.scissors.len() < areas
+            || viewports < areas
+            || scissors < areas
+            || scissors > 1 && scissors != viewports
         {
             return false;
         }
@@ -562,7 +629,12 @@ impl Drawn {
             }
             let triangles = self.triangles(kit, held, (instance, viewport));
             triangles.iter().all(|triangle| {
-                triangle.area != 0 && samples(kit).all(|(_, at)| !triangle.sides(at).contains(&0))
+                let one = self.patches.is_none_or(|patches| patches.factor == 1);
+                let clear = |at| match one {
+                    true => !triangle.sides(at).contains(&0),
+                    false => triangle.clear(at),
+                };
+                triangle.area != 0 && samples(kit).all(|(_, at)| clear(at))
             })
         })
     }
@@ -570,6 +642,15 @@ impl Drawn {
     /// The words of the draw's counts, of indices from the row's `at`th place on.
     pub(super) fn arguments(&self, at: u32) -> [u32; 5] {
         let count = self.vertices.len() as u32;
+        if self.patches.is_some() {
+            return [
+                count / 3,
+                self.instances,
+                self.first / 3,
+                self.first_instance,
+                0,
+            ];
+        }
         match self.indexed {
             None => [count, self.instances, self.first, self.first_instance, 0],
             Some(_) => [
@@ -628,6 +709,8 @@ fn rectangle(lot: &mut Lot, past: u32) -> ([i64; 2], [u32; 2]) {
 
 /// The setters before a draw behind `held`: some of the state anew. Every other one to the value that
 /// stands comes behind one to another value. The first of an encoder sets what a draw can't do without.
+/// No buffer or offset is set again before a draw used it. Beside patches no setter at all sets the
+/// value that stands, or anything again that no draw used. Metal's validation layer warns of each.
 fn sets(lot: &mut Lot, kit: &Kit, held: &Held, begins: bool) -> Vec<Set> {
     let mut sets = Vec::new();
     if begins {
@@ -695,14 +778,22 @@ fn sets(lot: &mut Lot, kit: &Kit, held: &Held, begins: bool) -> Vec<Set> {
     }
     for (at, end) in [5, 3].into_iter().enumerate() {
         if lot.one_in(3) {
-            sets.push(Set::Offset(at, lot.below(end)));
+            let first = lot.below(end);
+            if !begins {
+                sets.push(Set::Offset(at, first));
+            }
         }
     }
     let mut now = held.clone();
     let mut all = Vec::new();
     for set in sets {
-        if set.stands(&now) && lot.one_in(2) {
-            all.push(set.other());
+        if set.stands(&now) {
+            if kit.with_patches() || matches!(set, Set::Offset(..)) {
+                continue;
+            }
+            if lot.one_in(2) {
+                all.push(set.other());
+            }
         }
         set.apply(&mut now);
         all.push(set);
@@ -745,7 +836,11 @@ pub(super) fn turns(lot: &mut Lot, kit: &Kit) -> Vec<Turn> {
             let sets = sets(lot, kit, &held, begins);
             let mut now = held.clone();
             sets.iter().for_each(|set| set.apply(&mut now));
-            let drawn = Drawn::new(lot);
+            let patches = now.pipeline.and_then(|at| kit.pipelines[at].patches);
+            let drawn = match patches {
+                Some(patches) => Drawn::of(lot, patches),
+                None => Drawn::new(lot),
+            };
             if !drawn.exact(kit, &now) {
                 continue;
             }

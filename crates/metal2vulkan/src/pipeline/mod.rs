@@ -110,7 +110,9 @@ pub use descriptor::{
     StageInputLayoutDescriptor, StageSource, TessellationDescriptor, TileRenderPipelineDescriptor,
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
-pub use graphics::{BlendState, ColorAttachmentState, GraphicsState, TessellationState};
+pub use graphics::{
+    BlendColorOrder, BlendState, ColorAttachmentState, GraphicsState, TessellationState,
+};
 pub use indirect_dispatches::IndirectDispatchLayout;
 pub use indirect_draws::IndirectDrawLayout;
 pub(crate) use indirect_draws::{type_word, TypeWord};

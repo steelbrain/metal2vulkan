@@ -538,7 +538,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/matrix
 
 ## Lavapipe
 
-CI's Linux job runs what executes on a device on lavapipe, in the image `scripts/lavapipe-image`
+CI's Linux jobs run what executes on a device on lavapipe, in the image `scripts/lavapipe-image`
 builds: the Mesa and LLVM the conformance ledger's llvmpipe rows hold on.
 
 - `scripts/qualify-public-cases` runs the public cases on lavapipe against their

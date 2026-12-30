@@ -659,11 +659,11 @@ fn shows(
     }
     let wrong =
         |left: &[Vec<u32>], turns: &[Turn]| row.answers(turns).is_some_and(|right| right != left);
-    if b.has_a_side() && wrong(&left, &row.turns) {
+    if let Some(parted) = b.parted(&left, || row.answers(&row.turns)) {
         let sound = |turns: &[Turn]| {
             turns.iter().any(|turn| turn.drawn.is_some()) && row.answers(turns).is_some()
         };
-        let smallest = shrunk(row.turns.clone(), sound, |fewer| {
+        let smallest = shrunk(parted, row.turns.clone(), sound, |fewer| {
             Ok(wrong(&ran(b, fewer)?, fewer))
         })?;
         let left = ran(b, &smallest)?;
@@ -719,7 +719,7 @@ fn draws_of_states(b: &mut Bench<'_>) {
 }
 
 fn drawn(b: &mut Bench<'_>, at: u32, row: &Row) {
-    b.row(&format!("edits-{at}"), |b| {
+    b.lone_row(&format!("edits-{at}"), |b| {
         let one = BlendFactor::One;
         let colors = [
             Some(ColorState::new(TARGETS[0])),
@@ -769,7 +769,7 @@ fn dispatches_of_states(b: &mut Bench<'_>) {
 }
 
 fn dispatched(b: &mut Bench<'_>, at: u32, row: &Row) {
-    b.row(&format!("edits-{at}"), |b| {
+    b.lone_row(&format!("edits-{at}"), |b| {
         let mut run = Vec::new();
         for pipeline in 0..row.pipelines() {
             let name = format!("ce_kernel_{}", pipeline + 1);

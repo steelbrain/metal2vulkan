@@ -324,7 +324,11 @@ in its memory.
   keeps the blocks for buffers alone apart (above), a class of their own in what follows. After that
   the block-maker thread makes a class's next allocation of 16 MiB, off every caller's path, while
   the class holds no wholly free unit (an allocation of 16 MiB that no block holds), and at no other
-  time. So a take of up to 16 MiB lands in memory made ahead once the block-maker thread has made it,
+  time. It makes none while as many units hold a block as when it made the last one that the idle
+  rule (below) freed before any take landed in it: a program that gives a unit back and takes one
+  again, seconds apart, has none made and none freed for it. When the program then takes more than
+  those units hold, that take makes the next unit on its own thread, and the thread makes ahead
+  again. So a take of up to 16 MiB lands in memory made ahead once the block-maker thread has made it,
   and the trade is that a small take that breaks a class's last whole unit sets off an allocation
   beside the consumer's next calls. A take of up to 16 MiB that comes while that thread makes the next
   unit waits for it: an allocation of the take's own beside it would take longer, as a driver may
@@ -624,9 +628,11 @@ in its memory.
   frees between the allocations it makes, never beside one. While the device is in use, and
   through a quiet second while the class holds a block, each class keeps a reserve that the idle
   rule does not free: its last idle 16 MiB allocation in the
-  order the allocations were made, its wholly free unit, one that did not spill where it has one.
+  order the allocations were made, its wholly free unit, one that did not spill where it has one,
+  and one that held a block before one that never did.
   Takes land in the first allocation with
-  room, so they reach the reserve last. A driver free can hold concurrent submissions.
+  room, so they reach the reserve last. Once the store knows how many units are enough,
+  it can leave the reserve empty. A driver free can hold concurrent submissions.
   In a separate store for buffers alone, up to four more whole device-local units (64 MiB)
   can stay available for another burst. Once both idle bounds pass, the maker looks for a
   50 ms pause since the last event or command buffer end, or one second since the unit went
@@ -2616,16 +2622,27 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 - On AMD cards under Linux (RADV, Mesa 26.3.2, Linux 7.3.8) a submit waits while the kernel moves
   pages together for an allocation of Shared memory. The kernel driver asks for a buffer's host
   memory in pages of 2 MiB while it holds what submissions take; where the free memory lies in
-  small pieces, the kernel compacts for them. Beside makes of 16 MiB, three runs of 10 a card, the
+  small pieces, the kernel compacts for them, and since Linux 7.3 it tries that again and again and
+  reclaims memory for it before the driver goes on to smaller pages. Beside makes of 16 MiB, three runs of 10 a card, the
   longest wait of a submit in each run was 16.3, 16.1 and 3.6 ms on an RX 7900 XTX and 12.8, 5.5 and
   40.1 ms on an RX 550. On a Radeon 780M it was 11.2 ms with the memory in pieces, and with whole
-  memory no make took over 1.3 ms. The block-maker thread makes a class's next unit off every
-  caller's path, which spares the takes and not the submits.
+  memory no make took over 1.3 ms. A host short of memory makes it longer: in a consumer's session on
+  a 780M, on a machine with 4 GiB free, one make of 16 MiB took 204 ms and held a submit for 198 ms,
+  and the 13 command buffers committed behind it for up to as long. The block-maker thread makes a
+  class's next unit off every caller's path, which spares the takes and not the submits. A program
+  that gives a unit back and takes one again meets no make for it (Memory blocks and buffers); one
+  that grows meets one for each unit.
 
   Having the kernel gather the large pages ahead of the call, outside the driver, made the makes
   faster and a consumer's game no smoother: as many frames over 20 ms on the RX 7900 XTX, a page
   that took up to 239 ms, and 44,000 of the host's pages reclaimed against 8,000. Taking only the
   large pages that are free would change nothing, since the driver finds those without compacting.
+  A unit made as exportable memory is gathered under a lock of its own: on a Radeon 780M, makes that
+  took up to 17 ms held a submit for 1.6 ms at most, where plain ones held it for up to 24 ms. It is
+  not built either. A take that waits for the unit would wait as long, and every submission then
+  locks and checks each such unit the device has: a submission took 8 to 12 µs beside any number of
+  plain blocks, 45 µs beside 100 exportable ones and 450 µs beside 1,000, so about 0.36 µs for each,
+  or 3 µs for a program whose Shared memory fills eight units.
   A unit in pieces of 1 MiB behind a sparse buffer held a submit for 0.8 ms at most on the first two
   cards. It is not built: an RTX 2080 and an RTX 5080 offer a sparse buffer no host-cached memory,
   and a linear texture over a buffer needs its bytes in one allocation.
@@ -2683,7 +2700,8 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   back to back took 680 and 756 ms, and nothing was presented for 1.49 s; one of 549 ms was met on
   an RX 7900 XTX. The runtime keeps its one unit length on every device, since a shorter unit would
   move makes onto the take path (a take longer than a unit allocates on the caller's thread), and it
-  keeps no memory to avoid the call.
+  keeps no memory to avoid the call; it makes no unit ahead that its last make showed the program
+  does not need (Memory blocks and buffers).
 - An allocation, a submission or a recording that fails for want of memory frees only the pool's idle
   allocations whose work completed, and what was given back with no work to wait for, before its
   second call, and an allocation waits for no work: memory that a command buffer in flight
@@ -4045,18 +4063,25 @@ same colour with the larger mantissas.
   formats, at 2 bytes a texel and at 4, leaves wrong bytes: the driver takes it through a buffer it
   lays out for one sample (`copy_through_buffer`). It is not refused there. A copy between two
   textures of one format is right.
-- NVIDIA's Linux driver 615.71.09 writes the stencil of every level of a `Depth32Float_Stencil8` or
-  `Depth24Unorm_Stencil8` texture at level 0's place when a render pass writes it: one driver of one
-  card so far (an RTX 5080 Laptop GPU; an RTX 2080 and an RTX 3090 at 620.85.02 are right). After a
-  pass on a level past the first, by its clear or by a draw, level 0's texels from its corner to that
-  level's width and height hold the pass's stencil in place of their own (a quarter of level 0 after
-  one on level 1), until a pass writes them again; the level itself keeps what it held before the
-  pass, 0 in a new texture. A blit's copy and a function that reads or samples the stencil answer
-  that. A later pass's stencil test reads level 0's place too, whichever level it is on, so it finds
-  a level's own stencil only until a pass writes another's. The depths, every slice of a texture of
-  one level, `Stencil8`, a stencil that a copy into the level wrote, and level 0 beside passes on
-  other levels with no stencil attachment are right. No usage or creation flag of the image changes
-  it. Nothing is refused and nothing stands in.
+- On an RTX 5080, NVIDIA's driver writes and tests the stencil of a level past the first of a
+  `Depth32Float_Stencil8` or `Depth24Unorm_Stencil8` texture at level 0's place in a render pass,
+  beside a depth attachment or without one. Measured on an RTX 5080 Laptop GPU under Linux at
+  615.71.09, with programs of plain Vulkan; under Windows it is reported of an RTX 5080 at 621.47
+  and not measured here. An RTX 2080 at 620.85.02 is right, with those programs and in all 180
+  shapes of the test `every_device_tests_a_draw_against_the_stencil_copied_before_it`, and an RTX
+  3090 at 620.85.02 with one of the programs. No RTX 50 card was measured at 620.85.02 or later, and
+  none of the older cards at 615.71.09 or under Windows, so whether the card or the version decides
+  it is not known. After a pass on a level past the first, by its clear or by a draw, level 0's
+  texels from its corner to that level's width and height hold the pass's stencil in place of their
+  own (a quarter of level 0 after one on level 1), until a pass writes them again; the level itself
+  keeps what it held before the pass, 0 in a new texture. A blit's copy and a function that reads or
+  samples the stencil answer that. A pass's stencil test on a level past the first reads level 0's
+  place too, so it finds the level's own stencil only where a pass on that level wrote it and no
+  pass on another level has since, and never the stencil a blit copied into the level. The depths of
+  every level are right, and so are every slice of a texture of one level, `Stencil8` at every
+  level, a blit's copy and a function's read of a stencil that a copy into the level wrote, and
+  level 0 beside passes on other levels with no stencil attachment. No usage or creation flag of the
+  image changes it, and no Vulkan query tells it. Nothing is refused and nothing stands in.
 - Mesa's RADV reads the depths of some small levels from the wrong place on a Radeon RX 550 (26.3.2,
   GFX8): those of a `Depth32Float_Stencil8` texture that is a render target and has several levels,
   where a function reads them through a texture or a texture view of several levels. In the first
@@ -4338,25 +4363,37 @@ same colour with the larger mantissas.
   1280×720), so the shader does not. The destination uses the colour input path,
   with its precision and ordering limits (`PrecisionNote::ExtendedRangeFetch`).
   Without ordered reads, overlapping fragments of one draw can miss earlier writes.
-  An RGB equation that needs a blend constant or second source is refused
+  A factor of the blend colour is the encoder's, clamped to the same range, its alpha to `[0, 1]`.
+  An RGB equation that needs a second source is refused
   (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`). Minimum and maximum ignore the factors.
 - A `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it
   (screen: `One` and `OneMinusSourceColor`) reads that factor from a second output, Vulkan's
-  dual-source blend (below), on a device with `dualSrcBlend` (Chosen by a query, under Floor). On a
-  device without it, the blend is the fragment function's own over its read of the destination
-  (docs/API.md), within one code of Metal's on every texel of the runtime's device tests, which open
-  each device without the feature: through the attachment feedback loop, else in place in
-  rasterization order. A device with neither refuses the state, an `Error::Translation` naming
-  `FramebufferFetch`.
+  dual-source blend (below), on a device with `dualSrcBlend` (Chosen by a query, under Floor), at
+  colour attachment 0 of a fragment function that writes no other attachment. On a device without
+  it, and on every device at another attachment or beside another written one, the blend is the
+  fragment function's own over its read of the destination (docs/API.md), within one code of Metal's
+  on every texel of the runtime's device tests, which open each device without the feature: through
+  the attachment feedback loop, else in place in rasterization order. A device with neither refuses
+  the state, an `Error::Translation` naming `FramebufferFetch`.
   A destination colour factor or a reverse subtraction uses the fragment function even
   with `dualSrcBlend`. Destination alpha is one. A saturated source alpha therefore
   weighs RGB by zero, so as a destination factor it needs no destination value.
+  A fade by the blend colour (`BlendColor` and `OneMinusBlendColor`, added, either way round, or
+  the same two of its alpha) is Vulkan's blend into `BGR10_XR` and `BGRA10_XR`, by the blend
+  constants, which take red and blue exchanged as the image holds them. Vulkan clamps a constant to
+  `[0, 1]`, so a fade by a colour outside that range is the fade by the clamped one, where Metal
+  clamps the colour to the format's own range, `[-0.7529, 1.2510]`: a channel stores a code up to
+  439 from Metal's (`PrecisionNote::ExtendedRangeBlendWindow`). Any other factor of the blend colour
+  or its alpha is computed in the function, and so is a fade by the colour beside an attachment
+  whose blend needs the constants in another order: the draw pushes the encoder's colour, and the
+  function clamps it as it does the source.
 - On `BGRA10_XR` a blend that would take a second output for a destination factor (the
   source's colour or alpha, or one minus either) also runs in the fragment function without
-  `dualSrcBlend`. Equations that use the destination colour or alpha as a factor, saturated
-  source alpha or reverse subtraction run there even with `dualSrcBlend`. The function blends
-  colour and alpha independently in `float` and writes whole codes at every draw, where Metal's
-  tile can keep `half` values through the pass (`PrecisionNote::ExtendedRangeBlend`).
+  `dualSrcBlend`, and on every device at an attachment other than 0 or beside another written one,
+  premultiplied source-over among them. Equations that use the destination colour or alpha as a
+  factor, saturated source alpha or reverse subtraction run there even with `dualSrcBlend`. The
+  function blends colour and alpha independently in `float` and writes whole codes at every draw,
+  where Metal's tile can keep `half` values through the pass (`PrecisionNote::ExtendedRangeBlend`).
   A source-only blend and a fully masked write need no read. Otherwise it decodes the
   destination through the attachment feedback loop or an ordered colour input as above.
   Without ordered reads, overlapping fragments in a draw can miss earlier writes.
@@ -4370,26 +4407,35 @@ same colour with the larger mantissas.
   window, `OneMinusSourceAlpha` and `SourceColor`, subtracted, into `BGR10_XR`
   (`PrecisionNote::ExtendedRangeBlendWindow`). The exact form, an ordered read of the
   attachment where the device has the pixel interlock, is not built.
-  A blend that needs the blend colour or a second output of the function's own is refused
+  A blend that needs a second output of the function's own is refused
   (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`). With `dualSrcBlend` a Vulkan blend whose destination factor
   reads the source's colour, or `BGRA10_XR`'s source alpha, reads it from a second output at
-  attachment 0. Such a blend at another attachment, or beside another written one, is refused where
-  it passes the device's `maxFragmentDualSrcAttachments` (`DualSourceBlending`, naming the limit),
-  premultiplied source-over into `BGRA10_XR` among them, though the fragment function could blend
-  it. A `BGR10_XR` blend whose destination factor reads the source's alpha reads it from
-  the first output, beside any other attachment, and writes the format's two top bits as zeros,
-  the padding's value Apple's documentation gives, where Metal's measured store writes ones under
-  every color mask, full or partial (`PrecisionNote::ExtendedRangeDocumentedPadding`).
-- An `RGB10A8_2P_XR10` attachment's colour plane uses Vulkan blending, reading the source's
-  alpha from the first output (Vulkan takes no dual-source factor past colour attachment 0), and
-  its alpha plane blends its byte in the device's precision, rounded at every draw
-  (`PrecisionNote::ExtendedRangeBlend`). Refused, at the attachment, on every device: a blend
-  whose colour terms read the destination alpha, which the other plane holds (a factor of it, or
-  the saturated source alpha), the source's colour as a destination factor, the destination or
-  blend colour, a second output, or a reverse subtraction (`NotImplemented(Format)` naming
-  `FormatCause::TwoPlaneBlend`); a pipeline of more than one raster sample
-  (`FormatCause::TwoPlaneSamples`: Metal makes such a pipeline, but no texture of the format with
-  more than one sample, so none could draw into one); and one whose planes pass the device's
+  attachment 0 of a function that writes no other attachment. Such a blend at another attachment,
+  or beside another written one, is the fragment function's on every device, whatever its
+  `maxFragmentDualSrcAttachments`, which is 1 on each GPU we have read. A `BGR10_XR` blend whose
+  destination factor reads the source's alpha reads it from the first output, beside any other
+  attachment, and writes the format's two top bits as zeros, the padding's value Apple's
+  documentation gives, where Metal's measured store writes ones under every color mask, full or
+  partial (`PrecisionNote::ExtendedRangeDocumentedPadding`).
+- An `RGB10A8_2P_XR10` attachment's colour plane uses Vulkan blending where the colour's
+  destination factor is zero, one, the source's alpha or one minus it, and for the multiply,
+  reading the source's alpha from the first output (Vulkan takes no dual-source factor past colour
+  attachment 0), and its alpha plane blends its byte in the device's precision, rounded at every
+  draw (`PrecisionNote::ExtendedRangeBlend`). Every other equation of the colour is the fragment
+  function's own on every device: one that weighs by the destination alpha, which the other plane
+  holds (a factor of it, or the saturated source alpha), by the source's colour as a destination
+  factor, by the destination colour outside the multiply or by the blend colour, and a reverse
+  subtraction. The function reads the colour plane, and the alpha plane beside it for a destination
+  alpha, through the attachment feedback loop or as the subpass's ordered inputs, as the blends
+  above do, and a device with neither refuses the state (`FramebufferFetch`). Vulkan blends the
+  alpha plane still. Through the loop, which orders no two fragments of one draw, a fragment over
+  an earlier one of its draw can read the colour from before the earlier one and the alpha it
+  left, or the other way about, as the planes are two images read apart: such a blend can mix an
+  older colour with a newer alpha (`PrecisionNote::UnorderedFetchWithinDraw`). Refused, at the
+  attachment, on every device: a blend by a second output of the function's own
+  (`NotImplemented(Format)` naming `FormatCause::TwoPlaneBlend`); a pipeline of more than one raster
+  sample (`FormatCause::TwoPlaneSamples`: Metal makes such a pipeline, but no texture of the format
+  with more than one sample, so none could draw into one); and one whose planes pass the device's
   `maxColorAttachments` (`InterfaceComponents`, naming the limit). A view of such a texture in the
   format reads and renders the texture's alpha plane of its own levels and slices, including
   a surface's alpha plane. One that shaders read or a pass renders in another format, or of a
@@ -4474,7 +4520,8 @@ same colour with the larger mantissas.
   `RenderPassDescriptor::precision_notes` announces for a pass that clears such a target). On such a device these stay refused, each by its typed cause:
   - a multisampled texture of such a format, a view as one, and so its resolve:
     `Gap::TextureFormat` (the device's image of a format without the colour attachment feature
-    takes one sample alone);
+    takes one sample alone). A form of it would cost a second read of every multisampled read, by
+    the word, and a resolve draw of its own; a program that makes such a texture opens it again;
   - `BlitCommandEncoder::generate_mipmaps` of such a texture read through a swizzle, or of a cube
     where set 1 has no fetch tail, or a full one, and of the `R8Unorm_sRGB` view of an `R8Unorm`
     texture made without `PixelFormatView` usage, whose image lists no word: `Gap::MipmapFilter`
@@ -9116,15 +9163,17 @@ cache is answered compile-required on both.
   stages the translator synthesizes beside the functions' and a tessellation's, a specialization
   other than the sample and
   amplification counts, dynamic state beyond what a draw sets (Vulkan 1.3's, and the vertex binding
-  stride where a layout's stride is set per bind), a feature or extension device creation does not enable, and a function
-  that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming what: an intersection
-  function table, a visible function table at an object or mesh function's index, whose state Metal
-  makes, with no call that binds the table (the conformance case `pipelines-of-a-function-table`), or in a state made for indirect
-  command buffers (no command binds one), a pointer or handle translation table,
-  a parameter block past the push range, a push field or bind-time fact the encoder does not
-  fill). Of the replay streams' contents that translate, every one
-  reads only its slots' addresses, resource IDs and constexpr sampler indices. The
-  `completionHandler:` forms are not built.
+  stride where a layout's stride is set per bind), a feature or extension device creation does not
+  enable, a blend by a second output beside a colour not written on a driver that draws it wrong and
+  offers no way round (`SecondOutput`: Colour writes turned off, under Floor; no driver met is one),
+  and a function that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming
+  what: an intersection function table, a visible function table at an object or mesh function's
+  index, whose state Metal makes, with no call that binds the table (the conformance case
+  `pipelines-of-a-function-table`), or in a state made for indirect command buffers (no command
+  binds one), a pointer or handle translation table, a parameter block past the push range, a push
+  field or bind-time fact the encoder does not fill). Of the replay streams' contents that
+  translate, every one reads only its slots' addresses, resource IDs and constexpr sampler indices.
+  The `completionHandler:` forms are not built.
 - A post-tessellation vertex function that calls a SIMD-group or quad-group function is refused at
   creation on a device whose `subgroupSupportedStages` does not list the tessellation evaluation
   stage, as a vertex function that calls one is where it does not list the vertex stage: an
@@ -10901,8 +10950,17 @@ cache is answered compile-required on both.
   other byte of the buffer keeps its value, as Metal's pass keeps it; a pass whose encoder
   enables no mode leaves the buffer as it was under either `visibility_result_type` (an Apple M3
   Max, macOS 27.0.1; the conformance cases `visibility-disabled-reset` and
-  `visibility-disabled-accumulate`). `Disabled` takes any offset, with
-  or without a buffer. A
+  `visibility-disabled-accumulate`). `Disabled` takes any offset, with or without a buffer, and
+  writes no word: the word at that offset keeps its value, whatever the pass did before. Metal keeps
+  it too, observed on one GPU and one macOS version (an Apple M3 Max, macOS 27.0.1), in an
+  `Accumulate` pass, where the pass itself counted into that word, where the `Disabled` stands ahead
+  of the pass's mode, and in a pass that sets `Disabled` alone. It writes 0 there where a `Reset`
+  pass sets a mode and then, as its last, `Disabled` at a word the pass did not count: an older
+  pass's count is lost, and so is what the program wrote (the conformance case
+  `visibility-counts-beside-disabled`, whose 27 rows of that shape are accepted differences,
+  docs/API.md). In other passes of that shape, drawn by lot, Metal kept the word, in all but one of
+  them behind a memory barrier right ahead of that `Disabled`, with a draw behind it, so no program
+  can rely on either answer; that the driver and no rule of Metal's decides it is our inference. A
   `Boolean` mode writes a nonzero word of the device's choice where a sample passed, else 0 (Metal
   documents a nonzero word; an Apple M3 Max writes 1). Which samples a device counts is its own
   (`RenderCommandEncoder::VISIBILITY_NOTE`, `PrecisionNote::DeviceOcclusionCount`). Metal's own
@@ -12287,6 +12345,7 @@ Presenting runs on the runtime's own device.
 | `VK_KHR_pipeline_library` | device, with pipeline libraries | pipeline libraries, which the extension below requires (Pipeline libraries, below) |
 | `VK_EXT_graphics_pipeline_library` | device, with pipeline libraries | every render content's `VkPipeline`s as fast links of the content's graphics pipeline libraries, through the pipeline-library feature below (Pipeline libraries, below); `Device::extensions` names both only with the feature and both properties |
 | `VK_EXT_provoking_vertex` | device, where listed with its last vertex, chosen per pipeline | a primitive's flat inputs read from its last vertex (`RenderCommandEncoder::set_provoking_vertex_mode`), through the provoking-vertex feature below (Provoking vertex, below); `Device::extensions` names it only with the feature and its property |
+| `VK_EXT_color_write_enable` | device, on a driver of its row, where listed with its feature | a colour attachment 1 the fragment function does not write, beside a blend of attachment 0 by a second output: its writes are turned off in the pipeline under a full write mask, on RADV (Colour writes turned off, below) |
 
 ### Features
 
@@ -12850,6 +12909,30 @@ no mode, on every device. The translator is told of neither.
 | Provoking-vertex feature | Structure | Used for |
 |---|---|---|
 | `provokingVertexLast` | `VkPhysicalDeviceProvokingVertexFeaturesEXT` | a primitive's flat inputs read from its last vertex |
+
+### Colour writes turned off
+
+A colour attachment that a pipeline's fragment function does not write has an empty write mask, on
+every driver but one. RADV (`VK_DRIVER_ID_MESA_RADV`) loses a fragment function's second output
+where colour attachment 0 blends by it and attachment 1 has such a mask: the blend is wrong at two
+texels of each 2x2. Such blends are those whose alpha the runtime hands Vulkan's blend as a second
+output: source-over into `ARGB8Unorm`, `RGBX8Unorm` or `RGBX16Float`, and into `BGRA10_XR`. A
+program's own second output (`[[color(0), index(1)]]`) beside other attachments is no pipeline of a
+correct Metal program: Metal's validation layer refuses it. On a driver of the driver-bug row
+`floor::DriverBug::SecondOutputBesideColors` (`src/driver_bugs.rs`: RADV, at every version, as no
+fixed one is known) such a pipeline gives attachment 1 a full write mask and turns its writes off
+(`VkPipelineColorWriteCreateInfoEXT`), a state of the pipeline and of no draw: the attachment keeps
+its texels, and the driver keeps the output. Device creation enables `VK_EXT_color_write_enable`
+and the feature below there alone, where the device offers both; a device of the row without them
+refuses such a pipeline (`Gap::RenderPipeline`, `RenderPipelineKind::SecondOutput`). Every other
+pipeline on RADV, and every pipeline on any other driver, is made as before. Of our Radeons at
+Mesa 26.3.2 a 780M and an RX 7900 XTX draw it wrong without the form and an RX 550 right; the row
+holds all three, as the driver's ID does not tell them apart. The minimal repro is
+`crates/metal2vulkan-devtools/examples/dual_source_repro.rs`.
+
+| Colour-write feature | Structure | Used for |
+|---|---|---|
+| `colorWriteEnable` | `VkPhysicalDeviceColorWriteEnableFeaturesEXT` | a colour attachment's writes turned off in a pipeline, beside its write mask |
 
 ### Bound kernel buffers
 

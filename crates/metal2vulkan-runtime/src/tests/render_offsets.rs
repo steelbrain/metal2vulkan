@@ -110,13 +110,16 @@ mod on_device {
                 (encoder.facts.nil, &encoder.core.arrays.tables),
                 [0; 3],
             ),
-            [
-                encoder.alpha_test,
-                encoder.viewports.len() as u32,
-                encoder.factor_stride as u32,
-                encoder.factor_scale.to_bits(),
-                encoder.patch_control_points,
-            ],
+            (
+                [
+                    encoder.alpha_test,
+                    encoder.viewports.len() as u32,
+                    encoder.factor_stride as u32,
+                    encoder.factor_scale.to_bits(),
+                    encoder.patch_control_points,
+                ],
+                &encoder.blend_color,
+            ),
             (
                 |at| depth_range(&encoder.viewports[at], encoder.raster.clip.clamps()),
                 |_| [0.0; 4],

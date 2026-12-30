@@ -2,6 +2,7 @@ use super::super::by_lot::{shrunk, Lot};
 use super::answers::{sound, Targets};
 use super::lot::{drawn, turns, Fragment, Kit, Set, Turn};
 use super::{samples, ROWS};
+use crate::scene::Parted;
 use metal2vulkan::metal::{
     CompareFunction, CullMode, DepthClipMode, PrimitiveType, StencilOperation, Winding,
 };
@@ -9,10 +10,10 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 /// Every row's kit and draws.
-fn rows() -> Vec<(Kit, Vec<Turn>)> {
+fn rows(patches: bool) -> Vec<(Kit, Vec<Turn>)> {
     let rows = (0..ROWS).map(|row| {
         let mut lot = Lot::of_row(row);
-        let kit = Kit::new(&mut lot, samples(row));
+        let kit = Kit::new(&mut lot, samples(row), patches);
         let turns = turns(&mut lot, &kit);
         (kit, turns)
     });
@@ -24,7 +25,7 @@ fn rows() -> Vec<(Kit, Vec<Turn>)> {
 fn the_rows_reach_every_value_of_every_state() {
     let (mut draws, mut changing) = (0, 0);
     let mut met: BTreeSet<String> = BTreeSet::new();
-    for (kit, turns) in rows() {
+    for (kit, turns) in rows(false) {
         for (at, (_, held, drawn)) in drawn(&turns).iter().enumerate() {
             draws += 1;
             let before = Targets::behind(&kit, &turns[..at]);
@@ -99,6 +100,57 @@ fn the_rows_reach_every_value_of_every_state() {
     assert!(missed.is_empty(), "no changing draw has {missed:?}");
 }
 
+/// Draws of patches of either factor, wound either way, with their control points in a row and by
+/// either type of index and their counts from the call and from a buffer, change a sample behind a draw
+/// of triangles and before one; and so do some that cull a face.
+#[test]
+fn the_rows_with_patches_draw_each_kind_among_triangles() {
+    let mut met: BTreeSet<String> = BTreeSet::new();
+    for (kit, turns) in rows(true) {
+        let all = drawn(&turns);
+        for (at, (_, held, draw)) in all.iter().enumerate() {
+            let before = Targets::behind(&kit, &turns[..at]);
+            let Some(patches) = draw.patches else {
+                continue;
+            };
+            if before == Targets::behind(&kit, &turns[..=at]) {
+                continue;
+            }
+            met.insert(format!("factor {}", patches.factor));
+            met.insert(format!("{:?} {}", patches.indexed, draw.indirect));
+            met.insert(format!("{:?} {:?}", patches.winding, held.cull));
+            let triangles = |at: Option<usize>| {
+                let beside = at.and_then(|at| all.get(at));
+                beside.is_some_and(|(_, _, draw)| draw.patches.is_none())
+            };
+            if triangles(at.checked_sub(1)) {
+                met.insert("behind triangles".into());
+            }
+            if triangles(Some(at + 1)) {
+                met.insert("before triangles".into());
+            }
+        }
+    }
+    let mut must: Vec<String> = [
+        "behind triangles",
+        "before triangles",
+        "factor 1",
+        "factor 2",
+    ]
+    .map(String::from)
+    .into();
+    for indexed in [None, Some(0), Some(1)] {
+        must.extend([false, true].map(|indirect| format!("{indexed:?} {indirect}")));
+    }
+    for winding in [Winding::Clockwise, Winding::CounterClockwise] {
+        for cull in [CullMode::None, CullMode::Front, CullMode::Back] {
+            must.push(format!("{winding:?} {cull:?}"));
+        }
+    }
+    let missed: Vec<_> = must.iter().filter(|value| !met.contains(*value)).collect();
+    assert!(missed.is_empty(), "no changing draw has {missed:?}");
+}
+
 /// Whether a setter is of a kind.
 type Kind = fn(&Set) -> bool;
 
@@ -139,7 +191,7 @@ fn a_wrong_answer_shrinks_to_the_setter_the_device_never_saw() {
         ("blend colour", |set| matches!(set, Set::BlendColor(_))),
         ("depth bias", |set| matches!(set, Set::DepthBias(..))),
     ];
-    let rows = rows();
+    let rows = rows(false);
     for (name, kind) in kinds {
         let mut parted = 0;
         for (kit, turns) in &rows {
@@ -151,7 +203,7 @@ fn a_wrong_answer_shrinks_to_the_setter_the_device_never_saw() {
             }
             parted += 1;
             let sound = |turns: &[Turn]| sound(kit, turns);
-            let smallest = shrunk(turns.clone(), sound, |turns| {
+            let smallest = shrunk(Parted::of_a_test(), turns.clone(), sound, |turns| {
                 assert!(offsets_have_buffers(turns), "{name}: {turns:?}");
                 Ok::<_, Infallible>(wrong(turns))
             });

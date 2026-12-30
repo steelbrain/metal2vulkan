@@ -55,7 +55,9 @@ mod interpolate;
 mod logic;
 mod rog;
 
-pub(crate) use color::{input_texel, plan_fetch, texture_decl};
+pub(crate) use color::{
+    alpha_plane, input_texel, plan_fetch, plane_alpha, texture_decl, AlphaPlane,
+};
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};

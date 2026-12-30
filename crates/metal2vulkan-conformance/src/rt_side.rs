@@ -558,6 +558,8 @@ pub struct RtSide<'a> {
     queue: Option<rt::CommandQueue>,
     /// The queue [`Side::other_queue`] changes places with, once a case asked for one.
     other_queue: Option<rt::CommandQueue>,
+    /// The queues past those two, once a call of [`Side::render_on_queues`] names one.
+    more_queues: Vec<rt::CommandQueue>,
     libraries: Vec<rt::Library>,
     pipelines: Vec<rt::ComputePipelineState>,
     function_tables: Vec<rt::VisibleFunctionTable>,
@@ -629,12 +631,41 @@ pub struct RtSide<'a> {
 }
 
 impl<'a> RtSide<'a> {
+    /// The bytes of the arguments `slots`, eight each.
+    fn argument_words(&self, slots: &[ArgumentSlot]) -> Answer<Vec<u8>> {
+        let mut words = Vec::with_capacity(slots.len() * 8);
+        for slot in slots {
+            let word = match *slot {
+                ArgumentSlot::Texture(handle) => {
+                    self.held_texture(handle)?.gpu_resource_id().to_bits()
+                }
+                ArgumentSlot::Sampler(handle) => {
+                    self.held_sampler(handle)?.gpu_resource_id().to_bits()
+                }
+                ArgumentSlot::Address { buffer, offset } => {
+                    self.held(buffer)?.gpu_address() + offset
+                }
+                ArgumentSlot::Plain(word) => word,
+                ArgumentSlot::Commands(handle) => self.held_commands(handle)?.gpu_resource_id(),
+                ArgumentSlot::RenderPipeline(handle) => {
+                    self.held_drawing(handle)?.gpu_resource_id()
+                }
+                ArgumentSlot::ComputePipeline(handle) => {
+                    self.held_kernel(handle)?.gpu_resource_id()
+                }
+            };
+            words.extend(word.to_le_bytes());
+        }
+        Ok(words)
+    }
+
     /// A side of one case on `on`.
     pub fn new(on: &'a RtDevice) -> Self {
         Self {
             on,
             queue: None,
             other_queue: None,
+            more_queues: Vec::new(),
             libraries: Vec::new(),
             pipelines: Vec::new(),
             function_tables: Vec::new(),
@@ -2347,12 +2378,12 @@ impl Side for RtSide<'_> {
 
     fn render_on_queues(
         &mut self,
-        queued: &[crate::render::Queued],
+        queued: &[crate::render::OnQueue<'_>],
         commits: crate::render::CommitsAt,
     ) -> Answer<Vec<crate::case::PassOutcome>> {
         for queued in queued {
-            Residency::hold(self.residency.work(&queued.work));
-            self.hears(|heard| heard.work("render_on_queues", &queued.work));
+            Residency::hold(self.residency.work(queued.work));
+            self.hears(|heard| heard.work("render_on_queues", queued.work));
         }
         self.run_on_queues(queued, commits)
     }
@@ -2890,39 +2921,19 @@ impl Side for RtSide<'_> {
     }
 
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {
-        let mut words = Vec::with_capacity(slots.len() * 8);
-        let mut named = Vec::new();
-        let mut commands = Vec::new();
-        for slot in slots {
-            let word = match *slot {
-                ArgumentSlot::Texture(handle) => {
-                    named.push(handle);
-                    self.held_texture(handle)?.gpu_resource_id().to_bits()
-                }
-                ArgumentSlot::Sampler(handle) => {
-                    self.held_sampler(handle)?.gpu_resource_id().to_bits()
-                }
-                ArgumentSlot::Address { buffer, offset } => {
-                    self.held(buffer)?.gpu_address() + offset
-                }
-                ArgumentSlot::Plain(word) => word,
-                ArgumentSlot::Commands(handle) => {
-                    commands.push(handle);
-                    self.held_commands(handle)?.gpu_resource_id()
-                }
-                ArgumentSlot::RenderPipeline(handle) => {
-                    self.held_drawing(handle)?.gpu_resource_id()
-                }
-                ArgumentSlot::ComputePipeline(handle) => {
-                    self.held_kernel(handle)?.gpu_resource_id()
-                }
-            };
-            words.extend(word.to_le_bytes());
-        }
+        let words = self.argument_words(slots)?;
         let buffer = self.buffer(&words)?;
         self.residency.holds(buffer, slots);
-        self.argument_residents.push((buffer, named));
-        (self.argument_commands).extend(commands.into_iter().map(|icb| (buffer, icb)));
+        let named = slots.iter().filter_map(|slot| match *slot {
+            ArgumentSlot::Texture(handle) => Some(handle),
+            _ => None,
+        });
+        self.argument_residents.push((buffer, named.collect()));
+        let commands = slots.iter().filter_map(|slot| match *slot {
+            ArgumentSlot::Commands(handle) => Some((buffer, handle)),
+            _ => None,
+        });
+        self.argument_commands.extend(commands);
         Ok(buffer)
     }
 

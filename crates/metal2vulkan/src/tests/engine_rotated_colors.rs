@@ -31,7 +31,8 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::testing::{engine_dir, llvm_assemble, spirv_insts};
 use crate::pipeline::{
-    FunctionDescriptor, PrecisionNote, RenderPipeline, RenderPipelineDescriptor, StageSource,
+    BlendColorOrder, FunctionDescriptor, PrecisionNote, RenderPipeline, RenderPipelineDescriptor,
+    StageSource,
 };
 use crate::vk;
 
@@ -273,11 +274,19 @@ fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
         let mut d = descriptor(&bc, color, true);
         let made = (dev.compile_render_pipeline(&d, &Budget::standard()))
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert!(made.graphics.rotated_blend_color, "{stem}");
+        assert_eq!(
+            made.graphics.blend_color_order,
+            BlendColorOrder::Rotated,
+            "{stem}"
+        );
         d.color_attachments[0] = Some(blended(F::BlendAlpha, F::Zero, O::Add, O::Add));
         let made = (dev.compile_render_pipeline(&d, &Budget::standard()))
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert!(!made.graphics.rotated_blend_color, "{stem}");
+        assert_eq!(
+            made.graphics.blend_color_order,
+            BlendColorOrder::Metal,
+            "{stem}"
+        );
         // Blends no Vulkan factor gives on the image: the function's own blend over an ordered read
         // of the texel is not built, refused on every device.
         for c in [

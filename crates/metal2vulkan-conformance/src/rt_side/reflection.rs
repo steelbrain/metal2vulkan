@@ -160,6 +160,18 @@ impl RtSide<'_> {
                 let held = descriptor.reflection(&budget).map_err(failed)?;
                 Ok(ProgramReflection::Stages(stage_bindings(&held)))
             }
+            ReflectedProgram::Into {
+                vertex,
+                fragment,
+                format,
+            } => {
+                let mut descriptor =
+                    rt::RenderPipelineDescriptor::new(self.kernel(library, vertex)?);
+                descriptor.fragment = Some(self.kernel(library, fragment)?);
+                descriptor.color_attachments[0] = Some(rt::ColorAttachmentDescriptor::new(*format));
+                let held = descriptor.reflection(&budget).map_err(failed)?;
+                Ok(ProgramReflection::Stages(stage_bindings(&held)))
+            }
             ReflectedProgram::Tile(spec) => {
                 let mut descriptor =
                     TileRenderPipelineDescriptor::new(self.kernel(library, spec.entry)?);

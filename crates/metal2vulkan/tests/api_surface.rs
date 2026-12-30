@@ -374,6 +374,7 @@ surface! {
         struct VertexAttributeDescriptor N;
         struct VertexBufferLayoutDescriptor N;
         struct VertexDescriptor N;
+        enum BlendColorOrder N;
         struct BlendState N;
         struct ColorAttachmentState N;
         struct GraphicsState N;

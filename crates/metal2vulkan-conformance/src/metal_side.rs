@@ -95,7 +95,7 @@ use crate::queue_slots::QueueSlots;
 use crate::ray_tracing::{AccelerationSpec, IntersectionEntry, IntersectionTable, TRIANGLE};
 use crate::render::{
     let_go, Blend, BlitStep, BufferRows, ColorState, CommitsAt, Dispatch, MeshPipelineSpec,
-    NewFunctions, NewPipelines, Plane, Queued, Released, RenderPass, RenderPipelineSpec,
+    NewFunctions, NewPipelines, OnQueue, Plane, Released, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, StageFunction, StageLinked, StepResource, TargetSpec, TexelPlace,
     VertexStride,
 };
@@ -203,10 +203,14 @@ pub struct MetalSide {
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     /// The queue [`Side::other_queue`] changes places with, once a case asked for one.
     other_queue: Option<Retained<ProtocolObject<dyn MTLCommandQueue>>>,
+    /// The queues past those two, once a call of [`Side::render_on_queues`] names one.
+    more_queues: Vec<Retained<ProtocolObject<dyn MTLCommandQueue>>>,
     libraries: Vec<Retained<ProtocolObject<dyn MTLLibrary>>>,
     /// The AIR of each library a case gave as AIR this suite decodes, by its handle.
     airs: BTreeMap<u32, Library>,
     pipelines: Vec<Retained<ProtocolObject<dyn MTLComputePipelineState>>>,
+    /// How many objects of each pool there were as the last lone row began ([`Side::lone_row_begins`]).
+    lone_row: [usize; 8],
     function_tables: Vec<Retained<ProtocolObject<dyn MTLVisibleFunctionTable>>>,
     intersection_tables: Vec<Retained<ProtocolObject<dyn MTLIntersectionFunctionTable>>>,
     /// The acceleration structures the case has made, each before the ones its instances name.
@@ -305,6 +309,7 @@ struct PlaneAt {
 /// pair, and the state is kept so it outlives its own reflection. It is `None` for a state whose
 /// creation was not asked for one, which is every state but
 /// [`Side::render_pipeline_with_reflection`]'s.
+#[derive(Clone)]
 struct RenderPipeline {
     state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     reflection: Option<Retained<MTLRenderPipelineReflection>>,
@@ -915,9 +920,11 @@ impl MetalSide {
             device,
             queue,
             other_queue: None,
+            more_queues: Vec::new(),
             libraries: Vec::new(),
             airs: BTreeMap::new(),
             pipelines: Vec::new(),
+            lone_row: [0; 8],
             function_tables: Vec::new(),
             intersection_tables: Vec::new(),
             accelerations: Vec::new(),
@@ -2821,6 +2828,33 @@ impl Side for MetalSide {
         }
     }
 
+    fn lone_row_begins(&mut self) -> usize {
+        self.lone_row = [
+            self.buffers.len(),
+            self.textures.len(),
+            self.heaps.len(),
+            self.command_buffers.len(),
+            self.command_buffers_indirect.len(),
+            self.samplers.len(),
+            self.pipelines.len(),
+            self.render_pipelines.len(),
+        ];
+        self.lone_row.iter().sum()
+    }
+
+    fn lone_row_ends(&mut self) -> usize {
+        let [buffers, textures, heaps, buffers_of_commands, commands, samplers, kernels, renders] =
+            self.lone_row;
+        crate::scene::leaves_one(&mut self.buffers, buffers)
+            + crate::scene::leaves_one(&mut self.textures, textures)
+            + crate::scene::leaves_one(&mut self.heaps, heaps)
+            + crate::scene::leaves_one(&mut self.command_buffers, buffers_of_commands)
+            + crate::scene::leaves_one(&mut self.command_buffers_indirect, commands)
+            + crate::scene::leaves_one(&mut self.samplers, samplers)
+            + crate::scene::leaves_one(&mut self.pipelines, kernels)
+            + crate::scene::leaves_one(&mut self.render_pipelines, renders)
+    }
+
     fn library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle> {
         let serial = self.libraries.len();
         let text = self.scratch.dir().join(format!("{serial}.air.ll"));
@@ -4362,48 +4396,19 @@ impl Side for MetalSide {
     }
 
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {
-        let mut words = Vec::with_capacity(slots.len() * 8);
-        let mut named = Vec::new();
-        let mut commands = Vec::new();
-        for slot in slots {
-            let word = match *slot {
-                ArgumentSlot::Texture(handle) => {
-                    named.push(handle);
-                    self.held_texture(handle)?.gpuResourceID().to_raw()
-                }
-                ArgumentSlot::Commands(handle) => {
-                    commands.push(handle);
-                    self.held_commands(handle)?.gpuResourceID().to_raw()
-                }
-                ArgumentSlot::RenderPipeline(handle) => (self.render_pipelines)
-                    .get(handle.0 as usize)
-                    .ok_or_else(|| {
-                        Failure::named("NoSuchHandle", format!("render pipeline {}", handle.0))
-                    })?
-                    .state
-                    .gpuResourceID()
-                    .to_raw(),
-                ArgumentSlot::ComputePipeline(handle) => (self.pipelines)
-                    .get(handle.0 as usize)
-                    .ok_or_else(|| {
-                        Failure::named("NoSuchHandle", format!("compute pipeline {}", handle.0))
-                    })?
-                    .gpuResourceID()
-                    .to_raw(),
-                ArgumentSlot::Sampler(handle) => {
-                    self.held_sampler(handle)?.gpuResourceID().to_raw()
-                }
-                ArgumentSlot::Address { buffer, offset } => {
-                    self.held(buffer)?.gpuAddress() + offset
-                }
-                ArgumentSlot::Plain(word) => word,
-            };
-            words.extend(word.to_le_bytes());
-        }
+        let words = self.argument_words(slots)?;
         let buffer = self.buffer(&words)?;
         self.residency.holds(buffer, slots);
-        self.argument_residents.push((buffer, named));
-        (self.argument_commands).extend(commands.into_iter().map(|icb| (buffer, icb)));
+        let named = slots.iter().filter_map(|slot| match *slot {
+            ArgumentSlot::Texture(handle) => Some(handle),
+            _ => None,
+        });
+        self.argument_residents.push((buffer, named.collect()));
+        let commands = slots.iter().filter_map(|slot| match *slot {
+            ArgumentSlot::Commands(handle) => Some((buffer, handle)),
+            _ => None,
+        });
+        self.argument_commands.extend(commands);
         Ok(buffer)
     }
 
@@ -7230,37 +7235,51 @@ impl Side for MetalSide {
         // Metal's encoder methods answer nothing, so no piece of this side's program can refuse. A
         // refusal of ours then compares against Metal's answer and reads as a refusal.
         let refused = vec![None; work.len()];
-        self.encode_work(&command_buffer, work, None)?;
+        // The calls it holds, which a fault of the GPU under it names.
+        let calls: Vec<_> = work.iter().map(RenderWork::call).take(8).collect();
+        command_buffer.setLabel(Some(&NSString::from_str(&calls.join(", "))));
+        self.encode_work(&command_buffer, work, &[])?;
         Ok(self.finished(command_buffer, refused))
     }
 
     fn render_on_queues(
         &mut self,
-        queued: &[Queued],
+        queued: &[OnQueue<'_>],
         commits: CommitsAt,
     ) -> Answer<Vec<PassOutcome>> {
         for queued in queued {
-            Residency::hold(self.residency.work(&queued.work));
+            Residency::hold(self.residency.work(queued.work));
         }
-        let event = (self.device.newSharedEvent())
-            .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+        let events = (0..OnQueue::events(queued))
+            .map(|_| {
+                (self.device.newSharedEvent())
+                    .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let mut made = Vec::new();
         let mut enqueued = Vec::new();
-        for Queued { other, work } in queued {
-            if *other {
-                self.other_queue()?;
-            }
-            let command_buffer = command_buffer_of(&self.queue);
-            if *other {
-                self.other_queue()?;
-            }
-            let command_buffer = command_buffer?;
+        for OnQueue { queue, work } in queued {
+            let command_buffer = match *queue {
+                0 => command_buffer_of(&self.queue)?,
+                1 => {
+                    self.other_queue()?;
+                    let command_buffer = command_buffer_of(&self.queue);
+                    self.other_queue()?;
+                    command_buffer?
+                }
+                more => {
+                    while self.more_queues.len() < more - 1 {
+                        self.more_queues.push(new_queue(&self.device)?);
+                    }
+                    command_buffer_of(&self.more_queues[more - 2])?
+                }
+            };
             if commits == CommitsAt::FromTheLast {
                 command_buffer.enqueue();
                 enqueued.push((command_buffer, work));
                 continue;
             }
-            self.encode_work(&command_buffer, work, Some(&event))?;
+            self.encode_work(&command_buffer, work, &events)?;
             if commits == CommitsAt::AsEncoded {
                 command_buffer.commit();
             }
@@ -7274,7 +7293,7 @@ impl Side for MetalSide {
             }
         }
         for (command_buffer, work) in enqueued.into_iter().rev() {
-            self.encode_work(&command_buffer, work, Some(&event))?;
+            self.encode_work(&command_buffer, work, &events)?;
             command_buffer.commit();
             made.insert(0, (command_buffer, work.len()));
         }
@@ -10133,6 +10152,45 @@ pub struct Made(pub Retained<ProtocolObject<dyn MTLCommandBuffer>>);
 unsafe impl Send for Made {}
 
 impl MetalSide {
+    /// The bytes of the arguments `slots`, eight each.
+    fn argument_words(&self, slots: &[ArgumentSlot]) -> Answer<Vec<u8>> {
+        let mut words = Vec::with_capacity(slots.len() * 8);
+        for slot in slots {
+            let word = match *slot {
+                ArgumentSlot::Texture(handle) => {
+                    self.held_texture(handle)?.gpuResourceID().to_raw()
+                }
+                ArgumentSlot::Commands(handle) => {
+                    self.held_commands(handle)?.gpuResourceID().to_raw()
+                }
+                ArgumentSlot::RenderPipeline(handle) => (self.render_pipelines)
+                    .get(handle.0 as usize)
+                    .ok_or_else(|| {
+                        Failure::named("NoSuchHandle", format!("render pipeline {}", handle.0))
+                    })?
+                    .state
+                    .gpuResourceID()
+                    .to_raw(),
+                ArgumentSlot::ComputePipeline(handle) => (self.pipelines)
+                    .get(handle.0 as usize)
+                    .ok_or_else(|| {
+                        Failure::named("NoSuchHandle", format!("compute pipeline {}", handle.0))
+                    })?
+                    .gpuResourceID()
+                    .to_raw(),
+                ArgumentSlot::Sampler(handle) => {
+                    self.held_sampler(handle)?.gpuResourceID().to_raw()
+                }
+                ArgumentSlot::Address { buffer, offset } => {
+                    self.held(buffer)?.gpuAddress() + offset
+                }
+                ArgumentSlot::Plain(word) => word,
+            };
+            words.extend(word.to_le_bytes());
+        }
+        Ok(words)
+    }
+
     /// The plane behind the texture `target`.
     fn held_plane(&self, target: Handle) -> Answer<(&crate::metal_surface::Surface, usize)> {
         self.planes
@@ -11089,9 +11147,12 @@ impl MetalSide {
         &mut self,
         command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
         work: &[RenderWork],
-        event: Option<&ProtocolObject<dyn MTLSharedEvent>>,
+        events: &[Retained<ProtocolObject<dyn MTLSharedEvent>>],
     ) -> Answer<()> {
-        let no_event = || Failure::named("NoEvent", "a command buffer of `render` names none");
+        let event = |at: usize| {
+            let no_event = || Failure::named("NoEvent", "a command buffer of `render` names none");
+            (events.get(at)).ok_or_else(no_event)
+        };
         for piece in work {
             match piece {
                 RenderWork::Pass(pass) => self.encode_pass(command_buffer, pass)?,
@@ -11269,16 +11330,23 @@ impl MetalSide {
                     blit.endEncoding();
                 }
                 RenderWork::WaitForEvent(value) => {
-                    let event = event.ok_or_else(no_event)?;
-                    command_buffer
-                        .encodeWaitForEvent_value(ProtocolObject::from_ref(event), *value);
+                    let event = ProtocolObject::from_ref(&**event(0)?);
+                    command_buffer.encodeWaitForEvent_value(event, *value);
                 }
                 RenderWork::SignalEvent(value) => {
-                    let event = event.ok_or_else(no_event)?;
-                    command_buffer.encodeSignalEvent_value(ProtocolObject::from_ref(event), *value);
+                    let event = ProtocolObject::from_ref(&**event(0)?);
+                    command_buffer.encodeSignalEvent_value(event, *value);
+                }
+                RenderWork::WaitForEventAt { event: at, value } => {
+                    let event = ProtocolObject::from_ref(&**event(*at)?);
+                    command_buffer.encodeWaitForEvent_value(event, *value);
+                }
+                RenderWork::SignalEventAt { event: at, value } => {
+                    let event = ProtocolObject::from_ref(&**event(*at)?);
+                    command_buffer.encodeSignalEvent_value(event, *value);
                 }
                 RenderWork::SetEvent(value) => {
-                    event.ok_or_else(no_event)?.setSignaledValue(*value);
+                    event(0)?.setSignaledValue(*value);
                 }
                 RenderWork::Compute { dispatching, steps } => {
                     let pass = ComputePass {
@@ -11363,6 +11431,20 @@ impl MetalSide {
                         buffer.didModifyRange(range);
                     }
                 }
+                RenderWork::WriteArguments { buffer, slots } => {
+                    let bytes = self.argument_words(slots)?;
+                    let buffer: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*buffer)?);
+                    let range = range_inside(&buffer, 0, bytes.len() as u64)?;
+                    // SAFETY: as in `ModifyBuffer`.
+                    unsafe {
+                        let to = buffer.contents().as_ptr().cast::<u8>();
+                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
+                    }
+                    if buffer.storageMode() == MTLStorageMode::Managed {
+                        buffer.didModifyRange(range);
+                    }
+                }
                 RenderWork::ReplaceRegion {
                     texture,
                     origin,
@@ -11408,7 +11490,7 @@ impl MetalSide {
                     let encoded = self.encode_work(
                         command_buffer,
                         std::slice::from_ref(&*fenced.command),
-                        None,
+                        &[],
                     );
                     self.fencing = None;
                     encoded?;
@@ -15241,10 +15323,11 @@ pub(crate) fn waited(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) {
 /// Stop the process where `command_buffer`, which has completed, ended with a fault of the GPU.
 fn stop_on_a_fault(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) {
     if let Some(error) = command_buffer.error() {
+        let calls = command_buffer.label().unwrap_or_default();
         crate::gpu_fault::check(
             &error.domain().to_string(),
             error.code() as i64,
-            &error.to_string(),
+            &format!("{error} [{calls}]"),
         );
     }
 }

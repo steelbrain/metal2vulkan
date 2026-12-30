@@ -398,6 +398,10 @@ pub struct StageIoPlan {
     /// (`pipeline::extended_blend::takes_shader_blend`), which `extended_unorm_color::encode`
     /// stores as the code of the blend's result.
     pub shader_blends: BTreeMap<u32, crate::pipeline::extended_blend::ShaderBlend>,
+    /// Those of `shader_blends` whose color equation reads the destination alpha an
+    /// `RGB10A8_2P_XR10` attachment's alpha plane holds
+    /// (`pipeline::extended_blend::reads_alpha_plane`), with where it reads it.
+    pub blended_planes: BTreeMap<u32, crate::lower::fragment::AlphaPlane>,
     /// The word attachments whose `float` or `half` output each return stores as the word Metal
     /// stores (`word_color::encode`), with each word's layout.
     pub words_written: BTreeMap<u32, crate::metal::format::WordAttachment>,

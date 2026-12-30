@@ -185,6 +185,7 @@ pub mod freed_targets;
 pub mod fresh_contents;
 pub mod fresh_pipelines;
 pub mod function_bindings;
+pub mod function_blends;
 pub mod function_constant_setters;
 pub mod function_constants_half3;
 pub mod function_facts;
@@ -391,6 +392,7 @@ pub mod screen_kinds;
 pub mod screen_memory;
 pub mod screen_sized;
 pub mod screen_video;
+pub mod second_outputs;
 pub mod seldom_forms;
 pub mod seldom_loads;
 pub mod seldom_words;
@@ -484,6 +486,7 @@ pub mod two_plane_heap_blits;
 pub mod two_plane_samples;
 pub mod two_plane_usages;
 pub mod unmatched_varyings;
+pub mod unset_descriptors;
 pub mod updated_texels;
 pub mod usage_flags;
 pub mod ushort_grid;
@@ -874,6 +877,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(mip_chains::all()),
         boxed(less_used_forms::all()),
         boxed(pipeline_reflection::all()),
+        boxed(unset_descriptors::all()),
         boxed(managed_draws::all()),
         tiled_textures::all(),
         fresh_contents::all(),
@@ -1014,9 +1018,11 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(heap_pointers::all()),
         boxed(sampler_turns::all()),
         boxed(copies_between_draws::all()),
+        second_outputs::all(),
         seldom_forms::all(),
         boxed(whole_programs::all()),
         quiet_words::all(),
+        function_blends::all(),
         drawn_by_lot::all(),
         boxed(encoders_by_lot::all()),
         copies_by_lot::all(),

@@ -1,7 +1,9 @@
 //! `ycbcr-layouts-*`: the two-plane YCbCr formats with a chroma pair for every row of texels, read
 //! in a kernel and in a draw: the 4:2:2 ones, `YCBCR10_422_2P` over `x422` and `xf22` surfaces and
 //! `YCBCR8_422_2P` over `422v` and `422f` ones, whose chroma plane is halved across and not down,
-//! and `YCBCR10_444_2P` over `x444` and `xf44` ones; and their `_sRGB` twins.
+//! and `YCBCR10_444_2P` over `x444` and `xf44` ones; and their `_sRGB` twins. And
+//! `ycbcr-odd-sizes-*`: the 4:2:0 and 4:2:2 formats over surfaces of an odd width or height or
+//! both, whose chroma planes reach one texel past the texture.
 //!
 //! Each row is a surface of noise codes of its own (each code of a plane, with what lies between
 //! the codes of a word and past them noise too), of an even or an odd size, under a range, which
@@ -23,9 +25,14 @@
 //!   (`ycbcr-plane-samples-*`); these ask what a 4:2:2 one does along the axis its chroma plane
 //!   halves and along the axis it does not.
 //!
+//! - `ycbcr-odd-sizes-*`: a kernel's nearest and linear samples and gathers at those positions over
+//!   each surface of an odd size, a case for each address mode. Each texel's chroma is its own to
+//!   the last column and row, so a linear sample's difference is the filter's alone, no larger at
+//!   the far edge than at the near one.
+//!
 //! # Why it cannot fault a GPU
 //!
-//! Surfaces of at most 1 KiB, three samplers, dispatches of at most 1,440 threads and draws of two
+//! Surfaces of at most 1 KiB, three samplers, dispatches of at most 1,683 threads and draws of two
 //! triangles, with no loop.
 
 use crate::allowance::{Allowance, Justification, Loosening};
@@ -42,6 +49,8 @@ use metal2vulkan::metal::{
     PixelFormat, PrimitiveType, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter,
 };
 
+use std::ops::Range;
+
 use super::ycbcr_plane_samples::Random;
 
 /// The kernels, which read, sample and gather a texture at positions a buffer holds, and the draws,
@@ -56,9 +65,9 @@ const CHROMA_AT: u64 = 8 * ROW;
 /// A surface: its OSType, its texture's format, its size and its matrix.
 type Surface = ([u8; 4], PixelFormat, [u32; 2], YCbCrMatrix);
 
-/// The surfaces. The first [`SAMPLED`] are sampled and gathered too, and the first [`PAST`] past
-/// their edges.
-const SURFACES: [Surface; 19] = {
+/// The surfaces. The first [`READ`] are read, the first [`SAMPLED`] sampled and gathered too, and
+/// the first [`PAST`] past their edges; those from [`READ`] on are the odd sizes' cases'.
+const SURFACES: [Surface; 30] = {
     use PixelFormat as P;
     use YCbCrMatrix::{Bt2020, Bt601, Bt709};
     [
@@ -81,15 +90,29 @@ const SURFACES: [Surface; 19] = {
         (*b"422f", P::YCBCR84222P, [2, 6], Bt2020),
         (*b"422f", P::YCBCR84222PSRGB, [7, 5], Bt2020),
         (*b"x444", P::YCBCR104442PSRGB, [12, 6], Bt601),
+        (*b"420v", P::YCBCR84202P, [13, 5], Bt601),
+        (*b"420f", P::YCBCR84202P, [7, 6], Bt709),
+        (*b"x420", P::YCBCR104202P, [6, 7], Bt2020),
+        (*b"xf20", P::YCBCR104202P, [5, 5], Bt601),
+        (*b"420f", P::RGB84202P, [7, 5], Bt601),
+        (*b"x420", P::RGB104202P, [13, 7], Bt2020),
+        (*b"420v", P::YCBCR84202PSRGB, [7, 5], Bt709),
+        (*b"422v", P::YCBCR84222P, [13, 5], Bt709),
+        (*b"422f", P::YCBCR84222P, [5, 6], Bt601),
+        (*b"x422", P::YCBCR104222P, [7, 7], Bt709),
+        (*b"xf22", P::YCBCR104222P, [3, 5], Bt2020),
     ]
 };
+const READ: usize = 19;
 const SAMPLED: usize = 8;
 const PAST: usize = 4;
 
 /// How far a linear sample of a surface read converted may lie from Metal's, over noise codes, and
 /// one of an `_sRGB` twin, whose texels the shader mixes by the fractions Metal takes to 256ths.
-/// The first is measured (docs/API.md, `plane-sample-conversion`: 0.3511 the most on any device).
+/// The first two are measured (docs/API.md, `plane-sample-conversion`: 0.3511 the most on any
+/// device, and 0.3741 over the odd sizes' surfaces, whose noise is their own).
 const LINEAR_BOUND: f64 = 0.36;
+const ODD_BOUND: f64 = 0.38;
 const TWIN_BOUND: f64 = 1.0 / 256.0 + 1.0 / 16384.0;
 
 /// The range `ostype` names: full of `xf..` and `...f`.
@@ -210,7 +233,7 @@ fn positions([width, height]: [u32; 2], margin: u32) -> (Vec<u8>, u32) {
 }
 
 fn reads(b: &mut Bench<'_>) {
-    for (at, surface) in SURFACES.into_iter().enumerate() {
+    for (at, surface) in SURFACES.into_iter().enumerate().take(READ) {
         b.row(&named(at, surface), |b| {
             let [width, height] = surface.2;
             let texture = texture(b, at)?;
@@ -266,40 +289,52 @@ fn gathers(b: &mut Bench<'_>) {
     }
 }
 
-/// Samples past the edges under `mode`, nearest and linear.
-fn samples_past(b: &mut Bench<'_>, mode: SamplerAddressMode) {
-    for (at, surface) in SURFACES.into_iter().enumerate().take(PAST) {
+/// Samples past the edges under `mode` of the surfaces `of`, nearest and linear, and gathers of one
+/// component a surface, each of the three in turn, where `gathers`.
+fn samples_past(b: &mut Bench<'_>, of: Range<usize>, mode: SamplerAddressMode, gathers: bool) {
+    let (nearest, linear) = (SamplerMinMagFilter::Nearest, SamplerMinMagFilter::Linear);
+    for (at, surface) in SURFACES.into_iter().enumerate().take(of.end).skip(of.start) {
         b.row(&named(at, surface), |b| {
             let texture = texture(b, at)?;
-            for (name, filter) in [
-                ("nearest", SamplerMinMagFilter::Nearest),
-                ("linear", SamplerMinMagFilter::Linear),
-            ] {
+            let gather = ["fpv_swz_gather_x", "fpv_swz_gather_y", "fpv_swz_gather_z"][at % 3];
+            let kernels = [
+                ("nearest", "fpv_swz_sample", nearest),
+                ("linear", "fpv_swz_sample", linear),
+                ("gather", gather, linear),
+            ];
+            for (name, entry, filter) in kernels.into_iter().take(2 + usize::from(gathers)) {
                 let spec = SamplerSpec::filtered(filter)
                     .addressed(mode)
                     .bordered(SamplerBorderColor::OpaqueWhite);
                 let through = (texture, Some(b.sampler(&spec)?));
-                let of = (name, "fpv_swz_sample");
-                kernel(b, of, through, positions(surface.2, 2))?;
+                kernel(b, (name, entry), through, positions(surface.2, 2))?;
             }
             Ok(())
         });
     }
 }
 
-/// The linear samples' bounds: at the leaves `of` a surface's row.
-fn bounds(of: &[&str], surfaces: usize) -> Vec<Allowance> {
-    (SURFACES.into_iter().enumerate().take(surfaces))
-        .flat_map(|(at, surface)| of.iter().map(move |leaf| (at, surface, leaf)))
-        .map(|(at, surface, leaf)| {
-            let twin = ycbcr_format(surface.1).is_some_and(|f| f.reads == YCbCrReads::Srgb);
-            Allowance::new(
-                format!("case/{}/{leaf}", named(at, surface)),
-                Loosening::Absolute(if twin { TWIN_BOUND } else { LINEAR_BOUND }),
-                Justification::notice(Degradation::PlaneSampleConversion),
-            )
-        })
-        .collect()
+/// The linear samples' bounds: at the leaves `of` the row of each of `surfaces`.
+fn bounds(of: &[&str], surfaces: Range<usize>) -> Vec<Allowance> {
+    (SURFACES
+        .into_iter()
+        .enumerate()
+        .take(surfaces.end)
+        .skip(surfaces.start))
+    .flat_map(|(at, surface)| of.iter().map(move |leaf| (at, surface, leaf)))
+    .map(|(at, surface, leaf)| {
+        let twin = ycbcr_format(surface.1).is_some_and(|f| f.reads == YCbCrReads::Srgb);
+        Allowance::new(
+            format!("case/{}/{leaf}", named(at, surface)),
+            Loosening::Absolute(match (twin, at < READ) {
+                (true, _) => TWIN_BOUND,
+                (false, true) => LINEAR_BOUND,
+                (false, false) => ODD_BOUND,
+            }),
+            Justification::notice(Degradation::PlaneSampleConversion),
+        )
+    })
+    .collect()
 }
 
 /// The notes of a sample of a texture held as its planes through a sampler of the case's.
@@ -310,7 +345,17 @@ const SAMPLES: &[Degradation] = &[
 
 /// The case `name` of samples past the edges.
 fn past(name: &'static str, build: fn(&mut Bench<'_>)) -> Scene {
-    (Scene::new(name, build).announcing(SAMPLES)).or(|| bounds(&["linear"], PAST))
+    (Scene::new(name, build).announcing(SAMPLES)).or(|| bounds(&["linear"], 0..PAST))
+}
+
+/// The case `name` of the surfaces of an odd size.
+fn odd(name: &'static str, build: fn(&mut Bench<'_>)) -> Scene {
+    (Scene::new(name, build).announcing(SAMPLES)).or(|| bounds(&["linear"], READ..SURFACES.len()))
+}
+
+/// The odd sizes' case under `mode`.
+fn odd_sizes(b: &mut Bench<'_>, mode: SamplerAddressMode) {
+    samples_past(b, READ..SURFACES.len(), mode, true);
 }
 
 /// Every case of the family.
@@ -322,22 +367,40 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Scene::new("ycbcr-layouts-nearest", nearest).announcing(SAMPLES),
         Scene::new("ycbcr-layouts-linear", linear)
             .announcing(SAMPLES)
-            .or(|| bounds(&["kernel", "draw"], SAMPLED)),
+            .or(|| bounds(&["kernel", "draw"], 0..SAMPLED)),
         Scene::new("ycbcr-layouts-gathers", gathers).announcing(SAMPLES),
         past("ycbcr-layouts-past-repeat", |b| {
-            samples_past(b, SamplerAddressMode::Repeat);
+            samples_past(b, 0..PAST, SamplerAddressMode::Repeat, false);
         }),
         past("ycbcr-layouts-past-mirror", |b| {
-            samples_past(b, SamplerAddressMode::MirrorRepeat);
+            samples_past(b, 0..PAST, SamplerAddressMode::MirrorRepeat, false);
         }),
         past("ycbcr-layouts-past-mirror-edge", |b| {
-            samples_past(b, SamplerAddressMode::MirrorClampToEdge);
+            samples_past(b, 0..PAST, SamplerAddressMode::MirrorClampToEdge, false);
         }),
         past("ycbcr-layouts-past-zero", |b| {
-            samples_past(b, SamplerAddressMode::ClampToZero);
+            samples_past(b, 0..PAST, SamplerAddressMode::ClampToZero, false);
         }),
         past("ycbcr-layouts-past-white", |b| {
-            samples_past(b, SamplerAddressMode::ClampToBorderColor);
+            samples_past(b, 0..PAST, SamplerAddressMode::ClampToBorderColor, false);
+        }),
+        odd("ycbcr-odd-sizes-edge", |b| {
+            odd_sizes(b, SamplerAddressMode::ClampToEdge);
+        }),
+        odd("ycbcr-odd-sizes-repeat", |b| {
+            odd_sizes(b, SamplerAddressMode::Repeat);
+        }),
+        odd("ycbcr-odd-sizes-mirror", |b| {
+            odd_sizes(b, SamplerAddressMode::MirrorRepeat);
+        }),
+        odd("ycbcr-odd-sizes-mirror-edge", |b| {
+            odd_sizes(b, SamplerAddressMode::MirrorClampToEdge);
+        }),
+        odd("ycbcr-odd-sizes-zero", |b| {
+            odd_sizes(b, SamplerAddressMode::ClampToZero);
+        }),
+        odd("ycbcr-odd-sizes-white", |b| {
+            odd_sizes(b, SamplerAddressMode::ClampToBorderColor);
         }),
     ]
     .into_iter()
@@ -374,5 +437,16 @@ mod tests {
         }
         let odd = |axis: usize| SURFACES[..SAMPLED].iter().any(|s| s.2[axis] % 2 == 1);
         assert!(odd(0) && odd(1));
+        for (_, format, size, _) in &SURFACES[READ..] {
+            let halved = ycbcr_format(*format)
+                .expect("a two-plane format")
+                .subsampling
+                .halved();
+            let past = (halved.into_iter().zip(size)).any(|(halved, n)| halved && n % 2 == 1);
+            assert!(
+                past,
+                "{format:?} {size:?}: no chroma plane past the texture"
+            );
+        }
     }
 }

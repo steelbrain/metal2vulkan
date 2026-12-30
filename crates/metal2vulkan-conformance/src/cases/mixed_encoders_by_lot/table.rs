@@ -3,7 +3,12 @@
 use super::blocks::along;
 use super::deep::{formats, Deep, FAR};
 use super::held::{first_words, host_words};
+use super::places::{Fences, Placed};
+use super::queues::{Orders, Unit};
+use super::things::Things;
 use super::*;
+use crate::render::HeapPlace;
+use metal2vulkan::metal::{RenderStages, ResourceUsage};
 use std::mem::discriminant;
 
 /// What a render pipeline is made by.
@@ -18,11 +23,23 @@ pub(super) struct Drawn {
     masked: bool,
     /// The texture of its depth attachment, where it has one.
     deep: Option<usize>,
+    /// The kind of what its vertex function reads for its fragments, or 0.
+    told: u32,
+}
+
+/// What a pipeline whose vertex function stores is made by: what it reads and writes, and the
+/// attachments of its pass.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Storing {
+    kinds: [u32; 2],
+    targets: [bool; 3],
+    deep: Option<usize>,
 }
 
 /// A row's objects.
 pub(super) struct Table {
     pub(super) kinds: Kinds,
+    pub(super) row: u32,
     /// Whether each command buffer is committed as soon as it is encoded, or all behind the last.
     pub(super) at_once: bool,
     pub(super) textures: Vec<Handle>,
@@ -31,8 +48,13 @@ pub(super) struct Table {
     pub(super) buffers: Vec<Handle>,
     pub(super) draws: Vec<(Drawn, Handle)>,
     pub(super) kernels: Vec<([u32; 2], Handle)>,
+    pub(super) storing: Vec<(Storing, Handle)>,
+    /// The fences that order the places of a heap.
+    fences: Fences,
     /// The depth and stencil states.
     pub(super) states: Vec<(DepthStencilDescriptor, Handle)>,
+    /// The tables in memory its steps find what they read and write in, where they do.
+    pub(super) things: Things,
 }
 
 /// The function constants of `source`, `target` and `keeps`.
@@ -103,8 +125,17 @@ impl Table {
                 .flat_map(u32::to_le_bytes))
             .collect()
         };
+        let placed = match kinds.places {
+            Some(row) => Some(Placed::new(b, row)?),
+            None => None,
+        };
+        let place = |unit| placed.as_ref().and_then(|placed| placed.of(unit));
         let mut buffers = Vec::new();
         for buffer in 0..BUFFERS {
+            if let Some(HeapPlace { heap, offset }) = place(Unit::Buffer(buffer)) {
+                buffers.push(b.heap_buffer(heap, offset, u64::from(4 * WORDS))?);
+                continue;
+            }
             // The buffer under a texture is shared, private and managed by turns.
             let storage = match buffer {
                 UNDER => row as usize % 3,
@@ -123,10 +154,11 @@ impl Table {
         }
         let size = [SIDE; 2];
         let mut textures = Vec::new();
-        for format in FORMATS {
+        for (texture, format) in FORMATS.into_iter().enumerate() {
             let mut spec =
                 TargetSpec::read(format, size).shaped(TargetShape::array(SLICES).leveled(LEVELS));
             spec.shader_write = true;
+            spec.heap = place(Unit::Texture(texture));
             textures.push(b.target(&spec)?);
         }
         let over = OverBuffer::new(buffers[UNDER], 0, u64::from(4 * PITCH), u64::from(4 * SIDE));
@@ -135,16 +167,20 @@ impl Table {
         textures.push(b.target(&laid)?);
         let mut loose = TargetSpec::read(FORMATS[FLOATS], size);
         loose.shader_write = true;
-        if row / 2 % 2 == 1 {
+        if placed.is_some() {
+            loose.heap = place(Unit::Texture(LOOSE));
+        } else if row / 2 % 2 == 1 {
             let heap = HeapSpec::placement(HEAP, Storage::Private);
             let heap = b.heap(&heap.tracked(HazardTrackingMode::Tracked))?;
             loose = loose.placed(heap, 0);
         }
         textures.push(b.target(&loose)?);
         if kinds.deep {
-            let depth = TargetSpec::read(PixelFormat::Depth32Float, size);
+            let mut depth = TargetSpec::read(PixelFormat::Depth32Float, size);
+            depth.heap = place(Unit::Texture(DEPTH));
             textures.push(b.target(&depth.shaped(TargetShape::array(SLICES).leveled(LEVELS)))?);
-            let both = TargetSpec::read(PixelFormat::Depth32FloatStencil8, size).viewed();
+            let mut both = TargetSpec::read(PixelFormat::Depth32FloatStencil8, size).viewed();
+            both.heap = place(Unit::Texture(BOTH));
             let both = b.target(&both.shaped(TargetShape::array(SLICES)))?;
             let stencil = ViewRequest {
                 slice_count: SLICES.into(),
@@ -173,13 +209,17 @@ impl Table {
         }
         Ok(Self {
             kinds,
+            row,
             at_once: row % 2 == 1,
             textures,
             views,
             buffers,
             draws: Vec::new(),
             kernels: Vec::new(),
+            storing: Vec::new(),
+            fences: Fences::default(),
             states: Vec::new(),
+            things: Things::default(),
         })
     }
 
@@ -201,7 +241,11 @@ impl Table {
     /// The fixture whose functions the row runs.
     fn fixture(&self) -> &'static str {
         match self.kinds {
+            Kinds {
+                tables: Some(_), ..
+            } => TABLE_FIXTURE,
             Kinds { blocks: true, .. } => BLOCK_FIXTURE,
+            Kinds { barriers: true, .. } => BARRIER_FIXTURE,
             Kinds { own: true, .. } => OWN_FIXTURE,
             Kinds { deep: true, .. } => DEEP_FIXTURE,
             _ => FIXTURE,
@@ -233,11 +277,19 @@ impl Table {
             })
             .collect();
         let constants = constants(made.source, 0, made.keeps);
-        let vertex = match made.deep {
-            Some(_) => "whole_at",
-            None => "whole",
+        let told = ConstantValue {
+            at: ConstantAt::Index(3),
+            data_type: DataType::UInt,
+            bytes: made.told.to_le_bytes().to_vec(),
+        };
+        let vertex = match (made.told, made.deep) {
+            (1.., _) => StageFunction::named("whole_told").specialized(std::slice::from_ref(&told)),
+            (0, Some(_)) => StageFunction::named("whole_at"),
+            (0, None) => StageFunction::named("whole"),
         };
         let fragment = match made.source {
+            _ if made.told > 0 => "drawn_told",
+            _ if self.kinds.tables.is_some() => "drawn_through",
             13.. => "drawn_of_samples",
             10.. => "drawn_of_targets",
             8 | 9 => "drawn_of_depths",
@@ -247,11 +299,132 @@ impl Table {
         // A pass of depths alone has no fragment function.
         let fragment = (made.targets != [false; 3]).then_some(fragment);
         let [depth, stencil] = made.deep.map_or([None; 2], formats);
-        let spec = RenderPipelineSpec::of(StageFunction::named(vertex), fragment, &colors)
-            .depth_stencil(depth, stencil);
+        let spec = RenderPipelineSpec::of(vertex, fragment, &colors).depth_stencil(depth, stencil);
         let pipeline = b.pipeline(self.fixture(), &spec)?;
         self.draws.push((made, pipeline));
         Ok(pipeline)
+    }
+
+    fn storing(&mut self, b: &mut Bench<'_>, made: Storing) -> Result<Handle, Abort> {
+        if let Some((_, held)) = self.storing.iter().find(|(held, _)| *held == made) {
+            return Ok(*held);
+        }
+        let colors: Vec<_> = (0..FORMATS.len())
+            .map(|format| made.targets[format].then(|| ColorState::new(FORMATS[format])))
+            .collect();
+        let [source, target] = made.kinds;
+        let constants = constants(source, target, false);
+        let vertex = StageFunction::named("stored").specialized(&constants);
+        let [depth, stencil] = made.deep.map_or([None; 2], formats);
+        let mut spec = RenderPipelineSpec::of(vertex, None, &colors).depth_stencil(depth, stencil);
+        spec.rasterization = false;
+        let pipeline = b.pipeline(self.fixture(), &spec)?;
+        self.storing.push((made, pipeline));
+        Ok(pipeline)
+    }
+
+    /// The steps of a draw whose vertex function stores.
+    fn stores(
+        &mut self,
+        b: &mut Bench<'_>,
+        (from, into): (At, At),
+        (salt, area): (u32, Area),
+        (targets, deep): ([bool; 3], Option<usize>),
+    ) -> Result<Vec<RenderStep>, Abort> {
+        let made = Storing {
+            kinds: [from.kind(), into.kind()],
+            targets,
+            deep,
+        };
+        let mut steps = vec![
+            RenderStep::Pipeline(self.storing(b, made)?),
+            RenderStep::VertexBytes {
+                bytes: self.step(from, salt, Some(into), area.origin),
+                index: 0,
+            },
+        ];
+        for (at, texture, buffer) in [(from, 0, 1), (into, 4, 2)] {
+            steps.extend(match at {
+                At::Place | At::Own(_) => None,
+                At::Texels(bound) | At::Sampled(bound) => Some(RenderStep::VertexTexture {
+                    texture: self.bound(bound).0,
+                    index: texture + slot(at.kind()),
+                }),
+                At::Words(held, _) => Some(RenderStep::VertexBuffer {
+                    buffer: self.buffers[held],
+                    offset: 0,
+                    index: buffer,
+                }),
+            });
+        }
+        let [width, height] = area.size;
+        steps.push(RenderStep::Draw {
+            primitive: PrimitiveType::Point,
+            first: 0,
+            count: width,
+            instances: height,
+        });
+        Ok(steps)
+    }
+
+    /// The steps that give a draw's vertex function what it reads for the fragments.
+    fn tells(&self, (at, [x, y]): Told) -> [RenderStep; 2] {
+        let (binding, words) = match at {
+            At::Words(buffer, first) => (
+                RenderStep::vertex_buffer(self.buffers[buffer], 1),
+                [0, 0, 0, 0, first, 0],
+            ),
+            At::Texels(bound) => {
+                let (texture, level, slice) = self.bound(bound);
+                let index = slot(at.kind());
+                let binding = RenderStep::VertexTexture { texture, index };
+                (binding, [x, y, level, slice, 0, 0])
+            }
+            _ => unreachable!("a vertex function hands on a word"),
+        };
+        let bytes = words.into_iter().flat_map(u32::to_le_bytes).collect();
+        [binding, RenderStep::VertexBytes { bytes, index: 3 }]
+    }
+
+    /// The barrier `of` what the vertex functions so far stored.
+    fn barrier(&self, of: Ordered, before: Before) -> RenderStep {
+        let (after, before) = (RenderStages::VERTEX, before.stages());
+        if let Some(scope) = of.scope() {
+            return RenderStep::BarrierScope {
+                scope,
+                after,
+                before,
+            };
+        }
+        let mut resources = Vec::new();
+        for memory in of.named() {
+            let texture = |texture| StepResource::Texture(texture);
+            match memory {
+                Memory::Buffer(buffer) => {
+                    resources.push(StepResource::Buffer(self.buffers[buffer]));
+                    // The words under a texture, which either may have been stored through.
+                    resources.extend((buffer == UNDER).then(|| texture(self.textures[LAID])));
+                }
+                // The texture, and the view that may have been stored through.
+                Memory::Image(image) => {
+                    let bound = |viewed| texture(self.bound(Bound { image, viewed }).0);
+                    resources.push(bound(false));
+                    resources.extend((bound(true) != bound(false)).then(|| bound(true)));
+                }
+            }
+        }
+        // Two images of one texture name it once.
+        let mut named: Vec<StepResource> = Vec::new();
+        for resource in resources {
+            if !named.contains(&resource) {
+                named.push(resource);
+            }
+        }
+        RenderStep::BarrierResources {
+            resources: named,
+            after,
+            before,
+        }
     }
 
     fn state(&mut self, b: &mut Bench<'_>, made: DepthStencilDescriptor) -> Result<Handle, Abort> {
@@ -269,6 +442,7 @@ impl Table {
         }
         let [source, target] = made;
         let name = match source {
+            _ if self.kinds.tables.is_some() => "moved_through",
             13.. => "moved_of_samples",
             8.. => "moved_of_depths",
             _ => "moved",
@@ -389,18 +563,37 @@ impl Table {
         }
         let there = targets.map(|target| target.is_some());
         let mut steps = Vec::new();
+        let one_table = self.kinds.one_table();
+        if one_table == Some(true) {
+            self.begins_things(b)?;
+        }
         for draw in draws {
-            let Command::Draw {
-                from,
-                salt,
-                blend,
-                masked,
-                area,
-                keeps,
-                tests,
-            } = *draw
-            else {
-                unreachable!("a pass has draws alone")
+            let of = deep.map(|deep| deep.into.image.texture);
+            let (from, told, salt, blend, masked, area, keeps, tests) = match *draw {
+                Command::Draw {
+                    from,
+                    told,
+                    salt,
+                    blend,
+                    masked,
+                    area,
+                    keeps,
+                    tests,
+                } => (from, told, salt, blend, masked, area, keeps, tests),
+                Command::Store {
+                    from,
+                    salt,
+                    into,
+                    area,
+                } => {
+                    steps.extend(self.stores(b, (from, into), (salt, area), (there, of))?);
+                    continue;
+                }
+                Command::Barrier { of, before } => {
+                    steps.push(self.barrier(of, before));
+                    continue;
+                }
+                _ => unreachable!("no command of a pass"),
             };
             let pipeline = Drawn {
                 source: from.kind(),
@@ -408,43 +601,70 @@ impl Table {
                 targets: there,
                 blend,
                 masked,
-                deep: deep.map(|deep| deep.into.image.texture),
+                deep: of,
+                told: told.map_or(0, |(at, _)| at.kind()),
             };
             steps.push(RenderStep::Pipeline(self.drawing(b, pipeline)?));
             if let Some(tests) = tests {
                 steps.extend([
                     RenderStep::DepthStencilState(self.state(b, tests.state)?),
                     RenderStep::StencilReference(tests.reference),
-                    RenderStep::VertexBytes {
-                        bytes: (tests.at as f32 / FAR as f32).to_le_bytes().to_vec(),
-                        index: 0,
-                    },
                 ]);
             }
-            let kept = keeps.map(|(buffer, first)| At::Words(buffer, first));
-            steps.push(RenderStep::FragmentBytes {
-                bytes: self.step(from, salt, kept, [0; 2]),
-                index: 0,
-            });
-            let kind = from.kind();
-            match from {
-                At::Place | At::Own(_) => {}
-                At::Texels(bound) | At::Sampled(bound) => steps.push(RenderStep::FragmentTexture {
-                    texture: self.bound(bound).0,
-                    index: slot(kind),
-                }),
-                At::Words(buffer, _) => steps.push(RenderStep::FragmentBuffer {
-                    buffer: self.buffers[buffer],
-                    offset: 0,
-                    index: 1,
-                }),
-            }
-            if let Some((buffer, _)) = keeps {
-                steps.push(RenderStep::FragmentBuffer {
-                    buffer: self.buffers[buffer],
-                    offset: 0,
-                    index: 2,
+            if tests.is_some() || told.is_some() {
+                let at = tests.map_or(0, |tests| tests.at);
+                steps.push(RenderStep::VertexBytes {
+                    bytes: (at as f32 / FAR as f32).to_le_bytes().to_vec(),
+                    index: 0,
                 });
+            }
+            steps.extend(told.into_iter().flat_map(|told| self.tells(told)));
+            // A pass of depths alone has no fragment function to read any of it.
+            if there != [false; 3] {
+                let kept = keeps.map(|(buffer, first)| At::Words(buffer, first));
+                let mut bytes = self.step(from, salt, kept, [0; 2]);
+                // A draw that reads and writes nothing in memory has no table: Metal's validation
+                // layer names a binding that no draw takes.
+                let named = [Some(from), kept].into_iter().flatten();
+                let named =
+                    one_table.filter(|_| named.filter_map(|at| self.resource(at)).count() > 0);
+                if one_table.is_some() && named.is_none() {
+                    bytes.extend([0; 8]);
+                }
+                if let Some(one) = named {
+                    let (table, places) = self.finds(b, one, (from, kept))?;
+                    bytes.extend(places);
+                    steps.extend((self.things.says(one)).map(used_in_fragments));
+                    steps.push(RenderStep::FragmentBuffer {
+                        buffer: table,
+                        offset: 0,
+                        index: 1,
+                    });
+                }
+                steps.push(RenderStep::FragmentBytes { bytes, index: 0 });
+                let kind = from.kind();
+                match from {
+                    _ if one_table.is_some() => {}
+                    At::Place | At::Own(_) => {}
+                    At::Texels(bound) | At::Sampled(bound) => {
+                        steps.push(RenderStep::FragmentTexture {
+                            texture: self.bound(bound).0,
+                            index: slot(kind),
+                        })
+                    }
+                    At::Words(buffer, _) => steps.push(RenderStep::FragmentBuffer {
+                        buffer: self.buffers[buffer],
+                        offset: 0,
+                        index: 1,
+                    }),
+                }
+                if let Some((buffer, _)) = keeps.filter(|_| one_table.is_none()) {
+                    steps.push(RenderStep::FragmentBuffer {
+                        buffer: self.buffers[buffer],
+                        offset: 0,
+                        index: 2,
+                    });
+                }
             }
             let Area { origin, size } = area;
             let [x, y, width, height] = [origin[0], origin[1], size[0], size[1]].map(u64::from);
@@ -461,11 +681,20 @@ impl Table {
                 RenderStep::FragmentTexture { index, .. }
                 | RenderStep::FragmentBuffer { index, .. }
                 | RenderStep::FragmentBytes { index, .. }
+                | RenderStep::VertexTexture { index, .. }
+                | RenderStep::VertexBuffer { index, .. }
                 | RenderStep::VertexBytes { index, .. } => Some(*index),
-                RenderStep::Draw { .. } => None,
+                RenderStep::Draw { .. }
+                | RenderStep::UseResourceInStages { .. }
+                | RenderStep::BarrierScope { .. }
+                | RenderStep::BarrierResources { .. } => None,
                 _ => Some(0),
             })
         };
+        if one_table == Some(true) {
+            let used = self.things.says(false).map(used_in_fragments);
+            steps = used.chain(steps).collect();
+        }
         if children == 0 {
             return Ok(RenderWork::Pass(made.drawing(changing(steps))));
         }
@@ -499,6 +728,10 @@ impl Table {
         dispatches: &[Command],
     ) -> Result<RenderWork, Abort> {
         let mut steps = Vec::new();
+        let one_table = self.kinds.one_table();
+        if one_table == Some(true) {
+            self.begins_things(b)?;
+        }
         // What the dispatches since the last barrier read and wrote.
         let (mut read, mut written) = (Vec::new(), Vec::new());
         for (at, dispatch) in dispatches.iter().enumerate() {
@@ -531,12 +764,21 @@ impl Table {
             written.push(into);
             let pipeline = self.moving(b, [from.kind(), into.kind()])?;
             steps.push(ComputeStep::Pipeline(pipeline));
-            steps.push(ComputeStep::Bytes {
-                bytes: self.step(from, salt, Some(into), area.origin),
-                index: 0,
-            });
+            let mut bytes = self.step(from, salt, Some(into), area.origin);
+            if let Some(one) = one_table {
+                let (table, places) = self.finds(b, one, (from, Some(into)))?;
+                bytes.extend(places);
+                steps.extend((self.things.says(one)).map(used_in_kernels));
+                steps.push(ComputeStep::Buffer {
+                    buffer: table,
+                    offset: 0,
+                    index: 1,
+                });
+            }
+            steps.push(ComputeStep::Bytes { bytes, index: 0 });
             for (at, texture, buffer) in [(from, 0, 1), (into, 4, 2)] {
                 match at {
+                    _ if one_table.is_some() => {}
                     At::Place | At::Own(_) => {}
                     At::Texels(bound) | At::Sampled(bound) => steps.push(ComputeStep::Texture {
                         texture: self.bound(bound).0,
@@ -562,6 +804,12 @@ impl Table {
             ComputeStep::Pipeline(_) => Some(0),
             _ => None,
         });
+        let steps = match one_table {
+            Some(true) => (self.things.says(false).map(used_in_kernels))
+                .chain(steps)
+                .collect(),
+            _ => steps,
+        };
         let dispatching = match concurrent {
             true => Dispatching::Concurrent,
             false => Dispatching::Serial,
@@ -571,9 +819,10 @@ impl Table {
 
     pub(super) fn blit(&self, command: &Command) -> BlitStep {
         match *command {
-            Command::Draw { .. } | Command::Dispatch { .. } => {
-                unreachable!("a blit encoder has blits alone")
-            }
+            Command::Draw { .. }
+            | Command::Dispatch { .. }
+            | Command::Store { .. }
+            | Command::Barrier { .. } => unreachable!("a blit encoder has blits alone"),
             Command::Bytes { from, into, count } => BlitStep::Bytes {
                 from: self.buffers[from.0],
                 from_offset: u64::from(4 * from.1),
@@ -683,12 +932,59 @@ impl Table {
         turns: &[Turn],
         held: &Held,
     ) -> Result<Vec<Vec<u8>>, Abort> {
+        if self.kinds.queues {
+            self.on_three_queues(b, turns)?;
+        } else {
+            self.queued(b, turns)?;
+        }
+        self.read(b, held)
+    }
+
+    /// Runs `turns` on three queues.
+    fn on_three_queues(&mut self, b: &mut Bench<'_>, turns: &[Turn]) -> Result<(), Abort> {
+        let orders = Orders::of(self.row, turns, self.at_once);
+        let placed = orders.placed(turns, |turn| self.work(b, turn))?;
+        let queued: Vec<_> = (placed.iter())
+            .map(|(queue, work)| OnQueue {
+                queue: *queue,
+                work,
+            })
+            .collect();
+        b.queued(
+            &queued,
+            match self.at_once {
+                true => CommitsAt::AsEncoded,
+                false => CommitsAt::AfterTheLast,
+            },
+        )
+    }
+
+    /// The encoder of `turn`, or none where it has nothing.
+    fn work(&mut self, b: &mut Bench<'_>, turn: &Turn) -> Result<Option<RenderWork>, Abort> {
+        let Some(encoder) = &turn.drawn else {
+            return Ok(None);
+        };
+        let bare =
+            turn.sets.is_empty() && matches!(encoder, Encoder::Kernels { .. } | Encoder::Blits);
+        if bare {
+            return Ok(None);
+        }
+        let work = self.encoded(b, encoder, &turn.sets)?;
+        Ok(Some(match self.kinds.places {
+            Some(row) => (self.fences).around(b, row, (encoder, &turn.sets), work)?,
+            None => work,
+        }))
+    }
+
+    /// Runs `turns` on one queue.
+    fn queued(&mut self, b: &mut Bench<'_>, turns: &[Turn]) -> Result<(), Abort> {
         let mut queued: Vec<Queued> = Vec::new();
         for turn in turns {
             let Some(encoder) = &turn.drawn else { continue };
             let host = matches!(encoder, Encoder::Host { .. });
             if host && !queued.is_empty() {
                 self.committed(b, &queued)?;
+                self.things.through();
                 queued.clear();
             }
             if turn.begins || queued.is_empty() {
@@ -697,18 +993,26 @@ impl Table {
                     work: Vec::new(),
                 });
             }
-            if !turn.sets.is_empty() || !matches!(encoder, Encoder::Kernels { .. } | Encoder::Blits)
-            {
-                let work = self.encoded(b, encoder, &turn.sets)?;
-                (queued.last_mut().expect("one at least").work).push(work);
-            }
+            let work = self.work(b, turn)?;
+            let written = self.things.written();
+            (queued.last_mut().expect("one at least").work).extend(written.chain(work));
         }
         queued.retain(|queued| !queued.work.is_empty());
         if !queued.is_empty() {
             self.committed(b, &queued)?;
         }
+        Ok(())
+    }
+
+    fn read(&self, b: &mut Bench<'_>, held: &Held) -> Result<Vec<Vec<u8>>, Abort> {
         let mut left = Vec::new();
-        for image in images(self.kinds) {
+        let known = shown(held);
+        for (image, known) in images(self.kinds).into_iter().zip(&known) {
+            // What a place holds of an image nothing wrote there is not looked at.
+            if self.kinds.places.is_some() && known.iter().all(Option::is_none) {
+                left.push(vec![0; 4 * known.len()]);
+                continue;
+            }
             if image.texture >= PACKED {
                 left.push(self.blocks_of(b, image)?);
                 continue;
@@ -737,7 +1041,7 @@ impl Table {
             b.render(&[copied(buffer, into)])?;
             left.push(b.read(into, 4 * WORDS as usize)?);
         }
-        for (bytes, known) in left.iter_mut().zip(shown(held)) {
+        for (bytes, known) in left.iter_mut().zip(known) {
             for (bytes, known) in bytes.chunks_mut(4).zip(known) {
                 if known.is_none() {
                     bytes.fill(0);
@@ -745,6 +1049,33 @@ impl Table {
             }
         }
         Ok(left)
+    }
+}
+
+/// What a compute encoder says of a resource its functions find in a table.
+fn used_in_kernels((resource, usage): (PassResource, u64)) -> ComputeStep {
+    ComputeStep::UseResource { resource, usage }
+}
+
+/// What a pass says of a resource its fragment functions find in a table, of the usage a compute
+/// encoder says.
+fn used_in_fragments((resource, usage): (PassResource, u64)) -> RenderStep {
+    let usages = [
+        (USAGE_READ, ResourceUsage::READ),
+        (USAGE_WRITE, ResourceUsage::WRITE),
+    ];
+    RenderStep::UseResourceInStages {
+        resource: match resource {
+            PassResource::Buffer(buffer) => StepResource::Buffer(buffer),
+            PassResource::Texture(texture) => StepResource::Texture(texture),
+            PassResource::Commands(commands) => StepResource::Commands(commands),
+        },
+        usage: (usages.into_iter())
+            .filter(|(bit, _)| usage & bit != 0)
+            .map(|(_, usage)| usage)
+            .reduce(ResourceUsage::union)
+            .expect("a use reads or writes"),
+        stages: RenderStages::FRAGMENT,
     }
 }
 

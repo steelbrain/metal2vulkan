@@ -765,9 +765,9 @@ impl<'a> Objects<'a> {
         let wrong = |written: &[Vec<u32>], turns: &[Turn]| {
             self.right(turns).is_some_and(|right| right != written)
         };
-        if b.has_a_side() && wrong(&written, turns) {
+        if let Some(parted) = b.parted(&written, || self.right(turns)) {
             let sound = |turns: &[Turn]| self.right(turns).is_some();
-            let smallest = shrunk(turns.clone(), sound, |fewer| {
+            let smallest = shrunk(parted, turns.clone(), sound, |fewer| {
                 Ok(wrong(&self.words(b, fewer)?, fewer))
             })?;
             let written = self.words(b, &smallest)?;
@@ -839,7 +839,7 @@ fn empty(stages: usize) -> Vec<EncodedCommand> {
 
 pub(super) fn draws(b: &mut Bench<'_>) {
     for at in 0..24 {
-        b.row(&format!("commands-{at}"), |b| {
+        b.lone_row(&format!("commands-{at}"), |b| {
             let row = Row::new(&mut Lot::of_row(at), 2);
             let mut pipelines = Vec::new();
             for functions in &row.kit.pipelines {
@@ -863,7 +863,7 @@ pub(super) fn draws(b: &mut Bench<'_>) {
 
 pub(super) fn dispatches(b: &mut Bench<'_>) {
     for at in 0..16 {
-        b.row(&format!("commands-{at}"), |b| {
+        b.lone_row(&format!("commands-{at}"), |b| {
             let row = Row::new(&mut Lot::of_row(64 + at), 1);
             let mut kernels = Vec::new();
             for functions in &row.kit.pipelines {
@@ -882,6 +882,7 @@ pub(super) fn dispatches(b: &mut Bench<'_>) {
 #[cfg(test)]
 mod tests {
     use super::{shrunk, Commands, Lot, Row, Runs, Turn, KINDS, PIECES};
+    use crate::scene::Parted;
     use std::convert::Infallible;
 
     /// Every row's calls are ones Metal takes, its pieces write each texel once at the most, and
@@ -947,7 +948,7 @@ mod tests {
                 }
                 parted += 1;
                 let sound = |turns: &[Turn]| row.answers(turns).is_some();
-                let smallest = shrunk(row.turns.clone(), sound, |fewer| {
+                let smallest = shrunk(Parted::of_a_test(), row.turns.clone(), sound, |fewer| {
                     Ok::<_, Infallible>(wrong(fewer))
                 });
                 let Ok(smallest) = smallest;

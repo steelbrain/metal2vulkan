@@ -55,6 +55,20 @@ fn of_pass(resource: &PassResource) -> Key {
     }
 }
 
+/// The resources the arguments `slots` name.
+fn named_by(slots: &[ArgumentSlot]) -> impl Iterator<Item = Key> + '_ {
+    slots.iter().filter_map(|slot| match *slot {
+        ArgumentSlot::Texture(handle) => Some(texture(handle)),
+        ArgumentSlot::Address { buffer: at, .. } => Some(buffer(at)),
+        ArgumentSlot::Commands(handle) => Some(key(StepResource::Commands(handle))),
+        // States, whose memory is the device's own, and plain bytes.
+        ArgumentSlot::Sampler(_)
+        | ArgumentSlot::Plain(_)
+        | ArgumentSlot::RenderPipeline(_)
+        | ArgumentSlot::ComputePipeline(_) => None,
+    })
+}
+
 /// What a case's argument buffers name, and where the resources it made lie.
 #[derive(Debug, Default)]
 pub struct Residency {
@@ -71,17 +85,12 @@ pub struct Residency {
 impl Residency {
     /// The buffer `of` holds the arguments `slots`.
     pub fn holds(&mut self, of: Handle, slots: &[ArgumentSlot]) {
-        let named = slots.iter().filter_map(|slot| match *slot {
-            ArgumentSlot::Texture(handle) => Some(texture(handle)),
-            ArgumentSlot::Address { buffer: at, .. } => Some(buffer(at)),
-            ArgumentSlot::Commands(handle) => Some(key(StepResource::Commands(handle))),
-            // States, whose memory is the device's own, and plain bytes.
-            ArgumentSlot::Sampler(_)
-            | ArgumentSlot::Plain(_)
-            | ArgumentSlot::RenderPipeline(_)
-            | ArgumentSlot::ComputePipeline(_) => None,
-        });
-        self.named.entry(of).or_default().extend(named);
+        self.named.entry(of).or_default().extend(named_by(slots));
+    }
+
+    /// The host writes the arguments `slots` over all that the buffer `of` held.
+    fn rewrites(&mut self, of: Handle, slots: &[ArgumentSlot]) {
+        self.named.insert(of, named_by(slots).collect());
     }
 
     /// The argument encoder `encoder` writes the buffer `into` from here on.
@@ -147,8 +156,12 @@ impl Residency {
     }
 
     /// The pieces `work` of one command buffer.
-    pub fn work(&self, work: &[RenderWork]) -> Result<(), Undeclared> {
+    pub fn work(&mut self, work: &[RenderWork]) -> Result<(), Undeclared> {
         work.iter().try_for_each(|piece| match piece {
+            RenderWork::WriteArguments { buffer, slots } => {
+                self.rewrites(*buffer, slots);
+                Ok(())
+            }
             RenderWork::Pass(pass) => self.render(pass),
             RenderWork::Dispatch(dispatch) => self.dispatch_piece(dispatch),
             RenderWork::Compute { steps, .. } => self.compute(steps),
@@ -520,7 +533,7 @@ mod tests {
     /// one of them, or both after the draw, and taken where it declares both or binds both.
     #[test]
     fn a_draw_declares_the_textures_its_argument_buffer_names() {
-        let held = maps();
+        let mut held = maps();
         let undeclared = |map: Handle| {
             Err(Undeclared {
                 call: "drawPrimitives".to_owned(),

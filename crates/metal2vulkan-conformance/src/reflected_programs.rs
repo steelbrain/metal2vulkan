@@ -46,6 +46,13 @@ pub enum ReflectedProgram {
         tessellation: Option<TessellationState>,
         topology: PrimitiveTopologyClass,
     },
+    /// The pipeline of a vertex and a fragment function whose one color attachment is of `format`,
+    /// for an output [`ATTACHMENT`] does not take.
+    Into {
+        vertex: &'static str,
+        fragment: &'static str,
+        format: PixelFormat,
+    },
     /// `MTLTileRenderPipelineDescriptor`.
     Tile(TilePipelineSpec<'static>),
 }
@@ -79,15 +86,15 @@ impl ReflectedProgram {
         }
     }
 
-    /// The program whose kernel or vertex function is made with `values`; a tile function takes
-    /// none.
+    /// The program whose kernel or vertex function is made with `values`; a tile function and one
+    /// that draws [`Self::Into`] a format take none.
     #[must_use]
     pub fn with(mut self, values: Vec<ConstantValue>) -> Self {
         match &mut self {
             Self::Kernel { constants, .. }
             | Self::Drawing { constants, .. }
             | Self::Specialized { constants, .. } => *constants = values,
-            Self::Tile(_) => {}
+            Self::Into { .. } | Self::Tile(_) => {}
         }
         self
     }

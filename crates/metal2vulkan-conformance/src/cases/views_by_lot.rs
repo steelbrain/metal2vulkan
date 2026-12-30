@@ -607,7 +607,7 @@ type Written = (Image, Vec<u8>);
 
 /// The bytes the buffers and the textures' images hold: none where another resource was last
 /// written over them.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Held {
     buffers: Vec<Option<Vec<u8>>>,
     images: Vec<(Image, Option<Vec<u8>>)>,
@@ -1165,15 +1165,16 @@ impl<'a> Table<'a> {
 /// of `places`.
 fn rows(b: &mut Bench<'_>, name: &str, seed: u32) {
     for row in 0..ROWS {
-        b.row(&format!("{name}-{row}"), |b| {
+        b.lone_row(&format!("{name}-{row}"), |b| {
             let mut lot = Lot::of_row(seed + row);
             let kit = Kit::drawn(&mut lot, name == "places");
             let turns = kit.turns(&mut lot);
             let table = Table::new(b, &kit)?;
             let left = table.left(b, &turns)?;
             b.shows_value("held", Value::Lines(left.lines()));
-            if b.has_a_side() && left != Held::behind(&kit, &turns) {
+            if let Some(parted) = b.parted(&left, || Some(Held::behind(&kit, &turns))) {
                 let smallest = shrunk(
+                    parted,
                     turns,
                     |fewer| Held::sound(&kit, fewer),
                     |fewer| Ok::<_, Abort>(table.left(b, fewer)? != Held::behind(&kit, fewer)),
