@@ -252,7 +252,7 @@ mod on_device {
             }
         }
 
-        /// An `R8G8B8A8_SRGB` image of `extent` texels.
+        /// An `R8G8B8A8_SRGB` image of `extent` texels, of the usages the runtime gives an unpacked one.
         fn sampled(&self, extent: [u32; 2]) -> Sampled {
             let info = vk::ImageCreateInfo::default()
                 .image_type(vk::ImageType::TYPE_2D)
@@ -266,7 +266,12 @@ mod on_device {
                 .array_layers(1)
                 .samples(vk::SampleCountFlags::TYPE_1)
                 .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST);
+                .usage(
+                    vk::ImageUsageFlags::SAMPLED
+                        | vk::ImageUsageFlags::TRANSFER_SRC
+                        | vk::ImageUsageFlags::TRANSFER_DST
+                        | vk::ImageUsageFlags::COLOR_ATTACHMENT,
+                );
             let device = &self.device;
             // SAFETY (every call below): the device is live, and each handle is its own.
             unsafe {
