@@ -2914,6 +2914,11 @@ attributes #1 = { convergent nounwind willreturn }
                 ];
                 let metrics = counters.metrics();
                 let counted = (metrics.translations, metrics.translations_loaded);
+                if round == 1 {
+                    let store = device.core().caches.store_for_test().expect("a store");
+                    let opens = store.file_opens.load(std::sync::atomic::Ordering::Relaxed);
+                    assert_eq!(opens, 3, "{name}: each of the three files is opened once");
+                }
                 // The tiling kernel's lowering and the observing kernel's plain one.
                 let want = [(2, 0), (0, 2)][round];
                 assert_eq!(counted, want, "{name}: device {round} on the directory");
@@ -3357,7 +3362,8 @@ attributes #1 = { convergent nounwind willreturn }
                 for variant in KernelVariant::ALL {
                     let inputs = plain.kernel_variant(variant);
                     let key = translator.function_compile_key(function, &inputs);
-                    let Some(kept) = crate::pipeline::loaded(second.core(), key.digest()) else {
+                    let loaded = crate::pipeline::loaded(second.core(), &key);
+                    let Some(crate::cache::Kept::Lowered(kept)) = loaded else {
                         continue;
                     };
                     let public = translator

@@ -53,7 +53,7 @@
 //! assembly or dynamic topology. The encoder's mesh draws draw it (`crate::mesh_draw`), and only
 //! they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
 
-use crate::cache::{self, Key, Lowerings};
+use crate::cache::{self, Kept, Key, Lowerings};
 use crate::command_functions::Stated;
 use crate::constants::Constants;
 use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall};
@@ -90,6 +90,7 @@ use crate::unordered::Early;
 use ash::vk;
 use metal2vulkan::cache::{Hash256, VariantKey};
 use metal2vulkan::device::EnabledCaps;
+use metal2vulkan::library::FunctionCompileKey;
 use metal2vulkan::metal::{
     BindingAccess, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureUsage,
 };
@@ -3489,7 +3490,12 @@ fn recorded(
     Lowerings,
 )> {
     let lowerings = core.caches.record(content, extended)?;
-    let read = |key: Option<Hash256>| key.map(|key| loaded(core, &key));
+    let read = |key: Option<Hash256>| {
+        key.map(|key| match loaded(core, &FunctionCompileKey::new(key))? {
+            Kept::Lowered(function) => Some(function),
+            Kept::Refused(_) | Kept::Observes => None,
+        })
+    };
     let (vertex, fragment) = (read(lowerings.vertex), read(lowerings.fragment));
     let bare = read(lowerings.bare);
     if [&vertex, &fragment, &bare]

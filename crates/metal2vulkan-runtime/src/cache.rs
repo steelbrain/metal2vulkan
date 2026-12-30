@@ -455,40 +455,20 @@ impl Store {
     }
 
     /// What `decode` makes of the bytes of `file`, a path under a generation, where the
-    /// directory holds it and they decode. The cache thread removes bytes that do not, and moves a
-    /// hit in old into young.
+    /// directory holds it and they decode ([`find`](Self::find)): on the calling thread, a creating
+    /// one, its time counted (`Metrics::cache_lookup_nanos`).
     pub(crate) fn get<T>(
         self: &Arc<Self>,
         file: &str,
         decode: impl FnOnce(&[u8]) -> Option<T>,
     ) -> Option<T> {
-        self.lookup(file, |_| true, decode, true)
-    }
-
-    /// Whether the directory holds `bytes` as `file`, reading it only where its length is
-    /// theirs; a file that differs stays.
-    pub(crate) fn holds(self: &Arc<Self>, file: &str, bytes: &[u8]) -> bool {
-        self.holds_one(file, &[((), bytes)]).is_some()
-    }
-
-    /// Which of `markers` the directory holds as `file`, by the tag beside it: one lookup of the
-    /// file, read only where its length is a marker's; a file that differs stays.
-    pub(crate) fn holds_one<T: Copy>(
-        self: &Arc<Self>,
-        file: &str,
-        markers: &[(T, &[u8])],
-    ) -> Option<T> {
-        let fits = |held: u64| {
-            markers
-                .iter()
-                .any(|&(_, marker)| marker.len() as u64 == held)
-        };
-        let find = |held: &[u8]| {
-            (markers.iter())
-                .find(|&&(_, marker)| marker == held)
-                .map(|&(tag, _)| tag)
-        };
-        self.lookup(file, fits, find, false)
+        let start = host_time();
+        let found = self.find(file, decode);
+        if found.is_some() {
+            self.ahead.uses(file);
+        }
+        (self.counters).cache_lookup(host_time().saturating_sub(start));
+        found
     }
 
     /// Keeps `bytes` as `file` in young. False where they were not written: more than half the
@@ -542,34 +522,10 @@ impl Store {
         while self.remove_some() {}
     }
 
-    /// [`find`](Self::find) on the calling thread, a creating one, its time counted
-    /// (`Metrics::cache_lookup_nanos`).
-    fn lookup<T>(
-        self: &Arc<Self>,
-        file: &str,
-        fits: impl Fn(u64) -> bool,
-        decode: impl FnOnce(&[u8]) -> Option<T>,
-        torn: bool,
-    ) -> Option<T> {
-        let start = host_time();
-        let found = self.find(file, fits, decode, torn);
-        if found.is_some() {
-            self.ahead.uses(file);
-        }
-        (self.counters).cache_lookup(host_time().saturating_sub(start));
-        found
-    }
-
     /// Looks `file` up in young, then old, each only where its names do not say it holds none
-    /// ([`Store::lacks`]): `decode`'s answer for its bytes where their length `fits`. A hit in old
-    /// is left to the cache thread to move, and bytes that do not decode to remove where `torn`.
-    fn find<T>(
-        self: &Arc<Self>,
-        file: &str,
-        fits: impl Fn(u64) -> bool,
-        decode: impl FnOnce(&[u8]) -> Option<T>,
-        torn: bool,
-    ) -> Option<T> {
+    /// ([`Store::lacks`]): `decode`'s answer for its bytes. A hit in old is left to the cache thread
+    /// to move, and bytes that do not decode to remove.
+    fn find<T>(self: &Arc<Self>, file: &str, decode: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
         let young = self.young()?;
         let mut decode = Some(decode);
         for (number, old) in [(young, false), (young.saturating_sub(1), true)] {
@@ -579,15 +535,13 @@ impl Store {
             let path = self.generation(number).join(file);
             #[cfg(test)]
             self.file_opens.fetch_add(1, Relaxed);
-            let bytes = match read_fitting(&path, &fits) {
+            let bytes = match read_fitting(&path, |_| true) {
                 Err(error) if error.kind() == ErrorKind::NotFound => continue,
                 Ok(Some(bytes)) => bytes,
                 Ok(None) | Err(_) => return None,
             };
             let Some(value) = decode.take().and_then(|decode| decode(&bytes)) else {
-                if torn {
-                    self.leave(file, number, Left::Remove);
-                }
+                self.leave(file, number, Left::Remove);
                 return None;
             };
             if old {
@@ -1968,6 +1922,17 @@ pub(crate) fn keep_observer(core: &Core, key: &[u8]) {
     keep_translation(core, key, OBSERVES.to_vec());
 }
 
+/// What a translation's file holds ([`Caches::translation`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Kept<T> {
+    /// A lowering.
+    Lowered(T),
+    /// The translator refused the variant ([`REFUSALS`]).
+    Refused(VariantRefusal),
+    /// The kernel observes its threadgroup partition ([`OBSERVES`]).
+    Observes,
+}
+
 /// What the cache thread does next in the cache directory ([`Caches::next_change`]).
 pub(crate) enum Change {
     /// Move or remove a file a lookup left ([`Store::tidy`]).
@@ -2423,22 +2388,23 @@ impl Caches {
         (self.store.as_ref()?).get(&file, |bytes| read_record(bytes, content))
     }
 
-    /// What `decode` makes of the bytes kept for a lowered kernel of key digest `key`, where they
-    /// decode. A file that holds the translator's refusal, or its answer that the kernel observes
-    /// its partition, is no lowering, and stays.
+    /// What the store holds of the lowering of key digest `key`, by one lookup of its file: a
+    /// marker's answer ([`REFUSALS`], [`OBSERVES`]), or what `decode` makes of a lowering's bytes,
+    /// where they decode.
     pub(crate) fn translation<T>(
         &self,
         key: &[u8],
         decode: impl FnOnce(&[u8]) -> Option<T>,
-    ) -> Option<T> {
+    ) -> Option<Kept<T>> {
         let file = Caches::translation_file(key);
-        let refusal = |bytes: &[u8]| REFUSALS.iter().any(|&(_, marker)| marker == bytes);
-        let kept = self.store.as_ref()?.get(&file, |bytes| match bytes {
-            OBSERVES => Some(None),
-            marker if refusal(marker) => Some(None),
-            lowering => decode(lowering).map(Some),
-        });
-        kept.flatten()
+        self.store.as_ref()?.get(&file, |bytes| {
+            let refusal = REFUSALS.iter().find(|&&(_, marker)| marker == bytes);
+            match refusal {
+                Some(&(why, _)) => Some(Kept::Refused(why)),
+                None if bytes == OBSERVES => Some(Kept::Observes),
+                None => decode(bytes).map(Kept::Lowered),
+            }
+        })
     }
 
     /// On the cache thread, told to end and out of time: drops the writes waiting for it, each
@@ -2502,26 +2468,10 @@ impl Caches {
         store.list();
     }
 
-    /// Why the translator refused the lowering of key digest `key` on a device before, where it
-    /// did: one lookup of its translation file, read only where its length is a marker's
-    /// ([`REFUSALS`]).
-    pub(crate) fn refused(&self, key: &[u8]) -> Option<VariantRefusal> {
-        let store = self.store.as_ref()?;
-        store.holds_one(&Caches::translation_file(key), &REFUSALS)
-    }
-
     /// For the tests: the store on the cache directory, where there is one.
     #[cfg(test)]
     pub(crate) fn store_for_test(&self) -> Option<&Arc<Store>> {
         self.store.as_ref()
-    }
-
-    /// Whether the translator answered on a device before that the kernel whose
-    /// partial-threadgroups variant has key digest `key` observes its threadgroup partition.
-    pub(crate) fn observed(&self, key: &[u8]) -> bool {
-        self.store
-            .as_ref()
-            .is_some_and(|store| store.holds(&Caches::translation_file(key), OBSERVES))
     }
 
     /// On the cache thread, first: makes the open part empty, which creations waiting for a cache

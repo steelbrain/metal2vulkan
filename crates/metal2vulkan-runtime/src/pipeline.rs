@@ -61,7 +61,7 @@
 
 use crate::arrays::BINDINGS;
 use crate::bound::Size;
-use crate::cache::{self, Key};
+use crate::cache::{self, Kept, Key};
 use crate::command_functions::Stated;
 use crate::constants::Constants;
 use crate::counters::{FirstUse, Gauge, Metric, Origin, TranslatorCall, VariantMake, VariantStart};
@@ -86,7 +86,6 @@ use crate::stage::{Create, Heavy};
 use crate::state_ids::{self, PipelineStateId, PipelineStateIdRefused, StateId};
 use crate::times::host_time;
 use ash::vk;
-use metal2vulkan::cache::Hash256;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
 use metal2vulkan::error::{
     Cause, Error as TranslationError, Feature, PartialThreadgroupsCause, Retry, Unsupported,
@@ -1676,49 +1675,10 @@ impl Compiled {
                 })
                 .map_err(Error::translation)?;
                 let inputs = plain.kernel_variant(KernelVariant::PartialThreadgroups);
-                let of = TranslatorCall::Kernel;
-                let lower = |inputs: &LoweringInputs| lower(&core, function, inputs, entries, of);
-                // The partial-threadgroups variant: what the cache directory holds, else lowered
-                // where the kernel does not observe its partition; where the translator answers
-                // that it observes it, it waits for its first need. The translator's refusal of
-                // the variant (a structure it does not take, emulated simdgroups)
-                // is kept like a lowering, and so is its answer that the kernel observes it, which
-                // a device on the directory then reads in place of asking.
-                let variant_key = *translator.function_compile_key(function, &inputs).digest();
-                let variant = if let Some(why) = core.caches.refused(&variant_key) {
-                    core.counters.count(Metric::TranslationsLoaded);
-                    Found::Refused(why)
-                } else if let Some(kept) = kept(&core, function, &inputs) {
-                    Found::Lowered(kept)
-                } else if core.caches.observed(&variant_key) {
-                    Found::Observing
-                } else {
-                    let observes = translating(&core, TranslatorCall::Kernel, |budget| {
-                        translator.kernel_observes_partition(function, &inputs, budget, entries)
-                    })
-                    .map_err(Error::translation);
-                    core.note_entries();
-                    if observes? {
-                        cache::keep_observer(&core, &variant_key);
-                        Found::Observing
-                    } else {
-                        match lower(&inputs) {
-                            Ok(variant) => Found::Lowered(variant),
-                            Err(TranslationError::Unsupported(refused))
-                                if refused.feature == Feature::PartialThreadgroups =>
-                            {
-                                let why = VariantRefusal::of(&refused);
-                                cache::keep_refusal(&core, &variant_key, why);
-                                Found::Refused(why)
-                            }
-                            Err(error) => return Err(Error::translation(error)),
-                        }
-                    }
-                };
-                match variant {
+                match partial_variant(&core, function, &inputs)? {
                     // A kernel that does not observe its partition runs its variant alone: in
                     // tiles where the variant states them, else at its own size.
-                    Found::Lowered(variant) if !variant.observes_threadgroup_partition() => {
+                    Kept::Lowered(variant) if !variant.observes_threadgroup_partition() => {
                         let image_only = variant.is_image_only();
                         let imageblock = declares_imageblock(descriptor, &variant);
                         let pipeline =
@@ -1735,10 +1695,12 @@ impl Compiled {
                     // made at the first grid that needs it.
                     variant => {
                         let refused = match variant {
-                            Found::Refused(why) => Some(why),
-                            Found::Lowered(_) | Found::Observing => None,
+                            Kept::Refused(why) => Some(why),
+                            Kept::Lowered(_) | Kept::Observes => None,
                         };
-                        let lowered = lower(&plain).map_err(Error::translation)?;
+                        let of = TranslatorCall::Kernel;
+                        let lowered = lower(&core, function, &plain, entries, of)
+                            .map_err(Error::translation)?;
                         let imageblock = declares_imageblock(descriptor, &lowered);
                         let pipeline =
                             link(&core, descriptor, lowered).map_err(Error::translation)?;
@@ -1950,30 +1912,51 @@ fn grid_tiles(pipeline: &ComputePipeline) -> bool {
         .any(|dependency| dependency.fact == RuntimeFact::GridTiles)
 }
 
-/// The lowering of the kernel `function` under `inputs` a device kept in the cache directory under
-/// its key, which covers everything that changes the output, counted as read.
-fn kept(
+/// The partial-threadgroups variant of the kernel `function`, under `inputs`, for a state's make:
+/// what a device kept in the cache directory, else lowered where the kernel does not observe its
+/// partition. The translator's refusal of the variant (a structure it does not take, emulated
+/// simdgroups) is kept like a lowering, and so is its answer that the kernel observes it, which a
+/// device on the directory then reads in place of asking.
+fn partial_variant(
     core: &Core,
     function: &FunctionDescriptor,
     inputs: &LoweringInputs,
-) -> Option<CompiledFunction> {
+) -> Result<Kept<CompiledFunction>, Error> {
+    let of = TranslatorCall::Kernel;
     let key = core.translator.function_compile_key(function, inputs);
-    let kept = loaded(core, key.digest());
-    if kept.is_some() {
+    if let Some(kept) = kept(core, &key) {
+        return Ok(kept);
+    }
+    let observes = translating(core, of, |budget| {
+        (core.translator).kernel_observes_partition(function, inputs, budget, &core.entries)
+    })
+    .map_err(Error::translation);
+    core.note_entries();
+    if observes? {
+        cache::keep_observer(core, key.digest());
+        return Ok(Kept::Observes);
+    }
+    match lower_anew(core, &key, (function, inputs), &core.entries, of) {
+        Ok(variant) => Ok(Kept::Lowered(variant)),
+        Err(TranslationError::Unsupported(refused))
+            if refused.feature == Feature::PartialThreadgroups =>
+        {
+            let why = VariantRefusal::of(&refused);
+            cache::keep_refusal(core, key.digest(), why);
+            Ok(Kept::Refused(why))
+        }
+        Err(error) => Err(Error::translation(error)),
+    }
+}
+
+/// What a device kept in the cache directory under `key`, which covers everything that changes the
+/// output: a lowering or a refusal counted as read.
+fn kept(core: &Core, key: &FunctionCompileKey) -> Option<Kept<CompiledFunction>> {
+    let kept = loaded(core, key);
+    if matches!(kept, Some(Kept::Lowered(_) | Kept::Refused(_))) {
         core.counters.count(Metric::TranslationsLoaded);
     }
     kept
-}
-
-/// What a state's make finds of its kernel's partial-threadgroups variant.
-enum Found {
-    /// Lowered, or read from the cache directory.
-    Lowered(CompiledFunction),
-    /// The translator refused it, at this make or on a device on the cache directory before.
-    Refused(VariantRefusal),
-    /// The kernel observes its partition, as the translator answered now or to a device on the
-    /// cache directory before.
-    Observing,
 }
 
 /// The variant of the kernel `function` under `inputs`: the lowering a device kept in the cache
@@ -1988,19 +1971,20 @@ fn lower_variant(
     whole: &Interface,
 ) -> Lowered {
     let began = host_time();
-    let key = *(core.translator)
-        .function_compile_key(function, inputs)
-        .digest();
-    if let Some(why) = core.caches.refused(&key) {
-        core.counters.count(Metric::TranslationsLoaded);
-        return Lowered::Refused(why);
-    }
+    let key = core.translator.function_compile_key(function, inputs);
     let of = TranslatorCall::Kernel;
-    let compiled = match lower(core, function, inputs, &core.entries, of) {
+    let compiled = match kept(core, &key) {
+        Some(Kept::Refused(why)) => return Lowered::Refused(why),
+        Some(Kept::Lowered(compiled)) => Ok(compiled),
+        Some(Kept::Observes) | None => {
+            lower_anew(core, &key, (function, inputs), &core.entries, of)
+        }
+    };
+    let compiled = match compiled {
         Ok(compiled) => compiled,
         Err(TranslationError::Unsupported(refused)) => {
             let why = VariantRefusal::of(&refused);
-            cache::keep_refusal(core, &key, why);
+            cache::keep_refusal(core, key.digest(), why);
             return Lowered::Refused(why);
         }
         Err(error) => return Lowered::Translation(error),
@@ -2046,18 +2030,17 @@ fn made(
     Ok((Kernel::new(core, pipeline, of).map_err(gap)?, notes))
 }
 
-/// The lowering of `FunctionCompileKey` digest `key` a device kept in the cache directory, where
-/// its bytes decode for that key; not counted.
-pub(crate) fn loaded(core: &Core, key: &Hash256) -> Option<CompiledFunction> {
+/// What a device kept in the cache directory under `key`, a lowering where its bytes decode for that
+/// key; not counted.
+pub(crate) fn loaded(core: &Core, key: &FunctionCompileKey) -> Option<Kept<CompiledFunction>> {
     let translator = &core.translator;
-    let key = FunctionCompileKey::new(*key);
     (core.caches).translation(key.digest(), |bytes| {
-        CompiledFunction::from_bytes_for_key(bytes, &key, translator).ok()
+        CompiledFunction::from_bytes_for_key(bytes, key, translator).ok()
     })
 }
 
-/// The kernel `function` lowered under `inputs`: the lowering a device kept in the cache directory
-/// ([`kept`]), or one made now for `of` ([`translating`]) and kept.
+/// The function `function` lowered under `inputs`: the lowering a device kept in the cache directory
+/// ([`kept`]), or one made now for `of` ([`lower_anew`]).
 pub(crate) fn lower(
     core: &Core,
     function: &FunctionDescriptor,
@@ -2065,14 +2048,25 @@ pub(crate) fn lower(
     entries: &StageEntries,
     of: TranslatorCall,
 ) -> Result<CompiledFunction, TranslationError> {
-    if let Some(kept) = kept(core, function, inputs) {
-        return Ok(kept);
+    let key = core.translator.function_compile_key(function, inputs);
+    match kept(core, &key) {
+        Some(Kept::Lowered(kept)) => Ok(kept),
+        _ => lower_anew(core, &key, (function, inputs), entries, of),
     }
-    let translator = &core.translator;
-    let key = translator.function_compile_key(function, inputs);
+}
+
+/// The lowering of `key`, `function` under `inputs`, made now for `of` ([`translating`]), and kept
+/// in the cache directory.
+fn lower_anew(
+    core: &Core,
+    key: &FunctionCompileKey,
+    (function, inputs): (&FunctionDescriptor, &LoweringInputs),
+    entries: &StageEntries,
+    of: TranslatorCall,
+) -> Result<CompiledFunction, TranslationError> {
     core.counters.count(Metric::Translations);
     let lowered = translating(core, of, |budget| {
-        translator.compile_function_from_entries(function, inputs, budget, entries)
+        (core.translator).compile_function_from_entries(function, inputs, budget, entries)
     });
     core.note_entries();
     let lowered = lowered?;

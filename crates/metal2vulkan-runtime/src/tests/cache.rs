@@ -14,9 +14,9 @@
 
 use crate::cache::{
     checksum, frame, new_id, part_data, part_head, part_name, prune_parts, read_keys, read_record,
-    recent_name, recent_parts, recent_text, record_bytes, unframe, usable_header, Caches,
+    recent_name, recent_parts, recent_text, record_bytes, unframe, usable_header, Caches, Kept,
     Lowerings, Names, Pending, State, Store, Versions, DEVICES_KEPT, LEFT_KEPT, MADE_IN,
-    NAMES_KEPT, RECORD_LEN, REFUSALS,
+    NAMES_KEPT, OBSERVES, RECORD_LEN, REFUSALS,
 };
 use crate::counters::Counters;
 use crate::read_ahead::{list_text, ReadAhead, AHEAD_BYTES, LIST, LISTED, LIST_BYTES};
@@ -478,9 +478,9 @@ fn a_lookups_time_is_counted_and_a_writes_is_not() {
     let slow = SLOW.as_nanos() as u64;
     assert!(longest >= slow, "the slow lookup took {longest} ns");
     assert!(total >= missed + slow, "{total} ns in all");
-    assert!(!store.holds(&name(1), b"refused"));
+    assert_eq!(store.get(&name(1), whole), None);
     let (after, still) = read();
-    assert!(after > total, "a marker's lookup counted");
+    assert!(after > total, "a second miss counted");
     assert!(still >= longest, "the longest stays");
 }
 
@@ -540,7 +540,7 @@ fn a_store_that_read_the_names_asks_the_disk_for_no_other_file() {
     assert!(store.is_listed());
     assert_eq!(store.name_lists.load(Relaxed), 2, "young and old read once");
     assert_eq!(store.get(&name(40), whole), None);
-    assert!(!store.holds(&name(41), b"refused"));
+    assert_eq!(store.get(&name(41), whole), None);
     assert_eq!(opens(), 2, "a miss asked the disk");
     assert_eq!(store.get(&name(11), whole), Some(vec![11; 100]));
     assert_eq!(store.get(&name(6), whole), Some(vec![6; 100]));
@@ -1018,41 +1018,37 @@ fn a_torn_file_is_a_miss_and_is_removed() {
     let check = |bytes: &[u8]| unframe(bytes).map(<[u8]>::to_vec);
     assert_eq!(store.get(&name(1), check), None);
     assert!(store.tidy() && !path.exists(), "removed");
-    // A file that holds other bytes of the same length than `holds` asks for stays.
-    assert!(store.put(&name(2), b"lowered"));
-    assert!(!store.holds(&name(2), b"refused"));
-    assert!(store.holds(&name(2), b"lowered"));
-    assert!(store.generation(1).join(name(2)).exists());
 }
 
-/// A refusal of a partial-threadgroups variant is read back from its translation file in one
-/// lookup, whichever marker it holds: one file opened in young, read once. A key with no file
-/// tries each generation once, and a lowering of a marker's length is no refusal.
+/// What a partial-threadgroups variant's translation file holds is read back in one lookup, whether
+/// a refusal's marker, that the kernel observes its partition, or a lowering: one file opened in
+/// young, read once. A key with no file tries each generation once, and bytes that are no marker,
+/// of a marker's length, are a lowering's.
 #[test]
-fn a_variant_refusal_is_read_back_in_one_lookup_of_its_file() {
+fn what_a_translation_s_file_holds_is_read_in_one_lookup() {
     let scratch = Scratch::new("store-refused");
     // The writer makes the directory, so the caches' store has no names of it and asks the disk.
     let writer = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);
     let caches = Caches::new(Some(&scratch.0), 1000, &Counters::new());
     let store = caches.store_for_test().expect("a store");
     let opens = || store.file_opens.load(Relaxed);
-    for (n, &(why, marker)) in (0u8..).zip(REFUSALS.iter()) {
+    let lowering = vec![0x5a; REFUSALS[0].1.len()];
+    let mut files: Vec<(Kept<Vec<u8>>, &[u8])> = REFUSALS
+        .iter()
+        .map(|&(why, marker)| (Kept::Refused(why), marker))
+        .collect();
+    files.push((Kept::Observes, OBSERVES));
+    files.push((Kept::Lowered(lowering.clone()), &lowering));
+    for (n, (kept, bytes)) in (0u8..).zip(files) {
         let key = [n; 32];
-        assert!(writer.put(&Caches::translation_file(&key), marker));
+        assert!(writer.put(&Caches::translation_file(&key), bytes));
         let before = opens();
-        assert_eq!(caches.refused(&key), Some(why));
-        assert_eq!(opens() - before, 1, "{why:?}");
+        assert_eq!(caches.translation(&key, whole), Some(kept), "file {n}");
+        assert_eq!(opens() - before, 1, "file {n}");
     }
     let before = opens();
-    assert_eq!(caches.refused(&[0xee; 32]), None);
-    assert!(
-        opens() - before <= 2,
-        "{} opens for a missing file",
-        opens() - before
-    );
-    let lowering = vec![0x5a; REFUSALS[0].1.len()];
-    assert!(writer.put(&Caches::translation_file(&[0xdd; 32]), &lowering));
-    assert_eq!(caches.refused(&[0xdd; 32]), None);
+    assert_eq!(caches.translation(&[0xee; 32], whole), None);
+    assert_eq!(opens() - before, 2, "a missing file: each generation once");
 }
 
 /// A file young holds is counted once: written again at its length, as where two threads lowered
@@ -1093,8 +1089,8 @@ fn stores_on_one_directory_share_its_files_and_its_count() {
     assert_eq!(second.get(&name(1), whole), Some(b"compiled".to_vec()));
     assert_eq!(state(&second).bytes, 8);
     assert!(first.put(&name(2), b"lowered"));
-    assert!(second.holds(&name(2), b"lowered"));
-    assert!(!second.holds(&name(4), b""));
+    assert_eq!(second.get(&name(2), whole), Some(b"lowered".to_vec()));
+    assert_eq!(second.get(&name(4), whole), None);
     // A file another removed is a miss.
     fs::remove_file(first.generation(1).join(name(1))).expect("removed");
     assert_eq!(second.get(&name(1), whole), None);
