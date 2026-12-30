@@ -1,0 +1,1439 @@
+{
+  "format": 1,
+  "case": "fixture-forms-casts-to-bool-vectors",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/bool_vector_attributes.ll",
+      "entry": "ac_kernel_bool2",
+      "source_sha256": "8d02b95a2ae00d49f9fbed4a090615c00a94841e5a7497bd00c7f95d897a0593"
+    },
+    {
+      "fixture": "forms/bool_vector_attributes.air.ll",
+      "entry": "ac_kernel_bool2",
+      "source_sha256": "3cfc8070f81c1473490a4f0633b511c25a005d38d026b182acb80210a62d1604"
+    },
+    {
+      "fixture": "forms/bool_vector_attributes.ll",
+      "entry": "ac_kernel_bool3",
+      "source_sha256": "8d02b95a2ae00d49f9fbed4a090615c00a94841e5a7497bd00c7f95d897a0593"
+    },
+    {
+      "fixture": "forms/bool_vector_attributes.air.ll",
+      "entry": "ac_kernel_bool3",
+      "source_sha256": "3cfc8070f81c1473490a4f0633b511c25a005d38d026b182acb80210a62d1604"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d02b95a2ae00d49f9fbed4a090615c00a94841e5a7497bd00c7f95d897a0593"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3cfc8070f81c1473490a4f0633b511c25a005d38d026b182acb80210a62d1604"
+                        }
+                      }
+                    },
+                    {
+                      "name": "char as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c2b46eb4bd52ce23b9292bb466029b3c2276a2079c8ddc5c2a93e21727ddb766"
+                        }
+                      }
+                    },
+                    {
+                      "name": "char2 as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2a76d8377c8ba631cef0408d131d64706af98483bc4378e94c5e985bc3f9a0e5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "char3 as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d55f1c8acc6fa2194cb175de0001520a76523d3a2b4c9b7de4f8c709700de0d6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "char4 as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec7a61897663676ab74b03610bc688c5e4fd282e9d98039dedda576b2b886843"
+                        }
+                      }
+                    },
+                    {
+                      "name": "short as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "91a19addb9ef45cc1d23b018fa54927b1e076d7d44f9e7c4ffcabd192b7dd071"
+                        }
+                      }
+                    },
+                    {
+                      "name": "short2 as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e70ae11f71553bfe7573db01d41357f4ed06c1bad5864810854b4868af9a24fb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "short3 as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "027e3c73db67634baa1fd438e0292528c75b8cf65fc7edd46345e79b9d344e6c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "short4 as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7ed39bd033f5661704fa54d3b19cfc2ae9b0b982e0fffb79b18c18098c5a9166"
+                        }
+                      }
+                    },
+                    {
+                      "name": "int as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5408b2395b4158f04291299e4334b52accfee3aae87b4ef6e5026f94c74999b2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "int2 as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a0b56d50bb2730959a524eecc6545bcf9605f64c7720c9985bbf612a54b6427"
+                        }
+                      }
+                    },
+                    {
+                      "name": "int3 as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98c5873f614181b953d324b00eb005bcdfb9e3520646b2ea4b822d6372ff2e1a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "int4 as a kernel's bool2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2d46a025b29d441aa5a018e39a6603e57b63b97a4a136f4ece8dcec4612b9968"
+                        }
+                      }
+                    },
+                    {
+                      "name": "char as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "004b19c539366ce5d7ca18a447d9d95cf7272ac80d54c7ffbe074b800ed7bc9c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "char2 as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8dff596e32644adc8bf0774aa2a6cd37fe26bee1829e45c549b33c014cbd11a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "char3 as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7da3a94752dc9a990000a66e99731955733b23edfd4ff01f57fa8c4e691bce26"
+                        }
+                      }
+                    },
+                    {
+                      "name": "char4 as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ef198e5c1a1cfdc590a099d15010e38be35736834a996075b682aef060f86f5a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "short as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a7cf631cece00bf92de80eba858f4813db618916eb37f4951be5d215f2534e0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "short2 as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "859c5473719f70f14a56b0bd716d946acf5eb96f3756ca46e4226247d577ef86"
+                        }
+                      }
+                    },
+                    {
+                      "name": "short3 as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d15d68a3b989ea0c2438c42555303ccf412fbf01370c6a720e98e0fdd06d0838"
+                        }
+                      }
+                    },
+                    {
+                      "name": "short4 as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb67d6356dbc1a5a81c55ed53879c47ebbbe7687366825ce77e9fbb129dc3dae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "int as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2fcfbd503604395bd6983afe0c09cdbf1d2fb5cc413417c65db55c1768d25d11"
+                        }
+                      }
+                    },
+                    {
+                      "name": "int2 as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "df235a53e8813326ea9f95702210da1b9623505c7a4153cb92e3f27becf46ac9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "int3 as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a90e6fd22d571d5c12a17e40e42077f58f44ccc222a81997d7dc59da63b4ef9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "int4 as a kernel's bool3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d6adfa6dc3b76ccd30134f8419c5957db7018c8ffd5d46d322c0e80fc2aec5de"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "char as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAABAAAAAAAAAAcAAAAHAAAAAAAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "char2 as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAQAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAABAAAAAAAAAAcAAAAHAAAAAAAAAAEAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "char3 as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAQAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAABAAAAAAAAAAcAAAAHAAAAAAAAAAEAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "char4 as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAQAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAABAAAAAAAAAAcAAAAHAAAAAAAAAAEAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "short as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAAAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "short2 as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAAAAAAEAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "short3 as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAAAAAAEAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "short4 as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAAAAAAEAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "int as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAAAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "int2 as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAAAAAAEAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "int3 as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAAAAAAEAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "int4 as a kernel's bool2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAHAAAABwAAAAEAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAQAAAAAAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAAAAAAAAAAAAAcAAAAHAAAAAAAAAAEAAAAHAAAABwAAAAAAAAAAAAAABwAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "char as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAQAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAABAAAAAAAAAAAAAAAHAAAAAAAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "char2 as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAQAAAAAAAAAHAAAAAQAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAABAAAAAAAAAAAAAAAHAAAAAAAAAAEAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "char3 as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAQAAAAAAAAAHAAAAAQAAAAAAAAABAAAABwAAAAAAAAAAAAAAAAAAAAcAAAABAAAAAAAAAAEAAAAHAAAAAAAAAAEAAAAAAAAABwAAAAAAAAAAAAAAAQAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "char4 as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAQAAAAAAAAAHAAAAAQAAAAAAAAABAAAABwAAAAAAAAAAAAAAAAAAAAcAAAABAAAAAAAAAAEAAAAHAAAAAAAAAAEAAAAAAAAABwAAAAAAAAAAAAAAAQAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "short as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAQAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAAAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "short2 as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAQAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAAAAAAEAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "short3 as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAQAAAAAAAAABAAAABwAAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAEAAAAHAAAAAAAAAAEAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "short4 as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAQAAAAAAAAABAAAABwAAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAEAAAAHAAAAAAAAAAEAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "int as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAQAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAAAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "int2 as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAQAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAAAAAAEAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "int3 as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAQAAAAAAAAABAAAABwAAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAEAAAAHAAAAAAAAAAEAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "int4 as a kernel's bool3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAABwAAAAEAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAHAAAAAQAAAAAAAAABAAAABwAAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAEAAAAHAAAAAAAAAAEAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
