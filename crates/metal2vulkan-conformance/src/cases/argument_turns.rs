@@ -26,6 +26,15 @@
 //! - `argument-buffers-that-write-over-a-managed-buffer-between-command-buffers`: the same with each
 //!   writer and each reader in a command buffer of its own, committed one right behind the other.
 //!
+//! - `argument-buffers-beside-a-texture-over-the-same-bytes`: the texture in a placement heap with
+//!   another over the same bytes, which no command writes or reads, both declared read and written by
+//!   every encoder, as a program that declares each member of a residency set does: in one encoder,
+//!   in an encoder a command, and in a command buffer a command.
+//! - `a-cleared-texture-beside-another-over-its-bytes`: a texture in a placement heap that a pass
+//!   clears, and another over the same bytes that no command uses. An encoder behind the pass
+//!   declares both read and written and its kernel touches neither: a declaration writes nothing, so
+//!   the first holds its clear.
+//!
 //! A writer leaves a number in each of 65,536 words and texels, a reader counts those that hold it
 //! and those that hold the number of the writer before, and the two take three turns. So a reader
 //! that ran ahead of its writer counts old numbers, and a writer that ran ahead of the reader before
@@ -51,8 +60,8 @@ use crate::compute_pass::{
 };
 use crate::heap_query::HeapSpec;
 use crate::render::{
-    ColorState, OverBuffer, PassColor, Queued, RenderPipelineSpec, RenderStep, RenderWork,
-    StepResource, TargetSpec,
+    ColorState, OverBuffer, PassColor, Queued, RenderPass, RenderPipelineSpec, RenderStep,
+    RenderWork, StepResource, TargetSpec,
 };
 use crate::scene::{draw, Bench, Scene};
 use crate::texture_query::Storage;
@@ -100,6 +109,16 @@ pub fn all() -> Vec<Scene> {
                 b.render_on_queues(&queued)
             });
         }),
+        // Row: Argument buffers tier 2, from Apple6
+        Scene::new(
+            "argument-buffers-beside-a-texture-over-the-same-bytes",
+            beside_another,
+        ),
+        // Row: Argument buffers tier 2, from Apple6
+        Scene::new(
+            "a-cleared-texture-beside-another-over-its-bytes",
+            cleared_beside_another,
+        ),
     ]
 }
 
@@ -205,6 +224,8 @@ struct Things {
     heap: Option<(Handle, Heaps)>,
     /// The buffer under the texture, which a writer declares behind it.
     under: Option<Handle>,
+    /// A texture over the texture's own bytes, which every kernel's encoder declares with it.
+    beside: Option<Handle>,
 }
 
 /// The call that declares a heap.
@@ -260,6 +281,7 @@ impl Things {
             counts,
             heap,
             under: None,
+            beside: None,
         })
     }
 
@@ -269,6 +291,7 @@ impl Things {
             PassResource::Texture(self.texture),
         ];
         resources.extend(self.under.map(PassResource::Buffer));
+        resources.extend(self.beside.map(PassResource::Texture));
         resources
     }
 
@@ -422,6 +445,127 @@ fn in_turn(
         steps.extend(between.cloned());
     }
     Ok(steps)
+}
+
+/// The texture and another over the same bytes of a heap, both declared read and written for each
+/// kernel that reaches the first through its argument buffer.
+fn beside_another(b: &mut Bench<'_>) {
+    const USAGE: u64 = USAGE_READ | USAGE_WRITE;
+    let writers = [
+        ("a-kernel-by-slots", Reach::Slots),
+        ("a-kernel", Reach::Held),
+    ];
+    for order in ["serial", "behind-a-scope", "encoders", "command-buffers"] {
+        for (writer_name, writer) in writers {
+            b.row(&format!("{order}/{writer_name}/a-kernel"), |b| {
+                let heap = tracked_heap(b)?;
+                let words = b.private(4 * WORDS)?;
+                let [image, other] = [
+                    b.target(&TARGET.placed(heap, 0))?,
+                    b.target(&TARGET.placed(heap, 0))?,
+                ];
+                let mut things = Things::of(b, words, image, None)?;
+                things.beside = Some(other);
+                let reaches = (writer, Reach::Held);
+                match order {
+                    "serial" => {
+                        let steps = in_turn(b, &things, reaches, None)?;
+                        b.compute_as(Dispatching::Serial, &each_once(steps))?;
+                    }
+                    "behind-a-scope" => {
+                        let scope = SCOPE_BUFFERS | SCOPE_TEXTURES;
+                        let between = ComputeStep::BarrierScope { scope };
+                        let steps = in_turn(b, &things, reaches, Some(&between))?;
+                        b.compute_as(Dispatching::Concurrent, &each_once(steps))?;
+                    }
+                    _ => {
+                        let (write, read) = (writes(b, writer)?, reads(b, Reach::Held)?);
+                        let mut work = Vec::new();
+                        for turn in 1..=TURN_COUNT {
+                            for (kernel, reach, reads) in
+                                [(write, writer, false), (read, Reach::Held, true)]
+                            {
+                                let mut steps = things.declared(Reach::Held, USAGE);
+                                steps.extend(things.dispatched(kernel, reach, (turn, reads)));
+                                work.push(encoder(steps));
+                            }
+                        }
+                        if order == "encoders" {
+                            b.render(&work)?;
+                        } else {
+                            let one = |work| Queued {
+                                other: false,
+                                work: vec![work],
+                            };
+                            let queued: Vec<Queued> = work.into_iter().map(one).collect();
+                            b.render_on_queues(&queued)?;
+                        }
+                    }
+                }
+                things.shows(b)
+            });
+        }
+    }
+}
+
+/// A texture of a heap a pass clears, and what it holds behind an encoder that declares it and
+/// another over the same bytes read and written, whose kernel writes words of a buffer alone.
+fn cleared_beside_another(b: &mut Bench<'_>) {
+    // The words the kernel writes among (`words_beside_texels`).
+    const WRITTEN: usize = 4 * 84 * 64;
+    let formats = [
+        ("rgba8", PixelFormat::RGBA8Unorm, 1024, Element::U8),
+        ("bgra8", PixelFormat::BGRA8Unorm, 1024, Element::U8),
+        ("rgba16f", PixelFormat::RGBA16Float, 256, Element::F16),
+    ];
+    for (row, format, side, element) in formats {
+        b.row(row, |b| {
+            let heap = HeapSpec::placement(4 * HEAP, Storage::Private);
+            let heap = b.heap(&heap.tracked(HazardTrackingMode::Tracked))?;
+            let spec = TargetSpec::read(format, [side; 2]).written();
+            let [image, other] = [
+                b.target(&spec.placed(heap, 0))?,
+                b.target(&spec.placed(heap, 0))?,
+            ];
+            let words = b.zeroed(WRITTEN)?;
+            let apart = texture(b)?;
+            let held = b.arguments(&[
+                ArgumentSlot::Texture(apart),
+                ArgumentSlot::Address {
+                    buffer: words,
+                    offset: 0,
+                },
+            ])?;
+            let kernel = b.kernel("shader_programs/words_beside_texels", "wbt_words")?;
+            // Eighths, which each format holds within half a code of 255.
+            let clear = PassColor::cleared(image, [0.0, 0.125, 0.875, 1.0]);
+            b.render(&[
+                RenderWork::Pass(RenderPass::clearing(vec![clear])),
+                encoder(vec![
+                    ComputeStep::UseResources {
+                        usage: USAGE_READ | USAGE_WRITE,
+                        resources: vec![
+                            PassResource::Texture(image),
+                            PassResource::Texture(other),
+                            PassResource::Texture(apart),
+                            PassResource::Buffer(words),
+                        ],
+                    },
+                    ComputeStep::Pipeline(kernel),
+                    ComputeStep::Buffer {
+                        buffer: held,
+                        offset: 0,
+                        index: 0,
+                    },
+                    ComputeStep::DispatchThreads {
+                        grid: [64, 32, 1],
+                        threads: [8, 8, 1],
+                    },
+                ]),
+            ])?;
+            b.shows_texels("texels", image, [16; 2], element, 4)
+        });
+    }
 }
 
 /// A compute encoder of `steps`.

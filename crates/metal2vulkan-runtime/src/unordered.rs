@@ -149,6 +149,9 @@ pub(crate) type Written = (vk::Image, vk::ImageSubresourceRange, u32);
 #[derive(Default)]
 pub(crate) struct Unordered {
     memory: bool,
+    /// Among them may be a write of either of two textures over the same bytes
+    /// ([`turn`](Self::turn)).
+    turned: bool,
     /// The first `len` are held.
     images: [Written; INLINE_BARRIERS],
     len: usize,
@@ -180,8 +183,8 @@ pub(crate) struct Unordered {
 #[cfg(m2v_draws_checked)]
 #[derive(PartialEq)]
 pub(crate) struct Standing {
-    /// Whether any memory, a stage before the fragments and a task stage wait.
-    waits: [bool; 3],
+    /// Whether any memory, a turn's write, a stage before the fragments and a task stage wait.
+    waits: [bool; 4],
     /// Whether a draw since the last barrier blends a colour.
     blended: bool,
     /// The images written, each with its range.
@@ -211,7 +214,7 @@ impl Unordered {
                 .collect()
         };
         Standing {
-            waits: [self.memory, self.behind, self.joined],
+            waits: [self.memory, self.turned, self.behind, self.joined],
             blended: self.blended,
             written: images(&self.images[..self.len]),
             waiting: images(&self.waiting[..self.waiting_len]),
@@ -226,6 +229,19 @@ impl Unordered {
     /// A command may have written, or read, anything.
     pub(crate) fn memory(&mut self) {
         self.memory = true;
+    }
+
+    /// A command may write either of two textures over the same bytes, or the next one may, and no
+    /// move stands between two such writes (`crate::alias::turns`): the next barrier between two
+    /// dispatches names every write of memory too, where it would name a shader's alone. It stands
+    /// until a barrier that does is recorded, whatever asks for it ([`clear`](Self::clear)).
+    pub(crate) fn turn(&mut self) {
+        (self.memory, self.turned) = (true, true);
+    }
+
+    /// Whether such a write is among those no barrier made available yet.
+    pub(crate) fn turned(&self) -> bool {
+        self.turned
     }
 
     /// A command buffer begins, behind the barrier that ended the one before it, of every stage:
@@ -355,7 +371,8 @@ impl Unordered {
     /// A barrier ordered every earlier command before every later one, their writes available and
     /// visible.
     pub(crate) fn clear(&mut self) {
-        (self.memory, self.len, self.waiting_len) = (false, 0, 0);
+        (self.memory, self.turned) = (false, false);
+        (self.len, self.waiting_len) = (0, 0);
         self.behind = false;
         self.reads_ordered();
     }

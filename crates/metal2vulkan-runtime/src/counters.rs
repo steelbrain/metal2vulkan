@@ -875,6 +875,9 @@ struct Atomics {
     /// tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     takeovers: AtomicU64,
+    /// Barriers beside a dispatch that `crate::alias::turns` finds, for the tests.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    turns: AtomicU64,
     /// Reads of the pipeline cache's data for a part's write, for the tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     cache_data_reads: AtomicU64,
@@ -1758,6 +1761,19 @@ impl Counters {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn takeovers(&self) -> u64 {
         self.atomics.takeovers.load(Relaxed)
+    }
+
+    /// One more barrier of every write of memory beside a dispatch that may write either of two
+    /// textures over the same bytes.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn turned(&self) {
+        self.atomics.turns.fetch_add(1, Relaxed);
+    }
+
+    /// Those barriers. The one that ends a segment is not among them.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn turns(&self) -> u64 {
+        self.atomics.turns.load(Relaxed)
     }
 
     /// One more barrier that ended a blit, holding `globals` global memory barriers.

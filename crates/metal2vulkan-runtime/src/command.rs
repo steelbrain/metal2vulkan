@@ -2,7 +2,7 @@
 //! states from creation to retirement.
 
 use crate::agreed::Late;
-use crate::alias::{Aliased, Marks, Placement, Use};
+use crate::alias::{Aliased, Marks, Placement, Touch, Use};
 use crate::beside::Beside;
 use crate::blit::CopyRun;
 use crate::bound::{Likeness, Size};
@@ -430,6 +430,10 @@ pub(crate) struct Building {
     /// it too. With it, whether it reaches every later command ([`Reach::Commands`]), whatever the
     /// command that pays it names ([`owe_all`](Self::owe_all)).
     owed: Option<(Owed, bool)>,
+    /// The next dispatch may write either of two textures over the same bytes
+    /// (`crate::alias::turns`): its own barrier names every write of memory. Taken as it places
+    /// that barrier, or none ([`takes_turn`](Self::takes_turn)).
+    turns: bool,
     /// What the current segment's commands wrote since the last barrier that ordered every
     /// earlier command before every later one ([`order`](Self::order)).
     unordered: Unordered,
@@ -1197,6 +1201,7 @@ impl CommandBuffer {
                         timed,
                         stamps: None,
                         owed: None,
+                        turns: false,
                         unordered: Unordered::default(),
                         loops: Loops::default(),
                         beside: Beside::default(),
@@ -3376,9 +3381,11 @@ impl Building {
         cause: Metric,
     ) -> bool {
         // One owed after a render pass or a release reaches every later command, whatever the
-        // caller names.
+        // caller names, and so does the first behind a turn between two textures over the same
+        // bytes ([`Unordered::turn`]).
         let reach = match self.owed {
             Some((_, true)) => Reach::Commands,
+            _ if self.unordered.turned() => Reach::Commands,
             _ => reach,
         };
         match reach {
@@ -3398,6 +3405,15 @@ impl Building {
         arguments
     }
 
+    /// Whether the dispatch that places its barrier next may write either of two textures over the
+    /// same bytes (`crate::alias::turns`), asked once.
+    #[inline(always)]
+    pub(crate) fn takes_turn(&mut self) -> bool {
+        let turns = self.turns;
+        self.turns = false;
+        turns
+    }
+
     /// Orders every earlier command before every later one, their writes visible to them, and
     /// makes `moves`, layout changes of images, in one barrier into `command`, the current
     /// segment's, outside any rendering, counted in `cause`, one of the barrier causes. The
@@ -3415,6 +3431,10 @@ impl Building {
         }
         let mut images = InlineBarriers::new();
         let named = self.unordered.barriers(moves, &mut images);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if self.unordered.turned() {
+            self.device.core().counters.turned();
+        }
         self.unordered.clear();
         self.record_order(command, moves, named.then_some(&images), cause)
     }
@@ -3589,9 +3609,9 @@ impl Building {
         if self.shadow_levels.is_some_and(|(_, _, pk)| {
             pk.is_some_and(|k| {
                 !moves.is_empty()
-                    || uses
-                        .iter()
-                        .any(|(place, how)| *how == Use::Write && place.key() != k)
+                    || uses.iter().any(|(place, how)| {
+                        matches!(how, Use::Beside | Use::Write) && place.key() != k
+                    })
             })
         }) {
             self.shadow_levels = None;
@@ -3656,9 +3676,9 @@ impl Building {
     /// Of the next command's uses `uses` of resources, the ones of heap placements with links
     /// (`crate::alias::uses`), each heap placement among them keeping the command's number.
     #[inline(always)]
-    pub(crate) fn heap_uses<'a>(
+    pub(crate) fn heap_uses<'a, T: Into<Touch>>(
         &mut self,
-        uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
+        uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, T)>,
     ) -> Vec<(&'a Arc<Placement>, Use)> {
         let number = self.number();
         crate::alias::uses(uses, number, &mut self.texture_written)
@@ -3667,15 +3687,15 @@ impl Building {
     /// The heap placements among a command's uses `uses` keep the number it takes past a barrier
     /// or a segment's end found owed after [`heap_uses`](Self::heap_uses). True where one is a
     /// texture the command writes.
-    pub(crate) fn heap_uses_moved<'a>(
+    pub(crate) fn heap_uses_moved<'a, T: Into<Touch>>(
         &mut self,
-        uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
+        uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, T)>,
     ) -> bool {
         let number = self.number();
         let mut texture = false;
-        for (place, access) in uses {
+        for (place, touch) in uses {
             if let Some(place) = place {
-                texture |= place.used_by(number, access.writes());
+                texture |= place.used_by(number, touch.into().writes());
             }
         }
         self.texture_written |= texture;
@@ -3717,9 +3737,10 @@ impl Building {
     /// [`aliases`](Self::aliases) and [`record_moves`](Self::record_moves) for a command outside a
     /// rendering, of the resources it touches, `uses`: nothing where none is a heap placement
     /// with links.
-    pub(crate) fn places<'a, I>(&mut self, uses: impl Fn() -> I) -> Result<(), Error>
+    pub(crate) fn places<'a, I, T>(&mut self, uses: impl Fn() -> I) -> Result<(), Error>
     where
-        I: Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
+        I: Iterator<Item = (Option<&'a Arc<Placement>>, T)>,
+        T: Into<Touch>,
     {
         self.places_past(&mut Apart::default(), &[], |_| uses())
     }
@@ -3727,14 +3748,15 @@ impl Building {
     /// [`places`](Self::places) for a command that touches the encoder's declarations `declared`
     /// too, which `uses` gives beside its own resources where it takes them: it looks at them
     /// only where `apart` answers so ([`Apart::looks`]).
-    pub(crate) fn places_past<'a, I>(
+    pub(crate) fn places_past<'a, I, T>(
         &mut self,
         apart: &mut Apart,
         declared: &'a [Declared],
         uses: impl Fn(&'a [Declared]) -> I,
     ) -> Result<(), Error>
     where
-        I: Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
+        I: Iterator<Item = (Option<&'a Arc<Placement>>, T)>,
+        T: Into<Touch>,
     {
         if matches!(self.owed, Some((_, true))) && self.unordered.is_memory() {
             self.reached_looking();
@@ -3748,6 +3770,7 @@ impl Building {
         if linked.is_empty() {
             return Ok(());
         }
+        self.turns = crate::alias::turns(&linked);
         let moves = self.aliases(&linked)?;
         // A buffer's write over a texture's: the barrier before it, which the two writes owe,
         // reaches every command (`crate::alias::takes_over`).

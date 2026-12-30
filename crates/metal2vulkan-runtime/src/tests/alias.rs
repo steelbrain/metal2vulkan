@@ -996,10 +996,10 @@ mod on_device {
     /// its first commands run, a pair elsewhere on the device sharing theirs: those commands look
     /// at the declarations once a segment, and a texture placed over the declared buffer's bytes
     /// with the encoder open finds their uses all the same. Both encoders end the segment
-    /// before the texture's check. The previous command may have written the declared buffer,
-    /// so the second write moves the texture in place, interrupting a rendering. The
-    /// barrier among the first commands gives the ones behind it a new number, which the
-    /// declared texture, written, keeps (an unoptimised build asserts it).
+    /// before the texture's check, which moves it. The second write moves nothing: the declared
+    /// buffer is one the functions write through no address, so its declaration is no write of the
+    /// texture's bytes. The barrier among the first commands gives the ones behind it a new number,
+    /// which the declared texture, written, keeps (an unoptimised build asserts it).
     #[test]
     fn every_device_finds_a_declared_heap_resource_s_uses_as_a_texture_is_placed_over_it() {
         let libraries = libraries();
@@ -1058,7 +1058,7 @@ mod on_device {
             e.end_encoding();
             assert_eq!(cb.alias_checks_for_test(), [0, 1], "{name}: dispatches");
             ran(name, &cb);
-            assert_eq!(moves(&device) - before, 2, "{name}: dispatches: T's moves");
+            assert_eq!(moves(&device) - before, 1, "{name}: dispatches: T's moves");
 
             let drawn_over = buffer(1);
             let before = moves(&device);
@@ -1084,7 +1084,7 @@ mod on_device {
             e.end_encoding();
             assert_eq!(cb.alias_checks_for_test(), [0, 1], "{name}: draws");
             ran(name, &cb);
-            assert_eq!(moves(&device) - before, 2, "{name}: draws: T's moves");
+            assert_eq!(moves(&device) - before, 1, "{name}: draws: T's moves");
 
             println!("heap checks: {name}: a placement over what an open encoder declared");
             drop((b, t, drawn_over, drawn_into, cb, far, plain, pair));

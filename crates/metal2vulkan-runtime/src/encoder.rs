@@ -1,6 +1,6 @@
 //! Compute command encoders: their binding state, their dispatches, and where barriers go.
 
-use crate::alias::Placement;
+use crate::alias::{Placement, Touch};
 use crate::arena;
 use crate::away::{self, Away};
 use crate::bound::{null, Descriptor, Likeness, Size};
@@ -2457,8 +2457,9 @@ impl ComputeCommandEncoder {
                 Grid::Direct(_) | Grid::Commands(_) => None,
             },
             over: self.over,
+            past: past.is_some(),
         };
-        let wrote = {
+        let (wrote, turned) = {
             let building = recording(&mut self.building);
             // The dispatch's segment marks what it does and takes the copies back owed to it, in
             // a new one past a signal.
@@ -2548,7 +2549,7 @@ impl ComputeCommandEncoder {
             if self.facts.host {
                 building.wrote_host();
             }
-            wrote
+            (wrote, building.unordered().turned())
         };
         self.wrote |= wrote;
         if let Some(commands) = commands.filter(|_| prepares) {
@@ -2698,6 +2699,11 @@ impl ComputeCommandEncoder {
             }
             _ => return Ok(()),
         };
+        // What it records of its own ahead of its last piece may have taken the barrier behind the
+        // turn, and that piece writes after it.
+        if turned {
+            recording(&mut self.building).unordered().turn();
+        }
         if let Some(commands) = commands {
             commands.wrote(interface.writes_unbound);
         } else if recorded.is_ok() && self.serial && interface.writes_unbound {
@@ -2855,6 +2861,7 @@ impl ComputeCommandEncoder {
             rows: 0,
             indirect: None,
             over: self.over,
+            past: false,
         };
         self.wrote |= building.dispatch_hazards(self.serial, true, interface, &accesses)?;
         building.overs_dispatched(interface, &accesses);
@@ -4222,6 +4229,9 @@ pub(crate) struct Accesses<'a, const COMMANDS: bool> {
     indirect: Option<Arguments<'a>>,
     /// Whether a bound buffer or the indirect dispatch's may lie over an older one's bytes.
     over: bool,
+    /// The declarations hold buffers bound past Metal's table (`crate::past`), which the kernel
+    /// reaches by their addresses.
+    past: bool,
 }
 
 impl<const COMMANDS: bool> Accesses<'_, COMMANDS> {
@@ -4381,22 +4391,24 @@ impl<const COMMANDS: bool> Accesses<'_, COMMANDS> {
         &'b self,
         interface: &'b Interface,
         declared: &'b [Declared],
-    ) -> impl Iterator<Item = (Option<&'b Arc<Placement>>, Access)> + 'b {
+    ) -> impl Iterator<Item = (Option<&'b Arc<Placement>>, Touch)> + 'b {
         let slots = (interface.buffers.iter()).filter_map(move |&(slot, access)| {
             let buffer = self.table.buffer(slot)?;
-            Some((BufferObject::object(buffer).placement(), access))
+            Some((BufferObject::object(buffer).placement(), access.into()))
         });
         let textures = (interface.textures.iter()).filter_map(move |&(slot, access)| {
             let texture = self.table.texture(slot)?;
             match (self.rows >> slot & 1 == 1, texture.texel_rows()) {
                 (true, Some((_, buffer))) => {
-                    Some((BufferObject::object(buffer).placement(), access))
+                    Some((BufferObject::object(buffer).placement(), access.into()))
                 }
-                _ => Some((TextureObject::object(texture).placement(), access)),
+                _ => Some((TextureObject::object(texture).placement(), access.into())),
             }
         });
-        let declared = (declared.iter()).map(|(_, access, .., place)| (place.as_ref(), *access));
-        let indirect = (self.indirect).map(|(.., place)| (place, Access::Read));
+        // A command of an indirect command buffer holds its buffers in its record, by address.
+        let addresses = COMMANDS || interface.writes_unbound || self.past;
+        let declared = declared::places(declared, (interface.writes_handles, addresses));
+        let indirect = (self.indirect).map(|(.., place)| (place, Access::Read.into()));
         slots.chain(textures).chain(declared).chain(indirect)
     }
 
@@ -4440,7 +4452,7 @@ impl<const COMMANDS: bool> Accesses<'_, COMMANDS> {
             }
         }
         for ([own, tracked], access, .., place) in self.declared {
-            if one(*tracked, *own, place.as_ref(), *access) {
+            if one(*tracked, *own, place.as_deref(), *access) {
                 return true;
             }
         }
@@ -4609,7 +4621,30 @@ impl Building {
     ///
     /// The records of `COMMANDS` are arguments no resource names, and those that do not wait
     /// (`waits`) order after nothing the encoder dispatched before them.
+    ///
+    /// One that may write either of two textures over the same bytes has every write of memory
+    /// named by its barrier, and by the first one after it ([`Unordered::turn`]).
+    ///
+    /// [`Unordered::turn`]: crate::unordered::Unordered::turn
     fn dispatch_hazards<const COMMANDS: bool>(
+        &mut self,
+        serial: bool,
+        waits: bool,
+        interface: &Interface,
+        accesses: &Accesses<'_, COMMANDS>,
+    ) -> Result<bool, Error> {
+        if !self.takes_turn() {
+            return self.dispatch_barrier(serial, waits, interface, accesses);
+        }
+        self.unordered().turn();
+        let wrote = self.dispatch_barrier(serial, waits, interface, accesses);
+        self.unordered().turn();
+        wrote
+    }
+
+    /// [`dispatch_hazards`](Self::dispatch_hazards), of a dispatch whose turn is noted.
+    #[inline]
+    fn dispatch_barrier<const COMMANDS: bool>(
         &mut self,
         serial: bool,
         waits: bool,

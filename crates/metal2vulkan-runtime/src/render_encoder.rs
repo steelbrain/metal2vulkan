@@ -984,24 +984,27 @@ unsafe fn bind_vertex(
 }
 
 /// The heap placements a draw of `draws` uses with `tables` bound and `declared` declared, each with
-/// its access, but for those of the buffers its call names, `None` for what lies in no heap.
+/// its access, but for those of the buffers its call names, `None` for what lies in no heap. A
+/// command of an indirect command buffer (`commands`) holds its buffers in its record, by address.
 fn placements<'a>(
     draws: &'a Draws,
     tables: &'a [Tables; TABLES],
     declared: &'a [Declared],
-) -> impl Iterator<Item = (Option<&'a Arc<alias::Placement>>, Access)> {
+    commands: bool,
+) -> impl Iterator<Item = (Option<&'a Arc<alias::Placement>>, alias::Touch)> {
     let bound = (draws.buffers.iter()).map(|&(table, slot, access)| {
         let placement = tables[table].buffer(slot).and_then(|b| b.placement());
-        (placement, access)
+        (placement, access.into())
     });
     let textures = (draws.textures.iter()).map(|&(table, slot, access)| {
         let placement = tables[table].texture(slot).and_then(|t| t.placement());
-        (placement, access)
+        (placement, access.into())
     });
-    let declared = (declared.iter()).map(|(_, access, .., place)| (place.as_ref(), *access));
+    let written = (draws.writes_handles, commands || draws.writes_unbound);
+    let declared = declared::places(declared, written);
     let vertex = (draws.bindings.iter())
         .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
-        .map(|buffer| (buffer.placement(), Access::Read));
+        .map(|buffer| (buffer.placement(), Access::Read.into()));
     bound.chain(textures).chain(declared).chain(vertex)
 }
 
@@ -10130,9 +10133,9 @@ impl RenderCommandEncoder {
             let every = &self.declared.all.each[..];
             let looks = self.declared.all.apart.looks(every, building);
             let declared = if looks { every } else { &[] };
-            let all = placements(&state.inner.compiled.draws, &self.tables, declared);
+            let all = placements(&state.inner.compiled.draws, &self.tables, declared, false);
             let uses = building.heap_uses(all);
-            if uses.iter().any(|(_, how)| *how != alias::Use::Read) {
+            if uses.iter().any(|(_, how)| !how.reads()) {
                 return false;
             }
             if !uses.is_empty() {
@@ -10221,11 +10224,12 @@ impl RenderCommandEncoder {
             let all = |looks: bool| {
                 let read = (reads.into_iter().flatten().map(BufferObject::object))
                     .chain(factors)
-                    .map(|buffer| (buffer.placement(), Access::Read));
-                placements(draws, tables, if looks { every } else { &[] }).chain(read)
+                    .map(|buffer| (buffer.placement(), Access::Read.into()));
+                let declared = if looks { every } else { &[] };
+                placements(draws, tables, declared, commands).chain(read)
             };
             let uses = building.heap_uses(all(looks));
-            if !commands && uses.iter().all(|(_, how)| *how == alias::Use::Read) {
+            if !commands && uses.iter().all(|(_, how)| how.reads()) {
                 self.facts.placed = Some(now);
             }
             if uses.is_empty() {

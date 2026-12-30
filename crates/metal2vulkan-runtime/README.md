@@ -4893,7 +4893,15 @@ same colour with the larger mantissas.
   RX 7900 XTX under RADV; to note each such write took a plain dispatch 17 CPU instructions more on
   868); a first use rt cannot name (no slot, `use_resource` or `use_heap` reaches the
   texture) does not move a texture placed over another's bytes; a declared write (`use_resource`
-  with a usage that writes) counts as a write of the whole resource; a move is of the whole image,
+  with a usage that writes) counts as a write of the whole resource where a function of the command
+  can write such a resource so, a texture through a handle or a buffer through an address, and where
+  nothing else the encoder declares written, or the command writes by name, lies over its bytes.
+  Where two resources over the same bytes are declared written, the declarations do not say which of
+  them holds what the program wrote, and neither counts as written, so that neither loses its texels
+  to a move; a program that turns from one of the two to the other through handles or addresses alone
+  gets a barrier of every write of memory between the two, and not the move from the undefined layout
+  that Vulkan asks for, as nothing tells the turn, so Vulkan promises nothing of what the second then
+  holds (without that barrier an Iris Xe under ANV lost texels of it); a move is of the whole image,
   so where an alias's write met only part of it, the move takes the rest too. Where a draw is the
   first use of a texture placed over another's bytes, or writes a texture that nothing earlier in
   its command buffer wrote, nor an alias of it, and an earlier command there used those bytes, the

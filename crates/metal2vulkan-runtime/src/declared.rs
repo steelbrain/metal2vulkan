@@ -2,7 +2,7 @@
 //! ([`ComputeCommandEncoder::use_resource`](crate::ComputeCommandEncoder::use_resource),
 //! [`RenderCommandEncoder::use_resource`](crate::RenderCommandEncoder::use_resource)).
 
-use crate::alias::Placement;
+use crate::alias::{Placement, Touch};
 use crate::away;
 use crate::buffer::{Buffer, BufferObject};
 use crate::command::Building;
@@ -15,8 +15,10 @@ use crate::kept::{AddressHasher, Lent};
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Through};
 use crate::texture::{LevelViews, StorageGap, Texture, TextureObject};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasherDefault;
+use std::ops::Deref;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 
 /// A `use_resource` declaration, by resource id: its own and its id in the hazard sets; its
@@ -29,8 +31,42 @@ pub(crate) type Declared = (
     Access,
     Option<Lent<Texture>>,
     Option<Lent<Buffer>>,
-    Option<Arc<Placement>>,
+    Option<Placed>,
 );
+
+/// Where a resource declared lies in a heap.
+pub(crate) struct Placed {
+    place: Arc<Placement>,
+    /// Whether another resource declared written lies over its bytes, as the last look that found a
+    /// placement that takes part left it ([`Apart::looks`]).
+    beside: AtomicBool,
+}
+
+impl Placed {
+    fn new(place: &Arc<Placement>) -> Placed {
+        Placed {
+            place: Arc::clone(place),
+            beside: AtomicBool::new(false),
+        }
+    }
+}
+
+impl Clone for Placed {
+    fn clone(&self) -> Placed {
+        Placed {
+            place: Arc::clone(&self.place),
+            beside: AtomicBool::new(self.beside.load(Relaxed)),
+        }
+    }
+}
+
+impl Deref for Placed {
+    type Target = Arc<Placement>;
+
+    fn deref(&self) -> &Arc<Placement> {
+        &self.place
+    }
+}
 
 /// An encoder's `use_resource` declarations.
 #[derive(Default)]
@@ -98,6 +134,10 @@ pub(crate) struct Apart {
     placed: bool,
     /// What the last look left, where it found none that takes part.
     left: Option<Left>,
+    /// Each placement declared holds whether another declared written lies over its bytes
+    /// ([`Placed`]): found once for the declarations, by the first look that finds one that takes
+    /// part, and again where they say more.
+    told: bool,
 }
 
 /// A look at declarations of which no placement took part: each kept the command's number
@@ -129,7 +169,7 @@ impl Apart {
         // Before the placements: one that begins to take part behind this look moves it.
         let joins = building.device.core().heap_ids.joins();
         let places =
-            (each.iter()).filter_map(|(_, access, .., place)| Some((place.as_ref()?, *access)));
+            (each.iter()).filter_map(|(_, access, .., place)| Some((&**place.as_ref()?, *access)));
         if (self.left).is_some_and(|left| {
             (left.segment, left.joins) == (segment, joins)
                 && left.written.is_none_or(|written| written == number)
@@ -144,6 +184,10 @@ impl Apart {
         }
         self.left = None;
         if places.clone().any(|(place, _)| place.linked()) {
+            if !self.told {
+                tell(each);
+                self.told = true;
+            }
             return true;
         }
         let texture = building.heap_uses_moved(places.map(|(place, access)| (Some(place), access)));
@@ -154,6 +198,46 @@ impl Apart {
         });
         false
     }
+}
+
+/// Tells each placement of the declarations `each` whether another declared written lies over its
+/// bytes ([`Placed`]). Two placements are linked from the making of the later one on, and both are
+/// made once declared, so what it finds holds as long as the declarations.
+#[inline(never)]
+fn tell(each: &[Declared]) {
+    let places =
+        || (each.iter()).filter_map(|(_, access, .., place)| Some((place.as_ref()?, *access)));
+    let written: HashSet<usize, BuildHasherDefault<AddressHasher>> = places()
+        .filter(|(place, access)| access.writes() && place.linked())
+        .map(|(place, _)| place.key())
+        .collect();
+    for (place, access) in places() {
+        let beside = access.writes() && place.linked() && place.beside(&written);
+        place.beside.store(beside, Relaxed);
+    }
+}
+
+/// Each heap placement of the declarations `declared`, `None` for a resource in no heap, with what a
+/// command makes of it whose functions may write a texture through a handle where `handles`, and a
+/// buffer through an address where `addresses` (`crate::alias`).
+pub(crate) fn places(
+    declared: &[Declared],
+    (handles, addresses): (bool, bool),
+) -> impl Iterator<Item = (Option<&Arc<Placement>>, Touch)> {
+    (declared.iter()).map(move |(_, access, texture, _, place)| {
+        let writes = access.writes()
+            && if texture.is_some() {
+                handles
+            } else {
+                addresses
+            };
+        let touch = match (writes, place) {
+            (true, Some(place)) if place.beside.load(Relaxed) => Touch::Beside,
+            (true, _) => Touch::Declared(*access),
+            (false, _) => Touch::Declared(Access::Read),
+        };
+        (place.as_deref(), touch)
+    })
 }
 
 /// What one declaration added to those before it ([`DeclaredResources::add`]).
@@ -267,9 +351,9 @@ impl DeclaredResources {
         bound: impl Iterator<Item = (&'a Lent<Buffer>, Access)>,
     ) -> DeclaredResources {
         let mut all = DeclaredResources::again(self.each.clone(), self);
-        all.apart.left = None;
+        (all.apart.left, all.apart.told) = (None, false);
         for (buffer, access) in bound {
-            let place = BufferObject::object(&**buffer).placement().cloned();
+            let place = BufferObject::object(&**buffer).placement().map(Placed::new);
             all.apart.placed |= place.is_some();
             all.writes |= access.writes();
             all.host_write |= access.writes() && buffer.is_shared();
@@ -356,7 +440,7 @@ impl DeclaredResources {
                     None,
                     None,
                     Some(lent),
-                    BufferObject::object(buffer).placement().cloned(),
+                    BufferObject::object(buffer).placement().map(Placed::new),
                 )
             }
             Resource::Texture(texture) => {
@@ -378,7 +462,7 @@ impl DeclaredResources {
                     texture.handle_write_gap(),
                     Some(lent),
                     None,
-                    TextureObject::object(texture).placement().cloned(),
+                    TextureObject::object(texture).placement().map(Placed::new),
                 )
             }
             Resource::IndirectCommandBuffer(commands) => {
@@ -463,7 +547,7 @@ impl DeclaredResources {
         }
         let mut managed = false;
         if changed {
-            self.apart.left = None;
+            (self.apart.left, self.apart.told) = (None, false);
             self.writes |= access.writes();
             let this = declared_through(std::slice::from_ref(&self.each[at]), [true; 3]);
             managed = over::reaches_managed(this.clone());
@@ -493,7 +577,7 @@ impl DeclaredResources {
             // SAFETY: the caller's.
             let lent = unsafe { building.lend_texture_object(&texture) };
             let ids = [texture.hazard_id(), texture.tracked_id()];
-            let place = texture.placement().cloned();
+            let place = texture.placement().map(Placed::new);
             let added = self.declare((ids, Access::Read, Some(lent), None, place), false);
             changed |= added.0;
             managed |= added.1;

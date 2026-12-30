@@ -5182,23 +5182,43 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 
     /// Successive passes over a mipmapped texture placed on a heap with overlapping peer
     /// placements, each reading it after a memory barrier, keep unchanged shadow levels across
-    /// passes, and drop reuse as soon as an aliased peer writes (directly or through a write declaration) or an alias move runs.
+    /// passes, and drop reuse as soon as an aliased peer writes (directly, or in a
+    /// draw that writes through an address what was declared written) or an alias move runs.
     #[test]
     fn every_device_reads_a_heap_pyramid_across_passes_and_after_an_alias_write() {
+        use crate::tests::declared_images::on_device::STORES;
         use crate::texture::TextureObject;
         use crate::{Resource, ResourceUsage};
 
+        /// What a pass does in turn.
+        #[derive(Debug)]
+        enum Step {
+            /// Declares the overlapping buffer written, and the word the writing draw stores.
+            Declare,
+            /// Draws what samples the pyramid.
+            Sample,
+            /// Draws what stores a word through its address, and samples nothing.
+            Write,
+        }
+
         let library = examples();
+        let stores = Library::from_air(&metal2vulkan_devtools::llvm_assemble_text(STORES))
+            .expect("a library");
         const LEVELS: u32 = 8;
         const WIDTH: u32 = 1 << (LEVELS - 1);
         let format = PixelFormat::RGBA8Unorm;
         let d = descriptor(&library, "first_level_fragment", format);
+        let mut writes = descriptor(&library, "colored_fragment", format);
+        writes.fragment = Some(stage(&stores, "image_drawn"));
         each_device_and_without(Without::FeedbackLoop, |name, _, device| {
             for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
                 device.grant_indices(class, first, 4).expect("a grant");
             }
             let state = device
                 .new_render_pipeline_state(&d, |_| Ok(vec![CONSTEXPR]))
+                .expect("a pipeline");
+            let writer = device
+                .new_render_pipeline_state(&writes, |_| Ok(Vec::new()))
                 .expect("a pipeline");
             let (block, heap) = private_heap(name, &device);
             let mut td = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
@@ -5219,6 +5239,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             );
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
+            // The writing draw's argument buffer: no texture, and the address of a word of its own.
+            let word = buffers.of(&device, &[0; 4]);
+            let argument = [[0; 8], word.gpu_address().to_le_bytes()].concat();
+            let argument = buffers.of(&device, &argument);
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
             let bytes = |level: u32| u64::from(WIDTH >> level).pow(2) * 4;
@@ -5295,8 +5319,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             ran(name, &cb);
             check_levels(1..LEVELS, BLUE);
 
-            // An aliased peer write in a render pass and a write declaration to an overlapping
-            // heap buffer inside a pass must both invalidate cross-pass shadow reuse.
+            // An aliased peer write in a render pass, and a declared write of an overlapping heap
+            // buffer in a draw whose function writes one through an address, both invalidate
+            // cross-pass shadow reuse; the declaration alone, of draws whose functions write
+            // nothing, says no write.
             let cb = queue.command_buffer().expect("a command buffer");
             clear_pass(&cb, &chain, BLUE);
             sample(&cb, 1, None);
@@ -5306,30 +5332,42 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             clear_pass(&cb, &chain, GREEN);
             sample(&cb, 1, None);
             sample(&cb, 2, Some(1));
-            // Pass at level 3 declares a write to the overlapping heap buffer before draw 1:
-            // `Building::aliases` must clear `shadow_levels` so draw 1 copies all levels instead
-            // of reusing level 2's shadow.
-            {
+            // A pass at level 3 that does `steps` in turn, its draws' copies and their bytes `want`
+            // on a device without the feedback loop.
+            let third = |steps: &[Step], want: (u64, u64), why: &str| {
                 let before = cb.metrics_for_test();
                 let mut dst = pass(&chain, None);
                 dst.color_attachments[0].level = 3;
                 let mut e = cb.render_command_encoder(&dst).expect("a pass");
-                e.set_render_pipeline_state(&state).expect("pipeline");
                 e.set_vertex_buffer(Some(&positions), 0, 0)
                     .expect("positions");
                 e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
                 e.set_fragment_texture(Some(&chain), 0)
                     .expect("the sampled levels");
+                e.set_fragment_buffer(Some(&argument), 0, 0)
+                    .expect("the word's address");
                 e.memory_barrier().expect("a barrier");
-                e.use_resource(Resource::Buffer(&peer_buf), ResourceUsage::WRITE)
-                    .expect("declare overlapping buffer write");
-                e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
-                    .expect("draw 1");
+                for step in steps {
+                    let state = match step {
+                        Step::Declare => {
+                            for buffer in [&peer_buf, &word] {
+                                e.use_resource(Resource::Buffer(buffer), ResourceUsage::WRITE)
+                                    .expect("a write declared");
+                            }
+                            continue;
+                        }
+                        Step::Sample => &state,
+                        Step::Write => &writer,
+                    };
+                    e.set_render_pipeline_state(state).expect("pipeline");
+                    e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
+                        .expect("a draw");
+                }
                 e.end_encoding();
                 let after = cb.metrics_for_test();
                 let want = match device.core().capabilities.feedback_loop {
                     true => (0, 0),
-                    false => (u64::from(LEVELS - 1), total - bytes(3)),
+                    false => want,
                 };
                 assert_eq!(
                     (
@@ -5337,48 +5375,35 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                         after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
                     ),
                     want,
-                    "{name}: peer write declaration before draw 1 must invalidate shadow_levels"
+                    "{name}: {steps:?}: {why}"
                 );
-            }
-            // Re-establish chain, then pass at level 3 reuses level 2 on draw 1 and declares a
-            // write to the overlapping heap buffer on draw 2 (no alias move emitted), dropping
+            };
+            let reused = (1, bytes(2));
+            // Level 3 is one of them: a draw of the pass drew it, so it holds more than its clear.
+            let all = (u64::from(LEVELS), total);
+            third(
+                &[Step::Declare, Step::Sample],
+                reused,
+                "a declaration no function writes through keeps the shadow levels",
+            );
+            // `Building::aliases` clears `shadow_levels` at the writing draw, so the next one
+            // copies all levels instead of reusing level 3's shadow.
+            third(
+                &[Step::Declare, Step::Write, Step::Sample],
+                all,
+                "a declared write before the sampling draw drops them",
+            );
+            // Re-establish chain, then a pass at level 3 reuses level 2 on its first draw, and its
+            // second may write the overlapping heap buffer (no alias move emitted), which drops
             // shadow reuse for level 4.
             clear_pass(&cb, &chain, GREEN);
             sample(&cb, 1, None);
             sample(&cb, 2, Some(1));
-            {
-                let before = cb.metrics_for_test();
-                let mut dst = pass(&chain, None);
-                dst.color_attachments[0].level = 3;
-                let mut e = cb.render_command_encoder(&dst).expect("a pass");
-                e.set_render_pipeline_state(&state).expect("pipeline");
-                e.set_vertex_buffer(Some(&positions), 0, 0)
-                    .expect("positions");
-                e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
-                e.set_fragment_texture(Some(&chain), 0)
-                    .expect("the sampled levels");
-                e.memory_barrier().expect("a barrier");
-                e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
-                    .expect("draw 1");
-                e.use_resource(Resource::Buffer(&peer_buf), ResourceUsage::WRITE)
-                    .expect("declare overlapping buffer write");
-                e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
-                    .expect("draw 2");
-                e.end_encoding();
-                let after = cb.metrics_for_test();
-                let want = match device.core().capabilities.feedback_loop {
-                    true => (0, 0),
-                    false => (1, bytes(2)),
-                };
-                assert_eq!(
-                    (
-                        after.attachment_read_copies - before.attachment_read_copies,
-                        after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
-                    ),
-                    want,
-                    "{name}: level 3 draw 1 should reuse level 2 before write declaration"
-                );
-            }
+            third(
+                &[Step::Sample, Step::Declare, Step::Write],
+                reused,
+                "the first draw reuses level 2 before the declared write",
+            );
             sample(&cb, 4, None);
             // Writing visibility results into an overlapping heap buffer at pass end must also
             // drop cross-pass shadow reuse for the next pass.

@@ -66,6 +66,19 @@
 //! ([`Overs::taken`](crate::over::Overs::taken)): behind it, it would write over what the texture
 //! holds from then on.
 //!
+//! A `use_resource` names what a function may reach through a handle or an address, and says of none
+//! that a command reached it: Metal's words are "may be accessed". So an access declared reads a
+//! placement as a `useHeap:` does, and writes it only where a function of the command may write
+//! what is declared so, a texture through a handle or a buffer through an address, and nothing else
+//! declared written, or named and written by the command, lies over the same bytes ([`Touch`]). Where
+//! two placements over the same bytes are declared written, as an encoder that declares every member
+//! of a residency set declares them, no declaration says which of them holds what the program wrote.
+//! Each counts as a read of its heap then ([`Use::Beside`]): a move of either would leave undefined
+//! what the program wrote through the other, or through the same one a command before. What that
+//! leaves is a program that turns from one of the two to the other through handles or addresses
+//! alone: Vulkan asks for a move from undefined there, and none is made, as nothing tells the turn.
+//! The barrier between the two is then one of every write of memory, as a move's is ([`turns`]).
+//!
 //! A buffer's write over a texture's moves nothing, but the barrier before it must reach every
 //! write of memory and not a shader's alone: [`takes_over`] finds such a write by the numbers the
 //! placements keep, one number for the commands between two barriers that do.
@@ -80,14 +93,16 @@ use crate::command::DeviceLoss;
 use crate::counters::Metric;
 use crate::device::{lock, Core};
 use crate::hazard::{Access, HeapId};
+use crate::kept::AddressHasher;
 use crate::memory::BlockId;
 use crate::over::Span;
 use crate::pass::layout_barrier;
 use crate::record::{end_own, memory_barrier, staged, Reach, Recorder};
 use crate::texture::{whole, Image};
 use ash::vk;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, DefaultHasher};
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
@@ -185,6 +200,11 @@ impl Links {
             true => self.textures.remove(&key),
             false => self.buffers.remove(&key),
         };
+    }
+
+    /// Whether one is to the placement of address `key`.
+    fn meets(&self, key: usize) -> bool {
+        self.textures.contains_key(&key) || self.buffers.contains_key(&key)
     }
 
     /// Whether its placement takes part: it has a link, which a buffer has only to a texture.
@@ -392,6 +412,11 @@ impl Placement {
         texture
     }
 
+    /// Whether one of the placements at the addresses `keys` lies over its bytes.
+    pub(crate) fn beside(&self, keys: &HashSet<usize, BuildHasherDefault<AddressHasher>>) -> bool {
+        (lock(&self.links).all()).any(|link| keys.contains(&(link.place.as_ptr() as usize)))
+    }
+
     /// For an unoptimised build's checks: whether it takes no part, or began to since the device
     /// counted `joins` such times (`HeapIds::joins`), which another thread may do at any time. The
     /// flag is raised and counted under the links' lock.
@@ -495,38 +520,124 @@ pub(crate) enum Use {
     /// A `useHeap:` of its heap, which names no texture: a kernel may read it next through an
     /// address, and may not write it.
     Heap,
+    /// A command may write it, as a declaration says, and may write another placement over its bytes
+    /// instead ([`Touch::Beside`]): it is not marked written, and moves where a `useHeap:` would move
+    /// it. The caches are as after a write ([`takes_over`]).
+    Beside,
     /// A command that names it reads it.
     Read,
     /// A command that names it may write it.
     Write,
 }
 
+impl Use {
+    /// Whether it writes nothing.
+    pub(crate) fn reads(self) -> bool {
+        matches!(self, Use::Heap | Use::Read)
+    }
+}
+
+/// How a command reaches a resource, before it is known what else it reaches.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Touch {
+    /// By name: a slot, an attachment, a copy's source or destination.
+    Named(Access),
+    /// By a `use_resource` alone: the access its functions may make of it so.
+    Declared(Access),
+    /// As `Declared`, a write, with another resource over its bytes declared written too.
+    Beside,
+}
+
+impl From<Access> for Touch {
+    fn from(access: Access) -> Touch {
+        Touch::Named(access)
+    }
+}
+
+impl Touch {
+    /// Whether the command may write the resource.
+    pub(crate) fn writes(self) -> bool {
+        match self {
+            Touch::Named(access) | Touch::Declared(access) => access.writes(),
+            Touch::Beside => true,
+        }
+    }
+
+    fn how(self) -> Use {
+        match self {
+            Touch::Named(access) | Touch::Declared(access) if access.writes() => Use::Write,
+            Touch::Named(_) => Use::Read,
+            Touch::Declared(_) => Use::Heap,
+            Touch::Beside => Use::Beside,
+        }
+    }
+}
+
 /// Of the uses `uses` of resources, the ones of placements that take part: the uses a command's
 /// marks and moves look at. Empty, and nothing allocated, where none does. Each heap placement
 /// among them, one that takes no part included, keeps `number`, the command's
 /// (`crate::command::Building::number`): a placement over its bytes later finds the use there.
-/// `wrote` becomes true where one of them is a texture the command writes.
+/// `wrote` becomes true where one of them is a texture the command writes. What a declaration alone
+/// says is written gives way to what the command names and writes over the same bytes
+/// ([`Use::Beside`]).
 #[inline(always)]
-pub(crate) fn uses<'a>(
-    uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
+pub(crate) fn uses<'a, T: Into<Touch>>(
+    uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, T)>,
     number: u64,
     wrote: &mut bool,
 ) -> Vec<(&'a Arc<Placement>, Use)> {
-    uses.filter_map(|(place, access)| {
-        let place = place?;
-        let writes = access.writes();
+    let mut found = Vec::new();
+    // Whether the command names and writes one, and the writes of `found` that declarations alone
+    // give, which lie together.
+    let (mut named, mut alone) = (false, 0..0);
+    // The iterator's own loop: stepped from outside, a chain asks at each step which part it is in.
+    uses.for_each(|(place, touch)| {
+        let (Some(place), touch) = (place, touch.into()) else {
+            return;
+        };
+        let writes = touch.writes();
         *wrote |= place.used_by(number, writes);
         // A later alias still needs the read's number. Only a texture awaiting its first
         // move needs a mark for the read itself (Marks::checks).
         if !place.linked() || (!writes && !place.unmoved()) {
-            return None;
+            return;
         }
-        Some((place, if writes { Use::Write } else { Use::Read }))
-    })
-    .collect()
+        let how = touch.how();
+        if how == Use::Write {
+            match touch {
+                Touch::Declared(_) if alone.is_empty() => alone = found.len()..found.len() + 1,
+                Touch::Declared(_) => alone.end = found.len() + 1,
+                _ => named = true,
+            }
+        }
+        found.push((place, how));
+    });
+    if named && !alone.is_empty() {
+        give_way(&mut found, alone);
+    }
+    found
 }
 
-/// Whether a command whose uses of linked placements are `uses` writes a heap buffer over bytes that
+/// Of a command's uses `uses`, the writes declarations alone give, those at `alone`, where the
+/// command names and writes a placement over the same bytes: the bytes are that one's, and the
+/// declared one is [`Use::Beside`].
+#[cold]
+fn give_way(uses: &mut [(&Arc<Placement>, Use)], alone: Range<usize>) {
+    for at in (0..uses.len()).filter(|at| !alone.contains(at)) {
+        let (place, how) = uses[at];
+        if how != Use::Write {
+            continue;
+        }
+        let links = lock(&place.links);
+        for (other, how) in &mut uses[alone.clone()] {
+            if *how == Use::Write && links.meets(other.key()) {
+                *how = Use::Beside;
+            }
+        }
+    }
+}
+
+/// Whether a command whose uses of linked placements are `uses` may write a heap buffer over bytes that
 /// a texture's shader writes may still lie in the device's caches for: one of the buffer's linked
 /// textures was written by a command of number `since` or later, with no barrier since that is
 /// known to reach every write of memory. `None` where the commands before kept no number: any
@@ -537,13 +648,25 @@ pub(crate) fn uses<'a>(
 /// image's lines in the caches beside the buffer's own over the same bytes, and the image's may be
 /// written back last. A barrier whose first access is `MEMORY_WRITE` writes them back first, so the
 /// one this command owes anyway takes that access ([`Reach::Commands`]). A texture over a texture's
-/// bytes needs no such rule: its move from undefined is in a barrier of that reach already.
+/// bytes needs no such rule where it moves: its move from undefined is in a barrier of that reach
+/// already. Where it does not, [`turns`] has one.
 pub(crate) fn takes_over(uses: &[(&Arc<Placement>, Use)], since: Option<u64>) -> bool {
     let written =
         |link: &Link| since.is_none_or(|since| link.shared.written.load(Relaxed) >= since);
     (uses.iter())
-        .filter(|(place, how)| *how == Use::Write && place.moved.is_none())
+        .filter(|(place, how)| matches!(how, Use::Beside | Use::Write) && place.moved.is_none())
         .any(|(place, _)| lock(&place.links).textures.values().any(written))
+}
+
+/// Whether a command whose uses of linked placements are `uses` may write either of two textures over
+/// the same bytes through a handle, for all its declarations say ([`Use::Beside`]). Neither moves,
+/// so no move's barrier stands between two such writes, and the one the commands owe takes its
+/// place, the command's own and the first one after it: it names every write of memory
+/// ([`Unordered::turn`](crate::unordered::Unordered::turn)), for what [`takes_over`] says of the
+/// caches. It orders the two writes. The move Vulkan asks for where the program
+/// turned from one texture to the other is still not made.
+pub(crate) fn turns(uses: &[(&Arc<Placement>, Use)]) -> bool {
+    (uses.iter()).any(|(place, how)| *how == Use::Beside && place.moved.is_some())
 }
 
 /// What a placement's state is in a command buffer, as its commands so far leave it.
@@ -598,7 +721,9 @@ impl Marks {
         match how {
             Use::Write => self.state(place) == State::Untouched,
             Use::Read => place.unmoved() && used() < Some(Use::Read),
-            Use::Heap => place.unmoved() && used().is_none() && self.state(place) != State::Stale,
+            Use::Heap | Use::Beside => {
+                place.unmoved() && used().is_none() && self.state(place) != State::Stale
+            }
         }
     }
 
@@ -742,7 +867,7 @@ fn owed(place: &Placement, how: Use) -> bool {
     match how {
         Use::Write => place.shared.stale.load(Relaxed),
         Use::Read => place.unmoved(),
-        Use::Heap => place.unmoved() && !place.shared.over.load(Relaxed),
+        Use::Heap | Use::Beside => place.unmoved() && !place.shared.over.load(Relaxed),
     }
 }
 
