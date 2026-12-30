@@ -37,6 +37,7 @@
 //! | `reflection-of-a-library-for-macos-N` | one source of a binding of each kind, built for eight versions of macOS: 10.11 to 12 state no address space, 10.11 to 10.15 name an attribute's placeholder, 12 and older call a SIMD group's width otherwise, 10.11 has no constants and 10.12 no argument buffers |
 //! | `reflection-open-patch` | a quad patch whose function states no count of control points |
 //! | `reflection-pixel-types` | buffers, members, argument buffers and threadgroup memory of the sixteen packed pixel types (`rgba8unorm<half4>`) |
+//! | `reflection-references-to-arrays` | references to arrays of a known length, of none and of arrays, and pointers to arrays: one element's size and members of each, of constant, device and threadgroup memory, in kernels, a vertex and a fragment function, and as members of an argument buffer |
 //! | `reflection-render` | a vertex descriptor's buffers beside the functions' own: undeclared attributes, shared buffers, buffer order, a dynamic stride, an instance step |
 //! | `reflection-specialized-inputs`, `-reads` | what a false constant leaves unread: a stage input, a patch's fields, control points, and a binding of each kind |
 //! | `reflection-stage-in` | a stage input descriptor's buffers, its orders and strides |
@@ -67,7 +68,7 @@ use crate::render::{
 };
 use crate::transcript::{Node, NodeName, Observed, Sites};
 use metal2vulkan::metal::{
-    AttributeFormat, DataType, StepFunction, VertexFormat, VertexStepFunction,
+    AttributeFormat, DataType, PixelFormat, StepFunction, VertexFormat, VertexStepFunction,
 };
 
 /// The site the library's make sits at.
@@ -446,6 +447,19 @@ const POINTER_KERNELS: &[&str] = &[
     "follows_numbers",
 ];
 
+/// The kernels that take arrays by reference.
+const ARRAY_KERNELS: &[&str] = &[
+    "reads_records",
+    "writes_records",
+    "reads_nested",
+    "reads_rows",
+    "reads_numbers",
+    "shares_arrays",
+    "follows_pointers",
+    "reads_members",
+    "takes_many",
+];
+
 /// The kernels that take structures of objects and arrays.
 const OBJECT_KERNELS: &[&str] = &["ho_traced", "ho_states", "ho_rows", "ho_plain", "ho_packed"];
 
@@ -514,6 +528,25 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                 "reflection-arrays-of-pointers",
                 "forms/arrays_of_pointers",
                 POINTER_KERNELS,
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || {
+                let mut held = kernels(ARRAY_KERNELS);
+                // Both fragment functions return a `uint4`.
+                let into = |vertex, fragment| ReflectedProgram::Into {
+                    vertex,
+                    fragment,
+                    format: PixelFormat::RGBA32Uint,
+                };
+                held.push(("drawn", into("places_corners", "shows_cells")));
+                held.push(("drawn-of-many", into("places_many", "shows_many")));
+                held
+            },
+            ..of_functions(
+                "reflection-references-to-arrays",
+                "forms/references_to_arrays",
+                ARRAY_KERNELS,
             )
         },
         ReflectionAnswersCase {

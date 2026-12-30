@@ -721,8 +721,14 @@ impl Cx<'_> {
                     }
                     ParamRole::Sampler { .. } => (DataType::Sampler, TypeDetail::Plain),
                     ParamRole::Buffer(b) | ParamRole::ArgumentBuffer(b) => {
-                        let nested = matches!(ia.role, ParamRole::ArgumentBuffer(_));
+                        // AIR writes a reference to an array of numbers of no length as it writes
+                        // one to an argument buffer, which Metal calls structures alone.
+                        let nested =
+                            matches!(ia.role, ParamRole::ArgumentBuffer(_)) && b.layout.is_some();
+                        // A reference to an array of a known length answers the whole array's
+                        // size here, where a function's own argument answers one element's.
                         let (size, natural) = self.size_align(arg, &ia.ty)?;
+                        let size = b.buffer_size.map_or(size, u64::from);
                         let align = pointer_align(b.space, natural);
                         let (pointee, detail) =
                             self.pointee(arg, &ia.ty, b.layout, nested, reached)?;
