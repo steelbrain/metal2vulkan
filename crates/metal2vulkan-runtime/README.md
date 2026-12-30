@@ -7598,7 +7598,8 @@ last device to end made pipelines through. A creation meanwhile goes through the
 or, until the open part is taken up, through the empty one (`Metrics::creations_before_seed` counts
 those), and what those compiled is in no part: a later run compiles those pipelines again, and so
 does each run that makes them before the part is taken up. A creation whose full part is not read
-yet reads it, and waits for that part alone. A part that does not check, whose data does not begin
+yet reads it, and waits for that part alone (`Metrics::pipeline_cache_part_read_nanos`, the longest
+in `pipeline_cache_part_read_max_nanos`). A part that does not check, whose data does not begin
 with the device's pipeline cache header (whole, the `pipelineCacheUUID` a new driver version changes
 included), or that the driver refuses, is removed. A pipeline the driver does not find in the part
 that lists it is listed in the open part from then on, so one that a part lost costs a compile in at
@@ -7717,6 +7718,15 @@ cache thread writes `ahead` anew where the device used a file it does not name. 
 entries of `stages/`. A device that uses fewer files than the one before leaves the list as it is,
 and one that uses a new one lists its own alone; devices that run at once on one directory each
 write theirs, the last one's staying.
+
+A known gap: a disk that stands holds the thread that asks it. A state's make whose lowering is not
+in the system's page cache waits for its read for as long as the disk takes, with no bound, and so
+does a creation that reads a full part of the pipeline cache: no read of a file can be taken back
+once the thread waits in it. `Metrics::cache_lookup_max_nanos` and
+`pipeline_cache_part_read_max_nanos` show the longest of each. On the local disks measured that was
+the 569 ms above, beside a process that wrote and synced; a directory on a network volume can hold a
+make for as long as its server or the network does not answer, so a consumer keeps it on a local
+disk.
 
 The costs a guest thread meets do not grow with the number of files. Measured with 100,000 and 1,000,000 files of 100
 bytes (release build, btrfs on Linux / NTFS on Windows): opening the directory 10-11 µs / 106-129

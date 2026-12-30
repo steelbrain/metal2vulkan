@@ -3644,7 +3644,18 @@ attributes #1 = { convergent nounwind willreturn }
                 [false, false, true, true],
                 "{name}: the parts of the third kernel and the fourth"
             );
-            let states = [third, own, first].map(|kernel| state_and_look(name, &device, kernel));
+            let waited = || device.counters().metrics().pipeline_cache_part_read_nanos;
+            let states = [third, own].map(|kernel| state_and_look(name, &device, kernel));
+            assert_eq!(
+                waited(),
+                0,
+                "{name}: no creation read a part the start read"
+            );
+            let states = (states, state_and_look(name, &device, first));
+            assert!(
+                waited() > 0,
+                "{name}: a creation read the first kernel's part"
+            );
             assert_eq!(answered(&device), [3, 0], "{name}: each in its part");
             assert_eq!(read(&device), [false, true, true, true], "{name}");
             drop((states, device));

@@ -2065,7 +2065,7 @@ pub(crate) fn creation(core: &Core, key: Option<Key>) -> Creation<'_> {
         // SAFETY: the caches are the core's device's, whose driver writes the header.
         cache = unsafe { part.cache(&core.device, caches.header.get()) };
         if let Some(start) = start {
-            (core.counters).cache_lookup(host_time().saturating_sub(start));
+            (core.counters).pipeline_cache_part_read(host_time().saturating_sub(start));
         }
         part.used.store(cache.is_some(), Relaxed);
         pipelines = lock(&caches.pipelines);

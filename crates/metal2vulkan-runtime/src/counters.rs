@@ -1192,6 +1192,13 @@ impl Counters {
         self.most(Metric::CacheLookupMaxNanos, nanos);
     }
 
+    /// Counts a creation's wait of `nanos` for a full part of the pipeline cache
+    /// ([`Metrics::pipeline_cache_part_read_nanos`]).
+    pub(crate) fn pipeline_cache_part_read(&self, nanos: u64) {
+        self.count_by(Metric::PipelineCachePartReadNanos, nanos);
+        self.most(Metric::PipelineCachePartReadMaxNanos, nanos);
+    }
+
     /// A `vkFlushMappedMemoryRanges` or `vkInvalidateMappedMemoryRanges` call over `bytes` bytes
     /// of Shared memory ([`Metrics::shared_flushes`] and the three after it) that took `nanos`
     /// nanoseconds ([`Metrics::shared_flush_nanos`], [`Metrics::shared_invalidate_nanos`]), a
@@ -3010,16 +3017,23 @@ counted! {
     /// The longest such wait, in nanoseconds; a maximum since the device was made, so the
     /// difference of two reads does not apply to it.
     pipeline_cache_lock_wait_max_nanos: u64 = PipelineCacheLockWaitMaxNanos,
+    /// The nanoseconds of [`host_time`](crate::host_time) creations spent, in total, on a full part of
+    /// the pipeline cache no creation of the device needed before and the cache thread had not read:
+    /// reading it from the cache directory, with the driver's call that takes its data, or waiting
+    /// for a thread that reads it. Metal has no counterpart: its compiler service keeps its own
+    /// cache.
+    pipeline_cache_part_read_nanos: u64 = PipelineCachePartReadNanos,
+    /// The longest such read or wait, in nanoseconds; a maximum since the device was made, so the
+    /// difference of two reads does not apply to it.
+    pipeline_cache_part_read_max_nanos: u64 = PipelineCachePartReadMaxNanos,
     /// The nanoseconds of [`host_time`](crate::host_time) threads that made states and pipelines
     /// spent reading the cache directory: looking for lowerings, refusals and render contents'
     /// records
     /// ([`DeviceOptions::pipeline_cache_dir`](crate::DeviceOptions::pipeline_cache_dir)), in
     /// total, each lookup from its start to its answer: a miss's, which asks the disk only until
     /// the device has read the directory's file names, and a hit's, with its read and its decoding;
-    /// reading a full part of the pipeline cache that no creation of the device needed before, with
-    /// the driver's call that takes its data, or waiting for a thread that reads it; and reading the
-    /// entry of a kernel's pipeline past the stage bound. No such thread writes there, but to remove
-    /// a file that does not check. Not in
+    /// and reading the entry of a kernel's pipeline past the stage bound. No such thread writes
+    /// there, but to remove a file that does not check. Not in
     /// [`translation_nanos`](Self::translation_nanos). Metal has no counterpart: Metal's compiler
     /// service keeps its own cache.
     cache_lookup_nanos: u64 = CacheLookupNanos,

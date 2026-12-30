@@ -3425,6 +3425,8 @@ macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_lock_wait_nanos	pipel
 macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_lock_waits	pipeline_cache_lock_waits: u64 = PipelineCacheLockWaits,
 macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_looks_skipped	pipeline_cache_looks_skipped: u64 = PipelineCacheLooksSkipped,
 macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_misses	pipeline_cache_misses: u64 = PipelineCacheMisses,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_part_read_max_nanos	pipeline_cache_part_read_max_nanos: u64 = PipelineCachePartReadMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_part_read_nanos	pipeline_cache_part_read_nanos: u64 = PipelineCachePartReadNanos,
 macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_writes_skipped	pipeline_cache_writes_skipped: u64 = PipelineCacheWritesSkipped,
 macro-member	metal2vulkan-runtime::Metrics::pipeline_caches_replaced	pipeline_caches_replaced: u64 = PipelineCachesReplaced,
 macro-member	metal2vulkan-runtime::Metrics::pipeline_creation_max_nanos	pipeline_creation_max_nanos: u64 = PipelineCreationMaxNanos,
