@@ -453,7 +453,7 @@ fn translated(
 /// so, `// metal-dies-with: SETTING: why`, and is passed over under it where the compiler did die;
 /// whatever else the compiler does not take is a failure in its own words. Ignored: Apple's compiler
 /// runs thousands of times, minutes on half the cores of a Mac, which leaves the rest to who sits at
-/// it.
+/// it; on a machine of GitHub's, which sets `CI`, it takes them all.
 ///
 ///   cargo nextest run -p metal2vulkan --all-features --run-ignored only every_compiler_setting
 #[test]
@@ -477,8 +477,12 @@ fn a_function_translates_under_every_compiler_setting() {
     let (next, held) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let broken = Mutex::new(Vec::new());
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let taken = match std::env::var_os("CI") {
+        Some(_) => cores,
+        None => cores.div_ceil(2),
+    };
     std::thread::scope(|scope| {
-        for _ in 0..cores.div_ceil(2) {
+        for _ in 0..taken {
             scope.spawn(|| {
                 while let Some(source) = sources.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let text = std::fs::read_to_string(source).expect("a source");

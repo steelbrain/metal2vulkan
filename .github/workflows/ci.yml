@@ -17,16 +17,26 @@ env:
   RUSTFLAGS: -Dwarnings
 
 jobs:
-  test:
-    name: test (${{ matrix.os }})
+  # The checks run as jobs side by side, so that a run lasts as long as its longest one. A step that
+  # stands in several jobs (the tools, the lavapipe image) has the same text in each. Every job's
+  # timeout-minutes is about twice what its steps took or are expected to take, and longer where the
+  # lavapipe image's downloads may be fetched anew.
+  #
+  # The formatter, the lints, the documentation and the packages, and on macOS the test of every
+  # compiler setting, so that macOS has five jobs: GitHub runs no more of them at once.
+  lint:
+    name: lint (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.minutes }}
     strategy:
       fail-fast: false
       matrix:
         # Pin major OS images (not *-latest). Labels from actions/runner-images:
         #   ubuntu-26.04  — Ubuntu 26.04 LTS
         #   macos-26      — macOS 26 (arm64 GitHub-hosted runner)
-        os: [ubuntu-26.04, macos-26]
+        include:
+          - { os: ubuntu-26.04, minutes: 30 }
+          - { os: macos-26, minutes: 75 }
     steps:
       - uses: actions/checkout@v4
 
@@ -36,50 +46,6 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-
-      - name: Install LLVM + SPIR-V tools (Ubuntu)
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          # apt-get update reads Ubuntu's own source file alone: this step installs only from
-          # Ubuntu's archive, so another source the runner image lists cannot fail it, and a
-          # failure of Ubuntu's archive still fails the step.
-          ubuntu=/etc/apt/sources.list.d/ubuntu.sources
-          test -f "$ubuntu" || { echo "$ubuntu: not on this image" >&2; exit 1; }
-          sudo apt-get update -o Dir::Etc::SourceList="$ubuntu" -o Dir::Etc::SourceParts=- \
-            -o APT::Get::List-Cleanup=0
-          # llvm: llvm-as and llvm-dis; spirv-tools: spirv-val + the product passthrough path's
-          # spirv-as.
-          # libvulkan1 is the loader alone: this host has no Vulkan driver, and the steps that run
-          # on one (lavapipe) run in the lavapipe image below.
-          sudo apt-get install -y llvm spirv-tools libvulkan1
-          command -v llvm-as
-          command -v llvm-dis
-          command -v spirv-val
-          command -v spirv-as
-          # Ubuntu's llvm is the oldest LLVM the committed `.ll` fixtures are written for:
-          # here the tests that take an assembler of that major alone must run, not skip.
-          echo "METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1" >> "$GITHUB_ENV"
-
-      - name: Install LLVM + SPIR-V tools (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          brew install llvm spirv-tools
-          # llvm is keg-only: not linked into /opt/homebrew/bin. GITHUB_PATH only
-          # affects *later* steps, so export PATH here before command -v probes.
-          export PATH="/opt/homebrew/opt/llvm/bin:/usr/local/opt/llvm/bin:${PATH}"
-          echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
-          echo "/usr/local/opt/llvm/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
-          command -v llvm-dis
-          command -v spirv-val
-          command -v spirv-as
 
       - name: Format
         run: cargo fmt --all -- --check
@@ -228,34 +194,148 @@ jobs:
       - name: Package the published crates
         run: cargo package --workspace --exclude metal2vulkan-validation --exclude metal2vulkan-conformance --exclude metal2vulkan-devtools --exclude metal2vulkan-harness
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      # Each of our Metal sources, compiled with each compiler setting that adds to its AIR (debug
+      # information among them), keeps every function that translates without the setting. Apple's
+      # compiler runs thousands of times, so the test is ignored and has a step of its own,
+      # in release as it is run by hand. It takes all the machine's cores.
+      - name: Translate our Metal sources under every compiler setting (macOS)
+        if: runner.os == 'macOS'
+        run: cargo nextest run --release -p metal2vulkan --all-features --run-ignored only -E 'test(=tests::engine_debug_info::a_function_translates_under_every_compiler_setting)'
+
+  # The suites that open no device. The translator's is run in parts, each on a machine of its own
+  # (`PART`), and one part alone would say nothing of a test that no part holds, so each part first
+  # shows that the parts together hold every test once (scripts/suite-part).
+  test:
+    name: ${{ matrix.suite }}${{ matrix.part && format(' {0} of {1}', matrix.part, matrix.of) }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-26.04, suite: translator, part: 1, of: 4, minutes: 45 }
+          - { os: ubuntu-26.04, suite: translator, part: 2, of: 4, minutes: 45 }
+          - { os: ubuntu-26.04, suite: translator, part: 3, of: 4, minutes: 45 }
+          - { os: ubuntu-26.04, suite: translator, part: 4, of: 4, minutes: 45 }
+          - { os: ubuntu-26.04, suite: validation and conformance, minutes: 50 }
+          - { os: macos-26, suite: translator, part: 1, of: 3, minutes: 60 }
+          - { os: macos-26, suite: translator, part: 2, of: 3, minutes: 60 }
+          - { os: macos-26, suite: translator, part: 3, of: 3, minutes: 60 }
+          - { os: macos-26, suite: validation and conformance, minutes: 50 }
+    env:
+      PART: ${{ matrix.part && format('{0}/{1}', matrix.part, matrix.of) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        # The dated nightly and components rust-toolchain.toml names.
+        run: rustup toolchain install
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - name: Install LLVM + SPIR-V tools (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          # apt-get update reads Ubuntu's own source file alone: this step installs only from
+          # Ubuntu's archive, so another source the runner image lists cannot fail it, and a
+          # failure of Ubuntu's archive still fails the step.
+          ubuntu=/etc/apt/sources.list.d/ubuntu.sources
+          test -f "$ubuntu" || { echo "$ubuntu: not on this image" >&2; exit 1; }
+          sudo apt-get update -o Dir::Etc::SourceList="$ubuntu" -o Dir::Etc::SourceParts=- \
+            -o APT::Get::List-Cleanup=0
+          # llvm: llvm-as and llvm-dis; spirv-tools: spirv-val + the product passthrough path's
+          # spirv-as.
+          # libvulkan1 is the loader alone: this host has no Vulkan driver, and the steps that run
+          # on one (lavapipe) run in the lavapipe image below.
+          sudo apt-get install -y llvm spirv-tools libvulkan1
+          command -v llvm-as
+          command -v llvm-dis
+          command -v spirv-val
+          command -v spirv-as
+          # Ubuntu's llvm is the oldest LLVM the committed `.ll` fixtures are written for:
+          # here the tests that take an assembler of that major alone must run, not skip.
+          echo "METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1" >> "$GITHUB_ENV"
+
+      - name: Install LLVM + SPIR-V tools (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          brew install llvm spirv-tools
+          # llvm is keg-only: not linked into /opt/homebrew/bin. GITHUB_PATH only
+          # affects *later* steps, so export PATH here before command -v probes.
+          export PATH="/opt/homebrew/opt/llvm/bin:/usr/local/opt/llvm/bin:${PATH}"
+          echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/opt/llvm/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          command -v llvm-dis
+          command -v spirv-val
+          command -v spirv-as
+
       # With the AIR front end's crate's own tests, and the dev-tools crate's:
       # its tool runner and L3 checks. Every suite here runs to its end (--no-fail-fast), so one
       # red test does not hide the tests after it; the step's verdict is the same.
+      # `PART` is this job's part of the suite, K/N; without it the step runs the whole suite.
       - name: Test metal2vulkan
-        run: cargo nextest run --no-fail-fast -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-harness --all-features
+        if: matrix.suite == 'translator'
+        run: |
+          set -euo pipefail
+          suite=(-p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-harness --all-features)
+          if [ -n "${PART:-}" ]; then
+            scripts/suite-part "$PART" "${suite[@]}"
+            suite+=(--partition "slice:$PART")
+          fi
+          cargo nextest run --no-fail-fast "${suite[@]}"
 
       # GPU-free on every host: tests that open a device compile only under `--cfg m2v_gpu` or
       # `--cfg m2v_cpu_icd`, and no device-opening code runs without one of them.
       - name: Test validation suite
+        if: matrix.suite == 'validation and conformance'
         run: cargo nextest run --no-fail-fast -p metal2vulkan-validation --all-features
 
       # The conformance suite's own machinery, with no device: a stub side stands in for a GPU, so
       # the transcript, the comparison, the justification rule, the verdicts, the recordings'
       # staleness and the report are all checked on every host.
       - name: Test the conformance suite
+        if: matrix.suite == 'validation and conformance'
         run: cargo nextest run --no-fail-fast -p metal2vulkan-conformance --all-features
-
-      # Each of our Metal sources, compiled with each compiler setting that adds to its AIR (debug
-      # information among them), keeps every function that translates without the setting. Apple's
-      # compiler runs thousands of times, so the test is ignored and has a step of its own,
-      # in release as it is run by hand.
-      - name: Translate our Metal sources under every compiler setting (macOS)
-        if: runner.os == 'macOS'
-        run: cargo nextest run --release -p metal2vulkan --all-features --run-ignored only -E 'test(=tests::engine_debug_info::a_function_translates_under_every_compiler_setting)'
 
       # nextest does not run doctests.
       - name: Doc tests
+        if: matrix.suite == 'validation and conformance'
         run: cargo test --workspace --all-features --doc
+
+  # What the jobs of `icd` run, built once and handed to them as an artifact, with the lavapipe image's
+  # downloads in the cache for them.
+  icd-build:
+    name: CPU Vulkan ICD, build (ubuntu-26.04)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        # The dated nightly and components rust-toolchain.toml names.
+        run: rustup toolchain install
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
 
       # The steps below that execute on a device run on lavapipe in the lavapipe image, and
       # nowhere else: Arch Linux's packages of one Arch Linux Archive date, which
@@ -290,13 +370,13 @@ jobs:
           path: ~/.cache/m2v-lavapipe-image
           key: lavapipe-image-${{ hashFiles('scripts/lavapipe-image/pin') }}
 
-      # Everything the steps on the CPU Vulkan ICD below run, built once, here on the host, into
+      # Everything the jobs of `icd` run on the CPU Vulkan ICD, built once, here on the host, into
       # target/cpu-icd: the `--cfg m2v_cpu_icd` archive of the validation, runtime and conformance
       # tests, the list of its device tests (device-tests, and device-tests-runtime for the runtime's
-      # alone), the conformance suite's command and the driver shims. Those steps build nothing. The
+      # alone), the conformance suite's command and the driver shims. Those jobs build nothing. The
       # device tests are the tests the `--cfg m2v_cpu_icd` build holds and the plain builds above do
-      # not: a test that opens a device compiles only under that cfg. The plain builds' tests ran on
-      # this host above, the `.ll` fixtures' test with Ubuntu's LLVM among them. Of the conformance
+      # not: a test that opens a device compiles only under that cfg. The plain builds' tests run in
+      # the jobs of `test`, the `.ll` fixtures' test with Ubuntu's LLVM among them. Of the conformance
       # suite's replays with every case's work cut (its README), the one that cuts each pass ahead of
       # each of its draws runs here; the others take longer, and run in a full round.
       - name: Build what the CPU Vulkan ICD steps run (Linux)
@@ -322,6 +402,66 @@ jobs:
           grep '^binary_id(=metal2vulkan-runtime[):]' "$out/device-tests" > "$out/device-tests-runtime"
           echo "$(wc -l < "$out/device-tests") device tests, $(wc -l < "$out/device-tests-runtime") of them the runtime's"
 
+      # An artifact keeps no file's mode: who takes it sets the command's again.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cpu-icd
+          path: |
+            target/cpu-icd/cpu-icd.tar.zst
+            target/cpu-icd/conformance
+            target/cpu-icd/lib*.so
+            target/cpu-icd/device-tests
+            target/cpu-icd/device-tests-runtime
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # The suites and the replays on lavapipe, a job for each form of the device, or for each half of what
+  # runs on its own: each step takes what it runs from `icd-build`'s artifact and builds nothing.
+  icd:
+    name: "CPU Vulkan ICD: ${{ matrix.form }} (ubuntu-26.04)"
+    needs: icd-build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        form:
+          - "suites"
+          - "replay, 128-bit vectors"
+          - "no feedback loop"
+          - "no unified layouts"
+          - "neither, GTX 10, no linear storage"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - name: Restore the lavapipe image's downloads (Linux)
+        if: runner.os == 'Linux'
+        id: lavapipe-downloads
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/m2v-lavapipe-image
+          key: lavapipe-image-${{ hashFiles('scripts/lavapipe-image/pin') }}
+
+      - name: Build the lavapipe image (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 90
+        run: scripts/lavapipe-image/lavapipe-image ensure
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cpu-icd
+          path: target/cpu-icd
+
+      - name: Make the artifact's command one again (Linux)
+        if: runner.os == 'Linux'
+        run: chmod +x target/cpu-icd/conformance
+
       # The device tests of validation, the runtime and the conformance suite, and the runtime's floor
       # check, on lavapipe, from the archive of the step above. Where the image's containers get no
       # /dev/udmabuf, the tests scripts/lavapipe-image/needs-udmabuf names are skipped, each named in the log. A
@@ -335,7 +475,7 @@ jobs:
       # lavapipe does not meet passes with a SKIPPED line: the log keeps each and ends with their
       # count (docs/VALIDATION.md, "Records and rules").
       - name: Test validation suite and the runtime on the CPU Vulkan ICD (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.form == 'suites'
         run: |
           set -euo pipefail
           if [ -n "${M2V_CONFORMANCE_CASES+set}" ]; then echo "M2V_CONFORMANCE_CASES leaves cases out: this step runs them all"; exit 1; fi
@@ -363,7 +503,7 @@ jobs:
       # cleanup of target/ to start it empty. vulkaninfo's device name and subgroup sizes are printed
       # first, and the step fails unless they show 128 bits and subgroups of 4.
       - name: Test the runtime on the CPU Vulkan ICD at 128-bit vectors (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.form == 'replay, 128-bit vectors'
         run: |
           set -euo pipefail
           out=target/cpu-icd
@@ -394,7 +534,7 @@ jobs:
       # a case needs does not spoil it. Where the image's containers get no /dev/udmabuf, the
       # cases scripts/lavapipe-image/needs-udmabuf names are left out, each named in the log.
       - name: Replay the conformance suite on the CPU Vulkan ICD (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.form == 'replay, 128-bit vectors'
         run: |
           set -euo pipefail
           scripts/lavapipe-image/lavapipe-image replay target/cpu-icd/conformance
@@ -409,17 +549,16 @@ jobs:
       # build step. The replay's venue names the runtime's form without the loop, which the
       # ledger's rows of answers only the loop gives do not cover (known-gaps-rt.tsv's header).
       # Each step fails unless vulkaninfo shows llvmpipe without the extensions
-      # (scripts/lavapipe-image/shimmed), here and in the three steps below. Each of the five holds
-      # one run, so that they can also run side by side on several machines.
+      # (scripts/lavapipe-image/shimmed), here and in the steps of the other shims.
       - name: Test the runtime without the attachment feedback loop on the CPU Vulkan ICD (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.form == 'no feedback loop'
         run: |
           scripts/lavapipe-image/shimmed nextest target/cpu-icd/libno_feedback_loop_icd.so \
             VK_EXT_attachment_feedback_loop_layout,VK_EXT_image_drm_format_modifier \
             target/cpu-icd/cpu-icd.tar.zst target/cpu-icd/device-tests-runtime --no-fail-fast
 
       - name: Replay the conformance suite without the attachment feedback loop on the CPU Vulkan ICD (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.form == 'no feedback loop'
         run: |
           scripts/lavapipe-image/shimmed replay target/cpu-icd/libno_feedback_loop_icd.so \
             VK_EXT_attachment_feedback_loop_layout,VK_EXT_image_drm_format_modifier target/cpu-icd/conformance
@@ -433,19 +572,19 @@ jobs:
       # shim with the attachment feedback loop hidden too, where a pass's own layouts and an
       # attachment read's copies meet.
       - name: Test the runtime without unified image layouts on the CPU Vulkan ICD (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.form == 'no unified layouts'
         run: |
           scripts/lavapipe-image/shimmed nextest target/cpu-icd/libno_unified_layouts_icd.so VK_KHR_unified_image_layouts \
             target/cpu-icd/cpu-icd.tar.zst target/cpu-icd/device-tests-runtime --no-fail-fast
 
       - name: Replay the conformance suite without unified image layouts on the CPU Vulkan ICD (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.form == 'no unified layouts'
         run: |
           scripts/lavapipe-image/shimmed replay target/cpu-icd/libno_unified_layouts_icd.so VK_KHR_unified_image_layouts \
             target/cpu-icd/conformance
 
       - name: Test the runtime without unified image layouts and the attachment feedback loop on the CPU Vulkan ICD (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.form == 'neither, GTX 10, no linear storage'
         run: |
           scripts/lavapipe-image/shimmed nextest target/cpu-icd/libno_unified_layouts_icd.so \
             VK_KHR_unified_image_layouts,VK_EXT_attachment_feedback_loop_layout \
@@ -461,7 +600,7 @@ jobs:
       # read its target is refused, together, as no other run of ours takes them. The venue says
       # `without 16-bit floats` last, which the ledger's rows of this run name.
       - name: Replay the conformance suite as a GeForce GTX 10 card on the CPU Vulkan ICD (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.form == 'neither, GTX 10, no linear storage'
         run: |
           older=VK_EXT_attachment_feedback_loop_dynamic_state,VK_EXT_device_fault,VK_KHR_calibrated_timestamps
           older=$older,VK_KHR_dynamic_rendering_local_read,VK_KHR_line_rasterization,VK_KHR_maintenance5
@@ -483,7 +622,7 @@ jobs:
       # six planes as an explicit target's counted copy, and the render test prints the refusal of
       # the unknown usage's pass.
       - name: Test converted YCbCr textures without linear storage on the CPU Vulkan ICD (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.form == 'neither, GTX 10, no linear storage'
         run: |
           set -euo pipefail
           out=target/cpu-icd
@@ -503,6 +642,39 @@ jobs:
           grep -q "counted copy for their store: \[YCBCR84202P luma, YCBCR84202P chroma, YCBCR84222P luma, YCBCR84222P chroma, YCBCR84442P luma, YCBCR84442P chroma, YCBCR104202P luma, YCBCR104202P chroma, YCBCR104222P luma, YCBCR104222P chroma, YCBCR104442P luma, YCBCR104442P chroma\]" "$out/unstored.txt"
           grep -q "a pass of unknown usage refused for its planes' linear storage" "$out/unstored.txt"
 
+  # What runs on lavapipe from a build of its own.
+  icd-own-builds:
+    name: "CPU Vulkan ICD: draws checked, public cases (ubuntu-26.04)"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        # The dated nightly and components rust-toolchain.toml names.
+        run: rustup toolchain install
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - name: Restore the lavapipe image's downloads (Linux)
+        if: runner.os == 'Linux'
+        id: lavapipe-downloads
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/m2v-lavapipe-image
+          key: lavapipe-image-${{ hashFiles('scripts/lavapipe-image/pin') }}
+
+      - name: Build the lavapipe image (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 90
+        run: scripts/lavapipe-image/lavapipe-image ensure
+
       # The conformance replay once more, by a build whose runtime follows each draw it records
       # through what the last one left with the draw that asks everything, and stops where the two
       # differ (docs/VALIDATION.md, `m2v_draws_checked`). The step fails where no draw was compared.
@@ -511,6 +683,7 @@ jobs:
         run: |
           set -euo pipefail
           out=target/cpu-icd
+          mkdir -p "$out"
           CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_draws_checked' \
             cargo build -p metal2vulkan-conformance --all-features --bin conformance
           cp -f target/debug/conformance "$out/conformance-checked"
