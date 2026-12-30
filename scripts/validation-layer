@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""The Khronos validation layer that `metal2vulkan-runtime`'s device tests run under, one version on
-every leg, as a directory a job unpacks in its own workspace.
+"""The Khronos validation layer that `metal2vulkan-runtime`'s device tests run under on a card, the
+version the lavapipe image's pin names, as a directory a job unpacks in its own workspace.
 
-    scripts/validation-layer make OUT [--linux-from HOST] [--macos-from PREFIX] [--no-windows]
+    scripts/validation-layer make OUT
 
 makes OUT, a git repository of one commit (a carried repository), with a directory per OS:
 
-    linux/    libVkLayer_khronos_validation.so      copied from HOST, whose distro package
-                                                    (pacman) is VERSION and unaltered
-    windows/  VkLayer_khronos_validation.dll        MSYS2's clang64 packages, each checked
-              libSPIRV-Tools.dll, -opt.dll          against the SHA-256 the package database
-              libc++.dll, libunwind.dll             lists for it
-    macos/    libVkLayer_khronos_validation.dylib   copied from PREFIX's Homebrew install at
-              libSPIRV-Tools.dylib, -opt.dylib      VERSION (Homebrew checked each bottle's
-                                                    checksum when it installed it)
+    linux/    libVkLayer_khronos_validation.so      the package the lavapipe image takes by its own
+                                                    URL (`later`, scripts/lavapipe-image/pin)
+    windows/  VkLayer_khronos_validation.dll        MSYS2's clang64 packages
+              libSPIRV-Tools.dll, -opt.dll
+              libc++.dll, libunwind.dll
+    macos/    libVkLayer_khronos_validation.dylib   Homebrew's bottles for Apple silicon
+              libSPIRV-Tools.dylib, -opt.dylib
 
 each with the layer's manifest, VkLayer_khronos_validation.json, its `library_path` relative to
-the manifest, and VERSION, the layer's version and where it came from. Nothing is installed
-anywhere. A job points the loader at its OS's directory (docs/VALIDATION.md, "The validation
-layer"):
+the manifest, and VERSION, whose first line is the layer's version and whose others each name a
+package's SHA-256 and URL. Each package is fetched from
+one exact URL and refused where its SHA-256 is not the one named here or in the pin. Nothing is
+installed anywhere. A job points the loader at its OS's directory (docs/VALIDATION.md, "The
+validation layer"):
 
     Linux    VK_LAYER_PATH=DIR/linux
     Windows  VK_LAYER_PATH=<DIR\\windows, as a Windows path>  PATH=DIR/windows:$PATH
@@ -33,145 +34,119 @@ import hashlib
 import io
 import json
 import re
-import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
-import urllib.request
 from pathlib import Path
 
-#: The layer's version on every leg.
-VERSION = "1.4.363.0"
+#: The layer's version on every card.
+VERSION = "1.4.370.0"
 MANIFEST = "VkLayer_khronos_validation.json"
-#: MSYS2's clang64 repository and its package database, which lists each package's SHA-256.
-MSYS2 = "https://repo.msys2.org/mingw/clang64"
-#: The MSYS2 packages of the Windows layer, and the files taken from each (under clang64/bin).
-#: The layer links SPIRV-Tools and LLVM's C++ runtime dynamically; those DLLs sit beside it.
-WINDOWS = {
-    "mingw-w64-clang-x86_64-vulkan-validation-layers-1.4.363.0-1": ["VkLayer_khronos_validation.dll", MANIFEST],
-    "mingw-w64-clang-x86_64-spirv-tools-3~1.4.363.0-1": ["libSPIRV-Tools.dll", "libSPIRV-Tools-opt.dll"],
-    "mingw-w64-clang-x86_64-libc++-23.1.5-1": ["libc++.dll"],
-    "mingw-w64-clang-x86_64-libunwind-23.1.5-1": ["libunwind.dll"],
-}
+PIN = Path(__file__).resolve().parent / "lavapipe-image" / "pin"
+MSYS2 = "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-"
+HOMEBREW = "https://ghcr.io/v2/homebrew/core"
+#: The packages of the Windows and the macOS layer: each one's URL, its SHA-256 and the files taken
+#: from it. The Windows layer links SPIRV-Tools and LLVM's C++ runtime dynamically, the macOS one
+#: SPIRV-Tools; those sit beside it.
+WINDOWS = [
+    (f"{MSYS2}vulkan-validation-layers-{VERSION}-1-any.pkg.tar.zst",
+     "1a1ec15e58c5f770fc50044143b3c66a1d185d1c4247e6fd8350eff9d378dba5",
+     ["clang64/bin/VkLayer_khronos_validation.dll", f"clang64/bin/{MANIFEST}"]),
+    (f"{MSYS2}spirv-tools-3~{VERSION}-1-any.pkg.tar.zst",
+     "0d2001fb1f5563fbd1b1c0282527f6f1c2b6046e379e9df15009914bd28e641b",
+     ["clang64/bin/libSPIRV-Tools.dll", "clang64/bin/libSPIRV-Tools-opt.dll"]),
+    (f"{MSYS2}libc++-runtime-23.1.8-1-any.pkg.tar.zst",
+     "4a5930642e2763b04c2d217d2c65fd07cf803ea5e99c4c190a7f73ecc14bc7c1",
+     ["clang64/bin/libc++.dll"]),
+    (f"{MSYS2}libunwind-23.1.8-1-any.pkg.tar.zst",
+     "8d4c687167cb1d9662b8c8e86e927c832204fe634a5af588645a790065c7970b",
+     ["clang64/bin/libunwind.dll"]),
+]
+MACOS = [
+    (f"{HOMEBREW}/vulkan-validationlayers/blobs/sha256:"
+     "9151563f6dafd5008b23f306f368545b5e4f92e8efe63d5ae95e232179165638",
+     "9151563f6dafd5008b23f306f368545b5e4f92e8efe63d5ae95e232179165638",
+     [f"vulkan-validationlayers/{VERSION}/lib/libVkLayer_khronos_validation.dylib",
+      f"vulkan-validationlayers/{VERSION}/share/vulkan/explicit_layer.d/{MANIFEST}"]),
+    (f"{HOMEBREW}/spirv-tools/blobs/sha256:"
+     "4307d253d7645408a3694cf0609bec605edf13225702f30db227c141479df77c",
+     "4307d253d7645408a3694cf0609bec605edf13225702f30db227c141479df77c",
+     [f"spirv-tools/{VERSION}/lib/libSPIRV-Tools.dylib",
+      f"spirv-tools/{VERSION}/lib/libSPIRV-Tools-opt.dylib"]),
+]
 
 
-def run(*cmd, **kw):
-    return subprocess.run(cmd, check=True, capture_output=True, text=True, **kw).stdout
+def linux():
+    """The one package of the layer that the lavapipe image's pin names by its URL."""
+    later = re.search(r'^later="([^"]*)"$', PIN.read_text(), re.M)
+    entries = [line.split() for line in (later.group(1) if later else "").splitlines()]
+    found = [e for e in entries if len(e) == 2 and f"/vulkan-validation-layers-{VERSION}-" in e[1]]
+    if len(found) != 1:
+        sys.exit(f"{PIN}: `later` names no one vulkan-validation-layers {VERSION}")
+    sha256, url = found[0]
+    return [(url, sha256, ["usr/lib/libVkLayer_khronos_validation.so",
+                           f"usr/share/vulkan/explicit_layer.d/{MANIFEST}"])]
 
 
-def fetch(url):
-    with urllib.request.urlopen(url, timeout=120) as reply:
-        return reply.read()
-
-
-def untar_zst(data):
-    """A .tar.zst's members, by name."""
-    try:
-        archive = tarfile.open(fileobj=io.BytesIO(data), mode="r:zst")
-    except (tarfile.CompressionError, ValueError):
-        plain = subprocess.run(["zstd", "-dc"], input=data, check=True, capture_output=True).stdout
-        archive = tarfile.open(fileobj=io.BytesIO(plain), mode="r:")
-    with archive:
+def package(url, sha256):
+    """The files of the package at `url`, by name."""
+    # The registry of Homebrew's bottles gives them to anyone who sends this token.
+    token = ["-H", "Authorization: Bearer QQ=="] if url.startswith(HOMEBREW) else []
+    data = subprocess.run(["curl", "-A", "curl", "-fsSL", "--retry", "3", *token, url],
+                          check=True, capture_output=True).stdout
+    if (found := hashlib.sha256(data).hexdigest()) != sha256:
+        sys.exit(f"{url}: its SHA-256 is {found}, not {sha256}")
+    if url.endswith(".zst"):
+        data = subprocess.run(["zstd", "-dc"], input=data, check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         return {m.name: archive.extractfile(m).read() for m in archive.getmembers() if m.isfile()}
 
 
-def relative_manifest(text, library):
-    """The manifest with its library found beside it."""
-    manifest = json.loads(text)
-    manifest["layer"]["library_path"] = f"./{library}"
-    return json.dumps(manifest, indent=4) + "\n"
-
-
-def linux(out, host):
-    """HOST's packaged layer: its package's version and integrity checked by pacman there."""
-    ssh = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host)
-    version = run(*ssh, "pacman -Q vulkan-validation-layers").split()[1]
-    if not version.startswith(VERSION + "-"):
-        sys.exit(f"{host}: vulkan-validation-layers {version}, not {VERSION}")
-    check = subprocess.run([*ssh, "pacman -Qkk vulkan-validation-layers"], capture_output=True, text=True)
-    if check.returncode or not re.search(r" 0 altered files", check.stdout):
-        sys.exit(f"{host}: the package's files are not its own: {check.stdout.strip()} {check.stderr.strip()}")
-    library = "libVkLayer_khronos_validation.so"
-    run("scp", "-q", "-o", "BatchMode=yes", f"{host}:/usr/lib/{library}",
-        f"{host}:/usr/share/vulkan/explicit_layer.d/{MANIFEST}", str(out))
-    (out / MANIFEST).write_text(relative_manifest((out / MANIFEST).read_text(), library))
-    return f"{VERSION} (vulkan-validation-layers {version}, copied from a node's distro package)"
-
-
-def windows(out):
-    """MSYS2's packages, each checked against the package database's SHA-256."""
-    with tempfile.TemporaryDirectory() as scratch:
-        db = Path(scratch) / "db"
-        db.mkdir()
-        for name, data in untar_zst(fetch(f"{MSYS2}/clang64.db")).items():
-            (db / name.replace("/", "__")).write_bytes(data)
-        for package, files in WINDOWS.items():
-            desc = db / f"{package}__desc"
-            if not desc.is_file():
-                sys.exit(f"{package}: not in MSYS2's package database (a newer one replaced it)")
-            fields = dict(re.findall(r"%([A-Z0-9]+)%\n([^\n]*)", desc.read_text()))
-            data = fetch(f"{MSYS2}/{fields['FILENAME']}")
-            if hashlib.sha256(data).hexdigest() != fields["SHA256SUM"]:
-                sys.exit(f"{package}: its SHA-256 is not the package database's")
-            members = untar_zst(data)
-            for file in files:
-                (out / file).write_bytes(members[f"clang64/bin/{file}"])
+def put(out, packages):
+    """The packages' files in `out`, with the layer's library named beside its manifest."""
+    out.mkdir()
+    for url, sha256, files in packages:
+        members = package(url, sha256)
+        for name in files:
+            (out / Path(name).name).write_bytes(members[name])
     manifest = json.loads((out / MANIFEST).read_text())
-    if manifest["layer"]["library_path"] != ".\\VkLayer_khronos_validation.dll":
-        sys.exit(f"the Windows manifest's library is {manifest['layer']['library_path']}, not beside it")
-    return f"{VERSION} (MSYS2 clang64 packages {', '.join(WINDOWS)})"
+    library = re.split(r"[/\\]", manifest["layer"]["library_path"])[-1]
+    if not (out / library).is_file():
+        sys.exit(f"{out}: the manifest's library {library} is not beside it")
+    # As the loader of each OS reads it from the manifest's directory.
+    manifest["layer"]["library_path"] = f".\\{library}" if library.endswith(".dll") else f"./{library}"
+    (out / MANIFEST).write_text(json.dumps(manifest, indent=4) + "\n")
+    came = "".join(f"{sha256} {url}\n" for url, sha256, _ in packages)
+    (out / "VERSION").write_text(f"{VERSION}\n{came}")
 
 
-def macos(out, prefix):
-    """PREFIX's Homebrew layer and SPIRV-Tools, both at VERSION."""
-    for formula in ("vulkan-validationlayers", "spirv-tools"):
-        cellar = (prefix / "opt" / formula).resolve()
-        if cellar.name != VERSION:
-            sys.exit(f"{prefix}: {formula} is {cellar.name}, not {VERSION}")
-    layer = (prefix / "opt/vulkan-validationlayers").resolve()
-    library = "libVkLayer_khronos_validation.dylib"
-    shutil.copyfile(layer / "lib" / library, out / library)
-    for name in ("libSPIRV-Tools.dylib", "libSPIRV-Tools-opt.dylib"):
-        shutil.copyfile((prefix / "opt/spirv-tools/lib" / name).resolve(), out / name)
-    text = (layer / "share/vulkan/explicit_layer.d" / MANIFEST).read_text()
-    (out / MANIFEST).write_text(relative_manifest(text, library))
-    return f"{VERSION} (Homebrew vulkan-validationlayers and spirv-tools {VERSION})"
-
-
-def make(args):
-    out = Path(args.out)
+def make(out):
     if out.exists():
         sys.exit(f"{out} exists")
-    made = []
+    made = {"linux": linux(), "windows": WINDOWS, "macos": MACOS}
     out.mkdir(parents=True)
-    for os_name, maker in (("linux", args.linux_from and (lambda d: linux(d, args.linux_from))),
-                           ("windows", not args.no_windows and windows),
-                           ("macos", args.macos_from and (lambda d: macos(d, Path(args.macos_from))))):
-        if not maker:
-            continue
-        d = out / os_name
-        d.mkdir()
-        (d / "VERSION").write_text(maker(d) + "\n")
-        made.append(os_name)
-        print(f"{os_name}: {(d / 'VERSION').read_text().strip()}")
-    run("git", "init", "-q", cwd=out)
-    run("git", "add", *made, cwd=out)
-    run("git", "-c", "user.name=validation-layer", "-c", "user.email=validation-layer@localhost",
-        "commit", "-q", "-m", f"VK_LAYER_KHRONOS_validation {VERSION}: {', '.join(made)}", cwd=out)
-    print(f"{out}: {run('git', 'rev-parse', 'HEAD', cwd=out).strip()}")
+    for name, packages in made.items():
+        put(out / name, packages)
+        print(f"{name}: {(out / name / 'VERSION').read_text()}", end="")
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=out, check=True, capture_output=True, text=True).stdout
+
+    git("init", "-q")
+    # By name: a file system may set files of its own beside them.
+    git("add", *(f"{name}/{Path(file).name}" for name, packages in made.items()
+                 for *_, files in packages for file in [*files, "VERSION"]))
+    git("-c", "user.name=validation-layer", "-c", "user.email=validation-layer@localhost",
+        "commit", "-q", "-m", f"VK_LAYER_KHRONOS_validation {VERSION}: {', '.join(made)}")
+    print(f"{out}: {git('rev-parse', 'HEAD').strip()}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     m = sub.add_parser("make", help="make the layer's directory")
-    m.add_argument("out")
-    m.add_argument("--linux-from", metavar="HOST", help="a Linux host whose pacman package is VERSION")
-    m.add_argument("--macos-from", metavar="PREFIX", help="a Homebrew prefix with the layer at VERSION")
-    m.add_argument("--no-windows", action="store_true", help="make no Windows directory")
-    args = parser.parse_args()
-    make(args)
+    m.add_argument("out", type=Path)
+    make(parser.parse_args().out)
 
 
 if __name__ == "__main__":

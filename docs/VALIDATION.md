@@ -217,24 +217,28 @@ it, and only a run does.
 ### The validation layer under `metal2vulkan-runtime`'s device tests
 
 Every instance `metal2vulkan-runtime`'s device tests open runs under `VK_LAYER_KHRONOS_validation`,
-at one version on every card (1.4.363.0) and its pin's in the lavapipe image, through one test
-helper (`src/tests/validation.rs`). The product holds none of it: the helper enables the layer for
-its own test process with the loader's and the layer's own variables (`VK_INSTANCE_LAYERS`, and
+at the version the lavapipe image's pin names (1.4.370.0) on every device, through one test helper
+(`src/tests/validation.rs`). The product holds none of it: the helper enables the layer for its own
+test process with the loader's and the layer's own variables (`VK_INSTANCE_LAYERS`, and
 `VK_KHRONOS_VALIDATION_REPORT_FLAGS` `error,warn`, `VK_KHRONOS_VALIDATION_DEBUG_ACTION`
 `VK_DBG_LAYER_ACTION_LOG_MSG` and `VK_KHRONOS_VALIDATION_LOG_FILENAME`, one log file per process).
 In an unoptimised build it turns on the layer's synchronization validation too
 (`VK_KHRONOS_VALIDATION_VALIDATE_SYNC` `true`); an optimised build is the instruction budgets'
-(above), whose counts take in the layer's code and whose bars were set without it. Every device of
-the cfg's kind an instance lists must name an active validation tool
-(`vkGetPhysicalDeviceToolProperties`), or the test fails: the loader ignores a layer it cannot find,
-so a run without the layer fails rather than passes. Once the instance is gone, the helper reads the
-log: any error or warning fails the test, each line printed with the test's name. One test makes a
-deliberately invalid call and checks that its log holds exactly that message, and one, in an
-unoptimised build, records two fills of one range with no barrier between them and checks the same
-of the hazard: the layer says nothing of a setting it does not know, so a version that named
-synchronization validation's otherwise would turn it off in silence. A test process opens one
-instance at a time, and the variables are set before it starts a thread: run the tests one at a time
-per process (nextest does; libtest's runner with `--test-threads=1`).
+(above), whose counts take in the layer's code and whose bars were set without it. No older layer
+takes its place: that of 1.4.363.0 can wait for itself for ever as a buffer is destroyed beside a
+command pool's reset (issue 13655 of Vulkan-ValidationLayers); it also works out where a compressed
+image's texels lie as if each held its share of a block, and so reports hazards between copies that
+share no byte (its commit f46411958a mends that). Every device of the cfg's kind an instance lists
+must name an active validation tool (`vkGetPhysicalDeviceToolProperties`), or the test fails: the
+loader ignores a layer it cannot find, so a run without the layer fails rather than passes. Once the
+instance is gone, the helper reads the log: any error or warning fails the test, each line printed
+with the test's name. One test makes a deliberately invalid call and checks that its log holds
+exactly that message, and one, in an unoptimised build, records two fills of one range with no
+barrier between them and checks the same of the hazard: the layer says nothing of a setting it does
+not know, so a version that named synchronization validation's otherwise would turn it off in
+silence. A test process opens one instance at a time, and the variables are set before it starts a
+thread: run the tests one at a time per process (nextest does; libtest's runner with
+`--test-threads=1`).
 
 The replay player's device tests (`metal2vulkan-validation`'s `replay::rt_replay`, Linux and macOS)
 run under the same layer, through the helper the candidate runs use (`candidate::LayerOn`), at its
@@ -257,11 +261,11 @@ The run points the loader at the layer's directory, never at a system copy:
 | Windows | `VK_LAYER_PATH` = `DIR\windows` as a Windows path, and `DIR/windows` first on `PATH` (the layer's SPIRV-Tools and C++ runtime DLLs) |
 | macOS | `VK_LAYER_PATH=DIR/macos DYLD_LIBRARY_PATH=DIR/macos` (the layer's SPIRV-Tools) |
 
-`scripts/validation-layer make DIR --linux-from HOST --macos-from PREFIX` makes `DIR`, a git
-repository a job can carry: Linux's layer copied from a host whose distro package is that version
-and unaltered (`pacman -Qkk`), Windows's from MSYS2's clang64 packages, each checked against the
-SHA-256 the package database lists, and macOS's from a Homebrew install at that version. Each
-directory's `VERSION` says where it came from.
+`scripts/validation-layer make DIR` makes `DIR`, a git repository a job can carry: Linux's layer from
+the package the lavapipe image takes (`scripts/lavapipe-image/pin`), Windows's from MSYS2's clang64
+packages and macOS's from Homebrew's bottles, each package fetched from one exact URL and refused
+where its SHA-256 is not the one the pin or the script names. The first line of each directory's
+`VERSION` is the layer's version, and the others are its packages.
 
 **A GPU hazard** is a device test that, on purpose, faults a real GPU (a GPU write into read-only
 host pages), holds one for long (a command buffer past about a second, or a dispatch that spins on a
