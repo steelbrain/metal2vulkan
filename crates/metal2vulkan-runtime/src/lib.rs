@@ -103,6 +103,7 @@ mod shadow;
 mod stage;
 mod staging;
 mod state_ids;
+mod stencil_values;
 mod submit;
 mod submit_calls;
 mod surface;

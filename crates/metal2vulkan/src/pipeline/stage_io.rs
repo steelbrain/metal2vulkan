@@ -499,6 +499,15 @@ impl StageIo {
             .collect()
     }
 
+    /// The color location the fragment function writes its `[[stencil]]` output's value to
+    /// ([`IoRole::StencilValue`]); `None` for a function that writes none so.
+    pub fn stencil_color(&self) -> Option<u32> {
+        self.outputs.iter().find_map(|v| match v.role {
+            IoRole::StencilValue { attachment } => Some(attachment),
+            _ => None,
+        })
+    }
+
     /// The type variable `v` is declared with: its `ty`, but for a color output of dual-source
     /// index 0 to a [`ColorForm::Raw`] attachment the raw texel's, the raw format's unsigned
     /// 32-bit components, to a [`ColorForm::Unorm`] one four 32-bit `float` components, and to a
@@ -716,6 +725,10 @@ pub enum IoRole {
     /// a fragment function compiled under it finds its command's record by. No Metal function
     /// names it.
     IndirectCommand,
+    /// The value of a fragment function's `[[stencil]]` output on a device without
+    /// `VK_EXT_shader_stencil_export`, four `float`s at color location `attachment`, an attachment
+    /// that is none of Metal's (`RuntimeFact::StencilValues`).
+    StencilValue { attachment: u32 },
 }
 
 impl IoRole {

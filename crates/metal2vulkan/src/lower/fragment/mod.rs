@@ -28,9 +28,10 @@
 //! - **Stencil output**: a `[[stencil]]` output is `FragStencilRefEXT` where the device has
 //!   `VK_EXT_shader_stencil_export` (`stage_io`). Without it the function stores no reference and
 //!   keeps a fragment only where its output holds the bit the draw pushes, and the consumer draws
-//!   once per stencil bit (`RuntimeFact::StencilBitDraws`); a function whose returns cannot kill
-//!   (an interlocked body, a loop over the covered samples) refuses the output naming the
-//!   extension ([`finish`]).
+//!   once per stencil bit (`RuntimeFact::StencilBitDraws`); a function that may run once alone,
+//!   as it writes a color or memory too, and one whose returns cannot kill (an interlocked body, a
+//!   loop over the covered samples), writes the value to a color location of the consumer's, which
+//!   stores it into the stencil behind the draw (`RuntimeFact::StencilValues`).
 //! - **Coverage at sample rate** (`coverage`): a function that reads `[[sample_mask]]` and that
 //!   Metal runs once per covered sample runs, compiled for a multisampled pipeline, once per pixel,
 //!   and its body once per covered sample from a loop over the pixel's coverage ([`wrap_entry`]),
@@ -309,6 +310,13 @@ impl FragmentPlan {
     }
 }
 
+/// Whether each return of the entry can kill its invocation ([`FragmentPlan::return_kill`]), as the
+/// plan says before the body is selected: not inside an interlocked body, nor in a function looping
+/// over its covered samples.
+pub(crate) fn kills_at_returns(cx: &SelectCx<'_>) -> bool {
+    !rog::declared(cx) && !loops_samples(cx)
+}
+
 /// Whether the function runs a quad or simdgroup operation whose answer depends on which of
 /// its group's lanes are active (`GroupOp::reads_active_lanes`).
 fn counts_active_lanes(cx: &SelectCx<'_>) -> bool {
@@ -368,10 +376,6 @@ pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     fp.guarded = guarded;
     fp.terminate_invocation = terminate;
     fp.interlock = interlock;
-    // A stencil output drawn by bits kills at each return the fragments the draw does not keep.
-    if cx.families.stage_io.stencil_bits.is_some() && fp.return_kill().is_none() {
-        return Err(crate::lower::stage_io::stencil_export_refused());
-    }
     Ok(())
 }
 

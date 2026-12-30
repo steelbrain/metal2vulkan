@@ -256,7 +256,7 @@ fn check_roles(stage: Stage, io: &StageIo) -> Result<(), Error> {
                 && io
                     .outputs
                     .iter()
-                    .all(|v| matches!(v.role, IoRole::Color { .. }))
+                    .all(|v| matches!(v.role, IoRole::Color { .. } | IoRole::StencilValue { .. }))
         }
     };
     if ok {
@@ -445,7 +445,7 @@ pub fn assign(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Result<Locatio
     }
     if let Some(f) = fragment {
         for x in &f.outputs {
-            if let IoRole::Color { attachment, .. } = x.role {
+            if let IoRole::Color { attachment, .. } | IoRole::StencilValue { attachment } = x.role {
                 table.insert(x.key.clone(), (attachment, 0));
             }
         }
@@ -482,7 +482,10 @@ fn varyings<'a>(
         | IoRole::RenderTargetArrayIndex
         | IoRole::PrimitiveId
         | IoRole::IndirectCommand => Some(Interpolation::Flat),
-        IoRole::Attribute { .. } | IoRole::Color { .. } | IoRole::PrimitiveVarying { .. } => None,
+        IoRole::Attribute { .. }
+        | IoRole::Color { .. }
+        | IoRole::StencilValue { .. }
+        | IoRole::PrimitiveVarying { .. } => None,
     };
     let reads: BTreeMap<&VaryingKey, (IoType, Option<Interpolation>)> = fragment
         .map(|f| {

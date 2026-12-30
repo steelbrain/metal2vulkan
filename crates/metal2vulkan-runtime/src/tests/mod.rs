@@ -362,6 +362,7 @@ mod state_ids;
 mod stencil_export;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod stencil_over_freed;
+mod stencil_values;
 mod storage_alias;
 mod storage_element;
 mod storage_levels;

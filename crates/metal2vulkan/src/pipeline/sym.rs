@@ -515,6 +515,13 @@ pub enum PushField {
     /// `u32`, `k`. Below 8 the function discards a fragment whose output's bit `k` is 0; at 8 or
     /// more it keeps every fragment. Ordered before the slot addresses, as `FetchedColor` is.
     StencilBit,
+    /// What a fragment function that writes `[[stencil]]` on a device without
+    /// `VK_EXT_shader_stencil_export` leaves at its color location
+    /// (`RuntimeFact::StencilValues`): one `u32`, the low 16 bits a front-facing fragment's word,
+    /// the high 16 a back-facing one's. A word's low 8 bits are those of the output it writes, the
+    /// others written 0, and its bit 8 says that it writes: a fragment whose word lacks it leaves
+    /// what the location holds. Ordered before the slot addresses, as `FetchedColor` is.
+    StencilFaces,
     /// Under the identity domains, the element of the set-1 sampled-texture array through which a
     /// fragment function reads color attachment `color` (`[[color(n)]]`): one `u32`, the index of
     /// an element holding a 2D view of the attachment's level and slice (multisampled in a

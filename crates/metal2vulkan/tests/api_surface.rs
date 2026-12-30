@@ -322,6 +322,8 @@ surface! {
         fn own_draw;
         fn own_ycbcr_draw;
         fn own_level_draw;
+        fn own_stencil_draw;
+        struct StencilBlock E;
         struct LevelBlock E;
         enum LevelSource E;
         enum LevelTexels E;

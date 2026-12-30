@@ -878,6 +878,7 @@ codec_enum! {
         IndirectBase,
         TextureLevelBase(f0),
         StencilBit,
+        StencilFaces,
         PatchIndexAddress,
         ControlPointIndexAddress,
         DepthRangeFold,
@@ -1110,6 +1111,7 @@ codec_enum! {
         ViewportIndex, RenderTargetArrayIndex, PrimitiveVarying { user },
         PrimitiveId,
         IndirectCommand,
+        StencilValue { attachment },
     }
     IoInterpolation { Flat, Smooth { sampling, perspective } }
     IoSampling { Center, Centroid, Sample, Interpolant { center, centroid, sample } }
@@ -1164,6 +1166,7 @@ codec_enum! {
         GridTiles,
         PrivateArena { slot_bytes },
         StencilBitDraws,
+        StencilValues { color },
         RobustStorageBuffers,
         CommandCopies,
         DispatchCopies,

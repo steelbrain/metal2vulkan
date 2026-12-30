@@ -60,10 +60,13 @@
 //! Vulkan's query begins and ends inside one rendering, so a command that ends the rendering while
 //! a visibility result mode counts ends the query first, and the mode's next draw begins the next;
 //! the pass writes each mode's result, its queries' counts added, after the rendering ends
-//! (`crate::visibility`). A draw whose fragment function's `[[stencil]]` output is drawn by bits is
-//! counted by one of its draws alone (`BitDraws::counted`), the draw that writes the depth where
-//! there is one, else the first: a query ends after the first, or, before a depth draw, the query
-//! that counts ends before the first and the depth draw begins the next, all in the one rendering.
+//! (`crate::visibility`). A draw whose fragment function's `[[stencil]]` output goes through a
+//! colour, on a device without stencil export, ends the rendering before it and behind it, where
+//! the runtime's own draws, which no query counts, store the output (`crate::stencil_values`). A
+//! draw whose fragment function's `[[stencil]]` output is drawn by bits is counted by one of its
+//! draws alone (`BitDraws::counted`), the draw that writes the depth where there is one, else the
+//! first: a query ends after the first, or, before a depth draw, the query that counts ends before
+//! the first and the depth draw begins the next, all in the one rendering.
 //!
 //! Metal's state is dynamic state: every state at the encoder's first draw, Metal's defaults where
 //! the encoder set none, and after that what changed. A depth-stencil state that tests or writes
@@ -120,6 +123,7 @@ use crate::restart::PrimitiveRestart;
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
+use crate::stencil_values::{Once, Values};
 use crate::tables::{Bound, Tables};
 use crate::texture::{
     live_padded_plane, LevelViews, ResolveCopy, TexelBytes, Texture, TextureInner, TextureObject,
@@ -2235,7 +2239,12 @@ fn begin(
     }
     // Without the loop, the pass renders through render pass objects (`crate::render_pass`).
     if !core.capabilities.feedback_loop {
-        pass.objects = Some(crate::render_pass::begun(core, pass, visibility.is_none())?);
+        pass.objects = Some(crate::render_pass::begun(
+            core,
+            pass,
+            visibility.is_none(),
+            None,
+        )?);
     }
     // The attachments, and where the pass resolves the resolve textures, which the pass writes:
     // a pass that resolves nothing walks no resolve.
@@ -3917,6 +3926,10 @@ impl RenderCommandEncoder {
             // Where the block went in the ring, which a draw writes behind the fill.
             push[at..at + 8].copy_from_slice(&self.push[at..at + 8]);
         }
+        if let Some(at) = draws.stencil_values.map(|output| output.at as usize) {
+            // What each face leaves of a stencil output, which a draw writes behind the fill too.
+            push[at..at + 4].copy_from_slice(&self.push[at..at + 4]);
+        }
         assert_eq!(self.push, push, "other push bytes than the ones held");
         assert!(
             !draws.spills || self.blocks == blocks,
@@ -4688,7 +4701,9 @@ impl RenderCommandEncoder {
     /// ([`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws)), and the mode counts one
     /// of them alone: the one that writes the depth, where the depth-stencil state writes it under
     /// a compare other than `Always` and `Never`, else the first, the queries ended and begun
-    /// around it inside the rendering and counted in `visibility_queries_split` too. Its
+    /// around it inside the rendering and counted in `visibility_queries_split` too; of a function
+    /// that writes a colour or memory too, the rendering ends before the draw and behind it, and no
+    /// query counts the draws that store its outputs. Its
     /// result, 64 bits, is the sum of its queries' counts, written at the offset after the
     /// rendering ends; a mode with no draw counts 0. A `Boolean` mode's is nonzero exactly where a
     /// sample passed, and is no count ([`VisibilityResultMode::Boolean`]). Which samples a device
@@ -5387,7 +5402,7 @@ impl RenderCommandEncoder {
     /// rendering has already begun, store and load across a global barrier. No attachment
     /// changes layout. Make the new objects first so a failure leaves the old ones usable.
     fn use_inputs(&mut self) -> Result<(), Error> {
-        let objects = crate::render_pass::begun(&self.core, &self.pass, false)?;
+        let objects = crate::render_pass::begun(&self.core, &self.pass, false, None)?;
         if self.begun {
             objects.resume(&self.core)?;
         }
@@ -5576,7 +5591,7 @@ impl RenderCommandEncoder {
             }
         };
         layout(&mut self.pass, general);
-        let objects = crate::render_pass::begun(&self.core, &self.pass, inputs);
+        let objects = crate::render_pass::begun(&self.core, &self.pass, inputs, None);
         layout(&mut self.pass, was);
         let objects = objects?;
         objects.resume(&self.core)?;
@@ -5746,11 +5761,9 @@ impl RenderCommandEncoder {
         // leaves the pass as it was.
         self.pass.set_still(still);
         let (to, ..) = place(&self.pass);
-        let objects = self
-            .pass
-            .objects
-            .as_ref()
-            .map(|old| crate::render_pass::begun(&self.core, &self.pass, old.deferred_inputs));
+        let objects = self.pass.objects.as_ref().map(|old| {
+            crate::render_pass::begun(&self.core, &self.pass, old.deferred_inputs, None)
+        });
         self.pass.set_still(was);
         let objects = objects.transpose()?;
         if let Some(objects) = &objects {
@@ -7058,6 +7071,14 @@ impl RenderCommandEncoder {
                 Some(each) => Some((at as usize, each)),
             },
         };
+        // One the rendering takes as a colour, and what of it the draw's tests keep.
+        let values = match draws.stencil_values {
+            None => None,
+            Some(output) => match Once::of(&self.tests) {
+                None => return gap(DrawKind::StencilOutput),
+                Some(once) => Some((output, once)),
+            },
+        };
         // Of a draw by bits, the draw a mode's query counts alone; else the draw itself.
         let counted = bits.as_ref().map_or(0, |(_, each)| each.counted());
         // Points Metal does not rasterize: the vertex function runs, behind an empty scissor.
@@ -7263,6 +7284,9 @@ impl RenderCommandEncoder {
         if mesh {
             self.tasks_joined()?;
         }
+        if values.is_some() || self.pass.values.is_some() {
+            self.stencil_values(values.map(|(output, once)| (output.color, once)))?;
+        }
         self.read_alone |= fetched;
         self.sampled_alone |= sampled;
         self.read_beyond |= beyond;
@@ -7272,8 +7296,9 @@ impl RenderCommandEncoder {
         // The rendering begins at the encoder's first draw, after what that draw records outside
         // it first. Only a draw can need a secondary. An early interruption, a pass
         // that only clears and resolves and one whose first draw is a generated execution stay
-        // inline.
-        if !self.begun && self.discard && !generated {
+        // inline, and so does one whose first draw leaves stencil values, whose rendering ends
+        // early.
+        if !self.begun && self.discard && !generated && values.is_none() {
             // The pass's first barrier goes into the primary, ahead of the rendering.
             self.flush_away();
             let objects = self.pass.objects.as_ref().expect("a transient resolve");
@@ -7453,6 +7478,14 @@ impl RenderCommandEncoder {
             self.push_filled = !commands && !mesh;
         }
         let building = recording(&mut self.building);
+        // What each face leaves of a stencil output.
+        if let Some((output, once)) = values {
+            let (at, word) = (output.at as usize, once.faces.to_le_bytes());
+            if self.push[at..at + 4] != word {
+                self.push[at..at + 4].copy_from_slice(&word);
+                building.last_draw.pushes(at, 4);
+            }
+        }
         // A mesh draw's pieces' records into the ring, which its multi-draw reads (at most one
         // chunk, `mesh_draw::launch`).
         let pieces = match call {
@@ -7486,6 +7519,13 @@ impl RenderCommandEncoder {
         // A draw by bits records each of its draws' tests and reference before that draw.
         if bits.is_some() {
             self.dirty &= !(DEPTH | STENCIL | REFERENCE);
+        }
+        // A draw that writes stencil values is recorded with their tests, and the next draw with
+        // the encoder's again.
+        let tests = self.tests;
+        if let Some((_, once)) = values {
+            self.tests = once.tests;
+            self.dirty |= DEPTH | STENCIL;
         }
         let core = &*self.core;
         let command = self.command;
@@ -7564,6 +7604,10 @@ impl RenderCommandEncoder {
             };
             if self.dirty != 0 || hidden != self.hidden || primitives != self.primitives {
                 self.record_state(primitives, hidden);
+            }
+            if values.is_some() {
+                self.tests = tests;
+                self.dirty |= DEPTH | STENCIL;
             }
             // A mode's query begins at its first draw, after what that draw ended the rendering
             // to record first: the command buffer is inside the pass's rendering, and keeps the
@@ -10725,6 +10769,55 @@ impl RenderCommandEncoder {
         result
     }
 
+    /// Before a draw that writes the stencil values `asked` (`crate::stencil_values`: their colour
+    /// location and what of them the draw's tests keep), or none, in a pass whose rendering takes
+    /// some or is to: the rendering takes those of the draw. Where it takes others it ends, which
+    /// stores them, and begins again with the draw's.
+    ///
+    /// Err: [`DrawKind::StencilOutput`] where the device has no place for their image; as
+    /// [`Values::of`] and [`interrupt`](Self::interrupt).
+    #[cold]
+    fn stencil_values(&mut self, asked: Option<(u32, Once)>) -> Result<(), Error> {
+        let held = self.pass.values.as_ref();
+        let held = held.map(|v| (v.color, v.bits));
+        let same = held == asked.map(|(color, once)| (color, once.bits));
+        // Before the rendering begins, those held are of a draw that did not come, and what the
+        // pass begins with may have changed since.
+        if same && (self.begun || held.is_none()) {
+            return Ok(());
+        }
+        let core = Arc::clone(&self.core);
+        let values = match asked {
+            None => None,
+            Some(asked) => {
+                let building = recording(&mut self.building);
+                let made = Values::of(&self.pass, building, &core, asked, self.begun)?;
+                Some(made.ok_or(Error::Unsupported(Gap::Draw {
+                    kind: DrawKind::StencilOutput,
+                }))?)
+            }
+        };
+        let begun = self.begun;
+        if !begun {
+            // Nothing was drawn into those the rendering was to take.
+            self.pass.values = None;
+        }
+        let command = self.command;
+        self.interrupt(false, |building, core, pass| {
+            match values {
+                Some(values) => {
+                    values.begin(building, core, (command, begun));
+                    pass.values = Some(Box::new(values));
+                }
+                None if begun => {
+                    building.barrier(command, Reach::Commands, Metric::OtherBarriers);
+                }
+                None => {}
+            }
+            Ok(())
+        })
+    }
+
     /// Ends the pass's rendering, has `record` record into the command buffer, and begins the
     /// rendering again, loading what it stored; the rendering's draws since it began are
     /// unwritten again. Counted in
@@ -10816,6 +10909,12 @@ impl RenderCommandEncoder {
         // A rendering that holds no draw: the encoder's first draw is still to come.
         if !self.pass_drew {
             building.count(Metric::RenderingsBeforeFirstDraw);
+        }
+        // The stencil values its draws wrote go into the stencil attachment behind it.
+        if let Some(values) = self.pass.values.take() {
+            values.store(&self.pass, building, core, self.command);
+            (self.inputs_bound, self.push_filled) = (false, false);
+            self.dirty = ALL;
         }
         rendered(building, &self.pass, self.wrote);
         let recorded = record(building, core, &mut self.pass, &mut self.command);
@@ -11156,6 +11255,16 @@ impl RenderCommandEncoder {
         if self.building.is_none() {
             return;
         }
+        // The stencil values of its last draws go into the stencil behind the rendering, below, but
+        // ahead of its end where that resolves the stencil.
+        let resolves = |t: &Target| t.resolve.is_some();
+        if self.pass.values.is_some()
+            && (!self.begun || self.pass.stencil.as_ref().is_some_and(resolves))
+        {
+            // Its store records nothing that can fail (`Values::of`); a query of the pass's results
+            // that no memory is left for ends with the rendering, as anywhere.
+            _ = self.stencil_values(None);
+        }
         if !self.begun {
             let counts = self.results.open() && !self.results.paused();
             let owes = self.pass.clears_any() || self.pass.resolving || counts;
@@ -11270,6 +11379,9 @@ impl RenderCommandEncoder {
                 loop_ends(core, &mut building, self.command);
                 self.pass.end(device, self.command);
             }
+        }
+        if let Some(values) = &self.pass.values {
+            values.store(&self.pass, &mut building, core, self.command);
         }
         self.copy_results(&mut building, beside);
         if self.pass.resolving {
@@ -11517,6 +11629,8 @@ impl RenderCommandEncoder {
             && self.shadowed.is_empty()
             && self.away.back().next().is_none()
             && self.pass.left_open()
+            // Stored behind it.
+            && self.pass.values.is_none()
             && building.owed().is_none()
             && !building.unordered().is_memory()
     }

@@ -431,6 +431,9 @@ pub struct StageIoPlan {
     /// (`RuntimeFact::StencilBitDraws`): the field of a returned struct (0 for a returned value
     /// itself) whose bit `PushField::StencilBit` each return tests ([`stencil_bit`]).
     pub stencil_bits: Option<u32>,
+    /// A fragment function's `[[stencil]]` output on a device without stencil export that goes to a
+    /// color location (`RuntimeFact::StencilValues`): exactly one of this and `stencil_bits`.
+    pub stencil_value: Option<StencilValue>,
     /// The second outputs a fragment function writes for attachments held with their channels
     /// rotated (`HeldColor::factors`), each beside its first output there.
     pub rotated_seconds: Vec<RotatedSecond>,
@@ -470,6 +473,29 @@ pub struct RotatedSecond {
     pub opaque: bool,
     pub link: Link,
     pub lanes: [crate::pipeline::lower_inputs::FactorLane; 4],
+}
+
+/// How a plan takes a fragment function's `[[stencil]]` output on a device without stencil export,
+/// where the function writes no color and each of its returns can kill the fragment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StencilForm {
+    /// Its draws are repeated for each stencil bit (`RuntimeFact::StencilBitDraws`).
+    ByBits,
+    /// The value goes to a color location (`RuntimeFact::StencilValues`), as any other such
+    /// function's does: this one writes memory, as its module drawn by bits showed, so a repeated
+    /// draw would write it again.
+    AtColor,
+}
+
+/// The color output a fragment function's `[[stencil]]` output goes to on a device without stencil
+/// export (`RuntimeFact::StencilValues`): the field of a returned struct (0 for a returned value
+/// itself), whose low 8 bits each return stores in the object of `link`, four `float`s, as
+/// `PushField::StencilFaces` says of the face the built-in object `front` reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StencilValue {
+    pub field: u32,
+    pub front: usize,
+    pub link: Link,
 }
 
 /// The output a fragment function writes to an `RGB10A8_2P_XR10` attachment's alpha plane, a color
@@ -529,8 +555,9 @@ pub struct Declared {
 
 /// Plan the entry's stage interface: its outputs and execution modes. A kernel has none (and a
 /// kernel with outputs is refused); a post-tessellation vertex function's outputs are a vertex
-/// function's (its inputs are `lower::tessellation`'s).
-pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+/// function's (its inputs are `lower::tessellation`'s). `stencil` is the form of a `[[stencil]]`
+/// output on a device without stencil export, where the function may take either.
+pub fn plan_entry(cx: &mut SelectCx<'_>, stencil: StencilForm) -> Result<(), Error> {
     match cx.stage {
         // An object or mesh function returns nothing; a mesh function's outputs are its mesh
         // handle's.
@@ -539,7 +566,7 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         Stage::Kernel | Stage::Object | Stage::Mesh => {
             Err(cx.invariant("an output of a kernel, object or mesh function"))
         }
-        Stage::Vertex | Stage::Fragment => plan::entry(cx),
+        Stage::Vertex | Stage::Fragment => plan::entry(cx, stencil),
     }
 }
 
@@ -1997,7 +2024,7 @@ pub fn emit_return(
     let viewport_fold = plan.viewport_fold;
     let selects =
         selects_viewport(plan).filter(|_| depth_fold.is_some() || viewport_fold.is_some());
-    let stencil_bits = plan.stencil_bits;
+    let (stencil_bits, stencil) = (plan.stencil_bits, plan.stencil_value);
     let primitive_id = plan.primitive_id;
     // The private masks: the pixel's ANDed into the function's own `[[sample_mask]]` output
     // where this return stores one, else stored as that output.
@@ -2013,6 +2040,13 @@ pub fn emit_return(
     if let (Some(v), Some(field)) = (v, stencil_bits) {
         let x = cx.operand(fb, v)?;
         stencil_bit(cx, fb, field, x, returned)?;
+    }
+    // Or its value, which a function may write alone.
+    if let (Some(v), Some(value)) = (v, stencil) {
+        let x = cx.operand(fb, v)?;
+        let output = returned.field(fb, x, value.field)?;
+        let stored = stencil_value(cx, fb, output, value.front)?;
+        store(cx, fb, &value.link, stored)?;
     }
     match (v, returned) {
         (None, Returned::Void) => {}
@@ -2471,6 +2505,41 @@ fn stencil_bit(
     let tested = fb.binary(BinOp::ULessThan, bit, eight)?;
     let kill = fb.binary(BinOp::LogicalAnd, tested, lacks)?;
     crate::lower::fragment::kill_if(fb, kill, form)
+}
+
+/// What a fragment whose `[[stencil]]` output is `output` stores at its color location
+/// (`RuntimeFact::StencilValues`): the output's bits that its face's half of
+/// `PushField::StencilFaces` names over 255, which an 8-bit unsigned normalized component holds as
+/// that code; 1, where a fragment wrote; 0; and, as the blend's weight, 1 where the half says the
+/// face writes, else 0.
+fn stencil_value(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    output: SValue,
+    front: usize,
+) -> BResult<SValue> {
+    let faces = cx.push_field(fb, PushField::StencilFaces)?;
+    let front = fetch::load_raw_builtin(cx, fb, front)?;
+    let (none, half) = (fb.u32_value(0)?, fb.u32_value(16)?);
+    let past = fb.select(front, none, half)?;
+    let face = fb.binary(BinOp::ShiftRightLogical, faces, past)?;
+    let kept = fb.binary(BinOp::BitwiseAnd, output, face)?;
+    let byte = fb.u32_value(0xff)?;
+    let code = fb.binary(BinOp::BitwiseAnd, kept, byte)?;
+    let float = fb.module().f32_ty()?;
+    let code = fb.convert(ConvOp::ConvertUToF, code, float)?;
+    let most = fb.f32_value(255.0)?;
+    let value = fb.binary(BinOp::FDiv, code, most)?;
+    let written = fb.u32_value(0x100)?;
+    let writes = fb.binary(BinOp::BitwiseAnd, face, written)?;
+    let writes = fb.binary(BinOp::INotEqual, writes, none)?;
+    let (zero, one) = (fb.f32_value(0.0)?, fb.f32_value(1.0)?);
+    let weight = fb.select(writes, one, zero)?;
+    let vec4 = fb.module().ty(SType::Vector {
+        elem: float,
+        len: 4,
+    })?;
+    fb.composite_construct(vec4, &[value, one, zero, weight])
 }
 
 /// How the entry's returns drop a positive NaN depth, or `None` in a function looping over its

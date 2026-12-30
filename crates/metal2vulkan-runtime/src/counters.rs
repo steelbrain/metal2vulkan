@@ -3781,7 +3781,11 @@ counted! {
     /// ([`visibility_queries_split`](Self::visibility_queries_split)). 0 on a device with the
     /// extension. Metal draws once. A copy of bytes into a multisample
     /// texture's stencil records them too ([`sample_copies`](Self::sample_copies)): the 8 beyond
-    /// its first, which clears the region's samples, one for each bit.
+    /// its first, which clears the region's samples, one for each bit. And for a state whose
+    /// function writes a colour or memory too, whose draw runs once, the draws that store its
+    /// outputs behind it, for each layer of the pass: one that zeroes the bits the depth-stencil
+    /// state replaces wherever a fragment wrote, and one for each of them, once for consecutive
+    /// draws that replace the same bits.
     stencil_bit_draws: u64 = StencilBitDraws,
     /// Blit copies between a buffer and the samples of a multisample texture's colour, depth or
     /// stencil

@@ -223,6 +223,8 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::SamplePositions => FieldShape::UVec4Array(1),
         // The stencil bit a draw keeps.
         PushField::StencilBit => FieldShape::U32,
+        // Each face's half word.
+        PushField::StencilFaces => FieldShape::U32,
         // A constexpr sampler's index in its use's sampler array, the sampled-texture array's
         // element a fetched color attachment is read through, and the second-plane array's
         // element its alpha plane is.

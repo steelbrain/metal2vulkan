@@ -50,6 +50,7 @@ use crate::device::Core;
 use crate::error::{Error, Gap, Refusal, RenderPassKind, YCbCrPlanesGap};
 use crate::floor::DriverBug;
 use crate::ring::Reserved;
+use crate::stencil_values::Values;
 use crate::texture::{
     barrier_layers, Attachment, AttachmentView, OverCopy, ResolveCopy, ResolvedDepth, Texture,
     TextureObject,
@@ -1254,6 +1255,11 @@ pub(crate) struct Pass {
     /// ahead of the one that draws, which loads them (`TextureInner::clears_depth_apart`): a clear
     /// of the whole level. A pass begun through render pass objects never does.
     pub(crate) clears_apart: bool,
+    /// The colour attachment its rendering takes the draws' stencil outputs in, on a device without
+    /// stencil export (`crate::stencil_values`): from before the first draw that writes one until
+    /// the rendering ends, whose end stores them. None of its [`colors`](Self::colors), nor of
+    /// its [`formats`](Self::formats).
+    pub(crate) values: Option<Box<Values>>,
 }
 
 /// What [`crate::kept::KEPT_BOUND`] counts of a pass and its lists' room, of every attachment and
@@ -1287,6 +1293,7 @@ impl Default for Pass {
             ahead: false,
             behind: false,
             clears_apart: false,
+            values: None,
         }
     }
 }
@@ -1311,6 +1318,7 @@ impl Pass {
         self.set_positions.clear();
         self.still = 0;
         self.objects = None;
+        self.values = None;
     }
 
     /// Whether a later render encoder may go on in a rendering of it (`crate::joined`): it has an
@@ -1594,6 +1602,7 @@ impl Pass {
             objects: None,
             ahead: true,
             behind: false,
+            values: None,
             ..*self
         };
         // Its depth and stencil image is at home between the two, whatever a draw read of it.
@@ -1618,19 +1627,24 @@ impl Pass {
         command: vk::CommandBuffer,
         resumed: bool,
     ) {
-        if let Some(objects) = &self.objects {
+        if let Some(objects) = self.rendered_objects() {
             // SAFETY: as the caller states.
             unsafe { objects.begin(device, command, self, resumed) };
             return;
         }
         // `check` refuses a pass of more.
         let mut colors = [vk::RenderingAttachmentInfo::default(); MAX_COLOR_ATTACHMENTS];
-        let count = self.colors.len() + self.planes.len();
+        let mut count = self.colors.len() + self.planes.len();
         let targets = (self.colors.iter().map(Option::as_ref)).chain(self.planes.iter().map(Some));
         for (info, target) in colors.iter_mut().zip(targets) {
             if let Some(target) = target {
                 *info = target.info(resumed);
             }
+        }
+        if let Some(values) = &self.values {
+            let color = values.color as usize;
+            colors[color] = values.info();
+            count = count.max(color + 1);
         }
         let apart = self.clears_apart && !resumed;
         if apart {
@@ -1659,6 +1673,13 @@ impl Pass {
         // `maxFramebufferLayers` (`Pass::check`), and a depth and a stencil attachment both set are
         // one view.
         unsafe { device.cmd_begin_rendering(command, &info) };
+    }
+
+    /// The render pass objects its rendering names: those with the stencil values' attachment
+    /// while it takes them ([`Values::objects`]), else the pass's own.
+    fn rendered_objects(&self) -> Option<&crate::render_pass::Begun> {
+        let values = self.values.as_ref().and_then(|v| v.objects.as_ref());
+        values.or(self.objects.as_ref())
     }
 
     /// Records the load actions of the pass's depth and stencil attachments into `command` as a
@@ -1716,7 +1737,7 @@ impl Pass {
     ///
     /// `command` is inside the pass's rendering, which [`begin`](Self::begin) began.
     pub(crate) unsafe fn end(&self, device: &ash::Device, command: vk::CommandBuffer) {
-        match &self.objects {
+        match self.rendered_objects() {
             // SAFETY: as the caller states.
             Some(objects) => unsafe { objects.end(device, command) },
             // SAFETY: as the caller states.

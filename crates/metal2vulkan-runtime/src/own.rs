@@ -21,8 +21,9 @@ use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan::pipeline::{
-    own_draw, own_kernel, own_level_draw, own_ycbcr_draw, LevelSource, LevelTexels, OwnDrawModules,
-    OwnKernel, SampleAspect, SampleBytes, SampleWrite, TexelBytes, YCbCrDraw,
+    own_draw, own_kernel, own_level_draw, own_stencil_draw, own_ycbcr_draw, LevelSource,
+    LevelTexels, OwnDrawModules, OwnKernel, SampleAspect, SampleBytes, SampleWrite, TexelBytes,
+    YCbCrDraw,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -40,6 +41,10 @@ pub(crate) struct DrawKey {
 /// element, the format of the attachment, and the word its texels are stored as, where they are. As
 /// many as the colour formats a device filters and renders, for each of the three elements.
 type LevelKey = (LevelSource, vk::Format, LevelTexels);
+
+/// What a draw that stores a bit of a fragment function's stencil outputs is made for: the format
+/// of the stencil attachment, and its samples.
+type StencilKey = (vk::Format, vk::SampleCountFlags);
 
 impl DrawKey {
     /// The draws that write one region of the attachment, each its bit ([`SampleBytes::BIT_AT`],
@@ -124,6 +129,24 @@ impl SampleRun {
     }
 }
 
+/// The stencil state of the runtime's own draws into a stencil attachment: each fragment replaces,
+/// under the write mask and with the reference recorded before the draw ([`REPLACED`]).
+const REPLACES: vk::StencilOpState = vk::StencilOpState {
+    fail_op: vk::StencilOp::KEEP,
+    pass_op: vk::StencilOp::REPLACE,
+    depth_fail_op: vk::StencilOp::KEEP,
+    compare_op: vk::CompareOp::ALWAYS,
+    compare_mask: 0xff,
+    write_mask: 0xff,
+    reference: 0,
+};
+
+/// The dynamic states of [`REPLACES`].
+const REPLACED: [vk::DynamicState; 2] = [
+    vk::DynamicState::STENCIL_WRITE_MASK,
+    vk::DynamicState::STENCIL_REFERENCE,
+];
+
 /// A device's own kernels and draws made so far: each with its modules and its pipeline.
 #[derive(Default)]
 pub(crate) struct OwnKernels {
@@ -131,6 +154,7 @@ pub(crate) struct OwnKernels {
     drawn: Mutex<Vec<(DrawKey, [vk::ShaderModule; 2], vk::Pipeline)>>,
     ycbcr: Mutex<Vec<(YCbCrDraw, [vk::ShaderModule; 2], vk::Pipeline)>>,
     levels: Mutex<Vec<(LevelKey, [vk::ShaderModule; 2], vk::Pipeline)>>,
+    stencils: Mutex<Vec<(StencilKey, [vk::ShaderModule; 2], vk::Pipeline)>>,
     /// Made at the first use ([`OwnKernels::reads`]).
     reads: Mutex<Option<Reads>>,
 }
@@ -485,15 +509,7 @@ impl OwnKernels {
             SampleAspect::Stencil => (false, true),
             SampleAspect::Color(_) => (false, false),
         };
-        let face = vk::StencilOpState {
-            fail_op: vk::StencilOp::KEEP,
-            pass_op: vk::StencilOp::REPLACE,
-            depth_fail_op: vk::StencilOp::KEEP,
-            compare_op: vk::CompareOp::ALWAYS,
-            compare_mask: 0xff,
-            write_mask: 0xff,
-            reference: 0,
-        };
+        let face = REPLACES;
         let depth_stencil = vk::PipelineDepthStencilStateCreateInfo::default()
             .depth_test_enable(depth)
             .depth_write_enable(depth)
@@ -514,10 +530,7 @@ impl OwnKernels {
             depth_stencil,
             rendering,
             dynamic: match stencil {
-                true => &[
-                    vk::DynamicState::STENCIL_WRITE_MASK,
-                    vk::DynamicState::STENCIL_REFERENCE,
-                ],
+                true => &REPLACED,
                 false => &[],
             },
             layout: core.layout,
@@ -594,6 +607,41 @@ impl OwnKernels {
         Ok(pipeline)
     }
 
+    /// The pipeline of the draws that store the bits of a fragment function's stencil outputs into
+    /// a stencil attachment of `key` (`metal2vulkan::pipeline::own_stencil_draw`), made at its
+    /// first use, a sample each fragment's, its write mask and reference dynamic.
+    ///
+    /// Err: as [`draw`](Self::draw).
+    pub(crate) fn stencil_draw(&self, core: &Core, key: StencilKey) -> Result<vk::Pipeline, Error> {
+        let mut list = lock(&self.stencils);
+        if let Some(&(_, _, pipeline)) = list.iter().find(|(held, ..)| *held == key) {
+            return Ok(pipeline);
+        }
+        let began = host_time();
+        let (format, samples) = key;
+        let multisampled = samples != vk::SampleCountFlags::TYPE_1;
+        let words = own_stencil_draw(multisampled, core.translator.profile())
+            .map_err(Error::translation)?;
+        let states = DrawStates {
+            of: key,
+            multisample: vk::PipelineMultisampleStateCreateInfo::default()
+                .rasterization_samples(samples)
+                .sample_shading_enable(multisampled)
+                .min_sample_shading(1.0),
+            depth_stencil: vk::PipelineDepthStencilStateCreateInfo::default()
+                .stencil_test_enable(true)
+                .front(REPLACES)
+                .back(REPLACES),
+            rendering: vk::PipelineRenderingCreateInfo::default().stencil_attachment_format(format),
+            dynamic: &REPLACED,
+            layout: core.layout,
+        };
+        let (modules, pipeline) = draw_pipeline(core, &words, states)?;
+        list.push((key, modules, pipeline));
+        waited(core, began);
+        Ok(pipeline)
+    }
+
     /// Destroys every kernel and draw made.
     ///
     /// # Safety
@@ -623,7 +671,11 @@ impl OwnKernels {
         let levels = levels
             .drain(..)
             .map(|(_, modules, pipeline)| (modules, pipeline));
-        for (modules, pipeline) in drawn.chain(ycbcr).chain(levels) {
+        let mut stencils = lock(&self.stencils);
+        let stencils = stencils
+            .drain(..)
+            .map(|(_, modules, pipeline)| (modules, pipeline));
+        for (modules, pipeline) in drawn.chain(ycbcr).chain(levels).chain(stencils) {
             // SAFETY: the caller's contract.
             unsafe {
                 core.device.destroy_pipeline(pipeline, None);
