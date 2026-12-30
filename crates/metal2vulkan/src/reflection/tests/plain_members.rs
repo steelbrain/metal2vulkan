@@ -1,6 +1,7 @@
 //! Structures that hold pointers and resources, taken as an array of no length by reference (the
-//! fixture `arrays_of_holders`): each member as Metal answers it, by the record of the conformance
-//! case `reflection-arrays-of-holders`, and the refusal of what was not recorded.
+//! fixtures `arrays_of_holders` and `holders_of_objects`): each member as Metal answers it, by the
+//! records of the conformance cases `reflection-arrays-of-holders` and
+//! `reflection-holders-of-objects`, and the refusal of what was not recorded.
 
 use std::collections::BTreeSet;
 
@@ -13,8 +14,13 @@ use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource
 use crate::reflection::types::{data_type, plain_member_type};
 use crate::reflection::{Binding, StructType};
 
-fn text() -> String {
-    let path = fixtures_dir().join("reflection/arrays_of_holders.ll");
+/// The text of the fixture that has `kernel`.
+fn text(kernel: &str) -> String {
+    let stem = match kernel.starts_with("ah_") {
+        true => "arrays_of_holders",
+        false => "holders_of_objects",
+    };
+    let path = fixtures_dir().join(format!("reflection/{stem}.ll"));
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"))
 }
 
@@ -52,69 +58,127 @@ fn members(ty: &StructType<'_>) -> Vec<(String, u64, DataType, Option<(DataType,
         .collect()
 }
 
-/// A member's name, place and type, by the kernels that take a structure of them.
-const RECORDED: &[(&[&str], &[(&str, u64, DataType)])] = &[
+/// A member's name, place and type and, for a C array, whose type is its element's here, its length
+/// (else 0), by the kernels that take a structure of them.
+const RECORDED: &[(&[&str], &[(&str, u64, DataType, u32)])] = &[
     (
         &["ah_open", "ah_open_device"],
         &[
-            ("pairs", 0, DataType::None),
-            ("words", 8, DataType::UInt),
-            ("lanes", 16, DataType::Float4),
-            ("at", 24, DataType::UInt),
+            ("pairs", 0, DataType::None, 0),
+            ("words", 8, DataType::UInt, 0),
+            ("lanes", 16, DataType::Float4, 0),
+            ("at", 24, DataType::UInt, 0),
         ],
     ),
     (
         &["ah_rows"],
         &[
-            ("open", 0, DataType::None),
-            ("four", 8, DataType::None),
-            ("count", 16, DataType::UInt),
+            ("open", 0, DataType::None, 0),
+            ("four", 8, DataType::None, 0),
+            ("count", 16, DataType::UInt, 0),
         ],
     ),
     (
         &["ah_shown"],
         &[
-            ("image", 0, DataType::None),
-            ("how", 8, DataType::None),
-            ("at", 16, DataType::UInt),
+            ("image", 0, DataType::None, 0),
+            ("how", 8, DataType::None, 0),
+            ("at", 16, DataType::UInt, 0),
         ],
     ),
     (
         &["ah_alike"],
         &[
-            ("longs", 0, DataType::ULong),
-            ("long_own", 8, DataType::ULong),
-            ("pairs", 16, DataType::Float2),
-            ("pair_own", 24, DataType::Float2),
-            ("turns", 32, DataType::Float4x4),
-            ("any", 40, DataType::None),
-            ("count", 48, DataType::None),
-            ("two", 56, DataType::Array),
-            ("own", 72, DataType::Struct),
+            ("longs", 0, DataType::ULong, 0),
+            ("long_own", 8, DataType::ULong, 0),
+            ("pairs", 16, DataType::Float2, 0),
+            ("pair_own", 24, DataType::Float2, 0),
+            ("turns", 32, DataType::Float4x4, 0),
+            ("any", 40, DataType::None, 0),
+            ("count", 48, DataType::None, 0),
+            ("two", 56, DataType::UInt, 2),
+            ("own", 72, DataType::Struct, 0),
         ],
     ),
     (
         &["ah_objects"],
         &[
-            ("depth", 0, DataType::None),
-            ("texels", 8, DataType::None),
-            ("many", 16, DataType::None),
-            ("hows", 40, DataType::None),
-            ("table", 56, DataType::VisibleFunctionTable),
-            ("commands", 64, DataType::None),
+            ("depth", 0, DataType::None, 0),
+            ("texels", 8, DataType::None, 0),
+            ("many", 16, DataType::None, 0),
+            ("hows", 40, DataType::None, 0),
+            ("table", 56, DataType::VisibleFunctionTable, 0),
+            ("commands", 64, DataType::None, 0),
         ],
     ),
     (
         &["ah_rowed"],
-        &[("rows", 0, DataType::None), ("own", 8, DataType::UInt)],
+        &[
+            ("rows", 0, DataType::None, 0),
+            ("own", 8, DataType::UInt, 0),
+        ],
+    ),
+    (
+        &["ho_traced"],
+        &[
+            ("scene", 0, DataType::None, 0),
+            ("shape", 8, DataType::None, 0),
+            ("moving", 16, DataType::None, 0),
+            ("hits", 24, DataType::IntersectionFunctionTable, 0),
+            ("at", 32, DataType::UInt, 0),
+        ],
+    ),
+    (
+        &["ho_states"],
+        &[
+            ("counted", 0, DataType::None, 0),
+            ("drawn", 8, DataType::None, 0),
+            ("tested", 16, DataType::None, 0),
+            ("at", 24, DataType::UInt, 0),
+        ],
+    ),
+    (
+        &["ho_rows"],
+        &[
+            ("pairs", 0, DataType::None, 2),
+            ("images", 16, DataType::None, 2),
+            ("hows", 32, DataType::None, 2),
+            ("scenes", 48, DataType::None, 0),
+            ("tables", 64, DataType::None, 0),
+            ("commands", 80, DataType::None, 0),
+            ("at", 96, DataType::UInt, 0),
+        ],
+    ),
+    (
+        &["ho_plain"],
+        &[
+            ("numbers", 0, DataType::Struct, 0),
+            ("pairs", 12, DataType::Struct, 0),
+            ("own", 28, DataType::Struct, 2),
+            ("kind", 44, DataType::UShort, 0),
+            ("at", 48, DataType::UInt, 0),
+        ],
+    ),
+    (
+        &["ho_packed"],
+        &[
+            ("points", 0, DataType::Float3, 0),
+            ("texels", 8, DataType::RGBA8Unorm, 0),
+            ("flags", 16, DataType::Bool, 0),
+            ("kinds", 24, DataType::UShort, 0),
+            ("triples", 32, DataType::None, 0),
+            ("count", 40, DataType::None, 0),
+            ("counts", 48, DataType::None, 2),
+            ("at", 64, DataType::UInt, 0),
+        ],
     ),
 ];
 
 #[test]
 fn a_pointer_in_plain_data_answers_the_type_it_leads_to() {
-    let library = library(&text());
     for (kernels, want) in RECORDED {
         for kernel in *kernels {
+            let library = library(&text(kernel));
             let of_library = held(&library, kernel).unwrap_or_else(|e| panic!("{kernel}: {e:?}"));
             let function = FunctionDescriptor::new(library.function(kernel).expect("function"));
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(function));
@@ -123,11 +187,10 @@ fn a_pointer_in_plain_data_answers_the_type_it_leads_to() {
                 let buffer = binding.buffer().expect("a buffer");
                 let ty = buffer.buffer_struct_type().expect("a structure");
                 let got = members(&ty);
-                let two = Some((DataType::UInt, 2));
                 let want: Vec<_> = (want.iter())
-                    .map(|&(name, at, ty)| {
-                        let array = if ty == DataType::Array { two } else { None };
-                        (name.to_owned(), at, ty, array)
+                    .map(|&(name, at, ty, length)| match length {
+                        0 => (name.to_owned(), at, ty, None),
+                        _ => (name.to_owned(), at, DataType::Array, Some((ty, length))),
                     })
                     .collect();
                 assert_eq!(got, want, "{kernel}");
@@ -205,8 +268,11 @@ fn a_name_the_grammar_lacks_is_no_data_types() {
         .map(DataType::as_raw)
         .collect();
     assert_eq!(named, all);
-    // The structures of a program, whatever their names.
+    // The structures of a program, whatever their names, and the handles that have no answer.
     for name in [
+        "acceleration_structure<instancing>",
+        "compute_pipeline_state",
+        "array<visible_function_table, 2>",
         "Pair",
         "metal::_atomic",
         "metal::array",
@@ -218,32 +284,16 @@ fn a_name_the_grammar_lacks_is_no_data_types() {
     }
 }
 
-/// A name Metal has a data type for whose answer was not recorded is refused, and names itself.
+/// A tensor's answer was not recorded: it is refused.
 #[test]
-fn a_member_whose_answer_was_not_recorded_is_refused() {
-    let text = text();
+fn a_tensor_in_plain_data_is_refused() {
+    let text = text("ah_objects");
     let named = "!\"command_buffer\", !\"commands\"";
     assert!(text.contains(named));
-    for ty in [
-        "acceleration_structure<instancing>",
-        "intersection_function_table<triangle_data>",
-        "compute_pipeline_state",
-        "render_pipeline_state",
-        "depth_stencil_state",
-        "tensor<device half, dextents<int, 2>>",
-        "array<visible_function_table, 2>",
-        "array<command_buffer, 2>",
-        "array<uint, 2>",
-    ] {
-        let other = text.replace(named, &format!("!\"{ty}\", !\"commands\""));
-        let refused = held(&library(&other), "ah_objects").expect_err(ty);
-        let Error::Unsupported(refused) = refused else {
-            panic!("{ty}: {refused:?}");
-        };
-        assert_eq!(refused.feature, Feature::Reflection, "{ty}");
-    }
-    let one = "i32 0, !\"Pair\", !\"pairs\", i32 8";
-    assert!(text.contains(one));
-    let two = text.replace(one, "i32 1, !\"Pair\", !\"pairs\", i32 8");
-    held(&library(&two), "ah_open").expect_err("a C array of pointers to structures");
+    let other = "!\"tensor<device half, dextents<int, 2>>\", !\"commands\"";
+    let refused = held(&library(&text.replace(named, other)), "ah_objects").expect_err("a tensor");
+    let Error::Unsupported(refused) = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(refused.feature, Feature::Reflection);
 }

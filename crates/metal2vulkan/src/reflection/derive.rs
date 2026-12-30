@@ -679,10 +679,6 @@ impl Cx<'_> {
                         TypeDetail::Plain,
                     ),
                 };
-                // A C array of what has no data type was not recorded.
-                if m.array_len > 0 && dt == DataType::None {
-                    return Err(gap());
-                }
                 let (dt, detail) = array_of(m, dt, detail, 0, u64::from(m.size));
                 Ok(MemberBody {
                     name,

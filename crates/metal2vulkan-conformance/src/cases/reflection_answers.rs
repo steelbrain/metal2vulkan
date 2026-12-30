@@ -31,6 +31,7 @@
 //! | `reflection-function-kinds` | required and optional constants, and the attributes and patch of triangle and quad patches of 3, 16 and 32 points |
 //! | `reflection-leftovers` | explicit imageblocks of a tile function and a kernel, a fragment function's imageblock, pipeline states in an argument buffer, and indices a constant shifts or computes |
 //! | `reflection-linked-functions` | a visible and an intersection function, no stages of a pipeline, with a user annotation and without |
+//! | `reflection-holders-of-objects` | what `reflection-arrays-of-holders` leaves out of its structures: acceleration structures, function tables, pipeline states, arrays of these, C arrays of pointers and textures, and arrays of numbers |
 //! | `reflection-gated-points` | a patch's control points a constant leaves unread, a field of which another gates |
 //! | `reflection-more-types` | the texture types of layers, faces and samples together, integer and `half` texels of each access, textures and buffers in raster order groups, and a structure five pointers below its argument buffer |
 //! | `reflection-of-a-library-for-macos-N` | one source of a binding of each kind, built for eight versions of macOS: 10.11 to 12 state no address space, 10.11 to 10.15 name an attribute's placeholder, 12 and older call a SIMD group's width otherwise, 10.11 has no constants and 10.12 no argument buffers |
@@ -445,6 +446,9 @@ const POINTER_KERNELS: &[&str] = &[
     "follows_numbers",
 ];
 
+/// The kernels that take structures of objects and arrays.
+const OBJECT_KERNELS: &[&str] = &["ho_traced", "ho_states", "ho_rows", "ho_plain", "ho_packed"];
+
 /// Every case of the family.
 pub fn all() -> Vec<ReflectionAnswersCase> {
     vec![
@@ -510,6 +514,14 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                 "reflection-arrays-of-pointers",
                 "forms/arrays_of_pointers",
                 POINTER_KERNELS,
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || kernels(OBJECT_KERNELS),
+            ..of_functions(
+                "reflection-holders-of-objects",
+                "reflection/holders_of_objects",
+                OBJECT_KERNELS,
             )
         },
         ReflectionAnswersCase {
