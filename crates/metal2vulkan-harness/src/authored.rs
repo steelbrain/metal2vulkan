@@ -368,14 +368,16 @@ pub enum OwnRow {
     /// [`MemoryClass::block_len`]: metal2vulkan_runtime::MemoryClass::block_len
     /// [`OwnReport::metrics`]: crate::run::OwnReport::metrics
     IdleFrees,
-    /// Idle memory passed over while the program runs: two Shared blocks as
+    /// Idle memory passed over while the program runs: three Shared blocks as
     /// [`IdleFrees`](Self::IdleFrees)', the first given back 500 ms into a command buffer
-    /// committed every 2 ms throughout, so the device is never quiet, and the second once the
-    /// first's free ended. The runtime frees an idle allocation once 250 ms and 1,024 of the
+    /// committed every 2 ms throughout, so the device is never quiet, and each other once one more
+    /// free ended. The runtime frees an idle allocation once 250 ms and 1,024 of the
     /// device's events (its takes, its copies' spans of staging and its commits) have passed
-    /// since it went idle; the row reads its Shared idle bytes after each commit, and each free
-    /// is to begin from the 1,023rd to the 1,036th commit after the read that found its
-    /// allocation idle, and to be passed over. Its counts are
+    /// since it went idle, and the class keeps the unit given back last: the first free is that
+    /// of the unit made ahead that no block was taken in, idle before the first commit, and the
+    /// next two are those of the first and the second block's. The row reads its Shared idle bytes
+    /// after each commit, and each free is to begin from the 1,023rd to the 1,036th commit after
+    /// its own allocation went idle, and to be passed over. Its counts are
     /// [`IdleFrees`](Self::IdleFrees)'.
     IdleFreesUnderCommits,
     /// Long lengths taken again at a slow program's pace: each frame takes two `Private` blocks of

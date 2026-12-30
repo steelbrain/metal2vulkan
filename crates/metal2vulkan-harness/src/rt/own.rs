@@ -19,8 +19,11 @@
 //! end before the row reads its counts, and the Shared reserve, the unit made after the last
 //! take, is to stay. With a
 //! commit every 2 ms the device is never quiet, and each free is to begin once 1,024 commits have
-//! passed since its allocation went idle, within 12 commits more. Each row's counts are its frees
-//! and those of each cause (`Metrics::idle_frees_by_cause`).
+//! passed since its allocation went idle, within 12 commits more: the Shared class keeps the unit
+//! a block was given back in last, so the first to go is the unit made ahead that no block was
+//! taken in, idle since before the first commit, and the two after it the units of the first two
+//! of the row's three blocks, given back one after the other. Each row's counts are its frees and
+//! those of each cause (`Metrics::idle_frees_by_cause`).
 //!
 //! The slow-reuse row takes long lengths again at a slow program's pace: two Private blocks and a
 //! Private texture, each longer than the 16 MiB unit so each makes an allocation of its own
@@ -60,6 +63,7 @@ use crate::run::OwnReport;
 use crate::Result;
 use ash::vk;
 use metal2vulkan_runtime as rt;
+use std::cmp;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -97,8 +101,11 @@ const COMMIT_EVERY: Duration = Duration::from_millis(2);
 /// without commits for its frees past [`QUIET`].
 const WAIT: Duration = Duration::from_secs(10);
 
-/// The longest the idle row with commits waits for its frees: two frees of [`IDLE_EVENTS`]
-/// commits each at [`COMMIT_EVERY`] take about 5 s, and more where a sleep is longer.
+/// The blocks the idle row with commits takes and gives back, and so its frees.
+const BLOCKS: usize = 3;
+
+/// The longest the idle row with commits waits for its [`BLOCKS`] frees: they take about 5 s at
+/// [`COMMIT_EVERY`], and more where a sleep is longer.
 const COMMITS_WAIT: Duration = Duration::from_secs(60);
 
 /// The slow-reuse row's long lengths: two Private blocks and the side of a square `RGBA8Unorm`
@@ -890,18 +897,21 @@ pub(crate) fn quiet_frees_ended(
         && freed == by_cause(before, metrics).iter().sum::<u64>()
 }
 
-/// The idle row with commits (the module's docs): two Shared unit blocks, each taken in a unit
+/// The idle row with commits (the module's docs): three Shared unit blocks, each taken in a unit
 /// made ahead of need, while a command buffer is committed every [`COMMIT_EVERY`], the first
-/// given back [`FIRST_AFTER`] in and the second once the first's free ended. The Shared idle
-/// bytes, read after each commit, rise as a block's allocation goes idle and fall as its free
-/// begins, which is to come [`IDLE_EVENTS`] commits after the rise, less one for where the rise
-/// lies between two reads, to at most [`LATE_COMMITS`] more; every free passed over.
+/// given back [`FIRST_AFTER`] in and each other once one more free ended. The Shared idle bytes,
+/// read after each commit, rise as a block's allocation goes idle and fall as a free begins. The
+/// class keeps the unit given back last, so the frees are, in this order, that of the unit made
+/// ahead that no block was taken in, idle before the first commit, that of the first block's and
+/// that of the second's; each is to begin [`IDLE_EVENTS`] commits after its own allocation went
+/// idle, less one for where a rise lies between two reads, to at most [`LATE_COMMITS`] more, and
+/// to be passed over.
 fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
     let shared = rt::MemoryClass::Shared;
     let counters = device.counters();
     let small = device.take_block(shared, 1).map_err(error)?;
     let mut blocks = VecDeque::new();
-    for _ in 0..2 {
+    for _ in 0..BLOCKS {
         made_ahead(&counters, shared)?;
         blocks.push_back(
             device
@@ -915,25 +925,24 @@ fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
     let freed = || counters.metrics().allocations_freed - before.allocations_freed;
     let idle = || counters.gauges().shared_idle_bytes;
     let started = Instant::now();
-    // Each block given back: the commits when its allocation was read idle and when its free
-    // was read begun.
-    let mut given: Vec<(Option<u64>, Option<u64>)> = Vec::new();
+    // The commits when each allocation was read idle, the unit no block was taken in first, and
+    // when each free was read begun.
+    let (mut idle_from, mut begun): (Vec<u64>, Vec<u64>) = (vec![0], Vec::new());
     let (mut committed, mut was) = (0u64, idle());
-    while freed() < 2 {
+    while freed() < BLOCKS as u64 {
         if started.elapsed() > COMMITS_WAIT {
             return Err(format!(
-                "{} of 2 idle allocations freed in {COMMITS_WAIT:?}",
+                "{} of {BLOCKS} idle allocations freed in {COMMITS_WAIT:?}",
                 freed()
             )
             .into());
         }
-        let next = match given.len() {
+        let next = match BLOCKS - blocks.len() {
             0 => started.elapsed() >= FIRST_AFTER,
-            count => freed() == count as u64,
+            given => freed() == given as u64,
         };
         if let Some(block) = next.then(|| blocks.pop_front()).flatten() {
             device.release_block(block).map_err(error)?;
-            given.push((None, None));
         }
         queue
             .command_buffer()
@@ -942,12 +951,10 @@ fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
         committed += 1;
         thread::sleep(COMMIT_EVERY);
         let now = idle();
-        if let Some((rose, fell)) = given.last_mut() {
-            if rose.is_none() && now > was {
-                *rose = Some(committed);
-            } else if rose.is_some() && fell.is_none() && now < was {
-                *fell = Some(committed);
-            }
+        match now.cmp(&was) {
+            cmp::Ordering::Greater => idle_from.push(committed),
+            cmp::Ordering::Less => begun.push(committed),
+            cmp::Ordering::Equal => {}
         }
         was = now;
     }
@@ -955,8 +962,8 @@ fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
     device.release_block(small).map_err(error)?;
     let frees = after.allocations_freed - before.allocations_freed;
     let [passed_over, quiet, short, spilled, over_bound] = by_cause(&before, &after);
-    let waits: Vec<Option<u64>> = (given.iter())
-        .map(|&(rose, fell)| Some(fell? - rose?))
+    let waits: Vec<u64> = (begun.iter().zip(&idle_from))
+        .map(|(begun, idle)| begun - idle)
         .collect();
     let line = format!(
         "{frees} frees while {committed} command buffers were committed, each begun {waits:?} \
@@ -964,10 +971,7 @@ fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
          of memory {short}, spilled {spilled}, over the long bound {over_bound}"
     );
     let bounds = IDLE_EVENTS - 1..=IDLE_EVENTS + LATE_COMMITS;
-    if !waits
-        .iter()
-        .all(|wait| wait.is_some_and(|wait| bounds.contains(&wait)))
-    {
+    if waits.len() != BLOCKS || !waits.iter().all(|wait| bounds.contains(wait)) {
         return Err(format!(
             "a free did not begin {bounds:?} commits after its allocation went idle: {line}"
         )

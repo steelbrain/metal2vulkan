@@ -423,7 +423,7 @@ records (`@200` against `@100`, `@drop` at 0), the lock budget's records and the
 harness rows' own checks (a row whose check fails prints `M2V-FAILED harness-<runtime>/<row>` and
 fails its leg: the idle rows' is that, with no commits, the first free began within 25 ms past
 the quiet second after the last take, none before it, and, with a commit every 2 ms, that each
-free began from the 1,023rd to the 1,036th commit after its allocation was read idle). The
+free began from the 1,023rd to the 1,036th commit after its own allocation went idle). The
 instructions gate holds a frame or burst row to its stored count where `instructions.tsv` has one
 for the card. The return row's most Private bytes (`harness-new/returns_to_fixed/most_bytes`) fail
 past 535,625,728 on any card, or where they move more than one 16 MiB unit from the card's base
