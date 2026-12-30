@@ -996,6 +996,11 @@ impl<'m> Cx<'m, '_> {
             Key::SampleMaskIn => builtin(self.meter, Builtin::SampleMaskIn)?,
             Key::RenderTargetArrayIndex => builtin(self.meter, Builtin::RenderTargetArrayIndex)?,
             Key::ViewportArrayIndex => builtin(self.meter, Builtin::ViewportArrayIndex)?,
+            tile @ (Key::PixelPositionInTile | Key::PixelsPerTile | Key::TileIndex) => {
+                return Err(Unsupported::not_implemented(Feature::TileShading)
+                    .at(site.at(Some(tile.name())))
+                    .into())
+            }
             Key::Tensor => {
                 return Err(Unsupported::not_implemented(Feature::Tensors)
                     .at(site.at(Some(Key::Tensor.name())))

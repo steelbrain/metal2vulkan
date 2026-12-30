@@ -2174,6 +2174,27 @@ fn interpolation_must_be_complete() {
     }
 }
 
+/// A fragment function's place in its pass's tiles, of either width Metal gives each input, is
+/// refused by its feature, at its argument.
+#[test]
+fn a_fragment_s_place_in_its_tile_is_refused_by_its_feature() {
+    let rt: &[O<'_>] = &[S("air.render_target"), I(0), I(0)];
+    for (key, types) in [
+        ("air.pixel_position_in_tile", ["ushort2", "uint2"]),
+        ("air.pixels_per_tile", ["ushort2", "uint2"]),
+        ("air.tile_index", ["ushort", "uint"]),
+    ] {
+        for ty in types {
+            let input: &[O<'_>] = &[I(0), S(key), S("air.arg_type_name"), S(ty)];
+            let Err(Error::Unsupported(u)) = single_io("air.fragment", input, Some(rt)) else {
+                panic!("{key} {ty}: a refusal")
+            };
+            assert_eq!(u.feature, Feature::TileShading, "{key} {ty}");
+            assert!(u.location.is_some(), "{key} {ty}");
+        }
+    }
+}
+
 /// A `vertex_value` fragment input (`air.vertex_value`) is refused by its feature, at its argument:
 /// Metal gives per-vertex values from the Apple10 family on.
 #[test]

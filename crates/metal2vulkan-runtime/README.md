@@ -8353,13 +8353,14 @@ cache is answered compile-required on both.
   device on Intel's Windows driver 101.2145 (UHD 630) at a desktop's first pipelines, so it is not
   used. Test: `tests::narrow`'s `every_device_zero_extends_a_narrow_clamped_sum`.
 - A fragment function over its tile's threadgroup memory (a `[[threadgroup(n)]]` argument of a
-  fragment function) is `Error::Translation` of `Unsupported{TileShading}`, not implemented, as the
-  translator's tile pipelines are for a tile function that reaches its tile's memory: the golden
-  table holds both refusals (`engine/cfit_fragment_tile_memory`, `engine/k10ts_*`), and the device
-  test `tests::reflection_answers` compares the text of `engine/k10ts_tile_grid`'s across every
-  make. No guest of the consumer's can ask for one: Metal's feature set tables give tile shaders
-  and imageblocks from the Apple4 family, and both its guests, x86-64 and arm64, answer no Apple
-  family.
+  fragment function), or that reads its place in the pass's tiles (`[[pixel_position_in_tile]]`,
+  `[[pixels_per_tile]]`, `[[tile_index]]`), is `Error::Translation` of `Unsupported{TileShading}`,
+  not implemented, as the translator's tile pipelines are for a tile function that reaches its
+  tile's memory: the golden table holds both refusals (`engine/cfit_fragment_tile_memory`,
+  `engine/k10ts_*`), and the device test `tests::reflection_answers` compares the text of
+  `engine/k10ts_tile_grid`'s across every make. No guest of the consumer's can ask for one: Metal's
+  feature set tables give tile shaders and imageblocks from the Apple4 family, and both its guests,
+  x86-64 and arm64, answer no Apple family.
 - Some forms are not lowered by the translator's identity domains, which every state is translated
   under, among them forms argument buffers take under `MTLArgumentBuffersTier1` or
   `MTLArgumentBuffersTier2`, which `Device::argument_buffers_support` answers. A state over a
@@ -8457,6 +8458,11 @@ cache is answered compile-required on both.
   only reads too. The row holds every version and every GPU of the driver, Intel's Xe2 among them,
   where by its source the GPU updates the texel itself: the table names a driver and its versions
   alone.
+- A function that reads a `texturecube` or `texturecube_array` through a sampler
+  (`read(sampler, ...)`) is refused on every device, as `Error::Translation` of
+  `Unsupported{Lowering(Texture)}`, not implemented. An Apple M3 Max reads zero at a coordinate past
+  the face at the read's level, where a read through a sampler of any other texture is clamped or
+  wrapped as the sampler says.
 - An atomic of a `texturecube` or `texturecube_array`, which Metal's feature set tables give from the
   Apple10 family alone, is refused on every device, as `Error::Translation` of
   `Unsupported{CubeAtomics}`, not implemented.
