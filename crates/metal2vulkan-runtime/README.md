@@ -11034,7 +11034,12 @@ cache is answered compile-required on both.
   mode's count is the sum of its queries' counts, as Metal's one count is. After the rendering ends, the pass copies the count of each mode of one query in
   a `Reset` pass, 64 bits, into the visibility result buffer (`visibility_result_buffer`, Metal's
   `visibilityResultBuffer`) at its offset, one `vkCmdCopyQueryPoolResults` for each run of
-  offsets 8 bytes apart. Every other mode, one of several queries and each mode of a pass whose
+  offsets 8 bytes apart whose queries lie in one pool of 256. Where two copies' results meet in one
+  line of 256 bytes and one of the two takes several, a barrier stands between them, on every
+  device, counted in `Metrics::other_barriers`: Vulkan asks none for bytes apart, but on an Iris Xe
+  (Mesa 26.2.6) the second copy's word was lost where the first, made by a shader, had written its
+  line. 256 is the most Vulkan lets `nonCoherentAtomSize` be; a pass of one copy, or of copies of
+  one result each, has no such barrier. Every other mode, one of several queries and each mode of a pass whose
   `visibility_result_type` is `Accumulate`, is summed: its queries' counts are copied into pages
   of the parameter ring (64 KiB each, taken as the queries are, each counted in `ring_writes`),
   and the runtime's own kernel (`OwnKernel::VisibilityResults`), one dispatch a page, adds them

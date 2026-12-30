@@ -38,6 +38,13 @@
 //!   a segment whose counts outgrow a page goes on in the next, its later record adding to the
 //!   word, a barrier between the two dispatches (`Metrics::visibility_results_summed`).
 //!
+//! Two copies whose results lie in one line of memory ([`LINE`]), one of them of several results,
+//! have a barrier between them ([`Lines`]), though Vulkan asks none for bytes apart: a driver may
+//! make the copy of many results in a shader and that of a few on the command processor, and on an
+//! Iris Xe (Mesa 26.2.6) the words of the second were lost where the first had written the same
+//! line. A pass of one copy has none, and neither have copies of one result each beside others of
+//! one.
+//!
 //! The pass's second barrier, recorded or owed, reaches every later command, and the segment's
 //! end barrier the host where the buffer is Shared. An offset no mode of the encoder took keeps
 //! its bytes.
@@ -59,7 +66,7 @@ use crate::ring::{Reserved, CHUNK};
 use crate::times;
 use ash::vk;
 use metal2vulkan::pipeline::{OwnKernel, VisibilityResults};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -77,6 +84,12 @@ pub(crate) const FREE_POOLS: usize = 16;
 
 /// The bytes of a page of [`Sums`]: a chunk of the ring.
 pub(crate) const PAGE: u64 = CHUNK;
+
+/// How near each other the results of two copies may lie before a barrier stands between them:
+/// inside one aligned set of these bytes. A bound of the source, the same on every device: Vulkan
+/// states no size of a cache's line, and 256 is the greatest it lets a device's
+/// `nonCoherentAtomSize` be, the bytes two ways to memory may take for one.
+const LINE: u64 = 256;
 
 /// An occlusion query: its pool and its index there.
 #[derive(Clone, Copy)]
@@ -459,24 +472,8 @@ impl Results {
         command: vk::CommandBuffer,
         (buffer, at, address): (vk::Buffer, u64, u64),
     ) {
-        let flags = vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT;
-        let device = &core.device;
-        for (first, count, offset) in runs(&self.copied) {
-            // SAFETY: by the caller; the queries are ended, and their run lies in their pool.
-            unsafe {
-                device.cmd_copy_query_pool_results(
-                    command,
-                    first.pool,
-                    first.index,
-                    count,
-                    buffer,
-                    at + offset,
-                    8,
-                    flags,
-                )
-            };
-            building.wrote_memory();
-        }
+        // SAFETY: by the caller; the queries are ended.
+        unsafe { copy(building, &core.device, command, (buffer, at), &self.copied) };
         if let Some(sums) = &self.sums {
             // SAFETY: by the caller.
             unsafe { sums.write(building, core, command, address) };
@@ -504,6 +501,78 @@ fn runs(results: &[(u64, Query)]) -> impl Iterator<Item = (Query, u32, u64)> + '
         }
         Some((first, count, offset))
     })
+}
+
+/// Copies the counts of `results` into `buffer`, each at its offset from byte `at`, one
+/// `vkCmdCopyQueryPoolResults` for each of their runs ([`runs`]), a barrier between two whose
+/// results share a line ([`Lines`]).
+///
+/// # Safety
+///
+/// Every query of `results` is ended; `command` is `building`'s current segment's, records outside
+/// any rendering and keeps the pools and the buffer until it retires; `at` plus each offset is a
+/// multiple of 8 whose 8 bytes lie in `buffer`.
+unsafe fn copy(
+    building: &mut Building,
+    device: &ash::Device,
+    command: vk::CommandBuffer,
+    (buffer, at): (vk::Buffer, u64),
+    results: &[(u64, Query)],
+) {
+    let flags = vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT;
+    let mut lines = Lines::default();
+    let mut runs = runs(results).peekable();
+    while let Some((first, count, offset)) = runs.next() {
+        let to = at + offset;
+        if lines.shares(to, count) {
+            building.barrier(command, Reach::Commands, Metric::OtherBarriers);
+            lines = Lines::default();
+        }
+        // SAFETY: by the caller; the run lies in its pool.
+        unsafe {
+            device.cmd_copy_query_pool_results(
+                command,
+                first.pool,
+                first.index,
+                count,
+                buffer,
+                to,
+                8,
+                flags,
+            )
+        };
+        building.wrote_memory();
+        if runs.peek().is_some() {
+            lines.wrote(to, count);
+        }
+    }
+}
+
+/// The lines of memory ([`LINE`]) the copies since the last barrier wrote, and whether one of
+/// several results did.
+#[derive(Default)]
+struct Lines(HashMap<u64, bool>);
+
+impl Lines {
+    /// The lines of `count` results from byte `at`.
+    fn of(at: u64, count: u32) -> std::ops::RangeInclusive<u64> {
+        at / LINE..=(at + 8 * u64::from(count) - 1) / LINE
+    }
+
+    /// Whether a copy of `count` results to byte `at` needs a barrier before it: one before wrote
+    /// into a line of its, and either is of several results.
+    fn shares(&self, at: u64, count: u32) -> bool {
+        !self.0.is_empty()
+            && Lines::of(at, count)
+                .any(|line| (self.0.get(&line)).is_some_and(|&several| several || count > 1))
+    }
+
+    /// Notes such a copy.
+    fn wrote(&mut self, at: u64, count: u32) {
+        for line in Lines::of(at, count) {
+            *self.0.entry(line).or_default() |= count > 1;
+        }
+    }
 }
 
 /// The summed segments of a pass ([`VisibilityResults`]'s records): pages of the ring, each its
@@ -591,8 +660,8 @@ impl Sums {
     }
 
     /// After the pass's rendering, where it has pages: writes each page's records and copies its
-    /// counts, then one barrier, and one dispatch a page with a barrier between two, each record
-    /// naming the word at its offset from the buffer's `address`.
+    /// counts ([`copy`]), then one barrier, and one dispatch a page with a barrier between two, each
+    /// record naming the word at its offset from the buffer's `address`.
     ///
     /// # Safety
     ///
@@ -607,11 +676,11 @@ impl Sums {
         let Some(pipeline) = self.pipeline.filter(|_| !self.pages.is_empty()) else {
             return;
         };
-        let flags = vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT;
         let device = &core.device;
         for page in &self.pages {
             // The records from byte 0, then their counts, in order.
             let mut at = RECORD * page.records.len() as u64;
+            let mut held = Vec::new();
             for (n, record) in page.records.iter().enumerate() {
                 let mut bytes = Vec::with_capacity(RECORD as usize);
                 bytes.extend((address + record.offset).to_le_bytes());
@@ -622,30 +691,16 @@ impl Sums {
                 // `count` kept within it, and the command buffer still records.
                 unsafe { page.reserved.write(RECORD * n as u64, &bytes) };
                 let queries = &self.queries[record.first..][..record.count as usize];
-                let held: Vec<(u64, Query)> = (queries.iter().enumerate())
-                    .map(|(k, &query)| (at + COUNT * k as u64, query))
-                    .collect();
-                for (first, count, offset) in runs(&held) {
-                    // SAFETY: by the caller; the queries are ended, their run lies in their
-                    // pool, and their counts in the page, which the command buffer keeps until it
-                    // retires.
-                    unsafe {
-                        device.cmd_copy_query_pool_results(
-                            command,
-                            first.pool,
-                            first.index,
-                            count,
-                            page.reserved.placed.buffer,
-                            page.reserved.placed.offset + offset,
-                            COUNT,
-                            flags,
-                        )
-                    };
-                }
+                held.extend(
+                    (queries.iter().enumerate()).map(|(k, &query)| (at + COUNT * k as u64, query)),
+                );
                 at += COUNT * u64::from(record.count);
             }
+            let to = (page.reserved.placed.buffer, page.reserved.placed.offset);
+            // SAFETY: by the caller; the queries are ended, and their counts lie in the page,
+            // which the command buffer keeps until it retires.
+            unsafe { copy(building, device, command, to, &held) };
         }
-        building.wrote_memory();
         building.barrier(command, Reach::Commands, Metric::OtherBarriers);
         for (n, page) in self.pages.iter().enumerate() {
             if n > 0 {

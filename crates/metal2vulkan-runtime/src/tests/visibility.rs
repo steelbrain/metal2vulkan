@@ -12,6 +12,10 @@
 //!   it retires, or as it drops uncommitted: 17 held at once are 17 pools, of which the device
 //!   keeps 16 free and destroys the rest; a later command buffer of 300 modes takes two of them
 //!   again, and makes none.
+//! - Every word is written where copies of the results lie beside each other in one line of
+//!   memory: 257 modes up from the buffer's second word, a word past them first, three pools'
+//!   modes, a gap in a run, one result before many; the pass has one barrier more for each such
+//!   meeting, and none more where one copy takes them all or each copy is of one result.
 //! - 200 command buffers, one after another, each a pass that sets a `Counting` mode and draws,
 //!   take one pool again and again: the pools read 1 after the 100th and the 200th, and 0 once
 //!   the device drops.
@@ -227,6 +231,105 @@ mod on_device {
             want.push(UNWRITTEN);
             assert_eq!(words(&visibility, 301), want, "{name}: the 300 words");
             println!("{name}: 17 pools held, 16 kept free, 300 queries from two of them");
+        });
+    }
+
+    /// The words of a pass whose results several copies take, side by side: a command buffer's
+    /// queries are 256 a pool, one copy takes those of one pool at offsets that follow each other,
+    /// and a barrier goes between two that meet in one line of memory (`crate::visibility`), one
+    /// of several results. Each mode counts its own draw, as many instances as its place in the
+    /// pass gives, in a `Reset` pass, whose words are copied in place, and in an `Accumulate`
+    /// pass, whose counts lie in a page of the ring, one behind the other whatever their offsets.
+    #[test]
+    fn every_device_writes_every_word_of_results_copied_side_by_side() {
+        let library = examples();
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        // The words the modes take, in order, and the barriers between their copies in place.
+        let up = |from: u64, count: u64| from..from + count;
+        let passes: [(&str, Vec<u64>, u64); 7] = [
+            ("one pool's words", up(1, 256).collect(), 0),
+            ("a second pool's first word", up(1, 257).collect(), 1),
+            ("three pools' words", up(1, 600).collect(), 2),
+            (
+                "the last word first",
+                [256].into_iter().chain(up(0, 256)).collect(),
+                1,
+            ),
+            ("a gap", up(0, 20).chain([21]).collect(), 1),
+            (
+                "one before many",
+                [0].into_iter().chain(up(2, 20)).collect(),
+                1,
+            ),
+            (
+                "each apart from the next",
+                up(0, 20).map(|n| 2 * n).collect(),
+                0,
+            ),
+        ];
+        each_device(|name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::sized(&device, 1 << 17);
+            let (positions, colors) = triangles(&device, &mut buffers);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            for kind in [
+                VisibilityResultType::Reset,
+                VisibilityResultType::Accumulate,
+            ] {
+                let mut least = 0;
+                // The first pass once more ahead of them all, for what a device does once.
+                let turns = passes.iter().take(1).chain(&passes);
+                for (turn, (what, places, between)) in turns.enumerate() {
+                    let what = format!("{name}: {kind:?}: {what}");
+                    let visibility = buffers.of(&device, &[0xaa; 8 * 602]);
+                    let before = device.counters().metrics().other_barriers;
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut into = pass(&color, None);
+                    into.visibility_result_buffer = Some(visibility.clone());
+                    into.visibility_result_type = kind;
+                    let mut encoder = (command_buffer.render_command_encoder(&into))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    ok(encoder.set_render_pipeline_state(&state));
+                    ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    let mut want = vec![UNWRITTEN; 602];
+                    for (n, &at) in places.iter().enumerate() {
+                        let instances = 1 + n as u32 % 3;
+                        let mode = VisibilityResultMode::Counting;
+                        ok(encoder.set_visibility_result_mode(mode, 8 * at));
+                        let whole = PrimitiveType::Triangle;
+                        ok(encoder.draw_primitives(whole, WHOLE, 3, instances, 0));
+                        let word = &mut want[at as usize];
+                        *word = 64 * u64::from(instances);
+                        if kind == VisibilityResultType::Accumulate {
+                            *word += UNWRITTEN;
+                        }
+                    }
+                    encoder.end_encoding();
+                    ran(&what, &command_buffer);
+                    let got = words(&visibility, 602);
+                    let lost: Vec<_> = (0..602).filter(|&at| got[at] != want[at]).collect();
+                    assert_eq!(
+                        lost, [0; 0],
+                        "{what}: words that are not the pass's: {got:x?}"
+                    );
+                    let barriers = device.counters().metrics().other_barriers - before;
+                    match turn {
+                        0 => {}
+                        1 => least = barriers,
+                        // In a page of the ring the counts lie elsewhere, and meet elsewhere.
+                        _ if kind == VisibilityResultType::Accumulate => {}
+                        _ => assert_eq!(barriers, least + between, "{what}: barriers"),
+                    }
+                }
+            }
+            println!("{name}: every word of results copied side by side");
         });
     }
 
