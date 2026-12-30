@@ -587,18 +587,19 @@ fn a_unit_made_ahead_is_read_from_the_idle_bytes_never_from_the_reserves() {
 /// allocation bytes its idle bytes and those of its allocations that hold a block, as read once
 /// the blocks were given back, and the frees those counted by cause. A free leaves the idle bytes
 /// as it begins, is counted by cause, leaves the allocation bytes as its `vkFreeMemory` returns,
-/// and is counted freed last. So the row does not end while the Private class's first allocation,
-/// which holds no block, is still allocated, nor while the last free has begun and is not counted.
+/// and is counted freed last. So the row does not end while a class holds an idle allocation past
+/// its reserve, nor while the last free has begun and is not counted.
 #[test]
 fn the_idle_row_ends_only_once_every_free_of_the_quiet_second_ended() {
     use metal2vulkan_runtime::{Gauges, MemoryClass, Metrics};
     let unit = MemoryClass::Shared.block_len();
     assert_eq!(MemoryClass::Private.block_len(), unit);
-    // The Private allocation and idle bytes; the Shared allocation, idle and reserve bytes.
-    let gauges = |private: [u64; 2], shared: [u64; 3]| {
+    // Each class's allocation, idle and reserve bytes.
+    let gauges = |private: [u64; 3], shared: [u64; 3]| {
         let mut gauges = Gauges::default();
         gauges.private_allocation_bytes = private[0];
         gauges.private_idle_bytes = private[1];
+        gauges.private_reserve_bytes = private[2];
         gauges.shared_allocation_bytes = shared[0];
         gauges.shared_idle_bytes = shared[1];
         gauges.shared_reserve_bytes = shared[2];
@@ -611,36 +612,40 @@ fn the_idle_row_ends_only_once_every_free_of_the_quiet_second_ended() {
         metrics
     };
     let before = metrics(0, 0);
-    // Given back: the Private class's first allocation idle; the small block's Shared unit held,
-    // the four units given back and the reserve made after the last take idle.
-    let given = gauges([unit, unit], [6 * unit, 5 * unit, unit]);
+    // The Private class's first allocation, its reserve, which stays throughout.
+    let private = [unit, unit, unit];
+    // Given back: the small block's Shared unit held, the four units given back and the reserve
+    // made after the last take idle.
+    let given = gauges(private, [6 * unit, 5 * unit, unit]);
     let ended =
         |now: Gauges, metrics: Metrics| rt::quiet_frees_ended(&given, &now, &before, &metrics);
     assert!(!ended(given, before));
-    // The Private free begun and not counted, with every Shared free ended: its allocation is
-    // still allocated.
+    // A Private unit past the reserve still idle, with every Shared free ended.
     assert!(!ended(
-        gauges([unit, 0], [2 * unit, unit, unit]),
+        gauges([2 * unit, 2 * unit, unit], [2 * unit, unit, unit]),
         metrics(4, 4)
-    ));
-    // Counted by cause, its `vkFreeMemory` not returned.
-    assert!(!ended(
-        gauges([unit, 0], [2 * unit, unit, unit]),
-        metrics(4, 5)
     ));
     // The last Shared free begun and not counted.
     assert!(!ended(
-        gauges([0, 0], [3 * unit, unit, unit]),
-        metrics(4, 4)
+        gauges(private, [3 * unit, unit, unit]),
+        metrics(3, 3)
+    ));
+    // Counted by cause, its `vkFreeMemory` not returned.
+    assert!(!ended(
+        gauges(private, [3 * unit, unit, unit]),
+        metrics(3, 4)
     ));
     // Its `vkFreeMemory` returned, not yet counted freed.
     assert!(!ended(
-        gauges([0, 0], [2 * unit, unit, unit]),
-        metrics(4, 5)
+        gauges(private, [2 * unit, unit, unit]),
+        metrics(3, 4)
     ));
-    // Every free ended: the Private class holds no allocation, the Shared one the small block's
-    // unit and the reserve.
-    assert!(ended(gauges([0, 0], [2 * unit, unit, unit]), metrics(5, 5)));
+    // Every free ended: the Private class holds its reserve, the Shared one the small block's unit
+    // and its reserve.
+    assert!(ended(
+        gauges(private, [2 * unit, unit, unit]),
+        metrics(4, 4)
+    ));
 }
 
 /// Each of A's gaps in the two-queue row holds a B where the recorded GPU times put one of B's

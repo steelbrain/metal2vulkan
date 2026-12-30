@@ -7,13 +7,13 @@
 use std::collections::BTreeMap;
 
 use crate::error::{Error, RuntimeInput};
+use crate::lower::stage_io::fetch::AttributeClass;
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::pipeline::descriptor::{
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 use crate::pipeline::link::tessellation::patch_fetch_projection;
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::stage_io::IoNumeric;
 use crate::pipeline::testing::{
     compile, compile_with, fixtures_dir, link_and_validate, llvm_assemble, profile,
 };
@@ -57,7 +57,7 @@ fn a_patch_input_with_its_user_key_compiles_with_a_descriptor() {
     patches.step_function = VertexStepFunction::PerPatch;
     d.layouts.insert(0, points);
     d.layouts.insert(1, patches);
-    let classes = BTreeMap::from([(0, IoNumeric::Uint), (2, IoNumeric::Uint)]);
+    let classes = BTreeMap::from([(0, AttributeClass::Int), (2, AttributeClass::Int)]);
     let mut inputs = LoweringInputs::new();
     inputs.vertex_fetch = Some(patch_fetch_projection(Some(&d), &classes).expect("projection"));
     let a =

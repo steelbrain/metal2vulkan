@@ -6,6 +6,8 @@
 //!   output), depth, stencil and sample mask outputs against the formats and samples, a function that
 //!   returns nothing, sample counts, a second blend source, a color read of the attachment, a vertex
 //!   descriptor against the function's attributes, and a layer or a point size against the topology.
+//! - `output-components-a-format-takes`: a fragment function's output of one to four components
+//!   against each color format of its number class.
 //! - `compute-pipelines-made-or-not`: a kernel's stage input with no descriptor, more threadgroup
 //!   memory than 32 KiB and more threads than Metal's 1,024.
 //! - `kernels-that-state-their-threadgroups`: a kernel of `[[required_threads_per_threadgroup]]`
@@ -39,6 +41,7 @@ use metal2vulkan::metal::{BlendFactor, PixelFormat, PrimitiveTopologyClass, Vert
 pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("render-pipelines-made-or-not", render),
+        Scene::new("output-components-a-format-takes", components),
         Scene::new("pipelines-of-a-function-table", tables),
         Scene::new("compute-pipelines-made-or-not", |b| {
             for kernel in [
@@ -396,6 +399,104 @@ const FETCHED: &[Fetched] = &[
         Some((VertexFormat::Float2, Some(12), 16)),
     ),
 ];
+
+/// The color formats of each number class that a pass renders, beside the functions of the class.
+const COMPONENTS: [([&str; 4], &[PixelFormat]); 3] = {
+    use PixelFormat as P;
+    [
+        (
+            ["ol_float", "ol_float2", "ol_float3", "ol_float4"],
+            &[
+                P::A8Unorm,
+                P::R8Unorm,
+                P::R8UnormSRGB,
+                P::R8Snorm,
+                P::RG8Unorm,
+                P::RG8UnormSRGB,
+                P::RG8Snorm,
+                P::RGBA8Unorm,
+                P::RGBA8UnormSRGB,
+                P::RGBA8Snorm,
+                P::BGRA8Unorm,
+                P::BGRA8UnormSRGB,
+                P::ARGB8Unorm,
+                P::RGBX8Unorm,
+                P::B5G6R5Unorm,
+                P::A1BGR5Unorm,
+                P::ABGR4Unorm,
+                P::BGR5A1Unorm,
+                P::RGB10A2Unorm,
+                P::BGR10A2Unorm,
+                P::RG11B10Float,
+                P::RGB9E5Float,
+                P::BGR10XR,
+                P::BGR10XRSRGB,
+                P::BGRA10XR,
+                P::BGRA10XRSRGB,
+                P::RGB10A82PXR10,
+                P::R16Unorm,
+                P::R16Snorm,
+                P::R16Float,
+                P::RG16Unorm,
+                P::RG16Snorm,
+                P::RG16Float,
+                P::RGBA16Unorm,
+                P::RGBA16Snorm,
+                P::RGBA16Float,
+                P::RGBX16Float,
+                P::R32Float,
+                P::RG32Float,
+                P::RGBA32Float,
+            ],
+        ),
+        (
+            ["ol_uint", "ol_uint2", "ol_uint3", "ol_uint4"],
+            &[
+                P::R8Uint,
+                P::RG8Uint,
+                P::RGBA8Uint,
+                P::RGB10A2Uint,
+                P::R16Uint,
+                P::RG16Uint,
+                P::RGBA16Uint,
+                P::R32Uint,
+                P::RG32Uint,
+                P::RGBA32Uint,
+            ],
+        ),
+        (
+            ["ol_int", "ol_int2", "ol_int3", "ol_int4"],
+            &[
+                P::R8Sint,
+                P::RG8Sint,
+                P::RGBA8Sint,
+                P::R16Sint,
+                P::RG16Sint,
+                P::RGBA16Sint,
+                P::R32Sint,
+                P::RG32Sint,
+                P::RGBA32Sint,
+            ],
+        ),
+    ]
+};
+
+fn components(b: &mut Bench<'_>) {
+    const LANES: &str = "shader_programs/output_lanes";
+    for (functions, formats) in COMPONENTS {
+        for &format in formats {
+            b.row(&format!("{format:?}"), |b| {
+                let colors = [Some(ColorState::new(format))];
+                for (function, components) in functions.iter().zip(["one", "two", "three", "four"])
+                {
+                    let spec = RenderPipelineSpec::new("ol_vertex", function, &colors);
+                    b.whether_made(components, LANES, &spec)?;
+                }
+                Ok(())
+            });
+        }
+    }
+}
 
 /// Each row's state, which Metal makes: a side that makes none answers its refusal.
 fn tables(b: &mut Bench<'_>) {

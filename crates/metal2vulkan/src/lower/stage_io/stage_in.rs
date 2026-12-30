@@ -63,7 +63,7 @@ use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{BinOp, MemAccess, Type};
 
 use super::fetch::{self, IndexRead, PulledRead, Step, Stride};
-use super::plan::{io_form, io_type, param_ty};
+use super::plan::{bool_or_io_form, io_form, io_type, param_ty};
 use super::{refuse, PlannedParam, Source};
 
 /// Record that the kernel reads the stage-in region, whose address the consumer pushes
@@ -107,7 +107,7 @@ pub(super) fn param(cx: &mut SelectCx<'_>, b: &ParamBinding, location: &Slot) ->
     };
     let fetch = StageInFetch::of(d, attribute)?;
     let ty = param_ty(cx, b)?;
-    let form = io_form(cx, ty)?;
+    let form = bool_or_io_form(cx, ty)?;
     let read = select(cx, attribute, fetch, form)?;
     cx.families.stage_io.params.push(PlannedParam {
         param: b.param,
@@ -139,9 +139,6 @@ fn select(
     }
     .ok_or_else(|| Error::InvalidDescriptor(named(f.format.as_raw())))?;
     let encoding = fetch::encoding(format)?;
-    if form.is_bool() {
-        return Err(refuse(StageIoCause::InterfaceType));
-    }
     // The class crossing a stage-input attribute takes is a pulled vertex attribute's
     // (`fetch::class_match`): an unnormalized 8- or 16-bit integer format into a float attribute,
     // which `fetch::decode` converts, and which Metal's stage-in fetch answers the same bits for as
@@ -149,7 +146,17 @@ fn select(
     // layout's: the cast of a 32-bit integer format to a float is `MTLVertexAttributeDescriptor`'s
     // alone, and a float-class format in an integer attribute stays `NotImplemented` here.
     let wide = matches!(encoding, fetch::Encoding::Int { bits: 32, .. }) && form.is_float();
-    if wide || fetch::class_match(encoding, form.is_float(), attribute).is_err() {
+    // A kernel's `bool` takes the 32-bit signed formats too, which a vertex function's does not
+    // (the conformance case `attribute-classes-of-bools`).
+    let class = match encoding {
+        fetch::Encoding::Int {
+            bits: 32,
+            signed: true,
+            ..
+        } if form.is_bool() => fetch::AttributeClass::Int,
+        _ => fetch::AttributeClass::of(form),
+    };
+    if wide || fetch::class_match(encoding, class, attribute).is_err() {
         return Err(refuse(StageIoCause::AttributeClass));
     }
     fetch::decode_notes(cx, encoding, form);

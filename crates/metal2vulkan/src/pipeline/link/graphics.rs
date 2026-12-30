@@ -185,7 +185,7 @@ use crate::metal::PrimitiveTopologyClass;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::color_writes;
 use crate::pipeline::graphics::{
-    BlendColorOrder, ColorAttachmentState, GraphicsState, TessellationState,
+    BlendColorOrder, BlendState, ColorAttachmentState, GraphicsState, TessellationState,
 };
 use crate::pipeline::interface::StageInterface;
 use crate::pipeline::link::RenderLinkInputs;
@@ -641,6 +641,9 @@ pub fn graphics_state(
         });
     }
     second_planes(r, used, &written, &mut color_attachments, p)?;
+    if let Some(color) = fs.and_then(|f| f.io.stencil_color()) {
+        stencil_values(color, &mut color_attachments, p)?;
+    }
     if let Some(fs) = fs {
         check_outputs(r, fs, &color_attachments, p)?;
     }
@@ -1263,6 +1266,53 @@ fn swap_red_blue(mask: vk::ColorComponentFlags) -> vk::ColorComponentFlags {
         .into_iter()
         .filter(|&(channel, _)| mask.contains(channel))
         .fold(C::empty(), |m, (_, field)| m | field)
+}
+
+/// Puts the attachment of a stencil output's values into `states` at `color`, its location
+/// (`RuntimeFact::StencilValues`): `R8G8_UNORM`, both components written, blended by the
+/// output's alpha, 1 or 0: a fragment whose face writes takes the sample, any other leaves it.
+///
+/// Err: `Unsupported{StencilExport}` where `states` holds an attachment there, where one blends two
+/// sources, whose draws write no other location, and where one takes other states than the
+/// values' on a device without `independentBlend`; `Unsupported{InterfaceComponents}` where the
+/// location passes the device's attachments.
+fn stencil_values(
+    color: u32,
+    states: &mut Vec<Option<ColorAttachmentState>>,
+    p: &DeviceProfile,
+) -> Result<(), Error> {
+    let at = color as usize;
+    p.within(
+        Feature::InterfaceComponents,
+        VkLimit::MaxColorAttachments,
+        u64::from(color) + 1,
+    )?;
+    let values = ColorAttachmentState {
+        format: vk::Format::R8G8_UNORM,
+        write_mask: vk::ColorComponentFlags::R | vk::ColorComponentFlags::G,
+        blend: Some(BlendState {
+            src_color: vk::BlendFactor::SRC_ALPHA,
+            dst_color: vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
+            color_op: vk::BlendOp::ADD,
+            src_alpha: vk::BlendFactor::ZERO,
+            dst_alpha: vk::BlendFactor::ONE,
+            alpha_op: vk::BlendOp::ADD,
+        }),
+    };
+    let two_sources = |s: &ColorAttachmentState| s.blend.is_some_and(|b| b.reads_second_output());
+    let alike =
+        |s: &ColorAttachmentState| (s.write_mask, s.blend) == (values.write_mask, values.blend);
+    let independent = p.fields().fragment.independent_blend;
+    if states.get(at).is_some_and(Option::is_some)
+        || (states.iter().flatten()).any(|s| two_sources(s) || !(independent || alike(s)))
+    {
+        return Err(crate::lower::stage_io::stencil_export_refused());
+    }
+    if states.len() <= at {
+        states.resize(at + 1, None);
+    }
+    states[at] = Some(values);
+    Ok(())
 }
 
 /// Appends to `states`, the color attachments' states of the `used` attachments of `r`, the

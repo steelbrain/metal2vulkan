@@ -2,7 +2,8 @@
 //! fragment. Where the device lists `VK_EXT_shader_stencil_export` (`floor`'s
 //! `OPTIONAL_EXTENSIONS`), device creation enables it and the function writes
 //! `FragStencilRefEXT`; elsewhere each draw takes the draws of `depth_stencil::BitDraws`
-//! (`RuntimeFact::StencilBitDraws`), counted in `Metrics::stencil_bit_draws`.
+//! (`RuntimeFact::StencilBitDraws`), counted in `Metrics::stencil_bit_draws`, but where the
+//! function writes a colour or memory too (`tests::stencil_values`).
 //!
 //! Without a device: the draws `BitDraws` takes for each kind of depth-stencil state.
 //!
@@ -29,9 +30,8 @@
 //!   count of one of the draw's draws (`BitDraws::counted`); each device runs it in its own form
 //!   and, where it lists the extension, once more through the view without it, so lavapipe draws
 //!   by bits too;
-//! - refused without the extension, made and drawn with it: a function that writes a colour
-//!   beside its stencil (`stx_stencil_ms_color`, at the state's creation, naming
-//!   `StencilExport`) and a draw under a stencil compare of `Equal` (`DrawKind::StencilOutput`).
+//! - refused without the extension, drawn with it: a draw under a stencil compare of `Equal`
+//!   (`DrawKind::StencilOutput`).
 //!
 //! And the route a guest's GL layer takes to copy a depth and stencil texture by drawing: a
 //! 4-sample `Depth32Float_Stencil8` source, each quadrant's stencil and each pixel's depth drawn
@@ -58,7 +58,7 @@ fn the_default_tests_are_the_default_descriptor_s() {
 }
 
 /// Both faces of `d` replace on a pass.
-fn replacing(mut d: DepthStencilDescriptor) -> DepthStencilDescriptor {
+pub(crate) fn replacing(mut d: DepthStencilDescriptor) -> DepthStencilDescriptor {
     for face in [&mut d.front_face_stencil, &mut d.back_face_stencil] {
         face.depth_stencil_pass_operation = StencilOperation::Replace;
     }
@@ -211,7 +211,7 @@ declare { <4 x i32>, i8 } @air.read_texture_2d_ms.u.v4i32(ptr addrspace(1), ptr 
 "#;
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use super::{replacing, STENCIL_FRAGMENTS};
     use crate::tests::command::on_device::{each_device, each_device_and_without, ran, Without};
     use crate::tests::draw::on_device::{
@@ -225,19 +225,18 @@ mod on_device {
         StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
         VisibilityResultMode,
     };
-    use metal2vulkan::error::Feature;
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble_text};
 
     /// The stencil the attachments clear to, and the depth.
-    const CLEARED: u32 = 0x3c;
-    const CLEARED_DEPTH: f32 = 0.5;
+    pub(crate) const CLEARED: u32 = 0x3c;
+    pub(crate) const CLEARED_DEPTH: f32 = 0.5;
     /// The encoder's reference, which each fragment's output replaces.
-    const REFERENCE: u32 = 0x5a;
+    pub(crate) const REFERENCE: u32 = 0x5a;
     /// The overlap row's outputs: the first triangle's, then the second's.
-    const FIRST: u32 = 0x35;
-    const SECOND: u32 = 0x4a;
-    const TEXELS: usize = (SIDE * SIDE) as usize;
+    pub(crate) const FIRST: u32 = 0x35;
+    pub(crate) const SECOND: u32 = 0x4a;
+    pub(crate) const TEXELS: usize = (SIDE * SIDE) as usize;
 
     /// The word pixel `i` (row-major) of the fragment function's buffer returns: bits above the
     /// low 8 on two of every three pixels, which Metal's stencil reference drops, and low bits of
@@ -263,7 +262,7 @@ mod on_device {
 
     /// A pipeline of `colored_vertex` and `fragment`, drawing into a `format` attachment as its
     /// depth (where the format has it) and its stencil, and no colour attachment.
-    fn descriptor(
+    pub(crate) fn descriptor(
         examples: &Library,
         (library, fragment): (&Library, &str),
         format: PixelFormat,
@@ -278,7 +277,7 @@ mod on_device {
     }
 
     /// Whether `device` lists the extension, which its translator's profile then has.
-    fn exports(name: &str, device: &Device) -> bool {
+    pub(crate) fn exports(name: &str, device: &Device) -> bool {
         let export = ash::ext::shader_stencil_export::NAME;
         let listed = device.extensions().iter().any(|e| e.as_c_str() == export);
         let profile = device.core().translator.profile().fragment().stencil_export;
@@ -287,18 +286,18 @@ mod on_device {
     }
 
     /// The bit draws the device counted.
-    fn bit_draws(device: &Device) -> u64 {
+    pub(crate) fn bit_draws(device: &Device) -> u64 {
         device.counters().metrics().stencil_bit_draws
     }
 
-    fn floats_of(bytes: &[u8]) -> Vec<f32> {
+    pub(crate) fn floats_of(bytes: &[u8]) -> Vec<f32> {
         let (words, _) = bytes.as_chunks::<4>();
         words.iter().map(|word| f32::from_le_bytes(*word)).collect()
     }
 
     /// A Private `SIDE` x `SIDE` render target of `format` and `samples`, at texture index
     /// `index` where given.
-    fn attachment(
+    pub(crate) fn attachment(
         device: &Device,
         format: PixelFormat,
         samples: u32,
@@ -324,7 +323,7 @@ mod on_device {
 
     /// A pass of `attachment` as its stencil, and its depth where its format has one, cleared to
     /// [`CLEARED`] and [`CLEARED_DEPTH`] and stored.
-    fn pass(attachment: &Texture) -> RenderPassDescriptor {
+    pub(crate) fn pass(attachment: &Texture) -> RenderPassDescriptor {
         let mut d = RenderPassDescriptor::default();
         let s = &mut d.stencil_attachment;
         s.texture = Some(attachment.clone());
@@ -343,7 +342,7 @@ mod on_device {
 
     /// The planes a blit reads back.
     #[derive(Clone, Copy, PartialEq)]
-    enum BlitPlanes {
+    pub(crate) enum BlitPlanes {
         Stencil,
         Both,
     }
@@ -358,7 +357,7 @@ mod on_device {
 
     /// The vertices of `colored_vertex`: `positions`, two `float`s each, and `reds`, each
     /// vertex's colour's red channel.
-    fn vertices(
+    pub(crate) fn vertices(
         device: &Device,
         buffers: &mut Buffers,
         positions: &[f32],
@@ -427,7 +426,7 @@ mod on_device {
 
     /// Copies `texture`'s `planes` into `outs` (depth, then stencil), commits `command_buffer`,
     /// and waits for it.
-    fn read_back(
+    pub(crate) fn read_back(
         name: &str,
         command_buffer: &crate::CommandBuffer,
         texture: &Texture,
@@ -477,7 +476,12 @@ mod on_device {
     }
 
     /// Panics, naming the first texel and how many differ, where `got` is not `want`.
-    fn exact<T: PartialEq + std::fmt::Debug>(name: &str, what: &str, got: &[T], want: &[T]) {
+    pub(crate) fn exact<T: PartialEq + std::fmt::Debug>(
+        name: &str,
+        what: &str,
+        got: &[T],
+        want: &[T],
+    ) {
         assert_eq!(got.len(), want.len(), "{name}: {what}: the texels read");
         let differ: Vec<usize> = (0..got.len()).filter(|&i| got[i] != want[i]).collect();
         if let Some(&first) = differ.first() {
@@ -836,42 +840,18 @@ mod on_device {
         });
     }
 
-    /// Without the extension: a function that writes a colour beside its stencil is refused at
-    /// the state's creation, and a draw under a stencil compare of `Equal` is refused. With it,
-    /// each is made and drawn.
+    /// Without the extension a draw under a stencil compare of `Equal` is refused. With it, it is
+    /// drawn.
     #[test]
     fn without_stencil_export_what_draws_by_bits_cannot_answer_is_refused() {
-        let (examples, stencils, colors) = (
-            examples(),
-            library(&engine_dir().join("stx_stencil.ll")),
-            library(&engine_dir().join("stx_stencil_ms.ll")),
-        );
+        let (examples, stencils) = (examples(), library(&engine_dir().join("stx_stencil.ll")));
         let alone = descriptor(
             &examples,
             (&stencils, "stx_stencil_by_pixel"),
             PixelFormat::Stencil8,
         );
-        let mut colored = descriptor(
-            &examples,
-            (&colors, "stx_stencil_ms_color"),
-            PixelFormat::Stencil8,
-        );
-        colored.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Uint));
         each_device(|name, _, device| {
             let export = exports(name, &device);
-            let made =
-                device.new_render_pipeline_state(&colored, crate::tests::no_constexpr_samplers);
-            match (export, made) {
-                (true, Ok(_)) => {}
-                (
-                    false,
-                    Err(Error::Translation {
-                        error: metal2vulkan::error::Error::Unsupported(u),
-                        ..
-                    }),
-                ) => assert_eq!(u.feature, Feature::StencilExport, "{name}: {u:?}"),
-                (_, made) => panic!("{name}: the colour beside the stencil: {:?}", made.err()),
-            }
             let state = (device
                 .new_render_pipeline_state(&alone, crate::tests::no_constexpr_samplers))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -915,14 +895,11 @@ mod on_device {
             refused(quad(&mut encoder), "under Equal");
             encoder.end_encoding();
             ran(name, &command_buffer);
-            let refusals = match export {
-                true => "made and drawn: a colour beside the stencil, Equal",
-                false => {
-                    "refused: a colour beside the stencil (StencilExport) and Equal \
-                     (DrawKind::StencilOutput)"
-                }
+            let answer = match export {
+                true => "drawn",
+                false => "refused (DrawKind::StencilOutput)",
             };
-            println!("{name}: {refusals}");
+            println!("{name}: under Equal: {answer}");
         });
     }
 

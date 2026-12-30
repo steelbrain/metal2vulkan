@@ -640,7 +640,8 @@ pub struct DeviceOptions {
     /// enables none of them and every answer that reads them is that device's: without the
     /// floor's calibration extensions (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`) the completion
     /// thread pairs the clocks at completions, without `VK_EXT_shader_stencil_export` a
-    /// `[[stencil]]` output is drawn by bits, and without any of the attachment feedback loop's
+    /// `[[stencil]]` output is drawn by bits or goes through a colour (`crate::stencil_values`),
+    /// and without any of the attachment feedback loop's
     /// (`floor::ATTACHMENT_READ_EXTENSIONS`) the device has neither the loop nor a tile image's
     /// colour read, renders every pass through a render pass object, and orders an input
     /// attachment read within a draw where it lists the raster-order extension and reports its
@@ -1856,8 +1857,9 @@ impl Device {
     /// held a block before one that never did. A long
     /// allocation, which a take longer than 16 MiB made for itself, is never the reserve. Once the
     /// device is quiet, with no command buffer in flight and no event for a second, the thread
-    /// frees every idle allocation but the reserve of a class that holds a block, which it keeps
-    /// through the quiet, so the take that ends it lands in memory made ahead.
+    /// frees every idle allocation but, while the device holds a block, each class's reserve, which
+    /// it keeps through the quiet, so the take that ends it lands in memory made ahead. A device
+    /// that holds no block gives the reserves back too.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's block, whose handle is dropped all the
     /// same.

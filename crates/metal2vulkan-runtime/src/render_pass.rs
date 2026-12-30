@@ -70,6 +70,7 @@ use crate::error::Error;
 use crate::last_used::LastUsed;
 use crate::pass::{Pass, RenderPassDescriptor, Resolve, StoreAction, Target};
 use crate::reaper::{Free, Job};
+use crate::stencil_values::Values;
 use crate::texture::{Attachment, AttachmentView};
 use ash::vk;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -179,6 +180,9 @@ pub(crate) struct Shape {
     depth_stencil: Option<u32>,
     /// The depth and stencil attachment's resolve, with its depth and its stencil mode.
     depth_stencil_resolve: Option<(u32, vk::ResolveModeFlags, vk::ResolveModeFlags)>,
+    /// The colour its draws' stencil outputs go to (`crate::stencil_values`), which every begin
+    /// clears.
+    values: Option<u32>,
 }
 
 impl Shape {
@@ -224,6 +228,7 @@ impl Shape {
             resolves: Vec::new(),
             depth_stencil,
             depth_stencil_resolve: None,
+            values: None,
         }
     }
 
@@ -245,18 +250,20 @@ impl Shape {
         shape
     }
 
-    /// The same object with every attachment but a resolve's loaded: a pass's begin again after
-    /// its encoder ended its rendering early, which loads what it stored. A resolve's attachment,
-    /// of which each resolve writes an aspect whole or not at all, keeps its loads.
+    /// The same object with every attachment but a resolve's and the stencil values' loaded: a
+    /// pass's begin again after its encoder ended its rendering early, which loads what it stored.
+    /// A resolve's attachment, of which each resolve writes an aspect whole or not at all, keeps
+    /// its loads.
     pub(crate) fn resumed(&self) -> Shape {
         let mut shape = self.clone();
         for a in &mut shape.attachments {
             a.load = vk::AttachmentLoadOp::LOAD;
             a.stencil_load = vk::AttachmentLoadOp::LOAD;
         }
-        let resolves = (self.resolves.iter().flatten())
-            .chain((self.depth_stencil_resolve.iter()).map(|(at, _, _)| at));
-        for &at in resolves {
+        let others = (self.resolves.iter().flatten())
+            .chain((self.depth_stencil_resolve.iter()).map(|(at, _, _)| at))
+            .chain(&self.values);
+        for &at in others {
             shape.attachments[at as usize] = self.attachments[at as usize];
         }
         shape
@@ -1027,6 +1034,17 @@ fn color(t: &Target) -> Laid<'_> {
     }
 }
 
+/// The attachment a pass's draws leave their stencil outputs in, cleared to 0 by each begin.
+fn stencil_values(values: &Values) -> Laid<'_> {
+    let (a, layout) = values.rendered();
+    let ops = (vk::AttachmentLoadOp::CLEAR, vk::AttachmentStoreOp::STORE);
+    Laid {
+        described: Described::color(a.format, a.samples, ops, layout),
+        view: view(a),
+        clear: vk::ClearValue::default(),
+    }
+}
+
 /// A resolve `r` of a pass, in place or through its stand-in: written whole by each resolve as the
 /// rendering ends, a depth and stencil one in both aspects.
 fn resolved(r: &Resolve) -> Laid<'_> {
@@ -1050,24 +1068,34 @@ fn resolved(r: &Resolve) -> Laid<'_> {
     }
 }
 
-/// What a pass's begins name, on `core`'s device without the feedback loop. With `defer`,
-/// a pass that would need two subpasses may begin without inputs until the first read.
+/// What a pass's begins name, on `core`'s device without the feedback loop, or, with `values`, its
+/// begins while its rendering takes those. With `defer`, a pass that would need two subpasses may
+/// begin without inputs until the first read.
 ///
 /// Err: [`Error::Vulkan`] where a render pass object or a framebuffer cannot be made.
-pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun, Error> {
+pub(crate) fn begun(
+    core: &Arc<Core>,
+    pass: &Pass,
+    defer: bool,
+    values: Option<&Values>,
+) -> Result<Begun, Error> {
     let mut laid: Vec<Laid> = Vec::new();
     let mut push = |l| {
         laid.push(l);
         laid.len() as u32 - 1
     };
-    let metal = pass.colors.len();
-    let mut colors: Vec<Option<u32>> = Vec::with_capacity(metal + pass.planes.len());
-    for t in &pass.colors {
-        colors.push(t.as_ref().map(|t| push(color(t))));
-    }
-    for t in &pass.planes {
-        colors.push(Some(push(color(t))));
-    }
+    let value = |at: usize| values.filter(|v| v.color as usize == at);
+    let attached = pass.colors.len() + pass.planes.len();
+    let count = values.map_or(attached, |v| attached.max(v.color as usize + 1));
+    let mut targets = (pass.colors.iter().map(Option::as_ref)).chain(pass.planes.iter().map(Some));
+    // In the order of their locations, as a pipeline's object lays them.
+    let colors: Vec<Option<u32>> = (0..count)
+        .map(|at| {
+            let target = targets.next().flatten();
+            let laid = value(at).map(stencil_values).or(target.map(color));
+            laid.map(&mut push)
+        })
+        .collect();
     // One depth and stencil attachment: the depth target's view, which the stencil target's is
     // where both are set (`Pass::check`). An aspect of its format the pass does not attach is
     // loaded and not stored, so its texels stay. One its format lacks, whose operations Vulkan
@@ -1116,7 +1144,8 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
                         .and_then(|t| t.resolve_in_rendering())
                         .map(&mut resolve)
                 })
-                .chain(pass.planes.iter().map(|_| None))
+                .chain(std::iter::repeat(None))
+                .take(count)
                 .collect(),
             false => Vec::new(),
         };
@@ -1142,6 +1171,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
     let input_refs = inputs.then(|| colors[..bound].to_vec());
     let mut shape = Shape {
         attachments: laid.iter().map(|l| l.described).collect(),
+        values: values.and_then(|v| colors[v.color as usize]),
         colors,
         inputs: input_refs,
         resolves,

@@ -4,23 +4,25 @@
 //! The idle rows hold the runtime's idle rule: an idle allocation is freed once 250 ms and 1,024 of
 //! the device's events (its takes of blocks, its copies' spans of staging and its command buffers
 //! committed) have passed since it went idle, or once the device is quiet, with nothing in flight
-//! and no event for a second, when everything idle goes but the reserve of a class that holds a
-//! block. A free's start is read from the idle bytes (`Gauges::shared_idle_bytes`,
+//! and no event for a second, when everything idle goes but, while the device holds a block, each
+//! class's reserve. A free's start is read from the idle bytes (`Gauges::shared_idle_bytes`,
 //! `Gauges::private_idle_bytes`), which fall as the block-maker thread takes an allocation out of
 //! the pool to free it; an allocation going idle raises them. A small block held to the end keeps
-//! the Shared class's first allocation live, and so the class's reserve through the quiet second,
+//! the Shared class's first allocation live, and so each class's reserve through the quiet second,
 //! and each unit block is taken once the block-maker thread has made the class's wholly free unit
 //! ahead of need, read from the class's idle bytes, which a take and a make set as each lands
 //! (never from `Gauges::shared_reserve_bytes`, which the thread sets only as its next pass
 //! begins), so each lies in an allocation of its own. Without commits, the row's frees are the
-//! quiet second's, five: the four units given back and the Private class's first allocation, a
-//! reserve the class holding no block keeps only while the device is in use; the first is to
+//! quiet second's, the four units given back; the first is to
 //! begin within 25 ms of a second after the row's last take, and none before it, every free is to
-//! end before the row reads its counts, and the Shared reserve, the unit made after the last
-//! take, is to stay. With a
+//! end before the row reads its counts, and the reserves, the Shared unit made after the last
+//! take and the Private class's first allocation, are to stay. With a
 //! commit every 2 ms the device is never quiet, and each free is to begin once 1,024 commits have
-//! passed since its allocation went idle, within 12 commits more. Each row's counts are its frees
-//! and those of each cause (`Metrics::idle_frees_by_cause`).
+//! passed since its allocation went idle, within 12 commits more: the Shared class keeps the unit
+//! a block was given back in last, so the first to go is the unit made ahead that no block was
+//! taken in, idle since before the first commit, and the two after it the units of the first two
+//! of the row's three blocks, given back one after the other. Each row's counts are its frees and
+//! those of each cause (`Metrics::idle_frees_by_cause`).
 //!
 //! The slow-reuse row takes long lengths again at a slow program's pace: two Private blocks and a
 //! Private texture, each longer than the 16 MiB unit so each makes an allocation of its own
@@ -60,6 +62,7 @@ use crate::run::OwnReport;
 use crate::Result;
 use ash::vk;
 use metal2vulkan_runtime as rt;
+use std::cmp;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -71,7 +74,7 @@ use std::time::{Duration, Instant};
 const CAUSE_COUNTS: [&str; 2] = ["passed_over_frees", "quiet_frees"];
 
 /// The runtime's quiet time: a device with nothing in flight and no event for this long frees
-/// everything idle but the reserve of a class that holds a block.
+/// everything idle but, while it holds a block, each class's reserve.
 pub(super) const QUIET: Duration = Duration::from_secs(1);
 
 /// How far past [`QUIET`] after its last take the idle row without commits allows its first
@@ -97,8 +100,11 @@ const COMMIT_EVERY: Duration = Duration::from_millis(2);
 /// without commits for its frees past [`QUIET`].
 const WAIT: Duration = Duration::from_secs(10);
 
-/// The longest the idle row with commits waits for its frees: two frees of [`IDLE_EVENTS`]
-/// commits each at [`COMMIT_EVERY`] take about 5 s, and more where a sleep is longer.
+/// The blocks the idle row with commits takes and gives back, and so its frees.
+const BLOCKS: usize = 3;
+
+/// The longest the idle row with commits waits for its [`BLOCKS`] frees: they take about 5 s at
+/// [`COMMIT_EVERY`], and more where a sleep is longer.
 const COMMITS_WAIT: Duration = Duration::from_secs(60);
 
 /// The slow-reuse row's long lengths: two Private blocks and the side of a square `RGBA8Unorm`
@@ -745,14 +751,13 @@ fn releases_under_work(device: &rt::Device) -> Result<OwnReport> {
 
 /// The idle row without commits (the module's docs): four Shared unit blocks, each taken in a
 /// unit made ahead of need ([`made_ahead`]), given back at once after the last take once the unit
-/// after it is made, with no event after it. The idle bytes but the Shared reserve, read every
+/// after it is made, with no event after it. The idle bytes but each class's reserve, read every
 /// millisecond, are to fall first, as the quiet second's frees begin, within [`ON_TIME`] past
 /// [`QUIET`] after the last take and not before it, and then to come to none, every free ended
-/// ([`quiet_frees_ended`]) and the quiet second's; the Shared reserve, one unit, is to stay, as
-/// the small block held keeps it. So the quiet second frees five allocations: the four units
-/// given back and the Private class's first allocation, made in the device's making, which the
-/// class keeps as its reserve until then and not past it, as it holds no block. The row's line
-/// names the takes that landed in a unit made ahead and those that allocated
+/// ([`quiet_frees_ended`]) and the quiet second's; each class's reserve, one unit, is to stay, as
+/// the small block held keeps it: the Private class's is its first allocation, made in the
+/// device's making. So the quiet second frees four allocations, the units given back. The row's
+/// line names the takes that landed in a unit made ahead and those that allocated
 /// (`Metrics::shared_take_allocations`), and each class's allocation bytes from the give-back to
 /// the end, which say what each class freed.
 fn idle_frees(device: &rt::Device) -> Result<OwnReport> {
@@ -821,7 +826,8 @@ fn idle_frees(device: &rt::Device) -> Result<OwnReport> {
         }
         thread::sleep(Duration::from_millis(1));
     };
-    let reserve = counters.gauges().shared_reserve_bytes;
+    let kept = counters.gauges();
+    let reserves = [kept.shared_reserve_bytes, kept.private_reserve_bytes];
     device.release_block(small).map_err(error)?;
     let frees = after.allocations_freed - before.allocations_freed;
     let [passed_over, quiet, short, spilled, over_bound] = by_cause(&before, &after);
@@ -829,7 +835,8 @@ fn idle_frees(device: &rt::Device) -> Result<OwnReport> {
     let line = format!(
         "{frees} frees with no commits, the first begun {:.1} ms after the last take; passed \
          over {passed_over}, quiet {quiet}, short of memory {short}, spilled {spilled}, over the \
-         long bound {over_bound}; the Shared reserve kept {reserve} bytes; takes in a unit made \
+         long bound {over_bound}; the reserves kept {reserves:?} bytes, Shared and \
+         Private; takes in a unit made \
          ahead {ahead}, takes that allocated {allocated}; {}",
         first.as_secs_f64() * 1e3,
         allocations(&gauges)
@@ -843,8 +850,8 @@ fn idle_frees(device: &rt::Device) -> Result<OwnReport> {
     if quiet != frees {
         return Err(format!("not every free was the quiet second's: {line}").into());
     }
-    if reserve != shared.block_len() {
-        return Err(format!("the Shared reserve not kept with a block held: {line}").into());
+    if reserves[0] != shared.block_len() || reserves[1] < shared.block_len() {
+        return Err(format!("a class's reserve not kept with a block held: {line}").into());
     }
     Ok(OwnReport {
         lines: vec![line],
@@ -854,23 +861,23 @@ fn idle_frees(device: &rt::Device) -> Result<OwnReport> {
     })
 }
 
-/// The idle bytes the quiet second frees in the idle row without commits: all but the Shared
+/// The idle bytes the quiet second frees in the idle row without commits: all but each class's
 /// reserve, which the small block held keeps.
 fn idle_but_reserve(gauges: &rt::Gauges) -> u64 {
     (gauges.shared_idle_bytes).saturating_sub(gauges.shared_reserve_bytes)
-        + gauges.private_idle_bytes
+        + (gauges.private_idle_bytes).saturating_sub(gauges.private_reserve_bytes)
 }
 
 /// Whether the idle row without commits has every free of the quiet second behind it, by `gauges`
 /// and then `metrics`, read in that order, from `given`, the gauges read once its blocks were
-/// given back, and `before`, the metrics read before that: its idle bytes but the Shared reserve
+/// given back, and `before`, the metrics read before that: its idle bytes but each class's reserve
 /// none ([`idle_but_reserve`]), so every free has begun, and every free ended. A free leaves its
 /// class's idle bytes as it begins, is counted by cause, leaves its allocation bytes
 /// (`Gauges::shared_allocation_bytes`, `Gauges::private_allocation_bytes`) as its `vkFreeMemory`
 /// returns, and is counted freed (`Metrics::allocations_freed`) last. So each class's allocation
 /// bytes are to be its idle bytes and those of its allocations that hold a block, as `given` read
-/// them: the Shared unit the small block holds, and no Private allocation, the Private class
-/// holding no block; and the frees those counted by cause.
+/// them: the Shared unit the small block holds, and none of the Private class, which holds no
+/// block; and the frees those counted by cause.
 pub(crate) fn quiet_frees_ended(
     given: &rt::Gauges,
     gauges: &rt::Gauges,
@@ -890,18 +897,21 @@ pub(crate) fn quiet_frees_ended(
         && freed == by_cause(before, metrics).iter().sum::<u64>()
 }
 
-/// The idle row with commits (the module's docs): two Shared unit blocks, each taken in a unit
+/// The idle row with commits (the module's docs): three Shared unit blocks, each taken in a unit
 /// made ahead of need, while a command buffer is committed every [`COMMIT_EVERY`], the first
-/// given back [`FIRST_AFTER`] in and the second once the first's free ended. The Shared idle
-/// bytes, read after each commit, rise as a block's allocation goes idle and fall as its free
-/// begins, which is to come [`IDLE_EVENTS`] commits after the rise, less one for where the rise
-/// lies between two reads, to at most [`LATE_COMMITS`] more; every free passed over.
+/// given back [`FIRST_AFTER`] in and each other once one more free ended. The Shared idle bytes,
+/// read after each commit, rise as a block's allocation goes idle and fall as a free begins. The
+/// class keeps the unit given back last, so the frees are, in this order, that of the unit made
+/// ahead that no block was taken in, idle before the first commit, that of the first block's and
+/// that of the second's; each is to begin [`IDLE_EVENTS`] commits after its own allocation went
+/// idle, less one for where a rise lies between two reads, to at most [`LATE_COMMITS`] more, and
+/// to be passed over.
 fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
     let shared = rt::MemoryClass::Shared;
     let counters = device.counters();
     let small = device.take_block(shared, 1).map_err(error)?;
     let mut blocks = VecDeque::new();
-    for _ in 0..2 {
+    for _ in 0..BLOCKS {
         made_ahead(&counters, shared)?;
         blocks.push_back(
             device
@@ -915,25 +925,24 @@ fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
     let freed = || counters.metrics().allocations_freed - before.allocations_freed;
     let idle = || counters.gauges().shared_idle_bytes;
     let started = Instant::now();
-    // Each block given back: the commits when its allocation was read idle and when its free
-    // was read begun.
-    let mut given: Vec<(Option<u64>, Option<u64>)> = Vec::new();
+    // The commits when each allocation was read idle, the unit no block was taken in first, and
+    // when each free was read begun.
+    let (mut idle_from, mut begun): (Vec<u64>, Vec<u64>) = (vec![0], Vec::new());
     let (mut committed, mut was) = (0u64, idle());
-    while freed() < 2 {
+    while freed() < BLOCKS as u64 {
         if started.elapsed() > COMMITS_WAIT {
             return Err(format!(
-                "{} of 2 idle allocations freed in {COMMITS_WAIT:?}",
+                "{} of {BLOCKS} idle allocations freed in {COMMITS_WAIT:?}",
                 freed()
             )
             .into());
         }
-        let next = match given.len() {
+        let next = match BLOCKS - blocks.len() {
             0 => started.elapsed() >= FIRST_AFTER,
-            count => freed() == count as u64,
+            given => freed() == given as u64,
         };
         if let Some(block) = next.then(|| blocks.pop_front()).flatten() {
             device.release_block(block).map_err(error)?;
-            given.push((None, None));
         }
         queue
             .command_buffer()
@@ -942,12 +951,10 @@ fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
         committed += 1;
         thread::sleep(COMMIT_EVERY);
         let now = idle();
-        if let Some((rose, fell)) = given.last_mut() {
-            if rose.is_none() && now > was {
-                *rose = Some(committed);
-            } else if rose.is_some() && fell.is_none() && now < was {
-                *fell = Some(committed);
-            }
+        match now.cmp(&was) {
+            cmp::Ordering::Greater => idle_from.push(committed),
+            cmp::Ordering::Less => begun.push(committed),
+            cmp::Ordering::Equal => {}
         }
         was = now;
     }
@@ -955,8 +962,8 @@ fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
     device.release_block(small).map_err(error)?;
     let frees = after.allocations_freed - before.allocations_freed;
     let [passed_over, quiet, short, spilled, over_bound] = by_cause(&before, &after);
-    let waits: Vec<Option<u64>> = (given.iter())
-        .map(|&(rose, fell)| Some(fell? - rose?))
+    let waits: Vec<u64> = (begun.iter().zip(&idle_from))
+        .map(|(begun, idle)| begun - idle)
         .collect();
     let line = format!(
         "{frees} frees while {committed} command buffers were committed, each begun {waits:?} \
@@ -964,10 +971,7 @@ fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
          of memory {short}, spilled {spilled}, over the long bound {over_bound}"
     );
     let bounds = IDLE_EVENTS - 1..=IDLE_EVENTS + LATE_COMMITS;
-    if !waits
-        .iter()
-        .all(|wait| wait.is_some_and(|wait| bounds.contains(&wait)))
-    {
+    if waits.len() != BLOCKS || !waits.iter().all(|wait| bounds.contains(wait)) {
         return Err(format!(
             "a free did not begin {bounds:?} commits after its allocation went idle: {line}"
         )

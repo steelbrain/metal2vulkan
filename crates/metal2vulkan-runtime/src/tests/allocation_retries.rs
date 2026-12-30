@@ -1300,7 +1300,6 @@ fn a_take_that_fails_wakes_the_block_maker_for_the_make_it_owes() {
         within("the unit made after a take that failed", || {
             pool.stocked(MemoryClass::Shared)
         });
-        // The Private class holds no block, so its unit went with the quiet and comes back too.
         let made = pool.allocations(MemoryClass::Shared).len() - held;
         assert_eq!(made, 1, "{name}: Shared units the block-maker thread made");
         report(name, &device, &before, "the take failed, the unit was made");

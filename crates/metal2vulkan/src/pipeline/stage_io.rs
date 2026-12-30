@@ -47,6 +47,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::{DescriptorError, Error};
+use crate::lower::stage_io::fetch::AttributeClass;
 use crate::metal;
 use crate::pipeline::descriptor::StageInputDescriptor;
 use crate::pipeline::lower_inputs::{ColorForm, HeldColor, VertexFetch};
@@ -454,11 +455,16 @@ impl StageIo {
         self.inputs.iter().chain(&self.outputs)
     }
 
-    /// Every vertex attribute the function reads, by attribute index, with its declared numeric
-    /// class and the fetch it was compiled under: fixed function for an `Attribute` input
+    /// Every vertex attribute the function reads, by attribute index, with the class it declares it
+    /// with and the fetch it was compiled under: fixed function for an `Attribute` input
     /// variable (into an `int` one for a signed format, `VertexFetch::SignedFixedFunction`), the
     /// listed fetch for a pulled one.
-    pub fn attributes(&self) -> BTreeMap<u32, (IoNumeric, VertexFetch)> {
+    pub fn attributes(&self) -> BTreeMap<u32, (AttributeClass, VertexFetch)> {
+        let class = |ty: IoType| match ty.numeric {
+            IoNumeric::Float => AttributeClass::Float,
+            _ if ty.source_bits == 1 => AttributeClass::Bool,
+            _ => AttributeClass::Int,
+        };
         let mut out = BTreeMap::new();
         for v in &self.inputs {
             if let IoRole::Attribute { index } = v.role {
@@ -466,11 +472,11 @@ impl StageIo {
                     IoNumeric::Sint => VertexFetch::SignedFixedFunction,
                     _ => VertexFetch::FixedFunction,
                 };
-                out.insert(index, (v.ty.numeric, fetch));
+                out.insert(index, (class(v.ty), fetch));
             }
         }
         for p in &self.pulled {
-            out.insert(p.index, (p.ty.numeric, p.fetch));
+            out.insert(p.index, (class(p.ty), p.fetch));
         }
         out
     }
@@ -493,6 +499,15 @@ impl StageIo {
             .collect()
     }
 
+    /// The color location the fragment function writes its `[[stencil]]` output's value to
+    /// ([`IoRole::StencilValue`]); `None` for a function that writes none so.
+    pub fn stencil_color(&self) -> Option<u32> {
+        self.outputs.iter().find_map(|v| match v.role {
+            IoRole::StencilValue { attachment } => Some(attachment),
+            _ => None,
+        })
+    }
+
     /// The type variable `v` is declared with: its `ty`, but for a color output of dual-source
     /// index 0 to a [`ColorForm::Raw`] attachment the raw texel's, the raw format's unsigned
     /// 32-bit components, to a [`ColorForm::Unorm`] one four 32-bit `float` components, and to a
@@ -501,14 +516,6 @@ impl StageIo {
         let IoRole::Color { attachment, index } = v.role else {
             return v.ty;
         };
-        // An RGBX attachment Metal renders into (`ColorForm::XChannel`) whose Metal output has
-        // three components (`float3`, `half3`) is declared with four, its fourth its green one.
-        if matches!(self.held(attachment).form, ColorForm::XChannel) && v.ty.components == 3 {
-            return IoType {
-                components: 4,
-                ..v.ty
-            };
-        }
         if index != 0 {
             return v.ty;
         }
@@ -710,6 +717,10 @@ pub enum IoRole {
     /// a fragment function compiled under it finds its command's record by. No Metal function
     /// names it.
     IndirectCommand,
+    /// The value of a fragment function's `[[stencil]]` output on a device without
+    /// `VK_EXT_shader_stencil_export`, four `float`s at color location `attachment`, an attachment
+    /// that is none of Metal's (`RuntimeFact::StencilValues`).
+    StencilValue { attachment: u32 },
 }
 
 impl IoRole {

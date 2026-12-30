@@ -22,7 +22,9 @@ use crate::values::{
     StoreActionOptions, VisibilityResultMode, VisibilityResultType,
 };
 use crate::work::Plane;
-use metal2vulkan::metal::{DataType, PixelFormat, PrimitiveType, TriangleFillMode};
+use metal2vulkan::metal::{
+    DataType, PatchType, PixelFormat, PrimitiveType, TriangleFillMode, VertexFormat,
+};
 use metal2vulkan::pipeline::LinkedFunctions;
 use metal2vulkan_runtime as rt;
 
@@ -583,6 +585,8 @@ impl RtSide<'_> {
         spec: &RenderPipelineSpec<'_>,
     ) -> Answer<Handle> {
         let descriptor = self.descriptor_of(library, spec)?;
+        self.hears_of_a_patch(library, &spec.vertex, descriptor.vertex_descriptor.as_ref());
+        self.hears(|heard| heard.blends("render_pipeline", &descriptor.color_attachments));
         let on = self.on;
         let state = (on.device)
             .new_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
@@ -593,6 +597,34 @@ impl RtSide<'_> {
             &descriptor.color_attachments,
             state,
         ))
+    }
+
+    /// Has a side that listens hear how `descriptor` steps the buffers of `vertex`, where that is a
+    /// post-tessellation function.
+    fn hears_of_a_patch(
+        &mut self,
+        library: Handle,
+        vertex: &StageFunction<'_>,
+        descriptor: Option<&rt::VertexDescriptor>,
+    ) {
+        let (Some(_), Some(descriptor)) = (&self.heard, descriptor) else {
+            return;
+        };
+        let held = self.held_library(vertex.library.unwrap_or(library)).ok();
+        let function = held.and_then(|held| held.function(vertex.entry).ok());
+        let facts = function.and_then(|of| of.properties(&metal2vulkan::Budget::standard()).ok());
+        if facts.is_none_or(|facts| facts.patch_type() == PatchType::None) {
+            return;
+        }
+        let lies_in = |index: &u32| {
+            let mut attributes = descriptor.attributes.values();
+            attributes.any(|of| of.format != VertexFormat::Invalid && of.buffer_index == *index)
+        };
+        let steps: Vec<_> = (descriptor.layouts.iter())
+            .filter(|(index, _)| lies_in(index))
+            .map(|(index, layout)| (*index, layout.step_function))
+            .collect();
+        self.hears(|heard| heard.patch("render_pipeline", steps));
     }
 
     /// The descriptor `spec` states.

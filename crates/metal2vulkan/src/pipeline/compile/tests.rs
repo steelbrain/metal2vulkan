@@ -2475,8 +2475,8 @@ fn a_vertex_key_projects_the_attributes_it_reads() {
     let expected = crate::pipeline::link::vertex::vertex_fetch_projection(
         d.vertex_descriptor.as_ref(),
         &{
-            use crate::pipeline::stage_io::IoNumeric::{Float, Uint};
-            [(0, Float), (1, Float), (4, Uint), (7, Uint)].into()
+            use crate::lower::stage_io::fetch::AttributeClass::{Float, Int};
+            [(0, Float), (1, Float), (4, Int), (7, Int)].into()
         },
         dev.profile(),
     )

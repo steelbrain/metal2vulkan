@@ -113,6 +113,14 @@ keys! {
     SampleId = b"air.sample_id",
     SampleMaskIn = b"air.sample_mask_in",
     BarycentricCoord = b"air.barycentric_coord",
+    /// `air.pixel_position_in_tile`, with `air.pixels_per_tile` and `air.tile_index` a fragment
+    /// function's place in the pass's tiles, which nothing here answers
+    /// ([`Feature::TileShading`]).
+    ///
+    /// [`Feature::TileShading`]: crate::error::Feature::TileShading
+    PixelPositionInTile = b"air.pixel_position_in_tile",
+    PixelsPerTile = b"air.pixels_per_tile",
+    TileIndex = b"air.tile_index",
     // ---- Roles: inputs and outputs ----
     Position = b"air.position",
     RenderTarget = b"air.render_target",

@@ -432,6 +432,7 @@ pub mod stencil_beside_depth_samples;
 pub mod stencil_resolve_pairs;
 pub mod stencil_resolved_sample;
 pub mod stencils_and_reads;
+pub mod stencils_beside_colours;
 pub mod stitched_functions;
 pub mod storage_alias_writes;
 pub mod stored_fragments;
@@ -1036,6 +1037,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(seldom_loads::all()),
         boxed(seldom_words::all()),
         boxed(stencils_and_reads::all()),
+        boxed(stencils_beside_colours::all()),
         boxed(extended_range_depths::all()),
         boxed(words_and_slots::all()),
         boxed(word_texels::all()),

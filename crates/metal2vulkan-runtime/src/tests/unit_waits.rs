@@ -6,21 +6,24 @@
 //! the take found no range, the thread asleep again; and a take goes on with an allocation of its
 //! own before that thread's first pass, while it is inside a free or the cut of an idle recorder's
 //! command buffers, and where the consumer mapped no allocation of that thread's. That thread makes a
-//! unit that is due before it frees memory given back.
+//! unit that is due before it frees memory given back. The consumer's map is told what asked for each
+//! allocation and what the pool held then.
 
 use crate::memory::{GateAt, Loose, MakerTest, QUIET_NANOS};
 use crate::own_buffer::{OwnBuffer, OwnKind};
 use crate::tests::allocation_retries::{holds, idle, HeldFrees};
 use crate::tests::command::on_device::{
-    each_device, each_device_with, finished, stocked, within, Arena, Release, Stocked, PATIENCE,
+    each_device, each_device_with, finished, idle_clock_held, stocked, within, Arena, Release,
+    Stocked, PATIENCE,
 };
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::recorders::on_device::{deep, SEGMENTS};
 use crate::{
-    AllocationId, AllocationInfo, Block, BlockMappings, Device, DeviceOptions, MemoryClass, Metrics,
+    AllocationId, AllocationInfo, Block, BlockMappings, Device, DeviceOptions, MakeCause,
+    MemoryClass, Metrics,
 };
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{mpsc, Arc, Barrier};
+use std::sync::{mpsc, Arc, Barrier, Mutex};
 use std::thread;
 use std::time::Instant;
 
@@ -316,7 +319,7 @@ fn a_take_beside_a_recorders_cut_allocates_itself() {
         let core = device.core();
         let clock = stocked(core).clock;
         let queue = device.new_command_queue(4).expect("a queue");
-        // Its Shared block has the class keep its reserve through the quiet.
+        // Its Shared block has the device keep the class's reserve through the quiet.
         let mut arena = Arena::new(&device);
         let buffer = arena.buffer();
         let deep = deep(&queue, &buffer, SEGMENTS);
@@ -396,6 +399,108 @@ fn a_take_whose_unit_is_not_made_allocates_itself() {
         println!("unit_waits: {name}: units not made: {allocated} allocated, {waited} waited");
         assert_eq!(allocated, 3, "{name}: each take's own allocation");
         device.release_block(first).expect("a release");
+        for block in blocks {
+            device.release_block(block).expect("a release");
+        }
+        drop(clock);
+    });
+}
+
+/// The consumer's hooks, which map every allocation and keep what they were told of it.
+#[derive(Default)]
+pub(crate) struct Told(Mutex<Vec<AllocationInfo>>);
+
+impl Told {
+    /// What `map` was told, in order.
+    pub(crate) fn all(&self) -> Vec<AllocationInfo> {
+        self.0.lock().expect("no hook panics").clone()
+    }
+}
+
+impl BlockMappings for Told {
+    fn map(&self, allocation: &AllocationInfo) -> bool {
+        self.0.lock().expect("no hook panics").push(*allocation);
+        true
+    }
+
+    fn unmap(&self, _: AllocationId) {}
+}
+
+/// The consumer's map is told what asked for each allocation, and how many allocations of its
+/// storage mode, of how many bytes, the pool held as its make began: here, where nothing is freed,
+/// those mapped before it. Each kind's first is the device's making's; the unit made for a take that
+/// waits is that take's; the one that follows it is made ahead of need; and a take longer than a
+/// unit makes its own.
+#[test]
+fn every_device_tells_the_map_what_asked_for_an_allocation_and_what_the_pool_held() {
+    let told = Mutex::new(Arc::new(Told::default()));
+    let options = || {
+        let hook = Arc::new(Told::default());
+        *told.lock().expect("no panic") = Arc::clone(&hook);
+        DeviceOptions {
+            block_mappings: Some(hook as Arc<dyn BlockMappings>),
+            ..idle_clock_held()
+        }
+    };
+    each_device_with(options, |name, _, device| {
+        let hook = Arc::clone(&told.lock().expect("no panic"));
+        let core = device.core();
+        let clock = stocked(core).clock;
+        core.pool.await_pass();
+        let stores = core.pool.stores().count();
+        let stock = hook.all();
+        assert!(
+            stock.len() >= stores
+                && (stock[..stores].iter()).all(|made| made.make_cause == MakeCause::DeviceMade)
+                && (stock[stores..].iter()).all(|made| made.make_cause != MakeCause::DeviceMade),
+            "{name}: the first {stores} are the device's making's: {stock:?}"
+        );
+        // A take waits for the unit while the thread is past its look for such takes.
+        let (arrived, at_gate) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        core.pool.gate(GateAt::Window, (arrived, gate));
+        core.pool.nudge();
+        let mut blocks = thread::scope(|scope| {
+            (at_gate.recv_timeout(PATIENCE))
+                .unwrap_or_else(|_| panic!("{name}: a pass at the gate"));
+            let first = whole(name, &device, MemoryClass::Shared);
+            let second = scope.spawn(|| whole(name, &device, MemoryClass::Shared));
+            within("the take to wait or go on", || {
+                core.pool.takes_waiting() == 1 || second.is_finished()
+            });
+            drop(go);
+            vec![first, second.join().expect("the take")]
+        });
+        within("the next unit", || core.pool.stocked(MemoryClass::Shared));
+        blocks.push(
+            (device.take_block(MemoryClass::Shared, UNIT + 1))
+                .unwrap_or_else(|error| panic!("{name}: a long block: {error}")),
+        );
+        let all = hook.all();
+        let causes: Vec<_> = (all[stock.len()..].iter())
+            .map(|made| (made.class, made.make_cause))
+            .collect();
+        println!(
+            "unit_waits: {name}: {} stocked, then {causes:?}",
+            stock.len()
+        );
+        assert_eq!(
+            causes,
+            [MakeCause::Awaited, MakeCause::Ahead, MakeCause::Take]
+                .map(|cause| (MemoryClass::Shared, cause)),
+            "{name}: what asked for each allocation"
+        );
+        for class in [MemoryClass::Shared, MemoryClass::Private] {
+            let mut before = (0, 0);
+            for made in all.iter().filter(|made| made.class == class) {
+                assert_eq!(
+                    (made.held, made.held_len),
+                    before,
+                    "{name}: what the pool held of {class:?} at {made:?}"
+                );
+                before = (before.0 + 1, before.1 + made.len);
+            }
+        }
         for block in blocks {
             device.release_block(block).expect("a release");
         }

@@ -78,20 +78,25 @@ pub(crate) struct DriverBars {
 impl DriverBars {
     /// The bar of `device`'s driver; the highest of them on a driver with none of its own.
     pub(crate) fn of(self, device: &Device) -> u64 {
-        let core = device.core();
-        let (_, instance) = core.instance.raw();
-        let mut driver = vk::PhysicalDeviceDriverProperties::default();
-        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
-        // SAFETY: the physical device is the instance's, of Vulkan 1.3 or later, which defines the
-        // driver's properties; `driver` lives through the call.
-        unsafe { instance.get_physical_device_properties2(core.physical, &mut properties) };
-        match driver.driver_id {
+        match driver(device) {
             vk::DriverId::MESA_RADV => self.radv,
             vk::DriverId::INTEL_OPEN_SOURCE_MESA => self.anv,
             vk::DriverId::NVIDIA_PROPRIETARY => self.nvidia,
             _ => self.radv.max(self.anv).max(self.nvidia),
         }
     }
+}
+
+/// The driver of `device`.
+pub(crate) fn driver(device: &Device) -> vk::DriverId {
+    let core = device.core();
+    let (_, instance) = core.instance.raw();
+    let mut driver = vk::PhysicalDeviceDriverProperties::default();
+    let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
+    // SAFETY: the physical device is the instance's, of Vulkan 1.3 or later, which defines the
+    // driver's properties; `driver` lives through the call.
+    unsafe { instance.get_physical_device_properties2(core.physical, &mut properties) };
+    driver.driver_id
 }
 
 /// The processes a budget whose count moves from process to process measures in

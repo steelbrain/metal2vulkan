@@ -1026,9 +1026,6 @@ pub enum FormatCause {
     /// Alpha to coverage over such an attachment 0: Vulkan's coverage reads the output's alpha,
     /// which holds Metal's blue.
     RotatedCoverage,
-    /// A fragment output of fewer than four channels to such an attachment, or to one that holds
-    /// Metal's alpha in red (`A8Unorm`).
-    RotatedOutput,
     /// A fragment function reads (`[[color(n)]]`) such an attachment, whose texels its view gives
     /// in the image's order.
     RotatedRead,
@@ -1074,8 +1071,8 @@ pub enum PartialThreadgroupsCause {
 pub enum StageIoCause {
     /// A stage-input attribute read into a type its format does not convert to: a kernel's
     /// `[[stage_in]]` attribute of a float-class format (float, half, normalized, packed) read as an
-    /// integer or of a 32-bit integer format read as a float, or a vertex attribute of a
-    /// signed-integer format fetched in fixed function
+    /// integer or of a 32-bit integer format read as a float, or a `bool` one of a format of no
+    /// signed integers; or a vertex attribute of a signed-integer format fetched in fixed function
     /// (`VertexFetch::SignedFixedFunction`) into a float attribute.
     AttributeClass,
     /// A builtin read under an interpolation qualifier it does not take: a fragment function's
@@ -1098,8 +1095,8 @@ pub enum StageIoCause {
     /// built-in a program-scope variable declares (Metal 3.1), read in a vertex or fragment
     /// function, which canonicalization makes a parameter of that builtin.
     ForeignBuiltin,
-    /// A stage input or output of a type the interface holds no form for: a `bool` attribute,
-    /// colour or builtin, a `double`, or any other value but a scalar or 2 to 4 lane vector of
+    /// A stage input or output of a type the interface holds no form for: a `bool` colour or
+    /// builtin, a `double`, or any other value but a scalar or 2 to 4 lane vector of
     /// integers of at most 32 bits or of 16- or 32-bit floats; or a clip distance array whose
     /// length passes 32 bits.
     InterfaceType,

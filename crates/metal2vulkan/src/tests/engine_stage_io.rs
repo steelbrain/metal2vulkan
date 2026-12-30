@@ -12,6 +12,7 @@ use std::sync::Arc;
 use crate::budget::SPIRV_WORDS;
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
+use crate::lower::stage_io::fetch::AttributeClass;
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::descriptor::{
@@ -349,7 +350,7 @@ fn the_vertex_fetch_projection_selects_fixed_function_or_pulled() {
     desc.attributes
         .insert(1, VertexAttributeDescriptor::new(VertexFormat::Half2, 4, 2));
     // The function reads both as `float` (the one projection takes the declared classes).
-    let floats = BTreeMap::from([(0, IoNumeric::Float), (1, IoNumeric::Float)]);
+    let floats = BTreeMap::from([(0, AttributeClass::Float), (1, AttributeClass::Float)]);
     // A native driver can fetch the zero-stride binding. On the portability subset it is pulled.
     let identity = profile("amd-780m-radv").expect("committed profile");
     let fixed = vertex_fetch_projection(Some(&desc), &floats, &identity).expect("projection");

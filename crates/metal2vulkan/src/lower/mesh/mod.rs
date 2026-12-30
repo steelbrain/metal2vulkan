@@ -78,7 +78,8 @@
 //! point mesh's index is its primitive's; a line or triangle mesh's is its staged word), and
 //! `set_indices` its `n` indices from the index rounded down to a multiple of `n`. A vertex,
 //! primitive, index or clip distance outside the declared arrays is not stored (Metal does not
-//! define it; Vulkan's out-of-bounds output store is undefined behavior). `set_point_size` stores
+//! define it; Vulkan's out-of-bounds output store is undefined behavior): a computed one by a test
+//! of it, a constant one by no store at all ([`constant_outside`]). `set_point_size` stores
 //! a size past Metal's largest point, 511 pixels, as 511 and one not greater than 0 as 1.0, as a
 //! vertex function's `[[point_size]]` is stored (`stage_io::metal_point_size`). A point of a size
 //! not greater than 0 draws nothing, as an Apple M3 Max draws one of size 0 or NaN: a point mesh
@@ -1175,6 +1176,12 @@ fn when<'f, C>(
     Ok(())
 }
 
+/// Whether index `at` is a constant outside an array of `len` elements. Its store is left out: no
+/// access chain may name such an element, not even under a test that never holds.
+fn constant_outside(fb: &FunctionBuilder<'_>, at: SValue, len: u32) -> BResult<bool> {
+    Ok(fb.const_scalar(at)?.is_some_and(|k| k >= u64::from(len)))
+}
+
 /// Store `value` at element `at` (and `inner`, a vector component or array element within it)
 /// of output array `g` of `len` elements, where `at` is inside it.
 fn store_element(
@@ -1186,6 +1193,9 @@ fn store_element(
     inner: Option<SValue>,
     value: SValue,
 ) -> BResult<()> {
+    if constant_outside(fb, at, len)? {
+        return Ok(());
+    }
     let n = fb.u32_value(len)?;
     let inside = fb.binary(BinOp::ULessThan, at, n)?;
     when(fb, cx, inside, move |fb, _| {
@@ -1249,6 +1259,9 @@ fn store_index(
     let Some(w) = cx.decl.families.mesh.staged else {
         return Err(cx.fail("a line or triangle mesh without its staged indices"));
     };
+    if constant_outside(fb, at, len)? {
+        return Ok(());
+    }
     // The index's own workgroup word, which the wrapper writes to the indices whole.
     let coherence = coherence(cx.plan);
     let n = fb.u32_value(len)?;
@@ -1345,6 +1358,9 @@ pub fn emit(
             let index = arg(cx, fb, args, 1)?;
             let at = arg(cx, fb, args, 2)?;
             let value = arg(cx, fb, args, 3)?;
+            if constant_outside(fb, index, count)? {
+                return Ok(());
+            }
             let n = fb.u32_value(count)?;
             let inside = fb.binary(BinOp::ULessThan, index, n)?;
             when(fb, cx, inside, move |fb, cx| {

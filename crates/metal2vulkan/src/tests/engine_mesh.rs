@@ -1248,3 +1248,265 @@ fn a_mesh_function_s_bools_are_the_fragment_function_s_inputs() {
     }
     assert!(checked > 0, "no committed profile compiled them");
 }
+
+/// Object and mesh functions reading the threadgroup their draw states and their amplification
+/// count (`examples/mesh_dispatch_sizes`), as arguments of 32 and of 16 bits and as program-scope
+/// variables, compile on every committed profile of a device with mesh shaders: each reads its
+/// draw's region, and one with the count as an argument its specialization constant.
+#[test]
+fn object_and_mesh_functions_read_the_threadgroup_their_draw_states() {
+    use crate::pipeline::link::{link, LinkInputs};
+    use crate::pipeline::sym::{PushField, SpecKey};
+    use crate::pipeline::testing::link_and_validate;
+    let path = metal2vulkan_devtools::fixtures_dir().join("examples/mesh_dispatch_sizes.ll");
+    let bc = llvm_assemble(&path);
+    let mut checked = 0;
+    for (stem, p) in threadgroup_profiles().expect("committed profiles") {
+        if !lists_mesh_shader(&stem) {
+            continue;
+        }
+        for (entry, counted) in [
+            ("sizes_object", true),
+            ("sizes_object_ushort", true),
+            ("sizes_object_global", false),
+            ("sizes_mesh", true),
+            ("sizes_mesh_ushort", true),
+            ("sizes_mesh_global", false),
+        ] {
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
+            let mut fields = a.interface.push.fields.iter();
+            assert!(
+                fields.any(|f| f.field == PushField::DispatchRegion),
+                "{stem} {entry}"
+            );
+            let linked = link(&[&a], &LinkInputs::standalone(), &p).expect("link");
+            let mut constants = linked.specialization.iter().flat_map(|(_, s)| &s.constants);
+            assert_eq!(
+                constants.any(|c| (c.key, c.default) == (SpecKey::AmplificationCount, 1)),
+                counted,
+                "{stem} {entry}"
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked > 0, "no committed profile compiled them");
+}
+
+/// The AIR of a mesh function `past` of three vertices and one primitive that ends in the calls
+/// `more`: a mesh of `topology`, whose vertices have a varying `v` and, as a point mesh, a size,
+/// else two clip distances, and whose primitive has a varying `p`, an id, a culling flag, a layer
+/// and a viewport.
+fn mesh_ending_in(topology: &str, more: &str) -> String {
+    let own = match topology {
+        "point" => r#"!"air.point_size", !"air.arg_type_name", !"float", !"air.arg_name", !"s""#,
+        _ => {
+            r#"!"air.clip_distance", !"air.clip_distance_array_size", i32 2, !"air.arg_type_name", !"float", !"air.arg_name", !"c""#
+        }
+    };
+    format!(
+        r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+define void @past(ptr addrspace(7) %m, i32 %at, ptr addrspace(1) %b) {{
+  %x = load float, ptr addrspace(1) %b, align 4
+  call void @air.set_position_mesh(ptr addrspace(7) %m, i32 %at, <4 x float> zeroinitializer)
+  call void @air.set_vertex_data_mesh.f32(ptr addrspace(7) %m, i32 0, i32 %at, float %x)
+  call void @air.set_primitive_data_mesh.i1(ptr addrspace(7) %m, i32 0, i32 %at, i1 true)
+  call void @air.set_primitive_id_mesh(ptr addrspace(7) %m, i32 %at, i32 7)
+  call void @air.set_index_mesh(ptr addrspace(7) %m, i32 %at, i8 0)
+  call void @air.set_primitive_count_mesh(ptr addrspace(7) %m, i32 1)
+{more}  ret void
+}}
+declare void @air.set_position_mesh(ptr addrspace(7), i32, <4 x float>)
+declare void @air.set_vertex_data_mesh.f32(ptr addrspace(7), i32, i32, float)
+declare void @air.set_primitive_data_mesh.i1(ptr addrspace(7), i32, i32, i1)
+declare void @air.set_point_size_mesh(ptr addrspace(7), i32, float)
+declare void @air.set_clip_distance_mesh(ptr addrspace(7), i32, i32, float)
+declare void @air.set_primitive_culled_mesh(ptr addrspace(7), i32, i1)
+declare void @air.set_primitive_id_mesh(ptr addrspace(7), i32, i32)
+declare void @air.set_render_target_array_index_mesh.i32(ptr addrspace(7), i32, i32)
+declare void @air.set_viewport_array_index_mesh.i32(ptr addrspace(7), i32, i32)
+declare void @air.set_index_mesh(ptr addrspace(7), i32, i8)
+declare void @air.set_indices_mesh.v2i8(ptr addrspace(7), i32, <2 x i8>)
+declare void @air.set_indices_mesh.v4i8(ptr addrspace(7), i32, <4 x i8>)
+declare void @air.set_primitive_count_mesh(ptr addrspace(7), i32)
+!air.mesh = !{{!0}}
+!air.version = !{{!17}}
+!air.language_version = !{{!18}}
+!0 = !{{ptr @past, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !15, !16}}
+!3 = !{{i32 0, !"air.mesh", !4, !"air.arg_type_name", !"mesh<V, P, 3, 1, {topology}>", !"air.arg_name", !"m"}}
+!4 = !{{!"air.mesh_type_info", !5, !9, i32 3, i32 1, !"air.{topology}"}}
+!5 = !{{!6, !7, !8}}
+!6 = !{{!"air.position", !"air.arg_type_name", !"float4", !"air.arg_name", !"position"}}
+!7 = !{{!"air.mesh_vertex_data", i32 0, !"user(v)", !"air.arg_type_name", !"float", !"air.arg_name", !"v"}}
+!8 = !{{{own}}}
+!9 = !{{!10, !11, !12, !13, !14}}
+!10 = !{{!"air.mesh_primitive_data", i32 0, !"user(p)", !"air.arg_type_name", !"bool", !"air.arg_name", !"p"}}
+!11 = !{{!"air.primitive_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"id"}}
+!12 = !{{!"air.primitive_culled", !"air.arg_type_name", !"bool", !"air.arg_name", !"culled"}}
+!13 = !{{!"air.render_target_array_index", !"air.arg_type_name", !"uint", !"air.arg_name", !"layer"}}
+!14 = !{{!"air.viewport_array_index", !"air.arg_type_name", !"uint", !"air.arg_name", !"viewport"}}
+!15 = !{{i32 1, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"at"}}
+!16 = !{{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"float", !"air.arg_name", !"b"}}
+!17 = !{{i32 2, i32 8, i32 0}}
+!18 = !{{!"Metal", i32 4, i32 0, i32 0}}
+"#
+    )
+}
+
+/// A mesh function's write at a constant vertex, primitive, index or clip distance outside its mesh
+/// is dropped, as a computed one's is where its test fails: on every committed profile whose device
+/// lists the mesh stages, the function that ends in one compiles to a module that passes L3 and
+/// holds as many stores as the function without it, where the same write inside the mesh adds one.
+/// `set_indices` drops the lanes past the end alone.
+#[test]
+fn a_mesh_write_at_a_constant_outside_the_mesh_is_dropped() {
+    use crate::pipeline::testing::{link_and_validate, llvm_assemble_text};
+    let profiles: Vec<_> = (threadgroup_profiles()
+        .expect("committed profiles")
+        .into_iter())
+    .filter(|(stem, _)| lists_mesh_shader(stem))
+    .collect();
+    assert!(
+        !profiles.is_empty(),
+        "no committed profile lists the extension"
+    );
+    // How many more stores the function ending in `more` holds than the one ending in none.
+    let added = |topology: &str, more: &str| -> Vec<usize> {
+        let [with, without] = [more, ""].map(|m| llvm_assemble_text(&mesh_ending_in(topology, m)));
+        let stores = |bc: &[u8], (stem, p): &(String, DeviceProfile)| {
+            let a = compile(bc, "past", p).unwrap_or_else(|e| panic!("{stem}: {more}: {e}"));
+            let (_, words) =
+                link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {more}: L3: {e}"));
+            let store = crate::spv::Op::Store as u32;
+            opcodes(&words)
+                .into_iter()
+                .filter(|&op| op == store)
+                .count()
+        };
+        (profiles.iter())
+            .map(|p| stores(&with, p) - stores(&without, p))
+            .collect()
+    };
+    // Each write with its index left open, one that lies inside, and those that lie outside. A
+    // layer and a viewport are written twice, the index drawn and the index as written.
+    let one = |operands: &str| format!("air.set_{operands}");
+    let writes = [
+        (
+            "triangle",
+            one("position_mesh(ptr addrspace(7) %m, i32 @, <4 x float> zeroinitializer)"),
+            3,
+            1,
+        ),
+        (
+            "triangle",
+            one("vertex_data_mesh.f32(ptr addrspace(7) %m, i32 0, i32 @, float %x)"),
+            3,
+            1,
+        ),
+        (
+            "triangle",
+            one("clip_distance_mesh(ptr addrspace(7) %m, i32 1, i32 @, float %x)"),
+            3,
+            1,
+        ),
+        (
+            "triangle",
+            one("clip_distance_mesh(ptr addrspace(7) %m, i32 @, i32 2, float %x)"),
+            2,
+            1,
+        ),
+        (
+            "triangle",
+            one("primitive_data_mesh.i1(ptr addrspace(7) %m, i32 0, i32 @, i1 true)"),
+            1,
+            1,
+        ),
+        (
+            "triangle",
+            one("primitive_culled_mesh(ptr addrspace(7) %m, i32 @, i1 true)"),
+            1,
+            1,
+        ),
+        (
+            "triangle",
+            one("primitive_id_mesh(ptr addrspace(7) %m, i32 @, i32 9)"),
+            1,
+            1,
+        ),
+        (
+            "triangle",
+            one("render_target_array_index_mesh.i32(ptr addrspace(7) %m, i32 @, i32 1)"),
+            1,
+            2,
+        ),
+        (
+            "triangle",
+            one("viewport_array_index_mesh.i32(ptr addrspace(7) %m, i32 @, i32 1)"),
+            1,
+            2,
+        ),
+        (
+            "triangle",
+            one("index_mesh(ptr addrspace(7) %m, i32 @, i8 1)"),
+            3,
+            1,
+        ),
+        (
+            "line",
+            one("index_mesh(ptr addrspace(7) %m, i32 @, i8 1)"),
+            2,
+            1,
+        ),
+        (
+            "point",
+            one("index_mesh(ptr addrspace(7) %m, i32 @, i8 1)"),
+            1,
+            1,
+        ),
+        (
+            "point",
+            one("point_size_mesh(ptr addrspace(7) %m, i32 @, float 4.0)"),
+            3,
+            1,
+        ),
+    ];
+    for (topology, write, len, stores) in &writes {
+        let at = |i: &str| format!("  call void @{}\n", write.replace('@', i));
+        let last = (len - 1).to_string();
+        assert!(
+            added(topology, &at(&last)).iter().all(|n| n == stores),
+            "{topology} {write} {last}"
+        );
+        for i in [len.to_string(), (len + 6).to_string(), "-1".to_owned()] {
+            let more = added(topology, &at(&i));
+            assert!(
+                more.iter().all(|&n| n == 0),
+                "{topology} {write} {i}: {more:?}"
+            );
+        }
+    }
+    // A triangle's three indices: `set_indices` at `at` stores the lanes that name one of them.
+    for (lanes, at, stores) in [
+        (2, 0, 2),
+        (2, 2, 1),
+        (2, 3, 1),
+        (2, 4, 0),
+        (4, 0, 3),
+        (4, 4, 0),
+    ] {
+        let more = added(
+            "triangle",
+            &format!(
+                "  call void @air.set_indices_mesh.v{lanes}i8(ptr addrspace(7) %m, i32 {at}, \
+                 <{lanes} x i8> zeroinitializer)\n"
+            ),
+        );
+        assert!(
+            more.iter().all(|&n| n == stores),
+            "uchar{lanes} at {at}: {more:?}"
+        );
+    }
+}

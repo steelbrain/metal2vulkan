@@ -2067,7 +2067,15 @@ fn every_color_attachment_format_states_its_output_components() {
             );
         }
     }
-    assert_eq!(color_output_components(PixelFormat::A8Unorm), Some(4));
+    for four in [
+        PixelFormat::A8Unorm,
+        PixelFormat::ARGB8Unorm,
+        PixelFormat::RGBX8Unorm,
+        PixelFormat::RGBX16Float,
+        PixelFormat::RGBX32Float,
+    ] {
+        assert_eq!(color_output_components(four), Some(4), "{four:?}");
+    }
     assert_eq!(color_output_components(PixelFormat::RG11B10Float), Some(3));
     assert_eq!(color_output_components(PixelFormat::Depth32Float), None);
 }

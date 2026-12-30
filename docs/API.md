@@ -733,10 +733,14 @@ for info in sampling.functions() {
   a structure's members. Its data type is then `DataType::None`, as it is for `void`. A size or an
   alignment it does not state is 0, as `void`'s are (4 is the least alignment of a `constant`
   buffer): nothing says how long the buffer has to be, so 0 is no length to bind it by. Metal gives
-  no answer for such a function. A buffer that names its type or describes a structure and states no
-  size, threadgroup memory that states none, and a texture or an attribute whose type is not named,
-  are `Unsupported(Feature::Reflection)`; the function translates, and a pipeline is made of it, all
-  the same.
+  no answer for such a function. A buffer that names a number's type or describes a structure and
+  states no size, threadgroup memory that states none, and a texture or an attribute whose type is
+  not named, are `Unsupported(Feature::Reflection)`; the function translates, and a pipeline is made
+  of it, all the same.
+- A buffer whose elements are handles themselves (`constant texture2d<float> (&)[]`), a rate map's
+  data (`constant rasterization_rate_map_data &`) and a structure the program only declares answer
+  `DataType::None`, and a function table its own type, with the size and the alignment AIR states: 8
+  of a handle, and 0 where it states none.
 - A pipeline descriptor's `reflection(&budget)` answers what the `reflection:` out-parameter of
   Metal's creation call does.
 - A struct that points to its own type, or to one that leads back to it (a list, a tree), answers
@@ -756,9 +760,8 @@ for info in sampling.functions() {
   length (`constant T (&)[]`) is plain data to AIR, which states each such member's place and the
   name of the type it leads to. The answer is Metal's: the member has that type where it is a
   number, a vector, a matrix or a function table (`device uint *` is `DataType::UInt`), and
-  `DataType::None` where it is anything else, and no pointer, texture or argument index.
-  **Known gap:** what Metal answers for a tensor in such a structure was not recorded, and is
-  `Unsupported(Feature::Reflection)`.
+  `DataType::None` where it is anything else, a tensor among them, and no pointer, texture or
+  argument index.
 - `function.argument_buffer_layout(index, &constants, &budget)` gives the layout of the argument
   buffer the function takes at a buffer index, as `newArgumentEncoderWithBufferIndex:` encodes it:
   its length, alignment, and each argument's offset and type by `[[id(n)]]`. A pointer to an
@@ -1491,9 +1494,10 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   into their RGBA twins (`ColorForm::XChannel`). Stores and clears copy green to X (another X of a
   texel no draw covers stays: the runtime README's known gaps of textures); a mask of
   alpha alone writes nothing. A blend reads destination alpha as one. Where it needs source
-  alpha, a second output supplies it (`dualSrcBlend` and the attachment limit); a three-component
-  source supplies one. A read of the attachment gives alpha one: the element's view holds one there,
-  and a read in place puts one over X. The translator refuses a blend by the blend color's channels,
+  alpha, a second output supplies it (`dualSrcBlend` and the attachment limit). An output of fewer
+  than four components is the descriptor's error, as Metal makes no pipeline of it. A read of the
+  attachment gives alpha one: the element's view holds one there, and a read in place puts one over
+  X. The translator refuses a blend by the blend color's channels,
   by a second output of the function's own or, on the two float formats, by the saturated source
   alpha (`FormatCause::XChannelBlend`), alpha to coverage over color 0
   (`FormatCause::XChannelCoverage`) and a logic operation (`PrivateRenderState(LogicOperation)`).
@@ -1631,10 +1635,18 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   output lacks the bit its push field names (`PushField::StencilBit`, every fragment kept at 8 or
   more) and states `RuntimeFact::StencilBitDraws`: the runtime draws each draw once and then once
   for each bit its depth-stencil state can replace (`metal2vulkan-degrade-stencil-output-overlap`).
-  There a function that also writes a color or memory, one whose returns cannot discard (an
-  interlocked body, a loop over its covered samples), a mesh pipeline and a pipeline made for
-  indirect command buffers refuse the output
-  (`Unsupported{StencilExport}` naming the extension).
+  There a function that also writes a color or memory, and one whose returns cannot discard (an
+  interlocked body, a loop over its covered samples), writes the value to a color location that is
+  none of Metal's instead (`LoweringInputs::stencil_color`: the first past the pipeline's
+  attachments, 1 at the least, or the first gap between them past 0), where the pipeline has an
+  `R8G8_UNORM` attachment that blends by the value's alpha, and states
+  `RuntimeFact::StencilValues`: the runtime draws once with an image of its own there, says for each
+  face which of the output's bits its fragments write or whether they leave the sample
+  (`PushField::StencilFaces`), and stores what the image holds into the stencil behind the draw.
+  Refused (`Unsupported{StencilExport}` naming the extension): a pipeline made for indirect command
+  buffers; by bits, a mesh pipeline; and of a value at a color location, a pipeline with eight color
+  attachments, one that blends two sources, one under a logic operation and, without
+  `independentBlend`, one with a blend or a write mask.
 - `[[barycentric_coord]]` reads `BaryCoordKHR` or `BaryCoordNoPerspKHR`, whose vertex order is
   Vulkan's first-vertex order and Metal's for every primitive type. A `float3` read takes the
   first two weights and computes the third as `1 - (x + y)` in `float`, as Metal does, not the
@@ -2896,25 +2908,25 @@ category, and says what makes an operation carry the note and what may differ. E
   so is every read, sample, comparison and copy of it; one within it is copied exactly, except a
   denormal or `-0.0`, which a device may store as `+0.0` (`metal2vulkan-degrade-depth-denormals`).
 - `metal2vulkan-degrade-stencil-output-overlap` (precision).
-  `PrecisionNote::StencilOutputOverlap`: A fragment function that writes `[[stencil]]`, on a
-  device without `VK_EXT_shader_stencil_export`, recorded on its fragment stage on every such
-  device (`RuntimeFact::StencilBitDraws`). `metal2vulkan-runtime` draws each draw of its pipeline
-  once with a stencil reference of 0, which clears the stencil bits its depth-stencil state can
-  replace and runs its other stencil operations, then once for each of those bits (the low 8 of
-  the write masks of the faces that replace), keeping the fragments whose output holds that bit,
-  under the reference 255, that bit's write mask, `Replace` kept and every other operation
-  `Keep`, and no depth write; and, where the draw writes depth under a depth compare other than
-  always or never, once more for the depth, with stencil write masks of 0, the first draw then
+  `PrecisionNote::StencilOutputOverlap`: A fragment function that writes `[[stencil]]` and neither a
+  color nor memory, on a device without `VK_EXT_shader_stencil_export`, recorded on its fragment
+  stage on every such device (`RuntimeFact::StencilBitDraws`). `metal2vulkan-runtime` draws each
+  draw of its pipeline once with a stencil reference of 0, which clears the stencil bits its
+  depth-stencil state can replace and runs its other stencil operations, then once for each of those
+  bits (the low 8 of the write masks of the faces that replace), keeping the fragments whose output
+  holds that bit, under the reference 255, that bit's write mask, `Replace` kept and every other
+  operation `Keep`, and no depth write; and, where the draw writes depth under a depth compare other
+  than always or never, once more for the depth, with stencil write masks of 0, the first draw then
   writing none. Cost: fragments of one draw that overlap leave the OR of their values. Where two
-  fragments of one draw reach one sample under `Replace`, the sample stores the bitwise OR of
-  their outputs' low 8 bits within the write mask, where Metal stores the later fragment's value.
-  Measured on an RTX 3090 (NVIDIA 620.70.06) under the validation layer: two triangles of one
-  draw whose outputs are `0x35` and then `0x4a` store `0x7f` on the 32 texels both reach, where
-  Metal stores the later fragment's `0x4a`, and `0x35` on the 32 that one reaches. Under a depth
-  test that writes, each fragment's stencil operation is also chosen against the depth from
-  before the draw, where Metal tests a later fragment against the depth an earlier one wrote. A
-  draw whose fragments reach each sample at most once (a quad of two triangles, one fullscreen
-  triangle) stores Metal's values.
+  fragments of one draw reach one sample under `Replace`, the sample stores the bitwise OR of their
+  outputs' low 8 bits within the write mask, where Metal stores the later fragment's value. Measured
+  on an RTX 3090 (NVIDIA 620.70.06) under the validation layer: two triangles of one draw whose
+  outputs are `0x35` and then `0x4a` store `0x7f` on the 32 texels both reach, where Metal stores
+  the later fragment's `0x4a`, and `0x35` on the 32 that one reaches. Under a depth test that
+  writes, each fragment's stencil operation is also chosen against the depth from before the draw,
+  where Metal tests a later fragment against the depth an earlier one wrote. A draw whose fragments
+  reach each sample at most once (a quad of two triangles, one fullscreen triangle) stores Metal's
+  values.
 - `metal2vulkan-degrade-rounded-sample-depth-copy` (precision).
   `PrecisionNote::RoundedSampleDepthCopy`: A copy of bytes into the 16-bit depth
   (`Depth16Unorm`) of a multisample texture by a blit's copy from a buffer, on every device. On

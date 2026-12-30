@@ -351,6 +351,9 @@ pub(crate) struct TextureInner {
     /// (`floor::Capabilities::in_place_colors`) or without `own_inputs` may need
     /// (`Pass::floats`).
     transient_fetch: Option<TransientFetch>,
+    /// The image its passes take the draws' stencil outputs in, on a device without stencil export
+    /// ([`Texture::stencil_values`]), made at the first such draw.
+    stencil_values: Mutex<Option<Arc<TextureInner>>>,
     /// A function's sampled image reads it as itself, through its resource ID alone, and binding it
     /// asks nothing of a draw beside that ([`reads_plain`](Self::reads_plain)), decided at its
     /// making: another such texture in its place at a slot a function only reads changes the slot's
@@ -3772,6 +3775,7 @@ impl Device {
             planes: None,
             rows: None,
             transient_fetch: None,
+            stencil_values: Mutex::default(),
             stencil: Made::default(),
             units: PlacedView::default(),
             resolved: PlacedView::default(),
@@ -4404,6 +4408,7 @@ impl Device {
                 }
                 None => None,
             },
+            stencil_values: Mutex::default(),
         };
         (inner.plain, inner.plain_over) = inner.reads_plain();
         inner.note_extended();
@@ -10225,6 +10230,38 @@ impl Texture {
         self.inner.planes_run().map(|run| run.first)
     }
 
+    /// The image a pass takes its draws' stencil outputs in (`crate::stencil_values`), made on
+    /// `device` at the first such draw into this texture, its stencil attachment, and kept with it:
+    /// an array of `layers` slices of `RG8Unorm` texels, `width` by `height`, of `samples` samples.
+    /// A pass over another level or of other layers makes it anew, and the command buffers that
+    /// used the one before keep that.
+    ///
+    /// Err: what [`Device::new_texture_for_views`] answers of the image.
+    pub(crate) fn stencil_values(
+        &self,
+        device: &Device,
+        [width, height]: [u32; 2],
+        [layers, samples]: [u32; 2],
+    ) -> Result<Texture, Error> {
+        let ty = match samples {
+            1 => TextureType::Type2DArray,
+            _ => TextureType::Type2DMultisampleArray,
+        };
+        let mut d = TextureDescriptor::new(ty, PixelFormat::RG8Unorm, width, height);
+        d.array_length = layers;
+        d.sample_count = samples;
+        d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+        d.storage_mode = StorageMode::Private;
+        let mut held = lock(&self.inner.stencil_values);
+        let of = |d: &TextureDescriptor| (d.width, d.height, d.array_length, d.sample_count);
+        if let Some(held) = (held.as_ref()).filter(|held| of(&held.descriptor) == of(&d)) {
+            return Ok(self.beside(held));
+        }
+        let made = device.new_texture_for_views(&d)?;
+        *held = Some(Arc::clone(&made.inner));
+        Ok(made)
+    }
+
     /// The image of floats a pass renders a two-plane RGB texture through, made on `device` at
     /// the first pass that renders the texture and kept for its life: an `RGBA16Float` texture of
     /// the runtime's of the texture's size, its 16-bit floats the pass's values as Metal's tile
@@ -10824,6 +10861,7 @@ impl Texture {
                 planes: None,
                 rows: None,
                 transient_fetch: None,
+                stencil_values: Mutex::default(),
                 stencil: Made::default(),
                 units: PlacedView::default(),
                 resolved: PlacedView::default(),
@@ -10951,6 +10989,7 @@ impl Texture {
             planes: None,
             rows: None,
             transient_fetch: None,
+            stencil_values: Mutex::default(),
             stencil: Made::default(),
             units: PlacedView::default(),
             resolved: PlacedView::default(),
@@ -15288,6 +15327,7 @@ impl Device {
             planes: None,
             rows: None,
             transient_fetch: None,
+            stencil_values: Mutex::default(),
             stencil: Made::default(),
             units: PlacedView::default(),
             resolved: PlacedView::default(),
@@ -15637,6 +15677,7 @@ impl Device {
             planes: None,
             rows: None,
             transient_fetch: None,
+            stencil_values: Mutex::default(),
             stencil: Made::default(),
             units: PlacedView::default(),
             resolved: PlacedView::default(),

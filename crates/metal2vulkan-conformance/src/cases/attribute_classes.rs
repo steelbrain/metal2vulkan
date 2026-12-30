@@ -1,6 +1,8 @@
 //! `vertex-attribute-classes`, `stage-input-attribute-classes` and `patch-attribute-classes`: which
 //! formats Metal makes a pipeline state of for an attribute of each class, and the same three of a
-//! library built for macOS 11 (`…-of-macos-11`).
+//! library built for macOS 11 (`…-of-macos-11`). `attribute-classes-of-bools` asks the same of the
+//! declared types `bool` and `bool4`, which no format is a value of, in a vertex function and in a
+//! kernel, and `patch-attribute-classes-of-bools` at a patch's control point and as a patch's own.
 //!
 //! The format sweeps (`vertex_formats`, `integer_vertex_attributes`, `wide_int_attributes`) compare
 //! what each format reads as in an attribute Metal takes it for. These ask of every format and each
@@ -217,6 +219,30 @@ pub struct AttributeClasses {
     reader: Reader,
 }
 
+/// The cases of the functions whose attribute is a `bool` or a `bool4`.
+const BOOLS: [BoolAttributes; 2] = [
+    BoolAttributes {
+        name: "attribute-classes-of-bools",
+        fixture: "forms/bool_attributes",
+        entries: &[
+            "ac_vertex_bool",
+            "ac_vertex_bool4",
+            "ac_kernel_bool",
+            "ac_kernel_bool4",
+        ],
+    },
+    BoolAttributes {
+        name: "patch-attribute-classes-of-bools",
+        fixture: "forms/bool_patch_attributes",
+        entries: &[
+            "ac_point_bool",
+            "ac_point_bool4",
+            "ac_patch_bool",
+            "ac_patch_bool4",
+        ],
+    },
+];
+
 /// The fixture's library for macOS 26, and the one for macOS 11.
 const NOW: &str = "forms/attribute_classes";
 const MACOS_11: &str = "forms/attribute_classes_macos11";
@@ -225,6 +251,9 @@ const MACOS_11: &str = "forms/attribute_classes_macos11";
 pub fn all() -> Vec<Box<dyn Case>> {
     let mut cases: Vec<Box<dyn Case>> = Vec::new();
     for case in classes() {
+        cases.push(Box::new(case));
+    }
+    for case in BOOLS {
         cases.push(Box::new(case));
     }
     for (name, fixture) in [
@@ -344,6 +373,67 @@ impl Case for AttributeClasses {
         for entry in self.reader.entries() {
             for (format, name) in self.pairs(entry) {
                 let made = state_made(side, self.reader, library, entry, format);
+                let made = Observed::value(Value::Bool(made));
+                sites.push(Node::leaf(format!("{entry}/{name}/pipeline-made"), made));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A case of every format beside an attribute of [`BOOLS`].
+struct BoolAttributes {
+    name: &'static str,
+    fixture: &'static str,
+    entries: &'static [&'static str],
+}
+
+impl BoolAttributes {
+    fn fixture(&self) -> Fixture {
+        Fixture {
+            name: self.fixture,
+            entry: self.entries[0],
+        }
+    }
+
+    fn reader(entry: &str) -> Reader {
+        match entry {
+            entry if entry.starts_with("ac_kernel_") => Reader::Kernel,
+            entry if entry.starts_with("ac_vertex_") => Reader::Vertex,
+            _ => Reader::Patch,
+        }
+    }
+}
+
+impl Case for BoolAttributes {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        self.fixture().shaders(self.entries)
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let mut inputs = self.fixture().inputs()?;
+        for entry in self.entries {
+            let formats = Self::reader(entry).formats();
+            let names: Vec<u8> = formats.iter().flat_map(|(_, name)| name.bytes()).collect();
+            inputs.push(Input::bytes(format!("states:{entry}"), &names));
+        }
+        Ok(inputs)
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let library = self.fixture().library(side, sites, "library")?;
+        for entry in self.entries {
+            let reader = Self::reader(entry);
+            for (format, name) in reader.formats() {
+                let made = state_made(side, reader, library, entry, format);
                 let made = Observed::value(Value::Bool(made));
                 sites.push(Node::leaf(format!("{entry}/{name}/pipeline-made"), made));
             }

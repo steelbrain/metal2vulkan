@@ -1,6 +1,6 @@
 //! The words themselves: what the layer says of one encoder, as far as this model follows it.
 
-use super::{Encoder, Event, Heard, Means, Pipeline, Slot, Stage, Table, Target};
+use super::{Encoder, Event, Heard, Means, Pipeline, Slot, Stage, Table, Target, FETCHED};
 use metal2vulkan::metal::PixelFormat;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,11 +27,18 @@ pub enum Kind {
     TableMissing,
     /// One offset of the visibility buffer, twice in an encoder.
     VisibilityOffset,
+    /// A buffer the vertex descriptor lays out or an attribute of it lies in, and none set where a
+    /// draw runs.
+    VertexBufferMissing,
+    /// A vertex descriptor's buffer stepped per vertex, for a post-tessellation function.
+    PatchByVertex,
+    /// A blend that takes the fragment function's second output, beside another attachment.
+    SecondOutputBeside,
 }
 
 impl Kind {
     /// Every kind, in the order a line names them.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 13] = [
         Self::RedundantState,
         Self::PreviousUnused,
         Self::SetAgain,
@@ -42,6 +49,9 @@ impl Kind {
         Self::FormatWritten,
         Self::TableMissing,
         Self::VisibilityOffset,
+        Self::VertexBufferMissing,
+        Self::PatchByVertex,
+        Self::SecondOutputBeside,
     ];
 
     /// What a line calls it.
@@ -57,6 +67,9 @@ impl Kind {
             Self::FormatWritten => "a format no shader writes",
             Self::TableMissing => "a function table not set",
             Self::VisibilityOffset => "a visibility offset used twice",
+            Self::VertexBufferMissing => "a vertex descriptor's buffer not set",
+            Self::PatchByVertex => "a patch's buffer stepped per vertex",
+            Self::SecondOutputBeside => "a second output blended beside another attachment",
         }
     }
 }
@@ -277,6 +290,9 @@ impl<'a> Open<'a> {
                 if slot.1 == Table::FunctionTable {
                     self.say(Kind::TableMissing, slot.to_string());
                 }
+                if access == FETCHED {
+                    self.say(Kind::VertexBufferMissing, slot.to_string());
+                }
                 continue;
             };
             held.used = true;
@@ -341,12 +357,13 @@ impl<'a> Open<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::{Heard, Pipeline, Slot, Stage, Table, Texels};
-    use super::{Kind, READ, WRITE};
+    use super::{Kind, FETCHED, READ, WRITE};
     use crate::case::Handle;
     use crate::compute_pass::ComputeStep;
     use crate::render::{PassColor, PassDepth, RenderPass, RenderStep, RenderWork};
     use crate::values::{StoreAction, VisibilityResultMode};
-    use metal2vulkan::metal::{PixelFormat, PrimitiveType};
+    use metal2vulkan::metal::{BlendFactor, PixelFormat, PrimitiveType, VertexStepFunction};
+    use metal2vulkan::pipeline::ColorAttachmentDescriptor;
 
     const TEXTURE: Slot = Slot(Stage::Fragment, Table::Texture, 0);
 
@@ -515,6 +532,32 @@ mod tests {
                 };
                 shaded(vec![counting(0), DRAW, counting(8), DRAW, counting(last)])
             }),
+            Kind::VertexBufferMissing => [0, 1].map(|bound| {
+                let mut heard = heard(false);
+                let at = |index| Slot(Stage::Vertex, Table::Buffer, index);
+                heard.pipelines[1].used = vec![(at(bound), FETCHED.to_owned())];
+                let buffer = RenderStep::vertex_buffer(Handle(3), 1);
+                let [mut steps, bare] = [vec![buffer], Vec::new()];
+                if bound == 0 {
+                    steps = bare;
+                }
+                heard.work("render", &[RenderWork::Pass(drawing(steps))]);
+                kinds(heard, 7, PixelFormat::RGBA8Unorm)
+            }),
+            Kind::PatchByVertex => [VertexStepFunction::PerVertex, VertexStepFunction::PerPatch]
+                .map(|step| {
+                    let mut heard = heard(false);
+                    heard.patch("render_pipeline", [(0, step)]);
+                    kinds(heard, 7, PixelFormat::RGBA8Unorm)
+                }),
+            Kind::SecondOutputBeside => [2, 1].map(|attachments| {
+                let mut color = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+                color.blending_enabled = true;
+                color.destination_rgb_blend_factor = BlendFactor::OneMinusSource1Color;
+                let mut heard = heard(false);
+                heard.blends("render_pipeline", &vec![Some(color); attachments]);
+                kinds(heard, 7, PixelFormat::RGBA8Unorm)
+            }),
         }
     }
 
@@ -674,6 +717,22 @@ mod tests {
         assert_eq!(back(steps), [Kind::VisibilityOffset]);
         let steps = vec![texture(1), counting(0), DRAW, counting(8)];
         assert_eq!(back(steps), []);
+    }
+
+    #[test]
+    fn a_word_of_a_pipeline_comes_where_the_case_makes_it() {
+        let idle = |heard: &mut Heard| heard.compute("compute_pass", &[PIPELINE]);
+        let patch = |heard: &mut Heard| {
+            heard.patch("render_pipeline", [(2, VertexStepFunction::PerVertex)]);
+        };
+        let mut before = heard(false);
+        patch(&mut before);
+        idle(&mut before);
+        assert_eq!(before.words().unwrap().0, "render_pipeline");
+        let mut behind = heard(false);
+        idle(&mut behind);
+        patch(&mut behind);
+        assert_eq!(behind.words().unwrap().0, "compute_pass");
     }
 
     #[test]

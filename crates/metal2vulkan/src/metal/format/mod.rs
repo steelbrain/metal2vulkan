@@ -2200,26 +2200,27 @@ pub fn sampled_type(pf: PixelFormat) -> Option<SampledType> {
 }
 
 /// The fewest components a fragment color output to a color attachment of `pf` must have: the
-/// position of the format's last channel in `(r, g, b, a)` order. Metal refuses a render pipeline
-/// whose output at an attachment has fewer ("fragment shader color output does not have enough
-/// components for the pixel format", whatever the write mask or blending), and `A8Unorm`, whose one
-/// channel is alpha, needs all four ("requires 4 outputs"). Measured on an Apple M3 Max, macOS 26:
-/// `R32Float` 1; `RG8Unorm` and `RG16Float` 2; `RG11B10Float` and `RGB9E5Float` 3; `RGB10A2Unorm`,
-/// `RGBA8Unorm`, `BGRA8Unorm`, `RGBA16Float`, the `RGBA32` formats, and `A8Unorm` 4. The other
-/// formats follow their channels, the two-plane YCbCr formats a pass renders ([`ycbcr_renders`])
-/// too: 3, red, green and blue (not measured). `None` for a format that is no color attachment
-/// (depth, stencil, compressed, and the placeholders).
+/// position of the format's last channel in `(r, g, b, a)` order, X being the fourth of an RGBX
+/// format. Metal refuses a render pipeline whose output at an attachment has fewer ("fragment
+/// shader color output does not have enough components for the pixel format", whatever the write
+/// mask or blending), and `A8Unorm`, whose one channel is alpha, needs all four ("requires 4
+/// outputs"). The conformance case `output-components-a-format-takes` holds an Apple M3 Max's
+/// answer for 59 formats, `RGBX8Unorm` and `RGBX16Float` among them. Not measured: `RGBX32Float`,
+/// taken as its two siblings are, and the two-plane YCbCr formats a pass renders
+/// ([`ycbcr_renders`]) or is refused for ([`ycbcr_pass_refused`]), 3, their red, green and blue.
+/// `None` for a format that is no color attachment (depth, stencil, compressed, and the
+/// placeholders).
 pub(crate) fn color_output_components(pf: PixelFormat) -> Option<u8> {
     // A two-plane YCbCr format a pipeline renders follows its channels, red, green and
     // blue (alpha reads 1; `ycbcr_renders`, `ycbcr_pass_refused`).
     if ycbcr_format(pf).is_some() {
         return (ycbcr_renders(pf) || ycbcr_pass_refused(pf)).then_some(3);
     }
-    // An RGBX format Metal renders into follows its three colour channels, red, green and blue
-    // (alpha reads 1; `x_channel_renders`). No pass renders a depth, stencil or compressed format
-    // as color, another RGBX one or a 4:2:2 one.
+    // An RGBX format Metal renders into takes X's component too (`x_channel_renders`), though a
+    // read gives alpha 1. No pass renders a depth, stencil or compressed format as color, another
+    // RGBX one or a 4:2:2 one.
     if x_channel_renders(pf) {
-        return Some(3);
+        return Some(4);
     }
     if is_depth_stencil(pf)
         || x_channel(pf)

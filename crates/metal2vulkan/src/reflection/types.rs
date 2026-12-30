@@ -80,33 +80,24 @@ pub(crate) fn data_type(name: &str) -> Option<DataType> {
 /// and no alignment.
 pub(super) const NO_POINTEE: &str = "void";
 
-/// The `MTLDataType` of the type a pointer that is no struct's points at: `None` for `void`, as
-/// Metal answers (the conformance case `function-bindings-void-buffers`), else [`data_type`]'s.
-pub(super) fn pointee_type(name: &str) -> Option<DataType> {
-    match name {
-        NO_POINTEE => Some(DataType::None),
-        name => data_type(name),
-    }
-}
-
-/// The `MTLDataType` of a member that a structure AIR describes as plain data names by its type
-/// alone: no argument index, and no members of its own. Such a structure is a function's by a
-/// reference to an array of no length (`constant T (&)[]`), and of a pointer or a resource in it
-/// AIR states no more than its place, its eight bytes and the name of the type it leads to. Metal
-/// takes the name for the member's own type: a `device ulong *` is `ULong`, as a `ulong` beside it
-/// is, and a function table its own; every other name is `None`: a structure's, an atomic's,
-/// `void`, a texture's, a sampler's, an acceleration structure's, a command buffer's, a pipeline or
-/// depth stencil state's, and any `array<T, N>` of them (the conformance cases
-/// `reflection-arrays-of-holders` and `reflection-holders-of-objects`). A name the grammar lacks
-/// can only be a structure's, which is the program's own: [`data_type`] names every number
-/// `MTLDataType` holds, and AIR writes an enumeration as the number it is made of. `None` for a
-/// tensor, whose answer was not recorded.
-pub(super) fn plain_member_type(name: &str) -> Option<DataType> {
+/// The `MTLDataType` of a type AIR gives no more of than its name: a buffer's element that is no
+/// structure, and a member of a structure that AIR describes as plain data. Such a structure is a
+/// function's by a reference to an array of no length (`constant T (&)[]`), and of a pointer or a
+/// resource in it AIR states its place, its eight bytes and the name of the type it leads to, no
+/// argument index and no members. Metal takes the name for the type itself: a `device ulong *` is
+/// `ULong`, as a `ulong` beside it is, and a function table its own; every other name is `None`: a
+/// structure's, an atomic's, `void`, a texture's, a sampler's, an acceleration structure's, a
+/// command buffer's, a pipeline or depth stencil state's, a tensor's, a rate map's data, and any
+/// `array<T, N>` of them (the conformance cases `reflection-arrays-of-holders`,
+/// `reflection-holders-of-objects`, `reflection-tensors-in-plain-data`,
+/// `reflection-buffers-of-handles` and `function-bindings-void-buffers`). A name the grammar lacks
+/// that is none of these can only be a structure's, which is the program's own: [`data_type`] names
+/// every number `MTLDataType` holds, and AIR writes an enumeration as the number it is made of.
+pub(super) fn named_type(name: &str) -> DataType {
     match name.split_once('<').map_or(name, |(ty, _)| ty) {
-        "visible_function_table" => Some(DataType::VisibleFunctionTable),
-        "intersection_function_table" => Some(DataType::IntersectionFunctionTable),
-        "tensor" => None,
-        _ => Some(data_type(name).unwrap_or(DataType::None)),
+        "visible_function_table" => DataType::VisibleFunctionTable,
+        "intersection_function_table" => DataType::IntersectionFunctionTable,
+        _ => data_type(name).unwrap_or(DataType::None),
     }
 }
 

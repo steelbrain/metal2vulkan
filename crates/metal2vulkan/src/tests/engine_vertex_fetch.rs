@@ -21,6 +21,7 @@ use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::lower::select::Plan;
+use crate::lower::stage_io::fetch::AttributeClass;
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::descriptor::{
@@ -31,7 +32,7 @@ use crate::pipeline::interface::{
 };
 use crate::pipeline::link::vertex::{vertex_fetch_projection, vertex_fetch_projection_for};
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProjection};
-use crate::pipeline::stage_io::{IoNumeric, PulledInput, StageBuiltin};
+use crate::pipeline::stage_io::{PulledInput, StageBuiltin};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     check_alone, engine_dir, llvm_assemble, llvm_assemble_text, meter, profile, typed_module_with,
@@ -144,12 +145,12 @@ fn slot(index: u32) -> SlotRef {
 
 /// The class the fixture declares each attribute it reads as (`float3`, `half2`, `ushort2`,
 /// `uchar4`; integers are held as `uint`).
-fn classes() -> BTreeMap<u32, IoNumeric> {
+fn classes() -> BTreeMap<u32, AttributeClass> {
     BTreeMap::from([
-        (0, IoNumeric::Float),
-        (1, IoNumeric::Float),
-        (4, IoNumeric::Uint),
-        (7, IoNumeric::Uint),
+        (0, AttributeClass::Float),
+        (1, AttributeClass::Float),
+        (4, AttributeClass::Int),
+        (7, AttributeClass::Int),
     ])
 }
 
@@ -923,7 +924,7 @@ fn a_fixed_function_vertex_attribute_keeps_the_words_the_device_delivers() {
             d.attributes
                 .insert(0, VertexAttributeDescriptor::new(format, 0, 0));
             let what = format!("{stem} {format:?}");
-            let classes = BTreeMap::from([(0, IoNumeric::Float)]);
+            let classes = BTreeMap::from([(0, AttributeClass::Float)]);
             let proj = match vertex_fetch_projection(Some(&d), &classes, &identity) {
                 Ok(proj) => proj,
                 // A format the device's vertex input cannot fetch is refused under the identity

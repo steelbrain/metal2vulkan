@@ -1908,6 +1908,41 @@ fn roles_belong_to_their_stage() {
     }
 }
 
+/// The threads, simdgroups and quadgroups a dispatch states for a threadgroup, and the
+/// amplification count, are inputs of object and mesh functions as Apple's compiler takes them; the
+/// amplification id is a mesh function's alone, and the stage-in region neither's.
+#[test]
+fn object_and_mesh_functions_take_the_threadgroup_their_draw_states() {
+    for list in ["air.object", "air.mesh"] {
+        for (key, builtin) in [
+            (
+                "air.dispatch_threads_per_threadgroup",
+                Builtin::DispatchThreadsPerThreadgroup,
+            ),
+            (
+                "air.dispatch_simdgroups_per_threadgroup",
+                Builtin::DispatchSimdgroupsPerThreadgroup,
+            ),
+            (
+                "air.dispatch_quadgroups_per_threadgroup",
+                Builtin::DispatchQuadgroupsPerThreadgroup,
+            ),
+            ("air.amplification_count", Builtin::AmplificationCount),
+        ] {
+            let abi = single_io(list, &[I(0), S(key)], None)
+                .unwrap_or_else(|e| panic!("{list} {key}: {e:?}"));
+            let role = &abi.entries[0].params[0].role;
+            assert_eq!(*role, ParamRole::Builtin(builtin), "{list} {key}");
+        }
+        for key in ["air.stage_in_grid_size", "air.stage_in_grid_origin"] {
+            expect_abi(single_io(list, &[I(0), S(key)], None), AbiError::UnknownKey);
+        }
+    }
+    let id: &[O<'_>] = &[I(0), S("air.amplification_id")];
+    assert!(single_io("air.mesh", id, None).is_ok());
+    expect_abi(single_io("air.object", id, None), AbiError::UnknownKey);
+}
+
 /// `[[thread_execution_width]]` and `[[threads_per_simdgroup]]` are one value. Apple's compiler
 /// states the first under a key of its own for a Metal language version up to 2.4, and as the
 /// second's from 3.0 on (`xcrun metal -std=macos-metal1.1` to `-std=metal4.1`, a kernel of each
@@ -2171,6 +2206,27 @@ fn interpolation_must_be_complete() {
             panic!("{keys:?}: a fragment input")
         };
         assert_eq!(v.interpolation, want, "{keys:?}");
+    }
+}
+
+/// A fragment function's place in its pass's tiles, of either width Metal gives each input, is
+/// refused by its feature, at its argument.
+#[test]
+fn a_fragment_s_place_in_its_tile_is_refused_by_its_feature() {
+    let rt: &[O<'_>] = &[S("air.render_target"), I(0), I(0)];
+    for (key, types) in [
+        ("air.pixel_position_in_tile", ["ushort2", "uint2"]),
+        ("air.pixels_per_tile", ["ushort2", "uint2"]),
+        ("air.tile_index", ["ushort", "uint"]),
+    ] {
+        for ty in types {
+            let input: &[O<'_>] = &[I(0), S(key), S("air.arg_type_name"), S(ty)];
+            let Err(Error::Unsupported(u)) = single_io("air.fragment", input, Some(rt)) else {
+                panic!("{key} {ty}: a refusal")
+            };
+            assert_eq!(u.feature, Feature::TileShading, "{key} {ty}");
+            assert!(u.location.is_some(), "{key} {ty}");
+        }
     }
 }
 

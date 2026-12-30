@@ -361,21 +361,23 @@ pub enum OwnRow {
     /// idle bytes every millisecond, and the first free is to begin within 25 ms past that second
     /// after the last take, and none before it, and every free is to be the quiet second's. Its
     /// counts ([`OwnReport::metrics`]) are the frees, `frees`, those passed over,
-    /// `passed_over_frees`, and those of the quiet second, `quiet_frees`: five frees of the quiet
-    /// second on every device, the four units given back and the Private class's first
-    /// allocation, which that class, holding no block, keeps only while the device is in use.
+    /// `passed_over_frees`, and those of the quiet second, `quiet_frees`: four frees of the quiet
+    /// second on every device, the units given back; each class's reserve stays while the row's
+    /// small block is held.
     ///
     /// [`MemoryClass::block_len`]: metal2vulkan_runtime::MemoryClass::block_len
     /// [`OwnReport::metrics`]: crate::run::OwnReport::metrics
     IdleFrees,
-    /// Idle memory passed over while the program runs: two Shared blocks as
+    /// Idle memory passed over while the program runs: three Shared blocks as
     /// [`IdleFrees`](Self::IdleFrees)', the first given back 500 ms into a command buffer
-    /// committed every 2 ms throughout, so the device is never quiet, and the second once the
-    /// first's free ended. The runtime frees an idle allocation once 250 ms and 1,024 of the
+    /// committed every 2 ms throughout, so the device is never quiet, and each other once one more
+    /// free ended. The runtime frees an idle allocation once 250 ms and 1,024 of the
     /// device's events (its takes, its copies' spans of staging and its commits) have passed
-    /// since it went idle; the row reads its Shared idle bytes after each commit, and each free
-    /// is to begin from the 1,023rd to the 1,036th commit after the read that found its
-    /// allocation idle, and to be passed over. Its counts are
+    /// since it went idle, and the class keeps the unit given back last: the first free is that
+    /// of the unit made ahead that no block was taken in, idle before the first commit, and the
+    /// next two are those of the first and the second block's. The row reads its Shared idle bytes
+    /// after each commit, and each free is to begin from the 1,023rd to the 1,036th commit after
+    /// its own allocation went idle, and to be passed over. Its counts are
     /// [`IdleFrees`](Self::IdleFrees)'.
     IdleFreesUnderCommits,
     /// Long lengths taken again at a slow program's pace: each frame takes two `Private` blocks of
@@ -395,8 +397,8 @@ pub enum OwnRow {
     /// a block, and 65 `Private` blocks, 64 KiB to 4 MiB and one a byte longer than a unit, all
     /// released at once with no call after; then the device's Private allocations, idle and
     /// reserve bytes and texture blocks held, read every millisecond, are to come to none, as
-    /// the quiet second frees everything idle of a class that holds no block, its reserve
-    /// included, within a minute, or
+    /// the quiet second frees everything idle of a device that holds no block, each class's
+    /// reserve included, within a minute, or
     /// the row fails: the minute guards against a device that never comes back and is no bound
     /// on how soon. Its time, `took`, is from the last release to the read that found them back, in
     /// microseconds; its count, `most_bytes`, the Private allocations' bytes before the release,
@@ -459,7 +461,7 @@ pub enum OwnRow {
     /// view, and a shadow on a device without the attachment feedback loop) and one over a Shared
     /// buffer (a shadow where the device's linear image takes it in place, an image of no feedback
     /// usage). Its gauges ([`OwnReport::gauges`]) are read settled and quiet, the device's idle
-    /// memory freed but what the quiet keeps while it holds a block (a class's reserve, the first
+    /// memory freed but what the quiet keeps while it holds a block (each class's reserve, the first
     /// staging region), after the 100th and the 200th iterations; settled with no quiet wait at two
     /// busy reads, the first after the first iteration past 1,280 of the device's events since the
     /// quiet read after the 200th (its 1,024 idle events and a margin of 256), the second as many

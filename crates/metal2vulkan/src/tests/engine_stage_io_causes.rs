@@ -2,8 +2,8 @@
 //! fixture `engine/stage_io` compiled under lowering inputs a pipeline would not give it, and over functions written here as text:
 //!
 //! - a rotated attachment's second output whose factor takes a lane the first output lacks is
-//!   `RotatedFactorLane`;
-//! - a `bool` vertex attribute is `InterfaceType`;
+//!   `RotatedFactorLane`, and one of fewer than four lanes to such an attachment, to one that holds
+//!   Metal's alpha in red or to one that holds green in X, is Metal's descriptor error;
 //! - a kernel's built-in a vertex function reads through a program-scope variable is
 //!   `ForeignBuiltin`;
 //! - a fragment function's `[[position]]` read at the centroid is `BuiltinInterpolation`.
@@ -59,30 +59,44 @@ fn a_rotated_factor_past_the_output_is_rotated_factor_lane() {
     assert_cause("lane 4", r, StageIoCause::RotatedFactorLane, Some(0));
 }
 
-/// A vertex function reading a `bool` attribute: no format fills one, and the interface holds no
-/// form for it, `InterfaceType`.
+/// An output of one to three lanes to an attachment whose image holds Metal's channels rotated,
+/// Metal's alpha in red (`A8Unorm`) or the bits of green in X (`RGBX8Unorm`), is the descriptor's
+/// error at that attachment: Metal makes no pipeline of it. The same output to an attachment held
+/// as Metal holds it compiles, and so does one of four lanes to each.
 #[test]
-fn a_bool_attribute_is_interface_type() {
-    let text = "target triple = \"air64-apple-macosx14.0.0\"\n\
-         define <4 x float> @vs(i1 %a) {\n\
-         \x20 %x = select i1 %a, float 1.0, float 0.0\n\
-         \x20 %p = insertelement <4 x float> <float 0.0, float 0.0, float 0.0, float 1.0>, float %x, i32 0\n\
-         \x20 ret <4 x float> %p\n\
-         }\n\
-         !air.vertex = !{!0}\n\
-         !0 = !{ptr @vs, !1, !3}\n\
-         !1 = !{!2}\n\
-         !2 = !{!\"air.position\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}\n\
-         !3 = !{!4}\n\
-         !4 = !{i32 0, !\"air.vertex_input\", !\"air.location_index\", i32 0, i32 1, !\"air.arg_type_name\", !\"bool\", !\"air.arg_name\", !\"a\"}\n";
-    let bc = llvm_assemble_text(text);
+fn a_short_output_to_an_attachment_of_four_lanes_is_the_descriptors_error() {
+    use crate::error::{DescriptorError, MetalAnswer};
     let p = profile("lavapipe").expect("profile");
-    assert_cause(
-        "vs",
-        compile(&bc, "vs", &p),
-        StageIoCause::InterfaceType,
-        None,
-    );
+    for (lanes, ty) in (1..).zip(["float", "<2 x float>", "<3 x float>", "<4 x float>"]) {
+        let text = format!(
+            "target triple = \"air64-apple-macosx14.0.0\"\n\
+             define {ty} @fs({ty} %v) {{\n\
+             \x20 ret {ty} %v\n\
+             }}\n\
+             !air.fragment = !{{!0}}\n\
+             !0 = !{{ptr @fs, !1, !3}}\n\
+             !1 = !{{!2}}\n\
+             !2 = !{{!\"air.render_target\", i32 0, i32 0}}\n\
+             !3 = !{{!4}}\n\
+             !4 = !{{i32 0, !\"air.fragment_input\", !\"user(v)\", !\"air.flat\"}}\n"
+        );
+        let bc = llvm_assemble_text(&text);
+        compile(&bc, "fs", &p).unwrap_or_else(|e| panic!("{ty}: {e}"));
+        let rotated = |alpha_in_red| ColorForm::Rotated {
+            alpha_in_red,
+            inexact: false,
+        };
+        for form in [rotated(false), rotated(true), ColorForm::XChannel] {
+            let mut inputs = LoweringInputs::new();
+            inputs.held_colors.entry(0).or_default().form = form;
+            let refused = compile_with(&bc, "fs", &p, &inputs).err();
+            let error = Error::InvalidDescriptor(DescriptorError::ColorAttachment {
+                index: 0,
+                metal: MetalAnswer::NilWithError,
+            });
+            assert_eq!(refused, (lanes < 4).then_some(error), "{ty}, {form:?}");
+        }
+    }
 }
 
 /// A vertex function that reads a kernel's built-in through a program-scope variable

@@ -532,14 +532,15 @@ struct Table {
     entries: Vec<Visible>,
 }
 
-/// A visible function the kernel links. Its library is the case's ([`LINKED`]).
+/// A visible function the kernel links. Its library is the case's ([`LINKED`]), or the kernel's
+/// own.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Visible {
     function: String,
     #[serde(default)]
     index: usize,
-    #[serde(rename = "module_sha256")]
+    #[serde(default, rename = "module_sha256")]
     _module: String,
 }
 
@@ -1518,7 +1519,9 @@ impl Bench {
         let entry = program.entry.as_str();
         let constants = program.constants().map_err(stated)?;
         let functions: Vec<&str> = program.linked().collect();
-        if let (Some(library), false) = (self.linked, functions.is_empty()) {
+        // A table's functions may be of the kernel's own library.
+        let own = (!program.visible_function_tables.is_empty()).then_some(self.library);
+        if let (Some(library), false) = (self.linked.or(own), functions.is_empty()) {
             // `maxCallStackDepth` is Metal's default: no visible function calls another.
             let linking = Linking {
                 library,
@@ -1890,7 +1893,17 @@ fn read_write(text: &str) -> Vec<u32> {
     (text.lines())
         .filter(|line| line.contains("!\"air.texture\"") && line.contains("!\"air.read_write\""))
         .filter_map(|line| line.split("!\"air.location_index\", i32 ").nth(1))
-        .filter_map(|rest| rest.split(',').next()?.parse().ok())
+        .filter_map(|rest| {
+            let mut numbers = rest.split(", i32 ").map(|text| {
+                let digits = text.split(|c: char| !c.is_ascii_digit()).next();
+                digits.unwrap_or_default().parse::<u32>()
+            });
+            let first = numbers.next()?.ok()?;
+            // An array of textures takes a place for each.
+            let count = numbers.next()?.ok()?;
+            Some(first..first + count)
+        })
+        .flatten()
         .collect()
 }
 

@@ -1,0 +1,1269 @@
+{
+  "format": 1,
+  "case": "fixture-forms-attributes-of-small-types",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_half",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_half",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_half2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_half2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_half3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_half3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_float3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_float3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_char",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_char",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_char2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_char2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_char3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_char3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_uchar",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_uchar",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_uchar2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_uchar2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_uchar3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_uchar3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_short",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_short",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_short2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_short2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_short3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_short3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_ushort",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_ushort",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_ushort2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_ushort2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_ushort3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_ushort3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_int2",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_int2",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.ll",
+      "entry": "fetches_int3",
+      "source_sha256": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+    },
+    {
+      "fixture": "forms/attributes_of_small_types.air.ll",
+      "entry": "fetches_int3",
+      "source_sha256": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "24bda2584a6cc833e5770bd4e9d442c7d200f3e59a76ea8c50dc07708a677a7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23f3d1fb5009901cc3705c640dd673e6904644792377a4fd479fa1a51d1a80a2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's half",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2c5ea2f075b12cf39a9d8d57decff87cfe8085d4221dced83f7dc747fb870735"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's half2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c4a7c8f366b3cd990a145cb0ced0d3afd75d22988fc2ca23bccb5ca6023230a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's half3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "da9f5ecf5463fd798adf2b8b18bbcabc6e32ff5c61c7c156775ec436e19a0021"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's float3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "58198063c41c21554c02fcc7e1f85d9ba073adcff61990d467b95aade3fd454e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's char",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9abd9585aad9b279094d094a5915378f21d69a9992ed7ca9e1d71527dea149ce"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's char2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0fe6c1e96a9307c59fa9729e46e30534f1492caa644113363e78e271e746953d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's char3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d155635409abb0cc353523451d01f7f626a18d572b7a1e5476f359eaf1cc5d9c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's uchar",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9af5e8c56ee3226f640dfaca48b9930c091882050af536eb20c5b8fb3fd06f94"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's uchar2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a7ff0bdda63fc818e89bbe879f51b3f7523e0d2ec14f75603065fd021d7a857f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's uchar3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2b43f63d2b547c680c5f6903ebbcde710a2bb72e131b8927642b34d08b8ecba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's short",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "795c02e7983635e7d42061234396b5fc193a92b2a1ca1a347ed9f7b9e94230bf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's short2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "897282fa86043f578a3f5f2142812ff020d8c167723e894e60286e991f71a319"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's short3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "751cba4243322c39ee47cc499ff96678339b7cc3e4672e1144ca507203307b7a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's ushort",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "87992a46f70ab0ff997daf34276023d7cb6a80cf167084c67e462024851bcb8b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's ushort2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "87cc0a824ff66f98740d006ba6475e795aaf66a7ee502738d395b9b293972fd8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's ushort3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4a7964829129252072da6880d1e12e1cdf7af714801fbeca06b9ee3631e836c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's int2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ed7050732152e5fa04626923c688ffec195f31fd751c189bce598b8c4d306175"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel's int3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c9ac49e1ec00fa4b041cf48bdc2a2f944ecd62258d16b824f18a176510a54bc9"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a kernel's half",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAvwAAAAAAAAAAAAAAAAAA4D8AAAAAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAQQAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's half2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAvwAA4D8AAAAAAAAAAAAAAMAAABBAAAAAAAAAAAAAACDAAAAwQAAAAAAAAAAAAABAwAAAUEAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's half3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAvwAA4D8AAADAAAAAAAAAEEAAACDAAAAwQAAAAAAAAEDAAABQQAAAYMAAAAAAAABwQAAAgMAAAIhAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's float3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAvwAAYD8AAIC/AAAAAAAAkD8AAKC/AACwPwAAAAAAAMC/AADQPwAA4L8AAAAAAADwPwAAAMAAAAhAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's char",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAAAAAAAAAAAAAAAAAA4EAAAAAAAAAAAAAAAAAAAADBAAAAAAAAAAAAAAAAAAAQQQAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's char2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAA4EAAAAAAAAAAAAAAAMEAABBBAAAAAAAAAAAAACDBAAAwQQAAAAAAAAAAAABAwQAAUEEAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's char3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAA4EAAAADBAAAAAAAAEEEAACDBAAAwQQAAAAAAAEDBAABQQQAAYMEAAAAAAABwQQAAgMEAAIhBAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's uchar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAAAAAAAAAAAAAAAAA4EAAAAAAAAAAAAAAAAAAAABBAAAAAAAAAAAAAAAAAAAQQQAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's uchar2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAA4EAAAAAAAAAAAAAAAEEAABBBAAAAAAAAAAAAACBBAAAwQQAAAAAAAAAAAABAQQAAUEEAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's uchar3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAA4EAAAABBAAAAAAAAEEEAACBBAAAwQQAAAAAAAEBBAABQQQAAYEEAAAAAAABwQQAAgEEAAIhBAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's short",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAAAAAAAAAAAAAAAAAA4EAAAAAAAAAAAAAAAAAAAADBAAAAAAAAAAAAAAAAAAAQQQAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's short2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAA4EAAAAAAAAAAAAAAAMEAABBBAAAAAAAAAAAAACDBAAAwQQAAAAAAAAAAAABAwQAAUEEAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's short3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAwAAA4EAAAADBAAAAAAAAEEEAACDBAAAwQQAAAAAAAEDBAABQQQAAYMEAAAAAAABwQQAAgMEAAIhBAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's ushort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAAAAAAAAAAAAAAAAA4EAAAAAAAAAAAAAAAAAAAABBAAAAAAAAAAAAAAAAAAAQQQAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's ushort2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAA4EAAAAAAAAAAAAAAAEEAABBBAAAAAAAAAAAAACBBAAAwQQAAAAAAAAAAAABAQQAAUEEAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's ushort3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAA4EAAAABBAAAAAAAAEEEAACBBAAAwQQAAAAAAAEBBAABQQQAAYEEAAAAAAABwQQAAgEEAAIhBAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's int2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAyQAAYEkAAAAAAAAAAAAAgMkAAJBJAAAAAAAAAAAAAKDJAACwSQAAAAAAAAAAAADAyQAA0EkAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel's int3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAyQAAYEkAAIDJAAAAAAAAkEkAAKDJAACwSQAAAAAAAMDJAADQSQAA4MkAAAAAAADwSQAAAMoAAAhKAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

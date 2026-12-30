@@ -3338,10 +3338,11 @@ counted! {
     /// Idle allocations freed: by the block-maker thread one at a time, each once it had been idle,
     /// holding no live block, for 250 ms and for 1,024 of the device's events (its takes of blocks,
     /// its copies' spans of the staging regions and its command buffers committed), or once the
-    /// device was quiet, nothing in flight and no event for a second, the reserve of a class that
-    /// held no block included; and, whatever their age, by an allocation whose first call failed
-    /// for want of memory, in its own pass ([`allocation_retries`](Self::allocation_retries)). By
-    /// cause in [`idle_frees_by_cause`](Self::idle_frees_by_cause).
+    /// device was quiet, nothing in flight and no event for a second, each class's reserve
+    /// included where the device held no block; and, whatever their age, by an allocation whose
+    /// first call failed for want of memory, in its own pass
+    /// ([`allocation_retries`](Self::allocation_retries)). By cause in
+    /// [`idle_frees_by_cause`](Self::idle_frees_by_cause).
     allocations_freed: u64,
     /// `vkQueueSubmit2` calls that met one of the block-maker thread's `vkFreeMemory` calls, or one
     /// of an allocation's own pass of idle memory on another thread
@@ -3780,7 +3781,11 @@ counted! {
     /// ([`visibility_queries_split`](Self::visibility_queries_split)). 0 on a device with the
     /// extension. Metal draws once. A copy of bytes into a multisample
     /// texture's stencil records them too ([`sample_copies`](Self::sample_copies)): the 8 beyond
-    /// its first, which clears the region's samples, one for each bit.
+    /// its first, which clears the region's samples, one for each bit. And for a state whose
+    /// function writes a colour or memory too, whose draw runs once, the draws that store its
+    /// outputs behind it, for each layer of the pass: one that zeroes the bits the depth-stencil
+    /// state replaces wherever a fragment wrote, and one for each of them, once for consecutive
+    /// draws that replace the same bits.
     stencil_bit_draws: u64 = StencilBitDraws,
     /// Blit copies between a buffer and the samples of a multisample texture's colour, depth or
     /// stencil
@@ -4209,8 +4214,8 @@ pub struct IdleFrees {
     /// Passed over: idle for 250 ms and for 1,024 of the device's events, both, with the
     /// device in use.
     pub passed_over: u64,
-    /// Freed once the device was quiet: nothing in flight and no event for a second. The reserve
-    /// of a class that held no block is among them; that of a class that holds one stays.
+    /// Freed once the device was quiet: nothing in flight and no event for a second. Each class's
+    /// reserve is among them where the device held no block; while it holds one they stay.
     pub quiet: u64,
     /// Freed whatever their age by an allocation whose first call failed for want of memory, in
     /// its own pass or the block-maker thread's ([`Metrics::allocation_retries`]), or by a replay
@@ -4451,7 +4456,7 @@ counted! {
     /// not yet freed, which it frees once 250 ms and 1,024 of the device's events have passed
     /// since each went idle, and the reserve made ahead of need, the class's wholly free unit (one
     /// allocation of 16 MiB, at most). Once the device is quiet, the reserve alone where the
-    /// class holds a block, and none where it holds none.
+    /// device holds a block of either class, and none where it holds none.
     shared_idle_bytes: u64 = SharedIdleBytes,
     /// Bytes of idle Private allocations, as [`shared_idle_bytes`](Self::shared_idle_bytes) for
     /// Shared ones.

@@ -22,8 +22,10 @@
 //! |---|---|
 //! | `reflection-annotations` | `[[user_annotation]]`, with and without |
 //! | `reflection-arrays-of-holders` | structures that hold pointers, references to arrays, a texture and a sampler, taken as an array of no length by reference, which AIR describes as plain data, and by a pointer and a plain reference, which it describes as argument buffers |
+//! | `reflection-arrays-in-argument-buffers` | the members of an argument buffer that lead to argument buffers, to handles alone, to an empty structure and to arrays of numbers |
 //! | `reflection-arrays-of-pointers` | arrays of pointers in the constant and the device space, whose metadata states a pointer's size beside the members of the structure it leads to |
 //! | `reflection-buffers` | struct, matrix, atomic, packed and unused buffers; a gated one; bindings declared out of index order; threadgroup memory |
+//! | `reflection-buffers-of-handles` | buffers of textures, samplers, function tables, command buffers and acceleration structures themselves, a rate map's data, and a structure the program only declares |
 //! | `reflection-constant-branches`, `-initializers`, `-loops`, `-pointers` | which functions list a constant that a module's initializer reads: by a branch, a definedness query, a loop, a stored pointer |
 //! | `reflection-encoders`, `reflection-encoder-reads` | buffers of each plain struct, argument buffers of a texture and each constant type, and argument buffers whose every member is read |
 //! | `reflection-filled-tables` | a kernel that binds a buffer to an intersection function table |
@@ -43,6 +45,7 @@
 //! | `reflection-specialized-inputs`, `-reads` | what a false constant leaves unread: a stage input, a patch's fields, control points, and a binding of each kind |
 //! | `reflection-stage-in` | a stage input descriptor's buffers, its orders and strides |
 //! | `reflection-tables` | a visible function table, and the visible function itself |
+//! | `reflection-tensors-in-plain-data` | a structure of tensors, by reference to an array of no length |
 //! | `reflection-tessellation` | a patch's vertex descriptor, in a pipeline of no fragment function |
 //! | `reflection-vertex-inputs` | an attribute no instruction reads, and one a constant gates |
 //! | `reflection-without-optimization` | bindings a function reads through its own variables and passes to functions of its own, as a build without optimization keeps them |
@@ -585,6 +588,22 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                 OBJECT_KERNELS,
             )
         },
+        // A pipeline answers as the library does, so these ask the library alone.
+        of_functions(
+            "reflection-buffers-of-handles",
+            "reflection/buffers_of_handles",
+            &["bh_images", "bh_objects", "bh_rate_map", "bh_unseen"],
+        ),
+        of_functions(
+            "reflection-arrays-in-argument-buffers",
+            "reflection/arrays_in_argument_buffers",
+            &["ai_counted", "ai_little", "ai_counted_open"],
+        ),
+        of_functions(
+            "reflection-tensors-in-plain-data",
+            "reflection/tensors_in_plain_data",
+            &["tp_open"],
+        ),
         ReflectionAnswersCase {
             pipelines: || kernels(&["reflection_annotated", "reflection_unannotated"]),
             ..of_functions(

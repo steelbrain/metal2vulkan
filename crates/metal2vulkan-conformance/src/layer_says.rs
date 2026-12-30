@@ -19,7 +19,8 @@ use crate::render::{AttachmentPlace, NewFunctions, RenderPass, RenderStep, Rende
 use crate::values::{LoadAction, StoreAction, VisibilityResultMode};
 use crate::watch::Watcher;
 use metal2vulkan::metal::state::DepthStencilDescriptor;
-use metal2vulkan::metal::{BindingType, PixelFormat};
+use metal2vulkan::metal::{BindingType, BlendFactor, PixelFormat, VertexStepFunction};
+use metal2vulkan::pipeline::ColorAttachmentDescriptor;
 use metal2vulkan::reflection::{Binding, RenderPipelineReflection};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,11 +31,16 @@ mod words;
 
 pub use words::{Kind, Word};
 
+/// What a pipeline's slot is used for whose buffer its vertex descriptor lays out, or an attribute of
+/// it lies in.
+const FETCHED: &str = "Fetched";
+
 /// The kinds of the layer's words that [`Heard::words`] does not know.
-pub const NOT_FOLLOWED: &str = "strides and alignments of vertex data and buffers, empty grids and \
-    draws, a pipeline's formats against its pass's, a load of contents dropped before, the making of \
-    objects, blits and copies, the errors of command buffers, imageblocks, tiles and sparse \
-    textures, what commands encoded ahead and argument buffers use";
+pub const NOT_FOLLOWED: &str = "strides and alignments of vertex data and buffers, empty grids \
+    and draws, a pipeline's formats against its pass's, a load of contents dropped before, the \
+    making of objects but for the steps of a patch's buffers and second outputs, blits and \
+    copies, the errors of command buffers, imageblocks, tiles and sparse textures, what commands \
+    encoded ahead and argument buffers use";
 
 /// The calls of [`Side`](crate::case::Side) that make compute or render encoders of their own.
 const OWN_ENCODERS: [&str; 38] = [
@@ -643,6 +649,8 @@ pub struct Heard {
     pub views: Vec<View>,
     /// Each depth and stencil state's descriptor, and whether it writes depth.
     pub depth_states: Vec<(String, bool)>,
+    /// The words of what a call makes, each with the call and the encoders made before it.
+    made: Vec<(usize, &'static str, Word)>,
     calls: usize,
 }
 
@@ -673,7 +681,14 @@ impl Heard {
     /// The words of the first call that earns any, as the layer stops there, with its name.
     pub fn words(&self) -> Option<(&'static str, Vec<Word>)> {
         let mut words = Vec::new();
+        let made = |before: usize| {
+            let first = self.made.first().filter(|made| made.0 <= before);
+            first.map(|(_, call, word)| (*call, vec![word.clone()]))
+        };
         for (at, encoder) in self.encoders.iter().enumerate() {
+            if let Some(made) = made(at).filter(|_| words.is_empty()) {
+                return Some(made);
+            }
             words.extend(words::of(self, encoder));
             let more = self.encoders.get(at + 1);
             let ends = more.is_none_or(|next| next.nth != encoder.nth);
@@ -681,7 +696,7 @@ impl Heard {
                 return Some((encoder.call, words));
             }
         }
-        None
+        made(self.encoders.len())
     }
 
     /// The texture `texture` is a view of, or itself, with the first level and slice of it there.
@@ -704,8 +719,8 @@ impl Heard {
         });
     }
 
-    /// `fetched` are the buffers a vertex descriptor's attributes lie in, which the layer counts as
-    /// used by whatever function draws.
+    /// `fetched` are the buffers a vertex descriptor lays out and those its attributes lie in, which
+    /// the layer counts as used by whatever function draws.
     pub fn drawing(
         &mut self,
         handle: Handle,
@@ -715,7 +730,7 @@ impl Heard {
     ) {
         let fetched = fetched.iter().map(|at| {
             let slot = Slot(Stage::Vertex, Table::Buffer, *at);
-            (slot, "Fetched".to_owned())
+            (slot, FETCHED.to_owned())
         });
         let used = slots(Stage::Vertex, held.vertex_bindings())
             .chain(slots(Stage::Fragment, held.fragment_bindings()))
@@ -730,6 +745,61 @@ impl Heard {
             used,
             writes,
         });
+    }
+
+    /// Hears `call` make the pipeline of a post-tessellation function whose descriptor steps each
+    /// buffer an attribute lies in, by its index, as `steps` says.
+    pub fn patch(
+        &mut self,
+        call: &'static str,
+        steps: impl IntoIterator<Item = (u32, VertexStepFunction)>,
+    ) {
+        for (index, step) in steps {
+            if step == VertexStepFunction::PerVertex {
+                let at = Slot(Stage::Vertex, Table::Buffer, index).to_string();
+                self.makes(call, Kind::PatchByVertex, at);
+            }
+        }
+    }
+
+    /// Hears `call` make a pipeline that draws into `colors`.
+    pub fn blends(&mut self, call: &'static str, colors: &[Option<ColorAttachmentDescriptor>]) {
+        use BlendFactor::{OneMinusSource1Alpha, OneMinusSource1Color, Source1Alpha, Source1Color};
+        let second = |of: &ColorAttachmentDescriptor| {
+            let factors = [
+                of.source_rgb_blend_factor,
+                of.destination_rgb_blend_factor,
+                of.source_alpha_blend_factor,
+                of.destination_alpha_blend_factor,
+            ];
+            of.blending_enabled
+                && factors.iter().any(|factor| {
+                    matches!(
+                        factor,
+                        Source1Color | OneMinusSource1Color | Source1Alpha | OneMinusSource1Alpha
+                    )
+                })
+        };
+        let held = || {
+            colors
+                .iter()
+                .enumerate()
+                .filter_map(|(at, of)| Some((at, of.as_ref()?)))
+        };
+        if held().count() > 1 {
+            for (at, _) in held().filter(|(_, of)| second(of)) {
+                self.makes(
+                    call,
+                    Kind::SecondOutputBeside,
+                    format!("colour attachment {at}"),
+                );
+            }
+        }
+    }
+
+    /// Keeps a word of what `call` makes.
+    fn makes(&mut self, call: &'static str, kind: Kind, at: String) {
+        (self.made).push((self.encoders.len(), call, Word { kind, at }));
     }
 
     pub fn depth_state(&mut self, descriptor: &DepthStencilDescriptor) {

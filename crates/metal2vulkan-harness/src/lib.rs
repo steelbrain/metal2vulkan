@@ -168,10 +168,12 @@
 //! harness-new/<row>`, which fails the matrix's leg. `idle_frees` and
 //! `idle_frees_under_commits` hold the idle rule's bounds as their check, absolute: with no
 //! commits, the first free is to begin within 25 ms past the quiet second after the last take,
-//! none before it, every free the quiet second's, and the Shared reserve, which a small block held
-//! keeps, is to stay; with a commit every 2 ms, each free is to begin
-//! from the 1,023rd to the 1,036th commit after its allocation was read idle, every free passed
-//! over. They record no time; their counts are their frees (`frees`), those passed over
+//! none before it, every free the quiet second's, and each class's reserve, which a small block
+//! held keeps, is to stay; with a commit every 2 ms, each free, first that
+//! of the unit made ahead that no block was taken in, then those of the blocks in the order they
+//! were given back, is to begin from the 1,023rd to the 1,036th commit after its own allocation
+//! went idle, every free passed over. They record no time; their counts are their frees
+//! (`frees`), those passed over
 //! (`passed_over_frees`) and those of the quiet second (`quiet_frees`), which the matrix holds
 //! equal to the base's. `slow_reuse` takes long Private lengths again each 300 ms frame, then each
 //! frame with a command buffer in flight for 1.2 s, and records no time; its counts are the long

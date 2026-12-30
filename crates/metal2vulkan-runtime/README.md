@@ -584,14 +584,15 @@ in its memory.
   the thread frees everything idle at once, the staging regions past the first, the ring's idle
   blocks past the first, the idle preprocess regions and the idle recorders' command buffers over
   their bound (above) included, and makes nothing ahead of need
-  until the next event. It keeps the reserve (below) of a class that holds a block, and the first
-  staging region while the device holds a block of the pool (a block the consumer took, a texture
-  block, or one of the runtime's own): at most 16 MiB a class and 16 MiB of staging, 48 MiB a
-  device, kept through the quiet. So the take that ends a quiet second, of up to 16 MiB in a class
-  that holds a block, lands in memory made ahead, and the copy that ends it finds the first
-  region. A class that holds no block gives its reserve back, and a device that holds none its
-  first region; the first take of such a class after a quiet second, and the first copy after one
-  with no block held, make their memory on their own thread: on a Radeon 780M (RADV, Mesa
+  until the next event. While the device holds a block of the pool (a block the consumer took, a
+  texture block, or one of the runtime's own) it keeps each class's reserve (below) and the first
+  staging region: at most 16 MiB a class and 16 MiB of staging, 48 MiB a
+  device, kept through the quiet, and 16 MiB more where a driver-bug row keeps the Private blocks
+  taken for buffers alone apart from the rest. So the take that ends a quiet second, of up to 16
+  MiB, lands in memory made ahead, the first of its class among them, and the copy that ends it
+  finds the first region. A device that holds no block gives the reserves and the first region
+  back; the first take of each class and the first copy after a quiet second
+  with no block held make their memory on their own thread: on a Radeon 780M (RADV, Mesa
   26.3.2), in one guest session, such a make took 30.7 ms for a 16 MiB Shared unit and 34.3 ms
   for a staging region. Each free is made
   one at a time, after `BlockMappings::unmap` of it, once every command buffer committed before it
@@ -614,8 +615,8 @@ in its memory.
   So a program that keeps committing gives back what it stopped using once 250 ms and 1,024
   events have passed, plus the time for buffer units below, the frees ahead of it and work that may
   reach past what it keeps, and a program that stops gives back what it held within a second of
-  its last call and its work's end; while it holds a block, the reserve of each class it holds
-  one of and the first staging region stay (at most 48 MiB). A command
+  its last call and its work's end; while it holds a block, the reserve of each class
+  and the first staging region stay (at most 48 MiB, or 64 as above). A command
   buffer that may reach past what it keeps and waits at an event
   (`CommandBuffer::encode_wait_for_event`) holds every such free released after its commit until it
   retires, as a free waits for those command buffers committed before it in commit order; one that
@@ -626,7 +627,7 @@ in its memory.
   within 12 more; and `slow_reuse`, long lengths given back and taken again every 300 ms, then
   with a command buffer in flight for 1.2 s, to make each length once and free none. It
   frees between the allocations it makes, never beside one. While the device is in use, and
-  through a quiet second while the class holds a block, each class keeps a reserve that the idle
+  through a quiet second while it holds a block, each class keeps a reserve that the idle
   rule does not free: its last idle 16 MiB allocation in the
   order the allocations were made, its wholly free unit, one that did not spill where it has one,
   and one that held a block before one that never did.
@@ -1018,8 +1019,11 @@ A consumer that maps the pool's memory itself, into a guest for instance, passes
 `DeviceOptions::block_mappings`. Its hooks run per allocation, not per block:
 
 - `BlockMappings::map(allocation)` runs once for every allocation of the pool, before any block of
-  it goes out, with the allocation's number, class, length, device address and host mapping, and
-  the host time its make began with the make's length (`make_start`, `make_nanos`). It runs where
+  it goes out, with the allocation's number, class, length, device address and host mapping, the
+  host time its make began with the make's length (`make_start`, `make_nanos`), what asked for it
+  (`make_cause`: the device's making, a make ahead of need, a take that waits for the block-maker
+  thread, a take on its own thread, a replay), and how many allocations of its class, of how many
+  bytes, the pool held as the make began (`held`, `held_len`). It runs where
   the allocation is made: in `Device::new` for each class's first, on the block-maker thread for
   one made ahead of need (`Metrics::allocations_mapped`), and inside the take, on the consumer's
   thread, for a take that no free range fits (`Metrics::allocations_mapped_on_takes`).
@@ -4264,8 +4268,18 @@ same colour with the larger mantissas.
 - A sample of a `BGRA10_XR` texel, or, through the device's filter of the codes (below), of a
   `BGRA10_XR_sRGB` one, whose fields' low 6 bits, which Metal neither reads nor writes, hold ones
   (bytes a CPU copy or a blit wrote) filters them in, within `63/64` of a code step (`1 / 510`) of
-  Metal's. A linear sample filters such bytes' alphas beyond 0 and 1 as they are and clamps the sum,
-  where Metal clamps each texel's alpha first; a pass and a function's write store none.
+  Metal's; a pass and a function's write store none.
+- A linear sample of a `BGRA10_XR` texture, or, through the device's filter of the codes, of a
+  `BGRA10_XR_sRGB` one, filters its texels' alphas as they are and clamps the sum to 0 and 1, where
+  Metal clamps each texel's alpha and then filters. The two differ where a texel of the footprint
+  holds an alpha code below 384 or above 894 (an alpha below 0 or above 1), by up to 0.36 of alpha
+  in a texture of random bytes (the conformance recording `extended-swizzles-bgra10xr`). Only bytes
+  a program wrote itself hold such a code, through a CPU copy, a blit, or a surface's or buffer's
+  memory: a pass and a function's write clamp it. The exact form reads and filters the footprint in
+  the function, as a filtered sample of a `BGRA10_XR_sRGB` texture at a slot does at 1.3 to 2.0
+  times the GPU time of the draw (below), and would do so for every texture of the format whose
+  bytes a program wrote, well-formed ones too. Trigger: a guest's walk or kept stream that filters
+  such a texel.
 - A function compiled outside the runtime, and a mesh state's, has no content lowered for
   `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`: a draw or dispatch that binds a texture of one that shaders may read at a slot of
   such a function, or, while one lives on the device, that runs a state with such a function whose
@@ -8345,13 +8359,14 @@ cache is answered compile-required on both.
   device on Intel's Windows driver 101.2145 (UHD 630) at a desktop's first pipelines, so it is not
   used. Test: `tests::narrow`'s `every_device_zero_extends_a_narrow_clamped_sum`.
 - A fragment function over its tile's threadgroup memory (a `[[threadgroup(n)]]` argument of a
-  fragment function) is `Error::Translation` of `Unsupported{TileShading}`, not implemented, as the
-  translator's tile pipelines are for a tile function that reaches its tile's memory: the golden
-  table holds both refusals (`engine/cfit_fragment_tile_memory`, `engine/k10ts_*`), and the device
-  test `tests::reflection_answers` compares the text of `engine/k10ts_tile_grid`'s across every
-  make. No guest of the consumer's can ask for one: Metal's feature set tables give tile shaders
-  and imageblocks from the Apple4 family, and both its guests, x86-64 and arm64, answer no Apple
-  family.
+  fragment function), or that reads its place in the pass's tiles (`[[pixel_position_in_tile]]`,
+  `[[pixels_per_tile]]`, `[[tile_index]]`), is `Error::Translation` of `Unsupported{TileShading}`,
+  not implemented, as the translator's tile pipelines are for a tile function that reaches its
+  tile's memory: the golden table holds both refusals (`engine/cfit_fragment_tile_memory`,
+  `engine/k10ts_*`), and the device test `tests::reflection_answers` compares the text of
+  `engine/k10ts_tile_grid`'s across every make. No guest of the consumer's can ask for one: Metal's
+  feature set tables give tile shaders and imageblocks from the Apple4 family, and both its guests,
+  x86-64 and arm64, answer no Apple family.
 - Some forms are not lowered by the translator's identity domains, which every state is translated
   under, among them forms argument buffers take under `MTLArgumentBuffersTier1` or
   `MTLArgumentBuffersTier2`, which `Device::argument_buffers_support` answers. A state over a
@@ -8408,9 +8423,7 @@ cache is answered compile-required on both.
   the function's (`StageInterface::writes_memory`), so a function whose only write it is counts as
   one that writes memory: a dispatch of such a kernel runs where a kernel without writes runs
   nothing, such a fragment function in a pipeline of more than one sample carries
-  `PrecisionNote::DeviceFragmentRuns` and takes the sample mask a function with writes takes, and
-  on a device that draws a `[[stencil]]` output by bits its pipeline is refused
-  (`Feature::StencilExport`).
+  `PrecisionNote::DeviceFragmentRuns` and takes the sample mask a function with writes takes.
 - Some pointers a kernel makes are refused on every device, as `Error::Translation`. A generic
   pointer (MSL 4.1's, of no address space) that points into one of two or three spaces as the run
   decides is read, written, stepped, compared for equality, asked its space, cast to a named one and
@@ -8451,6 +8464,11 @@ cache is answered compile-required on both.
   only reads too. The row holds every version and every GPU of the driver, Intel's Xe2 among them,
   where by its source the GPU updates the texel itself: the table names a driver and its versions
   alone.
+- A function that reads a `texturecube` or `texturecube_array` through a sampler
+  (`read(sampler, ...)`) is refused on every device, as `Error::Translation` of
+  `Unsupported{Lowering(Texture)}`, not implemented. An Apple M3 Max reads zero at a coordinate past
+  the face at the read's level, where a read through a sampler of any other texture is clamped or
+  wrapped as the sampler says.
 - An atomic of a `texturecube` or `texturecube_array`, which Metal's feature set tables give from the
   Apple10 family alone, is refused on every device, as `Error::Translation` of
   `Unsupported{CubeAtomics}`, not implemented.
@@ -8463,8 +8481,10 @@ cache is answered compile-required on both.
   product into a cooperative tensor, of `tensor_inline` or cooperative inputs, with a constant `k`,
   of `float`, `half`, `bfloat`, `metal_fp8_e4m3_format` or `metal_fp8_e5m2_format` elements into
   `float` or of `int8_t` ones into `int`, at the shapes and simdgroup counts Metal's layout was
-  measured at (32 x 32 x 32 on one simdgroup for the 8-bit floats); any other product, and a
-  kernel's `tensor` argument, is refused.
+  measured at (32 x 32 x 32 on one simdgroup for the 8-bit floats); any other product is refused.
+- A tensor that a kernel takes, as an argument of its own or in an argument buffer, is refused
+  (`Tensors`, not implemented): the program would have it from an `MTLTensor`, and the runtime makes
+  none.
 - Every `VkPipeline` is made through the device's `VkPipelineCache` (The cache directory, above),
   which is empty on a host's first run. Cold, the driver's time for a recorded session's render
   pipelines made through it, against the same pipelines made past any cache (states-only plays):
@@ -9197,9 +9217,8 @@ cache is answered compile-required on both.
   sample store the OR of their outputs where Metal stores the later one, and under a depth test that writes, each
   fragment's stencil operation is chosen against the depth from before the draw: the static note
   `PrecisionNote::StencilOutputOverlap` on the fragment stage of every such function. Refused at
-  creation there, an `Error::Translation` naming `StencilExport`: a function that also writes a
-  colour or memory, one whose returns cannot discard, a mesh pipeline, and a state made for indirect
-  command buffers. Refused at a draw, `Gap::Draw` of `DrawKind::StencilOutput`: a stencil compare
+  creation there, an `Error::Translation` naming `StencilExport`: a mesh pipeline, and a state made
+  for indirect command buffers. Refused at a draw, `Gap::Draw` of `DrawKind::StencilOutput`: a stencil compare
   other than `Always` and `Never` on a face, whose answer the output decides. A `Boolean` or
   `Counting` visibility result counts one of the draws alone, which passes the samples Metal's one
   draw passes: the last, which writes the depth, where there is one, else the first. Its query ends
@@ -9208,8 +9227,30 @@ cache is answered compile-required on both.
   `Metrics::visibility_queries_split`, and costs a query, 8 bytes of the ring and, for its mode, a
   summed result (a record, and its pass's sum dispatch and barrier after the rendering), where
   Metal counts in one draw. A draw whose counted last draw is its mode's first ends nothing. A
-  colour beside the output can be built under this form when a guest needs it: every draw through the one pipeline, the colour written the same each time, with blending off
-  on every attachment, the logic operation off and no colour input. Metal's feature set tables give
+  function that also writes a colour or memory, and one whose returns cannot discard (a loop over its
+  covered samples, a body in a raster order group), runs once instead, as Metal's does. It writes the
+  output's low 8 bits, and a mark that says a fragment wrote, to one more colour location
+  (`RuntimeFact::StencilValues`), the first past the state's colours, or the first gap among them
+  where they reach the eighth: an `R8G8_UNORM` attachment of the runtime's own that the rendering
+  clears, whose blend takes a fragment or leaves the sample as the fragment's face replaces the
+  stencil or not (`PushField::StencilFaces`). The draw has its own blends, depth and stencil tests,
+  depth writes, writes of memory and visibility counts, its `Replace` operations alone recorded as
+  `Keep`, and the device's order of fragments leaves at each sample the value of the last fragment
+  that passed and whose face replaces, or 0 where its face zeroes the bits the other replaces. Behind
+  it the runtime's own draws store the values into the stencil attachment, a triangle each: one that
+  zeroes the bits `Replace` writes wherever a fragment wrote, then one for each such bit, at most 9
+  for each layer of the pass (`Metrics::stencil_bit_draws`). So the pass's rendering ends before such
+  a draw, where one came before it, and behind it (`Metrics::rendering_interrupts`), which consecutive
+  draws that replace the same bits share; behind the last of the pass it begins again only to resolve
+  the stencil; and the stencil attachment's texture keeps an image of its level's size, two bytes a
+  sample, from the first such draw on. Such a function is refused at creation, naming
+  `StencilExport`, in a state with eight colours, one with a blend of two sources or a logic
+  operation, one whose colours blend or are masked on a device without `independentBlend`, and one
+  made for indirect command buffers, mesh ones included. It is refused at a draw
+  (`DrawKind::StencilOutput`) under a compare the output decides, and under a state that leaves a
+  sample more than the image's one value: whose faces replace other bits, or one zeroes some of those
+  the other replaces, or that replaces as the stencil or the depth test fails, or changes the stencil
+  otherwise beside a `Replace`. Metal's feature set tables give
   stencil feedback to the Apple5 family and later and to Metal 3 and Metal 4. NVIDIA's 615 and 620
   drivers on the RTX 2080, RTX 3090 and RTX 5080 Laptop list none (`vulkaninfo`); RADV on the RX
   7900 XTX, the 780Ms and the RX 550, ANV on the Iris Xe, lavapipe, KosmicKrisp and the UHD 630's
@@ -12308,7 +12349,7 @@ Presenting runs on the runtime's own device.
 | `VK_KHR_shader_subgroup_uniform_control_flow` | device, where listed | SIMD groups' reconvergence where maximal reconvergence is not offered |
 | `VK_KHR_shader_quad_control` | device, where listed | a fragment function's group operations over other lanes, through the quad-control feature below |
 | `VK_EXT_fragment_shader_interlock` | device, where listed | a fragment function's raster order groups on memory it reads and writes, through the pixel-interlock feature below |
-| `VK_EXT_shader_stencil_export` | device, where listed | a fragment function's `[[stencil]]` output as the fragment's stencil reference (`FragStencilRefEXT`); a device without it draws the output, and a blit's copy into a multisample texture's stencil, by bits (the known gaps); RADV, ANV, lavapipe, KosmicKrisp and the UHD 630's Windows driver list it, NVIDIA's 615 and 620 drivers do not |
+| `VK_EXT_shader_stencil_export` | device, where listed | a fragment function's `[[stencil]]` output as the fragment's stencil reference (`FragStencilRefEXT`); a device without it draws the output, and a blit's copy into a multisample texture's stencil, by bits, or takes the output through a colour (the known gaps); RADV, ANV, lavapipe, KosmicKrisp and the UHD 630's Windows driver list it, NVIDIA's 615 and 620 drivers do not |
 | `VK_EXT_post_depth_coverage` | device, where listed | a fragment function's `[[sample_mask, post_depth_coverage]]`, the coverage after the early depth and stencil tests; a device without it refuses the function (Known gaps of render pipeline states) |
 | `VK_KHR_portability_enumeration` | instance, where offered | listing portability devices, each checked against the floor as any other |
 | `VK_KHR_portability_subset` | device, where listed | Vulkan requires it enabled where a device lists it; the device is asked for the portability features below |

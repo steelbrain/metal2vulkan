@@ -769,11 +769,15 @@ impl<'a> RtSide<'a> {
                         .as_ref()
                         .is_some_and(|color| color.write_mask.as_raw() != 0)
                 });
-                let fetched: Vec<_> = (fetched.iter())
+                let lies_in = (fetched.iter())
                     .flat_map(|of| of.attributes.values())
                     .filter(|of| of.format != metal2vulkan::metal::VertexFormat::Invalid)
-                    .map(|of| of.buffer_index)
-                    .collect();
+                    .map(|of| of.buffer_index);
+                let laid_out = (fetched.iter())
+                    .flat_map(|of| &of.layouts)
+                    .filter(|(_, layout)| layout.stride != Some(0))
+                    .map(|(index, _)| *index);
+                let fetched: Vec<_> = lies_in.chain(laid_out).collect();
                 heard.drawing(handle, &held, &fetched, writes.collect());
             }
         }

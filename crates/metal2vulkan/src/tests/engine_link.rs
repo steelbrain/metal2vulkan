@@ -16,6 +16,7 @@ use crate::device::requirements::FormatUsage;
 use crate::device::DeviceProfile;
 use crate::error::{DescriptorError, Error, Feature, MetalAnswer, RuntimeInput};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
+use crate::lower::stage_io::fetch::AttributeClass;
 use crate::metal::{BlendFactor, PixelFormat, VertexFormat};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::descriptor::{
@@ -98,7 +99,7 @@ fn vertex_under(
     p: &DeviceProfile,
 ) -> Result<Arc<FunctionArtifact>, Error> {
     let first = compile(bc, "stage_io_vertex", p)?;
-    let classes: BTreeMap<u32, IoNumeric> = first
+    let classes: BTreeMap<u32, AttributeClass> = first
         .interface
         .io
         .attributes()

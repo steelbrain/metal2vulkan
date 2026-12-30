@@ -11,8 +11,8 @@ use crate::air::intrinsics::{AirIntrinsic, InterpolateAt};
 use crate::air::ir::{ArgIdx, Callee, InstKind, Type, TypeId as AirTypeId, Value};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit, VkProperty};
 use crate::error::{
-    Attachment, Capability, DescriptorError, Error, Feature, FormatCause, ImageblockCause,
-    LowerFamily, MetalAnswer, StageIoCause, TessellationCause, Unsupported,
+    Attachment, Capability, DescriptorError, Error, Feature, ImageblockCause, LowerFamily,
+    MetalAnswer, StageIoCause, TessellationCause, Unsupported,
 };
 use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_interface};
 use crate::lower::arith::{FloatFmt, Form, Held};
@@ -207,10 +207,10 @@ pub(super) fn io_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
     }
 }
 
-/// The form of a varying (a vertex output or a fragment input) of AIR type `ty`: an
-/// [`io_form`], or a `bool` scalar or vector, which the interface carries as a flat `uint` 0 or
-/// 1 and each end converts.
-fn varying_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
+/// The form of a varying (a vertex output or a fragment input) or an attribute of AIR type `ty`: an
+/// [`io_form`], or a `bool` scalar or vector. The interface carries a varying's as a flat `uint` 0
+/// or 1 and each end converts; an attribute's is whether the integer it fetches is other than 0.
+pub(super) fn bool_or_io_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
     refuse_int64_interface(cx.entry, ty)?;
     let f = form_on(cx.entry, cx.profile, ty)?;
     match f.held {
@@ -484,7 +484,7 @@ fn interpolant(cx: &mut SelectCx<'_>, b: &ParamBinding, v: &Varying) -> Result<(
             );
         }
     }
-    let f = varying_form(cx, ty)?;
+    let f = bool_or_io_form(cx, ty)?;
     if !f.is_float() {
         return Err(cx.invariant("an interpolant of no float type"));
     }
@@ -651,7 +651,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
                 .and_then(|p| p.attributes.get(&index))
                 .copied();
             let pulled = entry.filter(|f| matches!(f, VertexFetch::Pulled { .. }));
-            let f = io_form(cx, ty)?;
+            let f = bool_or_io_form(cx, ty)?;
             if let Some(fetch) = pulled {
                 // Fetched in the shader from its source buffer, no interface variable.
                 let read = fetch::select(cx, index, fetch, f)?;
@@ -699,7 +699,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
                 read_from(cx, b, Source::Absent(f));
                 return Ok(());
             }
-            let f = varying_form(cx, ty)?;
+            let f = bool_or_io_form(cx, ty)?;
             // A varying its mesh function writes per primitive holds the primitive's value: read
             // flat, whatever interpolation the function states.
             let interpolation = if read_per_primitive(cx, &key) {
@@ -1032,22 +1032,14 @@ fn rotated_second(
     lanes: [FactorLane; 4],
 ) -> Result<RotatedSecond, Error> {
     second_output(cx, attachment)?;
-    // For RGBX with three components, all four lanes of the second output carry implicit alpha 1.
-    let declared = if form.lanes == 3
-        && matches!(cx.inputs.held(attachment).form, ColorForm::XChannel)
-        && lanes == [FactorLane::Output(3); 4]
-    {
-        Form { lanes: 4, ..form }
-    } else {
-        form
-    };
+    // A lane of a channel the first output lacks is no input a pipeline derives.
     if lanes
         .iter()
-        .any(|l| matches!(l, FactorLane::Output(m) if *m >= declared.lanes))
+        .any(|l| matches!(l, FactorLane::Output(m) if *m >= form.lanes))
     {
         return Err(refuse(StageIoCause::RotatedFactorLane));
     }
-    let io = color_type(cx, attachment, declared);
+    let io = color_type(cx, attachment, form);
     let key = VaryingKey::color(attachment, 1);
     let deco = IoDecor {
         index: Some(1),
@@ -1078,6 +1070,100 @@ fn rotated_second(
         },
         lanes,
     })
+}
+
+/// The output a fragment function's `[[stencil]]` output, the returned field `field`, goes to on a
+/// device without stencil export (`RuntimeFact::StencilValues`): four `float`s at the pipeline's
+/// location for it (`LoweringInputs::stencil_color`), or at the first past 0 that none of the
+/// function's `outputs` names.
+fn stencil_value(
+    cx: &mut SelectCx<'_>,
+    field: u32,
+    outputs: &[crate::air::abi::OutputBinding],
+) -> Result<super::StencilValue, Error> {
+    let named = |color: u32| {
+        let at = AbiInt::Const(color);
+        outputs.iter().any(
+            |o| matches!(o.role, OutputRole::RenderTarget { attachment, .. } if attachment == at),
+        )
+    };
+    let color = match cx.inputs.stencil_color {
+        Some(color) => color,
+        None => (1..8)
+            .find(|&color| !named(color))
+            .ok_or_else(stencil_export_refused)?,
+    };
+    cx.profile.within(
+        Feature::InterfaceComponents,
+        VkLimit::MaxFragmentOutputAttachments,
+        u64::from(color) + 1,
+    )?;
+    let io = IoType {
+        numeric: IoNumeric::Float,
+        components: 4,
+        source_bits: 32,
+        bfloat: false,
+    };
+    let key = VaryingKey::color(color, 0);
+    let sp = &mut cx.families.stage_io;
+    let object = user(sp, key.clone(), IoDir::Output, io, IoDecor::default())?;
+    push_var(
+        &mut sp.interface.outputs,
+        IoVariable {
+            key,
+            role: IoRole::StencilValue { attachment: color },
+            ty: io,
+        },
+    );
+    let front = builtin(
+        sp,
+        crate::spv::BuiltIn::FrontFacing,
+        IoDir::Input,
+        Shape::Bool,
+        StageBuiltin::FrontFacing,
+    );
+    cx.push.insert(PushField::StencilFaces);
+    cx.facts.insert(RuntimeFact::StencilValues { color });
+    cx.descriptors.color_attachments = cx.descriptors.color_attachments.saturating_add(1);
+    Ok(super::StencilValue {
+        field,
+        front,
+        link: Link {
+            object,
+            place: Place::Whole,
+            form: Form {
+                held: Held::Float(crate::lower::arith::FloatFmt::F32),
+                lanes: 4,
+            },
+        },
+    })
+}
+
+/// Plan the `[[stencil]]` output of a fragment function on a device without stencil export, the
+/// returned field `field`, once `outputs` are planned. A function that writes no color and whose
+/// returns can kill the fragment is drawn once per stencil bit (`RuntimeFact::StencilBitDraws`):
+/// each return keeps the fragment only where the output holds the bit the draw pushes. One that
+/// writes a color or, as `form` says of it, memory runs once, so its value goes to a color location
+/// ([`stencil_value`]), and so does that of one whose returns cannot kill.
+fn stencil_without_export(
+    cx: &mut SelectCx<'_>,
+    field: u32,
+    form: super::StencilForm,
+    outputs: &[crate::air::abi::OutputBinding],
+) -> Result<(), Error> {
+    let colors = (cx.families.stage_io.interface.outputs.iter())
+        .any(|o| matches!(o.role, IoRole::Color { .. }));
+    let bits = form == super::StencilForm::ByBits;
+    if bits && !colors && crate::lower::fragment::kills_at_returns(cx) {
+        cx.families.stage_io.stencil_bits = Some(field);
+        cx.push.insert(PushField::StencilBit);
+        cx.facts.insert(RuntimeFact::StencilBitDraws);
+        cx.precision.insert(PrecisionNote::StencilOutputOverlap);
+        return Ok(());
+    }
+    let value = stencil_value(cx, field, outputs)?;
+    cx.families.stage_io.stencil_value = Some(value);
+    Ok(())
 }
 
 /// The output a fragment function writes beside its first output, the returned field `field` of
@@ -1691,8 +1777,9 @@ pub(crate) fn output_types(cx: &SelectCx<'_>) -> Result<(Returned, Vec<AirTypeId
 
 /// Plan the entry's outputs and execution modes (vertex and fragment). A post-tessellation
 /// vertex function's outputs are a vertex function's; its inputs and patch domain are
-/// `lower::tessellation`'s.
-pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+/// `lower::tessellation`'s. `form` is that of a `[[stencil]]` output on a device without stencil
+/// export, where the function may take either.
+pub fn entry(cx: &mut SelectCx<'_>, form: super::StencilForm) -> Result<(), Error> {
     let (returned, tys) = output_types(cx)?;
     cx.families.stage_io.returned = returned;
     // A fragment function compiled for a multisampled pipeline reads `[[position]]` at the pixel
@@ -1713,6 +1800,8 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     // The first outputs to `RGB10A8_2P_XR10` attachments, whose alpha planes take outputs of
     // their own: the attachment, the returned field and its form.
     let mut planes = Vec::new();
+    // The stencil output on a device without stencil export: the returned field.
+    let mut stencil = None;
     for (o, ty) in outputs.iter().zip(tys) {
         if matches!(o.role, OutputRole::PointSize) {
             point_size = true;
@@ -1816,18 +1905,13 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         if let OutputRole::ImageblockData(_) = &o.role {
             return Err(Unsupported::imageblocks(ImageblockCause::FragmentData).into());
         }
-        // A stencil output on a device without stencil export is no output: each return keeps
-        // the fragment only where the output holds the bit the draw pushes, and the consumer
-        // draws once per stencil bit (`RuntimeFact::StencilBitDraws`).
+        // A stencil output on a device without stencil export waits for the colors.
         if matches!(o.role, OutputRole::Stencil)
             && cx.stage == Stage::Fragment
             && !cx.profile.fields().fragment.stencil_export
         {
             int_scalar(io_form(cx, ty)?)?;
-            cx.families.stage_io.stencil_bits = Some(o.field);
-            cx.push.insert(PushField::StencilBit);
-            cx.facts.insert(RuntimeFact::StencilBitDraws);
-            cx.precision.insert(PrecisionNote::StencilOutputOverlap);
+            stencil = Some(o.field);
             continue;
         }
         // An output to a color the pipeline has no attachment for is stored nowhere.
@@ -1921,6 +2005,15 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         {
             let held = cx.inputs.held(attachment);
             let float = cx.stage == Stage::Fragment && link.form.float_fmt().is_some();
+            // Metal makes no pipeline of an output of fewer than four lanes to any format held in
+            // one of these forms (`metal::format::color_output_components`).
+            let four = matches!(held.form, ColorForm::Rotated { .. } | ColorForm::XChannel);
+            if float && four && link.form.lanes < 4 {
+                return Err(Error::InvalidDescriptor(DescriptorError::ColorAttachment {
+                    index: attachment,
+                    metal: MetalAnswer::NilWithError,
+                }));
+            }
             if let (
                 true,
                 ColorForm::Rotated {
@@ -1929,10 +2022,6 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 },
             ) = (float, held.form)
             {
-                if link.form.lanes != 4 {
-                    let refused = Unsupported::format_use(FormatCause::RotatedOutput);
-                    return Err(refused.at_attachment(Attachment::Color(attachment)).into());
-                }
                 (rotated, alpha_red) = (true, alpha_in_red);
                 // A blend not exact by construction may round apart from Metal's.
                 if index == 0 && inexact {
@@ -1946,14 +2035,8 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 };
             }
             // An output to an RGBX attachment Metal renders into stores its green in the fourth
-            // channel as Metal does (`ColorForm::XChannel`): it holds three or four lanes.
+            // channel as Metal does (`ColorForm::XChannel`).
             if let (true, ColorForm::XChannel) = (float, held.form) {
-                if link.form.lanes < 3 {
-                    return Err(Error::InvalidDescriptor(DescriptorError::ColorAttachment {
-                        index: attachment,
-                        metal: MetalAnswer::NilWithError,
-                    }));
-                }
                 x_channel = true;
                 cx.families.stage_io.interface.hold(attachment).form = ColorForm::XChannel;
             }
@@ -2008,14 +2091,8 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             .map_err(|e| e.at_attachment(Attachment::Color(attachment)))?;
         cx.families.stage_io.alpha_planes.push(plane);
     }
-    // A stencil output drawn by bits runs the function once more for each bit, so a color it
-    // writes is written again: kept to one write only with blending and the logic operation off
-    // on every attachment and no color read, which is not built.
-    let sp = &cx.families.stage_io;
-    if sp.stencil_bits.is_some()
-        && (sp.interface.outputs.iter()).any(|o| matches!(o.role, IoRole::Color { .. }))
-    {
-        return Err(stencil_export_refused());
+    if let Some(field) = stencil {
+        stencil_without_export(cx, field, form, &outputs)?;
     }
     if cx.inputs.region_viewports && cx.stage == Stage::Vertex {
         region_viewport(cx, &outputs, returned)?;
@@ -2219,7 +2296,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
             link
         }
         OutputRole::VertexOutput(k) if vertex => {
-            let f = varying_form(cx, ty)?;
+            let f = bool_or_io_form(cx, ty)?;
             let key = VaryingKey::user(&k.0);
             // Widened to the count the pipeline's fragment function reads
             // (`LoweringInputs::widened_varyings`): `store` writes 0 past the value's lanes.
@@ -2366,20 +2443,6 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
                         super::extended_unorm_color::plan(cx, attachment, index, f)?.unwrap_or(io)
                     }
                 },
-            };
-            // An RGBX attachment's three-component output (`float3`, `half3`) is declared with
-            // four, its fourth its green one (`ColorForm::XChannel`).
-            let declared = match declared.components {
-                3 if cx.stage == Stage::Fragment
-                    && matches!(cx.inputs.held(attachment).form, ColorForm::XChannel)
-                    && f.float_fmt().is_some() =>
-                {
-                    IoType {
-                        components: 4,
-                        ..declared
-                    }
-                }
-                _ => declared,
             };
             let key = VaryingKey::color(attachment, index);
             let deco = IoDecor {
@@ -2584,10 +2647,11 @@ fn half_color(e: &crate::air::Entry, ty: AirTypeId) -> bool {
     matches!(scalar, Some(Type::Half))
 }
 
-/// The refusal of a stencil output on a device without `VK_EXT_shader_stencil_export` where its
-/// draws by bits (`RuntimeFact::StencilBitDraws`) do not give Metal's answer: a function that also
-/// writes a color or memory, whose returns cannot kill a fragment, or of a pipeline whose draws do
-/// not take the repeats (a mesh pipeline, one made for indirect command buffers).
+/// The refusal of a stencil output on a device without `VK_EXT_shader_stencil_export`: of a function
+/// drawn by bits (`RuntimeFact::StencilBitDraws`) in a pipeline whose draws do not take the repeats
+/// (a mesh pipeline, one made for indirect command buffers), and of one whose value cannot go to a
+/// color location (`RuntimeFact::StencilValues`), as none is free, or the pipeline is made for
+/// indirect command buffers, blends two sources or takes a logic operation.
 pub(crate) fn stencil_export_refused() -> Error {
     Unsupported::needs(
         Feature::StencilExport,

@@ -11,6 +11,7 @@ mod converted;
 mod dispatches;
 mod levels;
 mod samples;
+mod stencils;
 mod visibility;
 
 pub(crate) use converted::plane_texels;
@@ -21,6 +22,7 @@ pub use samples::{
     own_draw, own_ycbcr_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite, TexelBytes,
     YCbCrDraw,
 };
+pub use stencils::{own_stencil_draw, StencilBlock};
 pub use visibility::VisibilityResults;
 
 use crate::device::DeviceProfile;

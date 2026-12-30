@@ -40,6 +40,7 @@ use crate::budget::SPIRV_WORDS;
 use crate::device::DeviceProfile;
 use crate::error::{Error, Feature};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
+use crate::lower::stage_io::fetch::AttributeClass;
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
@@ -48,7 +49,6 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::link::vertex::vertex_fetch_projection_for;
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProjection};
-use crate::pipeline::stage_io::IoNumeric;
 use crate::pipeline::testing::{engine_dir, llvm_assemble, meter, profile};
 
 /// The venue the suite's recordings of these cases were taken on.
@@ -137,7 +137,7 @@ fn try_projection_for(
     step: VertexStepFunction,
     pull_every: bool,
 ) -> Result<VertexFetchProjection, Error> {
-    let attributes = BTreeMap::from([(0, IoNumeric::Float)]);
+    let attributes = BTreeMap::from([(0, AttributeClass::Float)]);
     vertex_fetch_projection_for(
         Some(&desc(format, at, stride, step)),
         &attributes,

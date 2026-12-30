@@ -392,6 +392,16 @@ pub struct LoweringInputs {
     /// (`NeedsInput(ColorWrites)`). Any other function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub unattached_colors: BTreeSet<u32>,
+    /// The color location a fragment function that writes `[[stencil]]` beside a color or memory on
+    /// a device without `VK_EXT_shader_stencil_export` writes the value to
+    /// (`RuntimeFact::StencilValues`), one its render pipeline has no attachment at. `None` takes
+    /// the first past 0 that the function writes no color at. `Device::compile_render_pipeline`
+    /// takes the first past the pipeline's attachments and their second planes, 1 at the least, or,
+    /// where those reach the eighth, the first gap between them past 0, and names it here where
+    /// that is another: location 0 is where alpha to coverage and a second source are read. Link
+    /// refuses a pipeline with an attachment there. Any other function compiles as without it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub stencil_color: Option<u32>,
     /// The render pipeline's private sample mask, its bits below the pipeline's sample count,
     /// ANDed with its private sample coverage's, by the window pixel's place in its 2x2 quad
     /// (index `(x & 1) | (y & 1) << 1`), which the fragment function applies itself: each return
@@ -918,9 +928,8 @@ pub enum ColorForm {
         /// or not blended.
         inexact: bool,
     },
-    /// An RGBX attachment takes a three- or four-component floating-point output. The primary
-    /// output copies green to X. A blend that needs source alpha gets it separately through
-    /// `HeldColor::factors`.
+    /// An RGBX attachment takes a four-component floating-point output. The primary output copies
+    /// green to X. A blend that needs source alpha gets it separately through `HeldColor::factors`.
     XChannel,
 }
 

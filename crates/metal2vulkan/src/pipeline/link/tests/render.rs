@@ -3,6 +3,7 @@
 use super::*;
 use crate::device::requirements::VkFeature;
 use crate::error::{Attachment, Capability, Location, MetalAnswer};
+use crate::lower::stage_io::fetch::AttributeClass;
 use crate::metal::{PixelFormat, VertexFormat, VertexStepFunction};
 use crate::pipeline::descriptor::{VertexAttributeDescriptor, VertexBufferLayoutDescriptor};
 use crate::pipeline::lower_inputs::VertexFetch;
@@ -544,8 +545,8 @@ fn descriptor() -> VertexDescriptor {
 }
 
 /// Every attribute of `attrs` read as `float`.
-fn floats(attrs: &[u32]) -> BTreeMap<u32, IoNumeric> {
-    attrs.iter().map(|a| (*a, IoNumeric::Float)).collect()
+fn floats(attrs: &[u32]) -> BTreeMap<u32, AttributeClass> {
+    attrs.iter().map(|a| (*a, AttributeClass::Float)).collect()
 }
 
 /// A vertex stage reading `attrs` as `float4`, compiled under their projection on `p`: an
@@ -803,26 +804,26 @@ fn the_format_class_must_match_the_declared_type() {
     d.layouts
         .insert(0, VertexBufferLayoutDescriptor::new(Some(64)));
     let cases = [
-        (VertexFormat::UChar4, IoNumeric::Uint, Want::Fixed),
-        (VertexFormat::UShort2, IoNumeric::Uint, Want::Fixed),
+        (VertexFormat::UChar4, AttributeClass::Int, Want::Fixed),
+        (VertexFormat::UShort2, AttributeClass::Int, Want::Fixed),
         (
             VertexFormat::UChar4Normalized,
-            IoNumeric::Float,
+            AttributeClass::Float,
             Want::Fixed,
         ),
-        (VertexFormat::Half2, IoNumeric::Float, Want::Fixed),
-        (VertexFormat::Float3, IoNumeric::Float, Want::Fixed),
-        (VertexFormat::Char2, IoNumeric::Float, Want::Fixed),
-        (VertexFormat::UShort2, IoNumeric::Float, Want::Fixed),
-        (VertexFormat::Short4, IoNumeric::Float, Want::Fixed),
-        (VertexFormat::Char4, IoNumeric::Uint, Want::Signed),
-        (VertexFormat::Int, IoNumeric::Uint, Want::Signed),
-        (VertexFormat::UInt, IoNumeric::Float, Want::Pulled),
-        (VertexFormat::Int3, IoNumeric::Float, Want::Pulled),
-        (VertexFormat::Float2, IoNumeric::Uint, Want::Invalid),
+        (VertexFormat::Half2, AttributeClass::Float, Want::Fixed),
+        (VertexFormat::Float3, AttributeClass::Float, Want::Fixed),
+        (VertexFormat::Char2, AttributeClass::Float, Want::Fixed),
+        (VertexFormat::UShort2, AttributeClass::Float, Want::Fixed),
+        (VertexFormat::Short4, AttributeClass::Float, Want::Fixed),
+        (VertexFormat::Char4, AttributeClass::Int, Want::Signed),
+        (VertexFormat::Int, AttributeClass::Int, Want::Signed),
+        (VertexFormat::UInt, AttributeClass::Float, Want::Pulled),
+        (VertexFormat::Int3, AttributeClass::Float, Want::Pulled),
+        (VertexFormat::Float2, AttributeClass::Int, Want::Invalid),
         (
             VertexFormat::Short2Normalized,
-            IoNumeric::Uint,
+            AttributeClass::Int,
             Want::Invalid,
         ),
     ];
@@ -891,9 +892,9 @@ fn unaligned_attributes_are_pulled() {
             .expect("encoding")
             .is_float()
         {
-            IoNumeric::Float
+            AttributeClass::Float
         } else {
-            IoNumeric::Uint
+            AttributeClass::Int
         };
         // Aligned, the format's own fetch decides (some formats are not vertex-buffer formats
         // on the profile); the plain float formats are.
@@ -986,7 +987,7 @@ fn portability_stride_alignment_pulls_static_strides() {
             0,
             VertexAttributeDescriptor::new(VertexFormat::UChar4, 0, 0),
         );
-        vertex::vertex_fetch_projection(Some(&d), &BTreeMap::from([(0, IoNumeric::Uint)]), p)
+        vertex::vertex_fetch_projection(Some(&d), &BTreeMap::from([(0, AttributeClass::Int)]), p)
             .map(|proj| proj.attributes[&0])
     };
     let fixed = Ok(VertexFetch::FixedFunction);

@@ -773,9 +773,14 @@ pub(crate) struct Draws {
     /// (`RuntimeFact::StencilBitDraws`): each draw takes the draws of
     /// [`BitDraws`](crate::depth_stencil::BitDraws), each pushing its bit there.
     pub(crate) stencil_bit: Option<u32>,
+    /// The colour location the fragment function writes its stencil output to, where it runs once
+    /// (`RuntimeFact::StencilValues`), whose attachment the pass's rendering holds for each draw of
+    /// the content (`crate::stencil_values`).
+    pub(crate) stencil_values: Option<StencilOutput>,
     /// Whether a draw of the content asks nothing that its base instance or the stencil reference
     /// may change, and nothing each draw does again: it reads no patches' record, takes any base
-    /// instance, draws by no bits, copies no commands and pushes no level element
+    /// instance, draws by no bits, writes no stencil value, copies no commands and pushes no level
+    /// element
     /// (`crate::render_encoder`'s `settles`). What it may reach past its slots, each draw looks at
     /// ([`RenderCompiled::past_slots`]).
     pub(crate) lasts: bool,
@@ -785,6 +790,16 @@ pub(crate) struct Draws {
     /// (`crate::render_encoder`'s `facts_again`, which looks at what it reads past its slots and at
     /// the stages its pass waits with).
     pub(crate) plain: bool,
+}
+
+/// A fragment function's stencil output that goes to a colour location ([`Draws::stencil_values`]).
+#[derive(Clone, Copy)]
+pub(crate) struct StencilOutput {
+    /// The location.
+    pub(crate) color: u32,
+    /// The push offset of the word that says what each face writes there
+    /// (`PushField::StencilFaces`).
+    pub(crate) at: u32,
 }
 
 impl Draws {
@@ -850,6 +865,7 @@ impl Draws {
             patch_records: _,
             selects_viewport: _,
             stencil_bit: _,
+            stencil_values: _,
             // What it reads of its pass's attachments, which the pass answers for.
             fetched: _,
             planes_fetched: _,
@@ -1914,6 +1930,10 @@ struct Fixed {
     colors: Vec<vk::Format>,
     /// How many of `colors`' last entries are second planes.
     planes: usize,
+    /// The location of the colour that takes the fragment function's stencil output
+    /// ([`Draws::stencil_values`]), none of `colors`' (its entry there `UNDEFINED`): its
+    /// `VkPipeline`s render `R8G8_UNORM` there ([`rendered`](Fixed::rendered)).
+    values: Option<u32>,
     /// Bit `c` for each Metal colour `c` of a pixel format no texture of the runtime has
     /// (`Footprint::NoTexture`: the packed 10-bit formats), whose entry in `colors` is another
     /// format's, named so that the `VkPipeline` can be made: no pass attaches it.
@@ -1955,6 +1975,7 @@ impl Fixed {
             logic_op,
             colors,
             planes: _,
+            values,
             imageless: _,
             written: _,
             patch_control_points,
@@ -2014,6 +2035,7 @@ impl Fixed {
             // None, or one for each of `blends`, whose count stands above: no list reads as
             // another, and a content that turns none off keeps its key.
             states.extend(writes);
+            states.extend(values);
         }
         Key::of(&states)
     }
@@ -2430,6 +2452,7 @@ fn draws(
     // The slot's address, rounded down to a multiple of its argument's alignment.
     let mut aligned = Vec::new();
     let mut encodes = Stated::default();
+    let (mut stencil_color, mut stencil_faces) = (None, None);
     for dependency in &pipeline.dependencies {
         match dependency.fact {
             RuntimeFact::AddressAlignment {
@@ -2444,8 +2467,10 @@ fn draws(
                 aligned.push((table(stage)?, index, u64::from(align) - 1))
             }
             // A fragment function's stencil output on a device without stencil export, which each
-            // draw takes by bits through its push field (`Draws::stencil_bit`).
+            // draw takes by bits through its push field (`Draws::stencil_bit`), or which the
+            // pass's rendering takes as a colour (`Draws::stencil_values`).
             RuntimeFact::StencilBitDraws => {}
+            RuntimeFact::StencilValues { color } => stencil_color = Some(color),
             // A copy of a render command (`Draws::copies_commands`).
             RuntimeFact::CommandCopies => {}
             // What a function encodes that no command's record holds (`Draws::encodes`).
@@ -2640,6 +2665,15 @@ fn draws(
                 // The encoder's blend color, by which a fragment function that blends an
                 // attachment itself weighs a term.
                 PushField::BlendColor if at == FRAGMENT => FieldValue::BlendColor,
+                // What each face of a draw leaves of a stencil output at its colour location, which
+                // the draw writes over the 0 here. One in the parameter block is not supplied.
+                PushField::StencilFaces if at == FRAGMENT => match offset {
+                    DrawPlace::Push(pushed) => {
+                        stencil_faces = Some(pushed);
+                        FieldValue::Word(0)
+                    }
+                    DrawPlace::Block(..) => return Err(draw_input(DrawInputCause::PushField)),
+                },
                 // The pass's sample positions, which a fragment function reads by index.
                 PushField::SamplePositions if at == FRAGMENT => FieldValue::SamplePositions,
                 // The element a fragment function reads a colour attachment through, which the
@@ -2863,6 +2897,8 @@ fn draws(
             && pipeline.graphics.tessellation.is_some(),
         selects_viewport: pipeline.graphics.writes_viewport_index,
         stencil_bit,
+        stencil_values: (stencil_color.zip(stencil_faces))
+            .map(|(color, at)| StencilOutput { color, at }),
         asks_textures: false,
         lasts: false,
         plain: false,
@@ -2880,7 +2916,8 @@ fn draws(
     draws.lasts = !(draws.patch_records
         || draws.first_instance_zero
         || draws.pushes_levels
-        || draws.stencil_bit.is_some());
+        || draws.stencil_bit.is_some()
+        || draws.stencil_values.is_some());
     draws.plain = draws.lasts
         && draws.fetched.is_empty()
         && draws.offsets.is_some()
@@ -3069,11 +3106,42 @@ impl Fixed {
     /// made against holds (`crate::render_pass`).
     fn form(&self) -> crate::render_pass::Form {
         crate::render_pass::Form {
-            colors: self.colors.clone(),
+            colors: self.rendered(),
             depth: self.depth,
             stencil: self.stencil,
             samples: self.samples,
         }
+    }
+
+    /// The colour formats its `VkPipeline`s render: its attachments', and that of its stencil
+    /// values.
+    fn rendered(&self) -> Vec<vk::Format> {
+        let mut colors = self.colors.clone();
+        if let Some(at) = self.values.map(|color| color as usize) {
+            if colors.len() <= at {
+                colors.resize(at + 1, vk::Format::UNDEFINED);
+            }
+            colors[at] = vk::Format::R8G8_UNORM;
+        }
+        colors
+    }
+
+    /// The same state for a content whose fragment function writes its stencil output to the colour
+    /// location `values`, which is none of the pass's.
+    fn with_values(mut self, values: Option<u32>) -> Fixed {
+        if let Some(at) = values.map(|color| color as usize) {
+            self.written &= !(1 << at);
+            if at + 1 == self.colors.len() {
+                self.colors.pop();
+                while self.colors.last() == Some(&vk::Format::UNDEFINED) {
+                    self.colors.pop();
+                }
+            } else {
+                self.colors[at] = vk::Format::UNDEFINED;
+            }
+        }
+        self.values = values;
+        self
     }
 
     /// The fixed-function state the translator states for `pipeline`, whose vertex function folds
@@ -3168,6 +3236,7 @@ impl Fixed {
             logic_op,
             colors,
             planes: 0,
+            values: None,
             imageless: 0,
             written: 0,
             depth: format(g.depth_format),
@@ -3723,7 +3792,8 @@ impl RenderCompiled {
             imageless: imageless_colors(&content.colors),
             written: written_colors(pipeline, &planes),
             ..Fixed::of(pipeline, folds)
-        };
+        }
+        .with_values(draws.stencil_values.map(|output| output.color));
         let mut own = FormSets {
             pass: None,
             plain,
@@ -4701,8 +4771,9 @@ impl RenderCompiled {
             .chain(line_width.then_some(vk::DynamicState::LINE_WIDTH))
             .collect();
         let dynamic_states = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);
+        let colors = fixed.rendered();
         let mut rendering = vk::PipelineRenderingCreateInfo::default()
-            .color_attachment_formats(&fixed.colors)
+            .color_attachment_formats(&colors)
             .depth_attachment_format(fixed.depth)
             .stencil_attachment_format(fixed.stencil);
         let mut info = vk::GraphicsPipelineCreateInfo::default();

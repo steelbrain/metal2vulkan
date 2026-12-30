@@ -996,6 +996,11 @@ impl<'m> Cx<'m, '_> {
             Key::SampleMaskIn => builtin(self.meter, Builtin::SampleMaskIn)?,
             Key::RenderTargetArrayIndex => builtin(self.meter, Builtin::RenderTargetArrayIndex)?,
             Key::ViewportArrayIndex => builtin(self.meter, Builtin::ViewportArrayIndex)?,
+            tile @ (Key::PixelPositionInTile | Key::PixelsPerTile | Key::TileIndex) => {
+                return Err(Unsupported::not_implemented(Feature::TileShading)
+                    .at(site.at(Some(tile.name())))
+                    .into())
+            }
             Key::Tensor => {
                 return Err(Unsupported::not_implemented(Feature::Tensors)
                     .at(site.at(Some(Key::Tensor.name())))
@@ -1258,9 +1263,9 @@ fn stage_bit(stage: &Stage) -> u8 {
 /// the stages that define it. Tile functions are kernels, so the render-target array and
 /// viewport indices and imageblocks are also kernel inputs; fragment functions may take
 /// imageblocks, threadgroup memory, and the SIMD-lane builtins. Object and mesh functions take the
-/// grid builtins as kernels do, except the dispatch and stage-in ones, and a mesh function its
-/// vertex amplification's id and count (the VFX framework's particle meshes take
-/// `[[amplification_id]]` under a function constant).
+/// grid builtins as kernels do, except the stage-in ones, and their vertex amplification's count; a
+/// mesh function takes its id too (the VFX framework's particle meshes take `[[amplification_id]]`
+/// under a function constant).
 fn input_in_stage(role: &ParamRole, stage: &Stage) -> bool {
     let stages = match role {
         ParamRole::Buffer(_)
@@ -1297,19 +1302,19 @@ fn input_in_stage(role: &ParamRole, stage: &Stage) -> bool {
             | Builtin::SimdgroupIndexInThreadgroup
             | Builtin::QuadgroupIndexInThreadgroup
             | Builtin::SimdgroupsPerThreadgroup
-            | Builtin::QuadgroupsPerThreadgroup => GRIDS,
-            Builtin::DispatchThreadsPerThreadgroup
+            | Builtin::QuadgroupsPerThreadgroup
+            | Builtin::DispatchThreadsPerThreadgroup
             | Builtin::DispatchSimdgroupsPerThreadgroup
-            | Builtin::DispatchQuadgroupsPerThreadgroup
-            | Builtin::StageInGridSize
-            | Builtin::StageInGridOrigin => KERNEL,
+            | Builtin::DispatchQuadgroupsPerThreadgroup => GRIDS,
+            Builtin::StageInGridSize | Builtin::StageInGridOrigin => KERNEL,
             Builtin::ThreadIndexInSimdgroup
             | Builtin::ThreadIndexInQuadgroup
             | Builtin::ThreadsPerSimdgroup => GRIDS | FRAGMENT,
             Builtin::VertexId | Builtin::InstanceId | Builtin::BaseInstance => VERTICES,
             // Metal's compiler refuses `[[base_vertex]]` in a post-tessellation vertex function.
             Builtin::BaseVertex => VERTEX,
-            Builtin::AmplificationId | Builtin::AmplificationCount => VERTICES | FRAGMENT | MESH,
+            Builtin::AmplificationId => VERTICES | FRAGMENT | MESH,
+            Builtin::AmplificationCount => VERTICES | FRAGMENT | OBJECT | MESH,
             Builtin::PositionInPatch | Builtin::PatchId => POST_TESSELLATION,
             Builtin::Position(_)
             | Builtin::FrontFacing

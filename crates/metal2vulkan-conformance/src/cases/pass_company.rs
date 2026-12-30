@@ -123,9 +123,17 @@ impl Drawn {
     }
 }
 
+/// The words of a rectangle of [`boxed`]: its corners, its depth, its word and two zeros.
+pub(super) const BOX_WORDS: usize = 8;
+
 /// The buffer `pc_boxes` reads `drawn` from, over a target of `size`.
 pub(super) fn boxes(b: &mut Bench<'_>, size: [u32; 2], drawn: &[Drawn]) -> Result<Handle, Abort> {
-    let mut words = Vec::new();
+    b.words(&boxed(size, drawn))
+}
+
+/// The words of [`boxes`].
+pub(super) fn boxed(size: [u32; 2], drawn: &[Drawn]) -> Vec<u32> {
+    let mut words = Vec::with_capacity(BOX_WORDS * drawn.len());
     for one in drawn {
         let [x, y, width, height] = one.at.map(|edge| edge as f32);
         let across = |edge: f32| 2.0 * edge / size[0] as f32 - 1.0;
@@ -139,7 +147,7 @@ pub(super) fn boxes(b: &mut Bench<'_>, size: [u32; 2], drawn: &[Drawn]) -> Resul
         words.extend(corners.map(f32::to_bits));
         words.extend([one.word, 0, 0]);
     }
-    b.words(&words)
+    words
 }
 
 /// A draw of its own for each rectangle, `held` their buffer, from the first on.
@@ -195,7 +203,7 @@ fn pipeline(
 }
 
 /// Emit each sample of `texture`, a target of `samples` samples of codes: `samples` columns a texel.
-fn shows_samples(
+pub(super) fn shows_samples(
     b: &mut Bench<'_>,
     name: &str,
     texture: Handle,
@@ -673,7 +681,7 @@ fn counted(b: &mut Bench<'_>) {
 
 /// Emit the stencil of `held`, a texture of `samples` samples, sample by sample: eight draws under a
 /// read mask of a bit each, whose codes add up to it.
-fn shows_stencil(
+pub(super) fn shows_stencil(
     b: &mut Bench<'_>,
     held: Handle,
     format: PixelFormat,

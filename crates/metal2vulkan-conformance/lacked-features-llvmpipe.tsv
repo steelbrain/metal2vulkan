@@ -35,6 +35,8 @@ line-coverage-two-samples	case/render-pipeline	RasterSampleCount needs any of [[
 managed-named-address-only	case/sequence	a device copy of each Managed buffer (Device::has_unified_memory false): with one copy a reader through the address reads the buffer's own bytes
 mesh-simd-groups	case/pipeline	SimdWidth needs any of [[Feature(SubgroupSizeControl), Property(RequiredSubgroupSizeStage(Object)), Limit { limit: MaxSubgroupSize, required: 32, available: 8 }]]
 option-pairs-render-rgb9e5	case/027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next	Format needs any of [[Format { format: VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, usage: ColorAttachment }, Format { format: VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, usage: ColorAttachmentBlend }]]
+output-components-a-format-takes	case/R8UnormSRGB	Format needs any of [[Format { format: VK_FORMAT_R8_SRGB, usage: ColorAttachment }]]
+output-components-a-format-takes	case/RG8UnormSRGB	Format needs any of [[Format { format: VK_FORMAT_R8G8_SRGB, usage: ColorAttachment }]]
 passes-over-read-words	case/r8unorm-srgb	Format needs any of [[Format { format: VK_FORMAT_R8_SRGB, usage: ColorAttachment }]]
 passes-over-read-words	case/rg8unorm-srgb	Format needs any of [[Format { format: VK_FORMAT_R8G8_SRGB, usage: ColorAttachment }]]
 private-memory-of-object-and-mesh-functions	case/threadgroup-memory-of-a-mesh-function	ThreadgroupMemorySize needs any of [[Limit { limit: MaxMeshSharedMemorySize, required: 30736, available: 28672 }]]

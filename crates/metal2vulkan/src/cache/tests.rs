@@ -520,6 +520,21 @@ fn the_version_596_members_round_trip() {
     assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
 }
 
+/// The members of a stencil output's value at a color location encode and decode as themselves:
+/// `PushField::StencilFaces`, `RuntimeFact::StencilValues` and `IoRole::StencilValue`.
+#[test]
+fn a_stencil_values_members_round_trip() {
+    use crate::pipeline::facts::RuntimeFact;
+    use crate::pipeline::stage_io::IoRole;
+    use crate::pipeline::sym::PushField;
+    let field = PushField::StencilFaces;
+    assert_eq!(decode::<PushField>(&encode(&field)), Ok(field));
+    let fact = RuntimeFact::StencilValues { color: 3 };
+    assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
+    let role = IoRole::StencilValue { attachment: 3 };
+    assert_eq!(decode::<IoRole>(&encode(&role)), Ok(role));
+}
+
 /// The member format version 602 appends encodes and decodes as itself:
 /// `PrecisionNote::DeviceHalfDenormals`.
 #[test]

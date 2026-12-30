@@ -887,7 +887,8 @@ pub enum Feature {
     /// one of the function's one payload argument.
     MeshShading,
     /// A tile's memory: an implicit imageblock, a tile's threadgroup memory reached by a tile or a
-    /// fragment function, or a tile pipeline of more than one sample.
+    /// fragment function, or a tile pipeline of more than one sample. A fragment function's place
+    /// in its tile (`[[pixel_position_in_tile]]`, `[[pixels_per_tile]]`, `[[tile_index]]`) too.
     TileShading,
     /// An imageblock outside the forms implemented, its cause named (`ImageblockCause`): a
     /// multisample imageblock's operation, a fragment function's imageblock view, or an explicit

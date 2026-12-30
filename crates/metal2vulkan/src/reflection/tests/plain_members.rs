@@ -1,24 +1,24 @@
 //! Structures that hold pointers and resources, taken as an array of no length by reference (the
-//! fixtures `arrays_of_holders` and `holders_of_objects`): each member as Metal answers it, by the
-//! records of the conformance cases `reflection-arrays-of-holders` and
-//! `reflection-holders-of-objects`, and the refusal of what was not recorded.
+//! fixtures `arrays_of_holders`, `holders_of_objects` and `tensors_in_plain_data`): each member as
+//! Metal answers it, by the records of the conformance cases `reflection-arrays-of-holders`,
+//! `reflection-holders-of-objects` and `reflection-tensors-in-plain-data`.
 
 use std::collections::BTreeSet;
 
 use crate::budget::Budget;
-use crate::error::{Error, Feature};
 use crate::library::Library;
 use crate::metal::DataType;
 use crate::pipeline::testing::{fixtures_dir, llvm_assemble_text};
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
-use crate::reflection::types::{data_type, plain_member_type};
+use crate::reflection::types::{data_type, named_type};
 use crate::reflection::{Binding, StructType};
 
 /// The text of the fixture that has `kernel`.
 fn text(kernel: &str) -> String {
-    let stem = match kernel.starts_with("ah_") {
-        true => "arrays_of_holders",
-        false => "holders_of_objects",
+    let stem = match kernel.split('_').next() {
+        Some("ah") => "arrays_of_holders",
+        Some("ho") => "holders_of_objects",
+        _ => "tensors_in_plain_data",
     };
     let path = fixtures_dir().join(format!("reflection/{stem}.ll"));
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"))
@@ -29,10 +29,10 @@ fn library(text: &str) -> Library {
 }
 
 /// Buffer 0 of `kernel`, as its library reflects it.
-fn held(library: &Library, kernel: &str) -> Result<Binding, Error> {
+fn held(library: &Library, kernel: &str) -> Binding {
     let function = library.function(kernel).expect("function");
-    let reflection = function.reflection(&Budget::standard())?.expect("present");
-    Ok(reflection.bindings()[0].clone())
+    let reflection = function.reflection(&Budget::standard()).expect(kernel);
+    reflection.expect("present").bindings()[0].clone()
 }
 
 /// Each member of `ty`: its name, place and type, that of an array's elements beside their number,
@@ -172,6 +172,15 @@ const RECORDED: &[(&[&str], &[(&str, u64, DataType, u32)])] = &[
             ("at", 64, DataType::UInt, 0),
         ],
     ),
+    (
+        &["tp_open"],
+        &[
+            ("weights", 0, DataType::None, 0),
+            ("bias", 8, DataType::None, 0),
+            ("pair", 16, DataType::None, 2),
+            ("at", 32, DataType::UInt, 0),
+        ],
+    ),
 ];
 
 #[test]
@@ -179,7 +188,7 @@ fn a_pointer_in_plain_data_answers_the_type_it_leads_to() {
     for (kernels, want) in RECORDED {
         for kernel in *kernels {
             let library = library(&text(kernel));
-            let of_library = held(&library, kernel).unwrap_or_else(|e| panic!("{kernel}: {e:?}"));
+            let of_library = held(&library, kernel);
             let function = FunctionDescriptor::new(library.function(kernel).expect("function"));
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(function));
             let pipeline = descriptor.reflection(&Budget::standard()).expect(kernel);
@@ -200,7 +209,7 @@ fn a_pointer_in_plain_data_answers_the_type_it_leads_to() {
 }
 
 /// Every value of `MTLDataType` is a number the type grammar names, or one of the kinds and handles
-/// below, which no name of a plain member stands for but those [`plain_member_type`] tells apart: a
+/// below, which no name of a plain member stands for but those [`named_type`] tells apart: a
 /// name it does not know is no data type's, and a value the SDK adds fails here first.
 #[test]
 fn a_name_the_grammar_lacks_is_no_data_types() {
@@ -218,7 +227,7 @@ fn a_name_the_grammar_lacks_is_no_data_types() {
                 format!("packed_{scalar}{shape}"),
             ] {
                 let Some(ty) = data_type(&name) else { continue };
-                assert_eq!(plain_member_type(&name), Some(ty), "{name}");
+                assert_eq!(named_type(&name), ty, "{name}");
                 named.insert(ty.as_raw());
             }
         }
@@ -242,7 +251,7 @@ fn a_name_the_grammar_lacks_is_no_data_types() {
         "rgb9e5<half3>",
     ] {
         let ty = data_type(pixel).expect(pixel);
-        assert_eq!(plain_member_type(pixel), Some(ty), "{pixel}");
+        assert_eq!(named_type(pixel), ty, "{pixel}");
         named.insert(ty.as_raw());
     }
     let kinds = [
@@ -278,22 +287,9 @@ fn a_name_the_grammar_lacks_is_no_data_types() {
         "metal::array",
         "floats",
         "halfway",
+        "tensor<device half, dextents<int, 2>>",
         "void",
     ] {
-        assert_eq!(plain_member_type(name), Some(DataType::None), "{name}");
+        assert_eq!(named_type(name), DataType::None, "{name}");
     }
-}
-
-/// A tensor's answer was not recorded: it is refused.
-#[test]
-fn a_tensor_in_plain_data_is_refused() {
-    let text = text("ah_objects");
-    let named = "!\"command_buffer\", !\"commands\"";
-    assert!(text.contains(named));
-    let other = "!\"tensor<device half, dextents<int, 2>>\", !\"commands\"";
-    let refused = held(&library(&text.replace(named, other)), "ah_objects").expect_err("a tensor");
-    let Error::Unsupported(refused) = refused else {
-        panic!("{refused:?}");
-    };
-    assert_eq!(refused.feature, Feature::Reflection);
 }

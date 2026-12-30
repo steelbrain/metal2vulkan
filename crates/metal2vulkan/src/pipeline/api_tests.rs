@@ -260,6 +260,7 @@ mod serde_round_trips {
                 crate::metal::format::ExtendedRange::Bgr10 { srgb: false },
             )]),
             unattached_colors: BTreeSet::from([5, 7]),
+            stencil_color: Some(4),
             sample_mask: Some([0b1010, 0b0010, 0b1000, 0]),
             alpha_test: Some(metal::CompareFunction::GreaterEqual),
             depth_compare_clamp_mask: 0x8000_0005,
