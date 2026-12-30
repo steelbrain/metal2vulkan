@@ -210,6 +210,7 @@ mod on_device {
         RenderPipelineDescriptor, StencilOperation, StorageMode, StoreAction, TextureDescriptor,
         TexturePlace, TextureType, TextureUsage, VisibilityResultMode, Winding,
     };
+    use ash::vk;
     use metal2vulkan::metal::{BlendFactor, PrimitiveTopologyClass};
     use metal2vulkan_devtools::{engine_dir, llvm_assemble_text};
 
@@ -500,6 +501,13 @@ mod on_device {
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
         each_form(|name, _, device| {
             let export = exports(name, &device);
+            // ANV counts a sample that passes once for each colour the fragment function writes
+            // (`PrecisionNote::DeviceOcclusionCount`), and the function writes two where its stencil
+            // goes to one: twice Metal's count, on a device whose exporter only this test leaves out.
+            let times = match crate::tests::budget::driver(&device) {
+                vk::DriverId::INTEL_OPEN_SOURCE_MESA if !export => 2,
+                _ => 1,
+            };
             let beside = device
                 .new_render_pipeline_state(&beside, crate::tests::no_constexpr_samplers)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -580,7 +588,7 @@ mod on_device {
                 let word: [u8; 8] = bytes_of(&visibility).try_into().expect("8 bytes");
                 assert_eq!(
                     u64::from_le_bytes(word),
-                    passed,
+                    times * passed,
                     "{what}: the samples counted"
                 );
                 let drawn = bit_draws(&device) - before;
