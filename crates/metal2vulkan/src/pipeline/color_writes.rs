@@ -758,7 +758,8 @@ pub(crate) fn opaque_color(
 }
 
 /// Whether the fragment function handles the blend `b` on `p`. This includes all blends
-/// on `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` and the linear XR blends selected by `takes_shader_blend`.
+/// on `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` and the linear XR blends selected by
+/// `takes_shader_blend`, `RGB10A8_2P_XR10`'s color plane's among them.
 fn blends_in_function(pf: metal::PixelFormat, b: &ExtendedUnormBlend, p: &DeviceProfile) -> bool {
     metal::format::ExtendedRange::srgb_codes(pf)
         || crate::pipeline::extended_blend::takes_shader_blend(pf, b, p).is_some()
@@ -813,7 +814,8 @@ fn fades_by_constants(
 
 /// The blend of extended UNORM attachment `color`, described by `c`, one of `attachments`, on `p`.
 /// A blend the function computes ([`blends_in_function`]) must not add an attachment read for a
-/// masked-out write: neither `BGR10_XR` format has alpha to write. A specialization bit keeps every
+/// masked-out write: neither `BGR10_XR` format has alpha to write, and `RGB10A8_2P_XR10`'s color
+/// plane none, whose alpha plane keeps the alpha's equation. A specialization bit keeps every
 /// channel, as in `metal::state::color_write_mask`.
 fn extended_unorm_blend(
     (color, c): (u32, &ColorAttachmentDescriptor),
@@ -834,7 +836,10 @@ fn extended_unorm_blend(
         rgb
     };
     let masked = (c.write_mask & channels).is_empty();
-    (!masked || !blends_in_function(c.pixel_format, &blend, p)).then_some(blend)
+    if !masked || !blends_in_function(c.pixel_format, &blend, p) {
+        return Some(blend);
+    }
+    (metal::format::second_plane(c.pixel_format).is_some()).then(|| blend.of_alpha())
 }
 
 /// Whether attachment `color`, described by `c`, one of `attachments`, blends by more than storing

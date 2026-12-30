@@ -9,24 +9,33 @@
 //!   and at attachment 0 of a function that writes it alone beside an attached one, where Vulkan
 //!   blends.
 //!
+//! - `two-plane-blends-in-the-function`: `RGB10A8_2P_XR10`, whose alpha lies in an image of its
+//!   own, under equations of the color that weigh by the destination alpha, by the source's color,
+//!   by the destination's either way about, by the encoder's blend color and that subtract the
+//!   source, at attachment 0 and two of them at attachment 1 beside another. Its texels are read by
+//!   a kernel, color and alpha.
+//!
 //! Each row draws twice over a cleared target, so the second draw blends what the first stored.
 //! Each texel has a source of its own a draw, whose channels are thirds, or numbers of whole codes,
 //! of which one draw of the two takes only 0 and 1 where they are factors. So every answer, the
 //! first draw's among them, is a whole code, and nothing rests on how a GPU or Metal's tile rounds.
+//! No row draws two fragments of one draw over each other: a device that reads the attachment
+//! without an order among them blends the later over what stood before the earlier (the runtime's
+//! known gaps).
 //!
 //! # Why this family is safe
 //!
 //! Two draws of one triangle a row, over 16 pixels, with no loop and every access inside its
 //! buffer.
 
-use crate::case::{Abort, Case};
+use crate::case::{Abort, Case, Handle};
 use crate::degradation::Degradation;
 use crate::render::{
-    Blend, ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
-    TargetSpec,
+    Blend, BlendColorChannels, ColorState, Dispatch, PassColor, RenderPass, RenderPipelineSpec,
+    RenderStep, RenderWork, TargetSpec,
 };
 use crate::scene::{draw, Bench, Scene};
-use crate::transcript::Element::{U16, U32, U8};
+use crate::transcript::Element::{F32, U16, U32, U8};
 use metal2vulkan::metal::{BlendFactor, BlendOperation, PixelFormat, PrimitiveType};
 
 /// Every case of the family.
@@ -39,7 +48,16 @@ pub fn all() -> Vec<Box<dyn Case>> {
     ];
     // Row: core Metal
     let beside = Scene::new("extended-blends-beside-other-colors", beside);
-    vec![Box::new(beside.announcing(EXTENDED))]
+    let planes = Scene::new("two-plane-blends-in-the-function", planes);
+    const PLANES: &[Degradation] = &[
+        Degradation::ExtendedRangeBlend,
+        Degradation::ExtendedRangeFetch,
+        Degradation::UnorderedFetchWithinDraw,
+    ];
+    vec![
+        Box::new(beside.announcing(EXTENDED)),
+        Box::new(planes.announcing(PLANES)),
+    ]
 }
 
 const SIZE: [u32; 2] = [4, 4];
@@ -50,18 +68,29 @@ const PLAIN_UNDER: [f64; 4] = [0.2, 0.4, 0.6, 0.8];
 /// The clear of every blended target: whole codes above the format's black, and a third.
 const UNDER: [f64; 4] = [153.0 / 510.0, 90.0 / 510.0, 45.0 / 510.0, 1.0 / 3.0];
 
-/// A blend of the family: a name, the color's equation and the alpha's, added, and its sources.
+/// The clear of an `RGB10A8_2P_XR10` target: [`UNDER`]'s colors, opaque.
+const OPAQUE_UNDER: [f64; 4] = [UNDER[0], UNDER[1], UNDER[2], 1.0];
+
+/// The encoder's blend color of a draw into an `RGB10A8_2P_XR10` target.
+const BLEND_COLOR: [f32; 4] = [1.0 / 3.0, 2.0 / 3.0, 1.0 / 3.0, 1.0];
+
+/// A blend of the family: a name, the color's equation and the alpha's, which adds, and its
+/// sources.
 #[derive(Clone, Copy)]
 struct Mixing {
     name: &'static str,
     factors: [(BlendFactor, BlendFactor); 2],
+    operation: BlendOperation,
     sources: Sources,
 }
 
 impl Mixing {
     fn state(&self) -> Blend {
-        let [color, alpha] = (self.factors).map(|(of, to)| (of, to, BlendOperation::Add));
-        Blend::separate(color, alpha)
+        let [(source, destination), (of_alpha, to_alpha)] = self.factors;
+        Blend::separate(
+            (source, destination, self.operation),
+            (of_alpha, to_alpha, BlendOperation::Add),
+        )
     }
 }
 
@@ -113,6 +142,7 @@ impl Sources {
 const OVER: Mixing = Mixing {
     name: "over",
     factors: [(BlendFactor::One, BlendFactor::OneMinusSourceAlpha); 2],
+    operation: BlendOperation::Add,
     sources: Sources {
         seed: 14,
         colors: Colors::Codes { of: 3, less: 0 },
@@ -125,6 +155,7 @@ const STRAIGHT: Mixing = Mixing {
         (BlendFactor::SourceAlpha, BlendFactor::OneMinusSourceAlpha),
         (BlendFactor::One, BlendFactor::OneMinusSourceAlpha),
     ],
+    operation: BlendOperation::Add,
     sources: Sources {
         seed: 670,
         colors: Colors::Codes { of: 3, less: 0 },
@@ -134,6 +165,7 @@ const STRAIGHT: Mixing = Mixing {
 const SCREEN: Mixing = Mixing {
     name: "screen",
     factors: [(BlendFactor::One, BlendFactor::OneMinusSourceColor); 2],
+    operation: BlendOperation::Add,
     sources: Sources {
         seed: 37,
         colors: Colors::Thirds { past: false },
@@ -143,6 +175,7 @@ const SCREEN: Mixing = Mixing {
 const MULTIPLY: Mixing = Mixing {
     name: "multiply",
     factors: [(BlendFactor::Zero, BlendFactor::SourceColor); 2],
+    operation: BlendOperation::Add,
     sources: Sources {
         seed: 250,
         colors: Colors::Thirds { past: false },
@@ -189,6 +222,9 @@ fn row(
         });
         let spec = RenderPipelineSpec::new(vertex, fragment, &colors);
         let mut steps = vec![RenderStep::Pipeline(b.pipeline(fixture, &spec)?)];
+        if (targets.iter().flatten()).any(|&(format, _)| format == PixelFormat::RGB10A82PXR10) {
+            steps.push(RenderStep::BlendColor(BlendColorChannels::new(BLEND_COLOR)));
+        }
         // The width of a row of colors, and the one sample of a pixel.
         steps.push(RenderStep::fragment_buffer(b.words(&[SIZE[0], 1])?, 1));
         let sources = targets.map(|target| target.map_or(SCREEN, |(_, mixing)| mixing).sources);
@@ -205,16 +241,24 @@ fn row(
         }
         let mut into = Vec::new();
         for target in targets {
-            let made = b.target(&TargetSpec::plain(format(target), SIZE))?;
+            let made = b.target(&match format(target) {
+                format @ PixelFormat::RGB10A82PXR10 => TargetSpec::read(format, SIZE),
+                format => TargetSpec::plain(format, SIZE),
+            })?;
             into.push((made, format(target)));
         }
         let cleared = into.iter().map(|&(target, format)| match format {
             PixelFormat::RGBA8Unorm => PassColor::cleared(target, PLAIN_UNDER),
+            PixelFormat::RGB10A82PXR10 => PassColor::cleared(target, OPAQUE_UNDER),
             _ => PassColor::cleared(target, UNDER),
         });
         let pass = RenderPass::clearing(cleared.collect()).drawing(steps);
         b.render(&[RenderWork::Pass(pass)])?;
         for (name, (target, format)) in ["color-0", "color-1"].into_iter().zip(into) {
+            if format == PixelFormat::RGB10A82PXR10 {
+                shows_planes(b, name, target)?;
+                continue;
+            }
             let (element, lanes) = match format {
                 PixelFormat::BGRA10XR => (U16, 4),
                 PixelFormat::BGR10XR => (U32, 1),
@@ -260,4 +304,95 @@ fn beside(b: &mut Bench<'_>) {
     }
     let both = [Some((BGRA10XR, OVER)), Some((BGR10XR, SCREEN))];
     row(b, "both-extended", WRITES_BOTH, both);
+}
+
+/// Emit at `name` what a kernel reads of each texel of `target`, whose color and alpha lie in two
+/// images: four floats.
+fn shows_planes(b: &mut Bench<'_>, name: &str, target: Handle) -> Result<(), Abort> {
+    let length = (SIZE[0] * SIZE[1] * 16) as usize;
+    let pipeline = b.kernel("engine/xr_two_planes", "xr2p_read_float")?;
+    let width = b.words(&[SIZE[0]])?;
+    let into = b.zeroed(length)?;
+    b.render(&[RenderWork::Dispatch(Dispatch {
+        pipeline,
+        buffers: vec![(into, 0), (width, 0)],
+        textures: vec![target],
+        grid: [SIZE[0], SIZE[1], 1],
+        threads: [1, 1, 1],
+    })])?;
+    let texels = b.read(into, length)?;
+    b.shows(name, texels, F32, SIZE[0] * 4);
+    Ok(())
+}
+
+fn planes(b: &mut Bench<'_>) {
+    use BlendFactor as F;
+    use BlendOperation as O;
+    const TWO: PixelFormat = PixelFormat::RGB10A82PXR10;
+    const CODES: Colors = Colors::Codes { of: 9, less: 63 };
+    const THIRDS: Colors = Colors::Thirds { past: true };
+    // The alpha is stored as it is but under the first.
+    let source_in = Mixing {
+        name: "source-in",
+        factors: [(F::DestinationAlpha, F::Zero); 2],
+        operation: O::Add,
+        sources: Sources {
+            seed: 2219,
+            colors: CODES,
+        },
+    };
+    let mixing = |name, color, seed, colors| Mixing {
+        name,
+        factors: [color, (F::One, F::Zero)],
+        operation: O::Add,
+        sources: Sources { seed, colors },
+    };
+    let screen = mixing("screen", (F::One, F::OneMinusSourceColor), 2376, THIRDS);
+    let subtracted = Mixing {
+        operation: O::ReverseSubtract,
+        ..mixing("subtracted", (F::One, F::One), 2163, CODES)
+    };
+    for mixing in [
+        source_in,
+        mixing(
+            "source-atop",
+            (F::DestinationAlpha, F::OneMinusSourceAlpha),
+            274,
+            CODES,
+        ),
+        mixing(
+            "destination-over",
+            (F::OneMinusDestinationAlpha, F::One),
+            1489,
+            CODES,
+        ),
+        mixing(
+            "xor",
+            (F::OneMinusDestinationAlpha, F::OneMinusSourceAlpha),
+            2976,
+            CODES,
+        ),
+        mixing("saturated", (F::SourceAlphaSaturated, F::One), 789, CODES),
+        screen,
+        mixing(
+            "by-the-destination",
+            (F::DestinationColor, F::OneMinusSourceAlpha),
+            2229,
+            THIRDS,
+        ),
+        mixing(
+            "by-its-inverse",
+            (F::OneMinusDestinationColor, F::One),
+            2376,
+            THIRDS,
+        ),
+        subtracted,
+        mixing("fade", (F::BlendColor, F::OneMinusBlendColor), 2033, CODES),
+    ] {
+        row(b, mixing.name, WRITES_0, [Some((TWO, mixing)), None]);
+    }
+    for mixing in [source_in, screen] {
+        let name = format!("{}/second-of-two", mixing.name);
+        row(b, &name, WRITES_BOTH, [None, Some((TWO, mixing))]);
+    }
 }

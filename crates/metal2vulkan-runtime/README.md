@@ -4386,16 +4386,25 @@ same colour with the larger mantissas.
   attachment, and writes the format's two top bits as zeros, the padding's value Apple's
   documentation gives, where Metal's measured store writes ones under every color mask, full or
   partial (`PrecisionNote::ExtendedRangeDocumentedPadding`).
-- An `RGB10A8_2P_XR10` attachment's colour plane uses Vulkan blending, reading the source's
-  alpha from the first output (Vulkan takes no dual-source factor past colour attachment 0), and
-  its alpha plane blends its byte in the device's precision, rounded at every draw
-  (`PrecisionNote::ExtendedRangeBlend`). Refused, at the attachment, on every device: a blend
-  whose colour terms read the destination alpha, which the other plane holds (a factor of it, or
-  the saturated source alpha), the source's colour as a destination factor, the destination or
-  blend colour, a second output, or a reverse subtraction (`NotImplemented(Format)` naming
-  `FormatCause::TwoPlaneBlend`); a pipeline of more than one raster sample
-  (`FormatCause::TwoPlaneSamples`: Metal makes such a pipeline, but no texture of the format with
-  more than one sample, so none could draw into one); and one whose planes pass the device's
+- An `RGB10A8_2P_XR10` attachment's colour plane uses Vulkan blending where the colour's
+  destination factor is zero, one, the source's alpha or one minus it, and for the multiply,
+  reading the source's alpha from the first output (Vulkan takes no dual-source factor past colour
+  attachment 0), and its alpha plane blends its byte in the device's precision, rounded at every
+  draw (`PrecisionNote::ExtendedRangeBlend`). Every other equation of the colour is the fragment
+  function's own on every device: one that weighs by the destination alpha, which the other plane
+  holds (a factor of it, or the saturated source alpha), by the source's colour as a destination
+  factor, by the destination colour outside the multiply or by the blend colour, and a reverse
+  subtraction. The function reads the colour plane, and the alpha plane beside it for a destination
+  alpha, through the attachment feedback loop or as the subpass's ordered inputs, as the blends
+  above do, and a device with neither refuses the state (`FramebufferFetch`). Vulkan blends the
+  alpha plane still. Through the loop, which orders no two fragments of one draw, a fragment over
+  an earlier one of its draw can read the colour from before the earlier one and the alpha it
+  left, or the other way about, as the planes are two images read apart: such a blend can mix an
+  older colour with a newer alpha (`PrecisionNote::UnorderedFetchWithinDraw`). Refused, at the
+  attachment, on every device: a blend by a second output of the function's own
+  (`NotImplemented(Format)` naming `FormatCause::TwoPlaneBlend`); a pipeline of more than one raster
+  sample (`FormatCause::TwoPlaneSamples`: Metal makes such a pipeline, but no texture of the format
+  with more than one sample, so none could draw into one); and one whose planes pass the device's
   `maxColorAttachments` (`InterfaceComponents`, naming the limit). A view of such a texture in the
   format reads and renders the texture's alpha plane of its own levels and slices, including
   a surface's alpha plane. One that shaders read or a pass renders in another format, or of a

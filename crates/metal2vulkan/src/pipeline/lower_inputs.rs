@@ -1077,6 +1077,16 @@ impl ExtendedUnormBlend {
             && (!metal::format::ExtendedRange::alpha_codes(pf) || self.stores_alpha())
     }
 
+    /// This blend with a color that stores its source as it is, its alpha's equation kept.
+    pub(crate) fn of_alpha(self) -> ExtendedUnormBlend {
+        ExtendedUnormBlend {
+            source_rgb: metal::BlendFactor::One,
+            destination_rgb: metal::BlendFactor::Zero,
+            rgb_operation: metal::BlendOperation::Add,
+            ..self
+        }
+    }
+
     /// Whether this blend's alpha stores its source as it is: one and zero, added.
     pub(crate) fn stores_alpha(&self) -> bool {
         use metal::{BlendFactor as F, BlendOperation as O};

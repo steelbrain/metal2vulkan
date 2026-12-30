@@ -281,12 +281,73 @@ fn srgb_blends_only_fetch_when_the_rgb_equation_reads_the_destination() {
                 };
                 assert_eq!(shader_blend(pf, &b, false), want, "{b:?}");
                 assert_eq!(covered(pf, &b), replace, "{b:?}");
-                for linear in [PixelFormat::BGRA10XR, PixelFormat::RGB10A82PXR10] {
-                    assert_eq!(shader_blend(linear, &b, false), None, "{linear:?} {b:?}");
-                }
+                let linear = PixelFormat::BGRA10XR;
+                assert_eq!(shader_blend(linear, &b, false), None, "{linear:?} {b:?}");
             }
         }
     }
+}
+
+/// Every factor pair and operation of the color at an `RGB10A8_2P_XR10` attachment: Vulkan blends
+/// its color plane by the factors it reads from one output and by the multiply, the function every
+/// other equation but one of Metal's second output, whatever the device's dual-source blending and
+/// the alpha's equation, and it reads the alpha plane where a term it weighs reads that alpha.
+#[test]
+fn two_plane_blends_run_in_the_function_only_where_vulkan_has_none() {
+    use BlendFactor as F;
+    use BlendOperation as O;
+    let pf = PixelFormat::RGB10A82PXR10;
+    let alpha = |f| {
+        matches!(
+            f,
+            F::DestinationAlpha | F::OneMinusDestinationAlpha | F::SourceAlphaSaturated
+        )
+    };
+    let color = |f| matches!(f, F::DestinationColor | F::OneMinusDestinationColor);
+    let read = |f| {
+        matches!(
+            f,
+            F::Zero | F::One | F::SourceAlpha | F::OneMinusSourceAlpha
+        )
+    };
+    let folded = |f| read(f) || matches!(f, F::SourceColor | F::OneMinusSourceColor);
+    let available = |f| folded(f) || alpha(f) || color(f) || constant(f);
+    let mut counted = [0; 4];
+    for &src in F::ALL {
+        for &dst in F::ALL {
+            for &op in O::ALL {
+                let mut b = blend_at(pf, src, dst, op);
+                b.source_alpha = F::Source1Alpha;
+                b.alpha_operation = O::ReverseSubtract;
+                let (src, dst, op) = (b.source_rgb, b.destination_rgb, b.rgb_operation);
+                let extrema = matches!(op, O::Min | O::Max);
+                let vulkans = extrema
+                    || op != O::ReverseSubtract && folded(src) && read(dst)
+                    || (src, dst, op) == (F::DestinationColor, F::Zero, O::Add);
+                assert_eq!(covered(pf, &b), vulkans, "{b:?}");
+                let want = if vulkans || !available(src) || !available(dst) {
+                    None
+                } else if alpha(src) || color(src) || dst != F::Zero {
+                    Some(ShaderBlend::Fetch)
+                } else {
+                    Some(ShaderBlend::Source)
+                };
+                for dual in [false, true] {
+                    assert_eq!(shader_blend(pf, &b, dual), want, "{b:?} dual {dual}");
+                }
+                let plane = !extrema && (alpha(src) || alpha(dst));
+                assert_eq!(reads_alpha_plane(pf, &b), plane, "{b:?}");
+                assert!(!reads_alpha_plane(PixelFormat::BGRA10XR, &b));
+                counted[match (vulkans, want) {
+                    (true, _) => 0,
+                    (_, Some(ShaderBlend::Fetch)) => 1,
+                    (_, Some(ShaderBlend::Source)) => 2,
+                    (_, None) => 3,
+                }] += 1;
+            }
+        }
+    }
+    assert!(counted.iter().all(|&c| c > 0), "{counted:?}");
 }
 
 /// Every factor pair and operation in each BGRA equation. Compare the shader
@@ -995,11 +1056,12 @@ fn two_plane(src: BlendFactor, dst: BlendFactor, op: BlendOperation) -> ColorAtt
 
 /// `RGB10A8_2P_XR10`'s color plane blends as `BGR10_XR`'s where its destination factors read the
 /// source's alpha (`SRC_ALPHA` from the first output, no second output), one or zero, its alpha
-/// bits blended to zeros; a destination alpha, the source color as a destination factor and a
-/// reverse subtraction are refused naming `FormatCause::TwoPlaneBlend`. Its alpha plane blends
-/// Metal's alpha equation in red, every operation natively, a color factor of the source or the
-/// destination its alpha there; one and zero added is no blend, and a second output's factor is
-/// refused naming the same cause.
+/// bits blended to zeros; under a destination alpha, the source color as a destination factor, the
+/// destination color outside the multiply, the blend color and a reverse subtraction it takes no
+/// Vulkan blend, the function's own. Its alpha plane blends Metal's alpha equation in red, every
+/// operation natively, a color factor of the source or the destination its alpha there; one and
+/// zero added is no blend, and a second output's factor is refused in either plane naming
+/// `FormatCause::TwoPlaneBlend`.
 #[test]
 fn two_plane_blends_split_between_the_planes() {
     use crate::error::{Cause, FormatCause};
@@ -1066,12 +1128,19 @@ fn two_plane_blends_split_between_the_planes() {
             two_plane(F::DestinationColor, F::Zero, O::Subtract),
         ),
         ("constant", two_plane(F::BlendColor, F::One, O::Add)),
-        ("second", two_plane(F::One, F::OneMinusSource1Alpha, O::Add)),
         ("reverse", two_plane(F::One, F::One, O::ReverseSubtract)),
     ] {
-        let e = alone(&c, &p).expect_err(name);
-        assert!(two_plane_refusal(&e), "{name}: {e}");
+        let made = alone(&c, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(made, None, "{name}: a Vulkan blend");
+        let b = ExtendedUnormBlend::of(&c);
+        assert!(
+            takes_shader_blend(c.pixel_format, &b, &p).is_some(),
+            "{name}"
+        );
     }
+    let second = two_plane(F::One, F::OneMinusSource1Alpha, O::Add);
+    let e = alone(&second, &p).expect_err("second");
+    assert!(two_plane_refusal(&e), "{e}");
     // The mask uses the color output's alpha lane independently of the alpha equation.
     let mut mask = two_plane(F::DestinationColor, F::Zero, O::Add);
     mask.source_alpha_blend_factor = F::Zero;

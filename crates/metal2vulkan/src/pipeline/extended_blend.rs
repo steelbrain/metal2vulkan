@@ -65,14 +65,18 @@
 //! `PrecisionNote::ExtendedRangeDocumentedPadding`; every other store writes them as ones, its
 //! output's alpha 1 under alpha factors of one and zero.
 //!
-//! `RGB10A8_2P_XR10` blends its color plane's codes in Vulkan. Its alpha plane is a separate
-//! color attachment (`metal::format::second_plane_attachments`).
+//! `RGB10A8_2P_XR10` blends its color plane's codes in Vulkan where it can. Its alpha plane is a
+//! separate color attachment (`metal::format::second_plane_attachments`).
 //! Vulkan takes no `SRC1` factor once an output lies past color attachment 0, so the color plane's
 //! destination factors that read the source's alpha read the first output's alpha lane, where the
 //! function writes Metal's clamped source alpha (`SRC_ALPHA`), and its alpha bits blend to zeros
-//! (factors zero), as Metal writes them. A destination alpha (the alpha plane's, a source or
-//! destination factor, or the saturated source alpha) and the source's color as a destination
-//! factor are refused there too, naming `FormatCause::TwoPlaneBlend`. The alpha plane blends
+//! (factors zero), as Metal writes them. Every other equation of the color, but one by Metal's own
+//! second output, is the function's on every device: a destination alpha (the alpha plane's, a
+//! source or destination factor, or the saturated source alpha), the source's color as a
+//! destination factor, the destination color, the blend color and a reverse subtraction. The
+//! function reads the color plane as the other linear formats' blends do, and the alpha plane
+//! beside it where the equation weighs by the destination alpha ([`reads_alpha_plane`]). Metal's
+//! own second output is refused, naming `FormatCause::TwoPlaneBlend`. The alpha plane blends
 //! Metal's alpha equation natively ([`plane_blend`]): an `R8_UNORM` image whose red is Metal's
 //! alpha, the function writing the source's alpha in every lane, so Vulkan's color factors read
 //! Metal's alpha factors (the destination alpha as `DST_COLOR`, the blend color's alpha as
@@ -394,9 +398,9 @@ pub(crate) enum ShaderBlend {
     Fetch,
 }
 
-/// Whether a shader equation reads the destination. Min and max ignore both factors.
-/// The other operations take any factor built from these two colors. On a target
-/// without alpha, destination alpha is one and the saturated source alpha is zero.
+/// Whether a shader equation reads the destination, of a target with an alpha where `four`. Min
+/// and max ignore both factors. The other operations take any factor built from these two colors.
+/// On a target without alpha, destination alpha is one and the saturated source alpha is zero.
 /// The blend color is the encoder's ([`reads_blend_color`]). A second source is unavailable.
 fn equation(
     (src, dst, op): (BlendFactor, BlendFactor, BlendOperation),
@@ -450,12 +454,26 @@ pub(crate) fn reads_blend_color(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool
         || four(pf) && weighed(b.source_alpha, b.destination_alpha, b.alpha_operation)
 }
 
+/// Whether the color equation of `b` at an attachment of `pf` weighs a term by a destination alpha
+/// that lies in the attachment's alpha plane, `RGB10A8_2P_XR10`'s.
+pub(crate) fn reads_alpha_plane(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool {
+    use BlendFactor as F;
+    let of = |f| {
+        matches!(
+            f,
+            F::DestinationAlpha | F::OneMinusDestinationAlpha | F::SourceAlphaSaturated
+        )
+    };
+    planes(pf) && weighs(b.rgb_operation) && (of(b.source_rgb) || of(b.destination_rgb))
+}
+
 /// The shader blend of `b`. Keep the linear formats' Vulkan blend wherever
 /// possible. Both can require a second output for a destination factor, including
 /// the alpha equation on `BGRA10_XR`. With no such output, which the device (`dual`) or the
 /// pipeline ([`ExtendedUnormBlend::without_second_output`]) lacks, the function fetches
-/// the destination. Other single-plane equations outside the blend of codes
-/// run in the function with or without a second output, reading only what they need.
+/// the destination. Other equations outside the blend of codes
+/// run in the function with or without a second output, reading only what they need. The alpha
+/// equation of `RGB10A8_2P_XR10` is its alpha plane's own ([`plane_blend`]).
 fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend, dual: bool) -> Option<ShaderBlend> {
     match pf {
         PixelFormat::BGR10XR | PixelFormat::BGRA10XR => {
@@ -464,12 +482,13 @@ fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend, dual: bool) -> Option<S
                 return without.then_some(ShaderBlend::Fetch);
             }
         }
+        PixelFormat::RGB10A82PXR10 if !covered(pf, b) => {}
         pf if ExtendedRange::srgb_codes(pf) && !b.stores_source(pf) => {}
         _ => return None,
     }
     let rgb = equation(
         (b.source_rgb, b.destination_rgb, b.rgb_operation),
-        four(pf),
+        four(pf) || planes(pf),
         false,
     )?;
     let alpha = four(pf)

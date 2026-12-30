@@ -1002,13 +1002,10 @@ pub enum FormatCause {
     /// raw texels: an imageblock slice's write, an atomic, a texture buffer's access, or a sampling
     /// the emulated filter does not build.
     ExtendedRangeTexture,
-    /// A blend of an `RGB10A8_2P_XR10` attachment whose color terms read what its color plane's
-    /// Vulkan blend cannot: the destination alpha, which its alpha plane holds (a source or
-    /// destination factor of it, or the saturated source alpha); the source color as a destination
-    /// factor, or a factor of Metal's second output, which needs a second output Vulkan takes at
-    /// color attachment 0 alone, with no attachment past it; the destination color outside a
-    /// multiply (`DestinationColor` and `Zero`, added), or the blend color; or a reverse
-    /// subtraction of the color.
+    /// A blend of an `RGB10A8_2P_XR10` attachment by a factor of the fragment function's second
+    /// output (`Source1Color`, `Source1Alpha` or one minus either), of the color or of the alpha:
+    /// the attachment is two of Vulkan's, its image and its alpha plane, and a second output is
+    /// blended at color attachment 0 alone, with none past it.
     TwoPlaneBlend,
     /// A fragment function reads an `RGB10A8_2P_XR10` attachment (`[[color(n)]]`) through a 2D
     /// array view (`LoweringInputs::arrayed_fetches`) and may use its alpha lane, which the
