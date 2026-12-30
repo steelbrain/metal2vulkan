@@ -15,7 +15,7 @@
 //!    `InvalidDescriptor(VertexAttribute)`, as Metal refuses the pipeline. A
 //!    signed-integer format is fetched in fixed function into a variable declared `int`
 //!    (`VertexFetch::SignedFixedFunction`), the device's `SINT` fetch sign-extending each
-//!    component as Metal's does;
+//!    component as Metal's does. A `bool` attribute takes the signed 8- and 16-bit formats alone;
 //! 2. `metal::vertex::fetch_as` checks the step and item 1's Vulkan format on the profile. It
 //!    pulls an integer attribute read as float where the device lacks its scaled vertex format, and
 //!    a `FloatRGB9E5` one on every device.
@@ -76,7 +76,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::DeviceProfile;
 use crate::error::{DescriptorError, Error, Feature, Unsupported};
-use crate::lower::stage_io::fetch::{class_match, encoding, ClassMatch, Encoding};
+use crate::lower::stage_io::fetch::{class_match, encoding, AttributeClass, ClassMatch, Encoding};
 use crate::metal::vertex::{
     fetch_as, pulled_as, vertex_alignment, vk_scaled_vertex_format, vk_vertex_format,
     AttributeFetch,
@@ -89,7 +89,6 @@ use crate::pipeline::descriptor::{
 use crate::pipeline::interface::StageInterface;
 use crate::pipeline::link::varyings::Locations;
 use crate::pipeline::lower_inputs::{VertexFetch, VertexFetchProjection};
-use crate::pipeline::stage_io::IoNumeric;
 use crate::pipeline::sym::VaryingKey;
 use crate::pipeline::vertex::{
     PulledAttribute, VertexAttribute, VertexBinding, VertexInputState, VertexStride,
@@ -108,11 +107,11 @@ use crate::vk;
 /// where fixed-function input fetches it ([`fixed_function_notes`]).
 fn class_format(
     format: VertexFormat,
-    declared: IoNumeric,
+    declared: AttributeClass,
     attribute: u32,
 ) -> Result<(Option<vk::Format>, bool), Error> {
     let e = encoding(format)?;
-    match class_match(e, declared == IoNumeric::Float, attribute)? {
+    match class_match(e, declared, attribute)? {
         ClassMatch::Same => Ok((
             Some(vk_vertex_format(format)?),
             matches!(
@@ -206,7 +205,7 @@ pub(super) fn pulled(
 /// `InvalidDescriptor(VertexLayout)` first (`VertexDescriptor::check_layouts`).
 fn resolve<'a>(
     desc: Option<&'a VertexDescriptor>,
-    attributes: &BTreeMap<u32, IoNumeric>,
+    attributes: &BTreeMap<u32, AttributeClass>,
     p: &DeviceProfile,
     pull_every: bool,
 ) -> Result<BTreeMap<u32, Resolved<'a>>, Error> {
@@ -215,9 +214,9 @@ fn resolve<'a>(
         d.check_layouts()?;
     }
     let mut out = BTreeMap::new();
-    for (&a, &numeric) in attributes {
+    for (&a, &class) in attributes {
         let (attr, layout) = stated(desc, a)?;
-        let (vk_format, signed) = class_format(attr.format, numeric, a)?;
+        let (vk_format, signed) = class_format(attr.format, class, a)?;
         // The pulled variant and a pipeline made for indirect command buffers (item 7), and a
         // conversion no Vulkan format makes (item 1).
         let fetch = match vk_format {
@@ -300,7 +299,7 @@ pub(crate) fn strides_dynamic(
 }
 
 /// How each attribute in `attributes` (the Metal attribute indices a vertex function reads, with
-/// the numeric class it declares each as) is fetched on `p` for vertex descriptor `desc` (see
+/// the class it declares each with) is fetched on `p` for vertex descriptor `desc` (see
 /// the module docs). An attribute the descriptor lacks is an invalid descriptor, and so is any
 /// attribute whose layout it lacks, read or not (Metal stops at an assertion for each); the
 /// attributes the descriptor has but the function does not read are not projected (they are not
@@ -308,7 +307,7 @@ pub(crate) fn strides_dynamic(
 #[cfg(test)]
 pub fn vertex_fetch_projection(
     desc: Option<&VertexDescriptor>,
-    attributes: &BTreeMap<u32, IoNumeric>,
+    attributes: &BTreeMap<u32, AttributeClass>,
     p: &DeviceProfile,
 ) -> Result<VertexFetchProjection, Error> {
     vertex_fetch_projection_for(desc, attributes, p, false)
@@ -318,7 +317,7 @@ pub fn vertex_fetch_projection(
 /// pulled variant and a pipeline made for indirect command buffers, item 7).
 pub fn vertex_fetch_projection_for(
     desc: Option<&VertexDescriptor>,
-    attributes: &BTreeMap<u32, IoNumeric>,
+    attributes: &BTreeMap<u32, AttributeClass>,
     p: &DeviceProfile,
     pull_every: bool,
 ) -> Result<VertexFetchProjection, Error> {
@@ -393,8 +392,8 @@ pub fn vertex_input_state(
     p: &DeviceProfile,
 ) -> Result<VertexInputState, Error> {
     let used = vs.io.attributes();
-    let numeric: BTreeMap<u32, IoNumeric> = used.iter().map(|(a, (n, _))| (*a, *n)).collect();
-    let resolved = resolve(desc, &numeric, p, pull_every)?;
+    let classes: BTreeMap<u32, AttributeClass> = used.iter().map(|(a, (n, _))| (*a, *n)).collect();
+    let resolved = resolve(desc, &classes, p, pull_every)?;
     for (a, (_, fetch)) in &used {
         // The stage was compiled under another projection (a `Compiled` stage source whose
         // `LowerInputs` do not fit this descriptor).

@@ -2392,13 +2392,13 @@ fn params_used(spec: &air::Entry) -> BTreeSet<u32> {
 
 /// The Metal attribute indices the specialized vertex entry `spec` reads: its `[[attribute(n)]]`
 /// parameters that survived function-constant specialization and that an instruction uses (the
-/// parameters `lower::stage_io` plans), each with the numeric class it is declared with. Empty for
+/// parameters `lower::stage_io` plans), each with the class it is declared with. Empty for
 /// any other stage. An attribute whose value reaches only an output the constants gate off is not
 /// among them, as Metal reports it inactive: specialization inserts `undef` in that output's field.
 pub(crate) fn declared_attributes(
     spec: &air::Entry,
-) -> std::collections::BTreeMap<u32, crate::pipeline::stage_io::IoNumeric> {
-    use crate::pipeline::stage_io::IoNumeric;
+) -> std::collections::BTreeMap<u32, crate::lower::stage_io::fetch::AttributeClass> {
+    use crate::lower::stage_io::fetch::AttributeClass;
     let mut out = std::collections::BTreeMap::new();
     if !matches!(spec.ep.stage, AbiStage::Vertex { .. }) {
         return out;
@@ -2411,9 +2411,7 @@ pub(crate) fn declared_attributes(
         if let ParamRole::VertexInput { location } = &b.role {
             if let AbiInt::Const(index) = location.index {
                 if used.contains(&b.param) {
-                    // The class the attribute is declared with: float for float forms, else the
-                    // held unsigned integer (as `lower::stage_io` declares it). A type stage IO
-                    // cannot hold is refused when the entry lowers.
+                    // A type stage IO cannot hold is refused when the entry lowers.
                     let types = spec.module.types();
                     let form = match types.get(func.ty) {
                         Some(air::ir::Type::Function { params, .. }) => params
@@ -2421,15 +2419,7 @@ pub(crate) fn declared_attributes(
                             .and_then(|t| crate::lower::arith::legal::form_of(types, *t).ok()),
                         _ => None,
                     };
-                    let float = form.is_some_and(|f| f.is_float());
-                    out.insert(
-                        index,
-                        if float {
-                            IoNumeric::Float
-                        } else {
-                            IoNumeric::Uint
-                        },
-                    );
+                    out.insert(index, form.map_or(AttributeClass::Int, AttributeClass::of));
                 }
             }
         }

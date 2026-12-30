@@ -38,6 +38,7 @@ mod engine_bias_reach;
 mod engine_bicubic;
 mod engine_bit_manipulation;
 mod engine_bits_routines;
+mod engine_bool_attributes;
 mod engine_bound_buffers;
 mod engine_bound_or_argument;
 mod engine_buffer_table;

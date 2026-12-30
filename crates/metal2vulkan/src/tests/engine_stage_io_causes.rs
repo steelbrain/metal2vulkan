@@ -3,7 +3,6 @@
 //!
 //! - a rotated attachment's second output whose factor takes a lane the first output lacks is
 //!   `RotatedFactorLane`;
-//! - a `bool` vertex attribute is `InterfaceType`;
 //! - a kernel's built-in a vertex function reads through a program-scope variable is
 //!   `ForeignBuiltin`;
 //! - a fragment function's `[[position]]` read at the centroid is `BuiltinInterpolation`.
@@ -57,32 +56,6 @@ fn a_rotated_factor_past_the_output_is_rotated_factor_lane() {
     compile_with(&bc, "stage_io_fragment", &p, &inputs(3)).expect("factors of the output's lanes");
     let r = compile_with(&bc, "stage_io_fragment", &p, &inputs(4));
     assert_cause("lane 4", r, StageIoCause::RotatedFactorLane, Some(0));
-}
-
-/// A vertex function reading a `bool` attribute: no format fills one, and the interface holds no
-/// form for it, `InterfaceType`.
-#[test]
-fn a_bool_attribute_is_interface_type() {
-    let text = "target triple = \"air64-apple-macosx14.0.0\"\n\
-         define <4 x float> @vs(i1 %a) {\n\
-         \x20 %x = select i1 %a, float 1.0, float 0.0\n\
-         \x20 %p = insertelement <4 x float> <float 0.0, float 0.0, float 0.0, float 1.0>, float %x, i32 0\n\
-         \x20 ret <4 x float> %p\n\
-         }\n\
-         !air.vertex = !{!0}\n\
-         !0 = !{ptr @vs, !1, !3}\n\
-         !1 = !{!2}\n\
-         !2 = !{!\"air.position\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}\n\
-         !3 = !{!4}\n\
-         !4 = !{i32 0, !\"air.vertex_input\", !\"air.location_index\", i32 0, i32 1, !\"air.arg_type_name\", !\"bool\", !\"air.arg_name\", !\"a\"}\n";
-    let bc = llvm_assemble_text(text);
-    let p = profile("lavapipe").expect("profile");
-    assert_cause(
-        "vs",
-        compile(&bc, "vs", &p),
-        StageIoCause::InterfaceType,
-        None,
-    );
 }
 
 /// A vertex function that reads a kernel's built-in through a program-scope variable

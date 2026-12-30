@@ -50,12 +50,12 @@
 //! `half` bits by the device's widening (`narrow::from_bits`), and the packed 10:10:10:2, 11:11:10
 //! float, and 9:9:9:5 shared-exponent formats by their layouts. Missing components read as `(0, 0,
 //! 0, 1)` and extra ones are dropped. A float format then rounds to a narrow float parameter; an
-//! integer format is masked to a narrow integer parameter. Across the classes ([`class_match`]): an
-//! unnormalized integer format read into a float parameter converts each extended component to its
-//! value as a float (exact for 8 and 16 bits, the device's `float` conversion for 32) and rounds it
-//! to a narrow one; and a float-class format read into an integer parameter is an invalid
-//! descriptor, as Metal refuses the pipeline, which the projection answers and the pulled read
-//! again for a hand-built projection.
+//! integer format is masked to a narrow integer parameter, and a `bool` one is the integer's
+//! lowest bit. Across the classes ([`class_match`]): an unnormalized integer format read into a
+//! float parameter converts each extended component to its value as a float (exact for 8 and 16
+//! bits, the device's `float` conversion for 32) and rounds it to a narrow one; and a float-class
+//! format read into an integer parameter is an invalid descriptor, as Metal refuses the pipeline,
+//! which the projection answers and the pulled read again for a hand-built projection.
 //!
 //! **Kernel stage inputs**. A kernel's `[[stage_in]]` attribute is fetched the same way, once at
 //! entry, from the kernel buffer slot `ResourceSlot{Kernel, Buffer, buffer_index}` its stage-input
@@ -78,7 +78,7 @@
 //! fetch reads the Metal displacement `element · stride + offset` from the slot's own pushed
 //! address, which holds the bind offset, checked against the slot's buffer.
 
-use crate::error::{DescriptorError, Error, StageIoCause, TessellationCause, Unsupported};
+use crate::error::{DescriptorError, Error, TessellationCause, Unsupported};
 use crate::lower::access::pulled::{self, SourceRead};
 use crate::lower::arith::{narrow, ops, FloatFmt, Form, Held};
 use crate::lower::dispatch;
@@ -214,8 +214,32 @@ impl Encoding {
     }
 }
 
+/// The class of the type a function declares an attribute with, which decides the formats it takes
+/// ([`class_match`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AttributeClass {
+    /// A float or a vector of them, of any width.
+    Float,
+    /// An integer or a vector of them, of any width and sign.
+    Int,
+    /// A `bool` or a vector of them. No format holds one: a component is the lowest bit of the
+    /// integer it fetches, as Metal's is (the conformance case `fixture-forms-casts-to-bools`).
+    Bool,
+}
+
+impl AttributeClass {
+    /// The class of an attribute of form `form`.
+    pub fn of(form: Form) -> Self {
+        match form.held {
+            Held::Float(_) => AttributeClass::Float,
+            Held::Int { .. } => AttributeClass::Int,
+            Held::Bool => AttributeClass::Bool,
+        }
+    }
+}
+
 /// How a format's components meet the class of the attribute that reads them: the shader
-/// declares every attribute `float` or `uint`.
+/// declares every attribute `float` or `uint`, a `bool` one as the integers it takes a bit of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ClassMatch {
     /// The format's own class: a float-class format (float, half, normalized, packed) into a
@@ -235,16 +259,30 @@ pub enum ClassMatch {
     IntToFloat,
 }
 
-/// How `encoding`, the format of vertex attribute `attribute`, meets an attribute of the float class
-/// (`float`) or the integer one ([`ClassMatch`]). A float-class format into an integer attribute is
+/// How `encoding`, the format of vertex attribute `attribute`, meets an attribute declared of
+/// `class` ([`ClassMatch`]). A float-class format into an integer attribute is
 /// `InvalidDescriptor(VertexAttribute)`: Metal refuses the pipeline (an Apple M3 Max), and Apple's
-/// documentation states a normalized format's cast to be "only valid to float or half".
-pub fn class_match(encoding: Encoding, float: bool, attribute: u32) -> Result<ClassMatch, Error> {
-    match encoding {
-        e if e.is_float() == float => Ok(ClassMatch::Same),
-        Encoding::Int {
-            normalized: false, ..
-        } => Ok(ClassMatch::IntToFloat),
+/// documentation states a normalized format's cast to be "only valid to float or half". A `bool`
+/// attribute takes an unnormalized signed format of 8 or 16 bits and no other, as Metal does (the
+/// conformance case `attribute-classes-of-bools`).
+pub fn class_match(
+    encoding: Encoding,
+    class: AttributeClass,
+    attribute: u32,
+) -> Result<ClassMatch, Error> {
+    match (class, encoding) {
+        (AttributeClass::Float, e) if e.is_float() => Ok(ClassMatch::Same),
+        (AttributeClass::Float, _) => Ok(ClassMatch::IntToFloat),
+        (AttributeClass::Int, e) if !e.is_float() => Ok(ClassMatch::Same),
+        (
+            AttributeClass::Bool,
+            Encoding::Int {
+                bits: 8 | 16,
+                signed: true,
+                normalized: false,
+                ..
+            },
+        ) => Ok(ClassMatch::Same),
         _ => Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
             attribute,
         })),
@@ -450,10 +488,7 @@ pub(super) fn select(
         return Err(cx.invariant("a fixed-function attribute planned as pulled"));
     };
     let encoding = encoding(format)?;
-    if form.is_bool() {
-        return Err(super::refuse(StageIoCause::InterfaceType));
-    }
-    class_match(encoding, form.is_float(), attribute)?;
+    class_match(encoding, AttributeClass::of(form), attribute)?;
     decode_notes(cx, encoding, form);
     let s = slot(Stage::Vertex, buffer);
     let divided = step_function == VertexStepFunction::PerInstance && step_rate > 1;
@@ -871,7 +906,14 @@ pub fn decode(
                 Some(v) => *v,
                 None => fb.u32_value(u32::from(i == 3))?,
             };
-            ops::mask(fb, scalar, v)?
+            if form.is_bool() {
+                let one = fb.u32_value(1)?;
+                let bit = fb.binary(BinOp::BitwiseAnd, v, one)?;
+                let zero = fb.u32_value(0)?;
+                fb.binary(BinOp::INotEqual, bit, zero)?
+            } else {
+                ops::mask(fb, scalar, v)?
+            }
         };
         lanes.push(v);
     }

@@ -100,7 +100,7 @@ use crate::lower::arith::{self, ops, FloatFmt, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::stage_io;
-use crate::lower::stage_io::fetch::{self, Encoding, PulledRead, Step, Stride};
+use crate::lower::stage_io::fetch::{self, AttributeClass, Encoding, PulledRead, Step, Stride};
 use crate::lower::strategy::FamilyStrategy;
 use crate::metal::VertexStepFunction;
 use crate::pipeline::interface::{PatchDomain, TessellationStage};
@@ -384,10 +384,10 @@ fn control_point_reads(e: &Entry, body: &Body) -> BTreeMap<InstId, Reads> {
 }
 
 /// The Metal attribute indices the specialized post-tessellation vertex function `e` reads, with
-/// the numeric class it reads each as: its used patch inputs and every control-point field some
+/// the class it reads each as: its used patch inputs and every control-point field some
 /// call's result has read and Metal does not mark unused (the attributes [`select_param`] and
 /// [`select`] fetch). Empty for any other function.
-pub fn attributes_read(e: &Entry) -> BTreeMap<u32, IoNumeric> {
+pub fn attributes_read(e: &Entry) -> BTreeMap<u32, AttributeClass> {
     let mut out = BTreeMap::new();
     if patch_of(e).is_none() {
         return out;
@@ -399,12 +399,8 @@ pub fn attributes_read(e: &Entry) -> BTreeMap<u32, IoNumeric> {
         return out;
     };
     let types = e.module.types();
-    let numeric = |ty: AirTypeId| {
-        if arith::legal::form_of(types, ty).is_ok_and(|f| f.is_float()) {
-            IoNumeric::Float
-        } else {
-            IoNumeric::Uint
-        }
+    let class = |ty: AirTypeId| {
+        arith::legal::form_of(types, ty).map_or(AttributeClass::Int, AttributeClass::of)
     };
     let used = crate::lower::users::params_used(body);
     for b in &e.ep.params {
@@ -413,7 +409,7 @@ pub fn attributes_read(e: &Entry) -> BTreeMap<u32, IoNumeric> {
         };
         if let (AbiInt::Const(a), true) = (location.index, used.contains(&b.param)) {
             if let Some(ty) = e.module.value_ty(e.func, Value::Arg(ArgIdx::new(b.param))) {
-                out.insert(a, numeric(ty));
+                out.insert(a, class(ty));
             }
         }
     }
@@ -446,7 +442,7 @@ pub fn attributes_read(e: &Entry) -> BTreeMap<u32, IoNumeric> {
                 continue;
             }
             if let AbiInt::Const(a) = field.location.index {
-                out.insert(a, numeric(*member));
+                out.insert(a, class(*member));
             }
         }
     }
@@ -511,14 +507,15 @@ fn counted(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     }
 }
 
-/// The form of an interface value of AIR type `ty`: a scalar or 2-4-lane vector held in 32 bits
-/// (as `stage_io` declares interface values).
+/// The form of an attribute of AIR type `ty`: a scalar or 2-4-lane vector held in 32 bits (as
+/// `stage_io` declares interface values) or of `bool`s.
 fn io_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
     refuse_int64_interface(cx.entry, ty)?;
     let f = form_on(cx.entry, cx.profile, ty)?;
     match f.held {
         Held::Int { container: 32, .. } => Ok(f),
         Held::Float(ff) if ff.container() == 32 => Ok(f),
+        Held::Bool => Ok(f),
         _ => Err(not_lowered()),
     }
 }
@@ -570,10 +567,7 @@ fn pulled_read(
         }));
     };
     let encoding = fetch::encoding(format)?;
-    if form.is_bool() {
-        return Err(not_lowered());
-    }
-    fetch::class_match(encoding, form.is_float(), attribute)?;
+    fetch::class_match(encoding, AttributeClass::of(form), attribute)?;
     fetch::decode_notes(cx, encoding, form);
     let element = match (kind, step_function) {
         (Kind::ControlPoint, VertexStepFunction::PerPatchControlPoint) => Element::ControlPoint,
@@ -1099,6 +1093,13 @@ pub fn emit(
                 let z = fb.module().constant(Constant::Null { ty: t })?;
                 fb.module().const_value(z)?
             }
+        };
+        // A struct holds a `bool` vector as `u32` lanes (`legal::as_member`).
+        let x = match m {
+            Some(r) if r.form.is_bool() && r.form.lanes > 1 => {
+                ops::bools_to_member(fb, x, r.form.lanes)?
+            }
+            _ => x,
         };
         values.push(x);
     }

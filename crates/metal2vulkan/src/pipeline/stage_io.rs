@@ -47,6 +47,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::{DescriptorError, Error};
+use crate::lower::stage_io::fetch::AttributeClass;
 use crate::metal;
 use crate::pipeline::descriptor::StageInputDescriptor;
 use crate::pipeline::lower_inputs::{ColorForm, HeldColor, VertexFetch};
@@ -454,11 +455,16 @@ impl StageIo {
         self.inputs.iter().chain(&self.outputs)
     }
 
-    /// Every vertex attribute the function reads, by attribute index, with its declared numeric
-    /// class and the fetch it was compiled under: fixed function for an `Attribute` input
+    /// Every vertex attribute the function reads, by attribute index, with the class it declares it
+    /// with and the fetch it was compiled under: fixed function for an `Attribute` input
     /// variable (into an `int` one for a signed format, `VertexFetch::SignedFixedFunction`), the
     /// listed fetch for a pulled one.
-    pub fn attributes(&self) -> BTreeMap<u32, (IoNumeric, VertexFetch)> {
+    pub fn attributes(&self) -> BTreeMap<u32, (AttributeClass, VertexFetch)> {
+        let class = |ty: IoType| match ty.numeric {
+            IoNumeric::Float => AttributeClass::Float,
+            _ if ty.source_bits == 1 => AttributeClass::Bool,
+            _ => AttributeClass::Int,
+        };
         let mut out = BTreeMap::new();
         for v in &self.inputs {
             if let IoRole::Attribute { index } = v.role {
@@ -466,11 +472,11 @@ impl StageIo {
                     IoNumeric::Sint => VertexFetch::SignedFixedFunction,
                     _ => VertexFetch::FixedFunction,
                 };
-                out.insert(index, (v.ty.numeric, fetch));
+                out.insert(index, (class(v.ty), fetch));
             }
         }
         for p in &self.pulled {
-            out.insert(p.index, (p.ty.numeric, p.fetch));
+            out.insert(p.index, (class(p.ty), p.fetch));
         }
         out
     }

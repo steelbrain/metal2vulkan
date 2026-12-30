@@ -57,14 +57,14 @@ use crate::device::requirements::{Requirements, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
 use crate::error::{Capability, DescriptorError, Error, Feature, RuntimeInput, Unsupported};
 use crate::lower::insert_sorted;
-use crate::lower::stage_io::fetch::{class_match, encoding};
+use crate::lower::stage_io::fetch::{class_match, encoding, AttributeClass};
 use crate::metal::TessellationPartitionMode as Partition;
 use crate::pipeline::artifact::{PrecisionNote, StageModule};
 use crate::pipeline::descriptor::{TessellationDescriptor, VertexDescriptor};
 use crate::pipeline::interface::{StageInterface, TessellationStage};
 use crate::pipeline::layout::PushConstantRange;
 use crate::pipeline::lower_inputs::{VertexFetch, VertexFetchProjection};
-use crate::pipeline::stage_io::{IoNumeric, StageBuiltin};
+use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::vertex::VertexInputState;
 use crate::spirv::serialize::SymbolTable;
 use crate::vk;
@@ -73,20 +73,20 @@ use super::vertex::{pulled, stated};
 use control::Control;
 
 /// The projection of `attributes` (the Metal attribute indices a post-tessellation vertex
-/// function reads, with the numeric class it reads each as) for vertex descriptor `desc`: every
+/// function reads, with the class it reads each as) for vertex descriptor `desc`: every
 /// one pulled. An attribute the descriptor lacks is an invalid descriptor, and so is any of its
 /// attributes whose layout it lacks, read or not (`VertexDescriptor::check_layouts`).
 pub fn patch_fetch_projection(
     desc: Option<&VertexDescriptor>,
-    attributes: &BTreeMap<u32, IoNumeric>,
+    attributes: &BTreeMap<u32, AttributeClass>,
 ) -> Result<VertexFetchProjection, Error> {
     if let Some(d) = desc {
         d.check_layouts()?;
     }
     let mut out = VertexFetchProjection::new();
-    for (&a, &numeric) in attributes {
+    for (&a, &class) in attributes {
         let (attr, layout) = stated(desc, a)?;
-        class_match(encoding(attr.format)?, numeric == IoNumeric::Float, a)?;
+        class_match(encoding(attr.format)?, class, a)?;
         out.attributes.insert(a, VertexFetch::pulled(attr, layout));
     }
     Ok(out)
@@ -101,8 +101,8 @@ pub fn vertex_input_state(
     desc: Option<&VertexDescriptor>,
 ) -> Result<VertexInputState, Error> {
     let used = vs.io.attributes();
-    let numeric: BTreeMap<u32, IoNumeric> = used.iter().map(|(a, (n, _))| (*a, *n)).collect();
-    let projection = patch_fetch_projection(desc, &numeric)?;
+    let classes: BTreeMap<u32, AttributeClass> = used.iter().map(|(a, (n, _))| (*a, *n)).collect();
+    let projection = patch_fetch_projection(desc, &classes)?;
     let mut state = VertexInputState::default();
     for (&a, (_, fetch)) in &used {
         if projection.attributes.get(&a) != Some(fetch) {

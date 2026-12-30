@@ -18,6 +18,7 @@ use crate::error::{
     Capability, Cause, DescriptorError, Error, Feature, Needs, RuntimeInput, TessellationCause,
 };
 use crate::library::{FunctionArtifact, FunctionConstantValues, Library};
+use crate::lower::stage_io::fetch::AttributeClass;
 use crate::metal::{
     TessellationControlPointIndexType, TessellationFactorStepFunction, TessellationPartitionMode,
     VertexFormat, VertexStepFunction, Winding,
@@ -32,7 +33,6 @@ use crate::pipeline::interface::{PatchDomain, TessellationStage};
 use crate::pipeline::link::tessellation::patch_fetch_projection;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProjection};
-use crate::pipeline::stage_io::IoNumeric;
 use crate::pipeline::sym::{PushField, Stage};
 use crate::pipeline::testing::{
     description, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
@@ -89,10 +89,10 @@ fn descriptor() -> VertexDescriptor {
 /// The projection of every attribute of [`descriptor`].
 fn projection() -> VertexFetchProjection {
     let classes = BTreeMap::from([
-        (0, IoNumeric::Float),
-        (1, IoNumeric::Float),
-        (2, IoNumeric::Uint),
-        (5, IoNumeric::Float),
+        (0, AttributeClass::Float),
+        (1, AttributeClass::Float),
+        (2, AttributeClass::Int),
+        (5, AttributeClass::Float),
     ]);
     patch_fetch_projection(Some(&descriptor()), &classes).expect("projection")
 }
@@ -292,7 +292,7 @@ fn a_patch_without_a_count_has_the_draw_s() {
         1,
         VertexAttributeDescriptor::new(VertexFormat::Float4, 8, 0),
     );
-    let classes = BTreeMap::from([(0, IoNumeric::Float), (1, IoNumeric::Float)]);
+    let classes = BTreeMap::from([(0, AttributeClass::Float), (1, AttributeClass::Float)]);
     let projection = patch_fetch_projection(Some(&d), &classes).expect("projection");
     let (with, _) = profiles();
     for (stem, p) in &with {
@@ -367,9 +367,9 @@ fn a_patch_input_of_a_narrow_integer_format_converts_into_a_float() {
     use crate::spv::Op;
     let bc = fixture();
     let classes = BTreeMap::from([
-        (0, IoNumeric::Float),
-        (1, IoNumeric::Float),
-        (5, IoNumeric::Float),
+        (0, AttributeClass::Float),
+        (1, AttributeClass::Float),
+        (5, AttributeClass::Float),
     ]);
     let of = |attribute: u32, format| {
         let mut d = descriptor();
@@ -448,10 +448,10 @@ fn a_control_point_attribute_on_a_constant_layout_reads_its_one_element() {
     constant.step_rate = 0;
     d.layouts.insert(2, constant);
     let classes = BTreeMap::from([
-        (0, IoNumeric::Float),
-        (1, IoNumeric::Float),
-        (2, IoNumeric::Uint),
-        (5, IoNumeric::Float),
+        (0, AttributeClass::Float),
+        (1, AttributeClass::Float),
+        (2, AttributeClass::Int),
+        (5, AttributeClass::Float),
     ]);
     let proj = patch_fetch_projection(Some(&d), &classes).expect("projection");
     let (with, _) = profiles();
@@ -477,10 +477,10 @@ fn a_control_point_attribute_on_a_constant_layout_reads_its_one_element() {
 fn a_patch_attribute_s_step_its_input_does_not_take_names_its_cause() {
     let bc = fixture();
     let classes = BTreeMap::from([
-        (0, IoNumeric::Float),
-        (1, IoNumeric::Float),
-        (2, IoNumeric::Uint),
-        (5, IoNumeric::Float),
+        (0, AttributeClass::Float),
+        (1, AttributeClass::Float),
+        (2, AttributeClass::Int),
+        (5, AttributeClass::Float),
     ]);
     let (with, _) = profiles();
     for (layout, step, rate, cause) in [
@@ -527,10 +527,10 @@ fn a_patch_attribute_s_step_its_input_does_not_take_names_its_cause() {
 fn a_patch_attribute_steps_by_instance_at_any_rate() {
     let bc = fixture();
     let classes = BTreeMap::from([
-        (0, IoNumeric::Float),
-        (1, IoNumeric::Float),
-        (2, IoNumeric::Uint),
-        (5, IoNumeric::Float),
+        (0, AttributeClass::Float),
+        (1, AttributeClass::Float),
+        (2, AttributeClass::Int),
+        (5, AttributeClass::Float),
     ]);
     let (with, _) = profiles();
     for (stem, p) in &with {
@@ -557,10 +557,10 @@ fn a_patch_attribute_steps_by_instance_at_any_rate() {
 fn a_control_point_attribute_steps_by_patch_and_by_instance() {
     let bc = fixture();
     let classes = BTreeMap::from([
-        (0, IoNumeric::Float),
-        (1, IoNumeric::Float),
-        (2, IoNumeric::Uint),
-        (5, IoNumeric::Float),
+        (0, AttributeClass::Float),
+        (1, AttributeClass::Float),
+        (2, AttributeClass::Int),
+        (5, AttributeClass::Float),
     ]);
     let (with, _) = profiles();
     for (stem, p) in &with {
@@ -598,10 +598,10 @@ fn a_patch_attribute_s_decode_records_the_vertex_fetch_s_notes() {
     let bc = fixture();
     let (with, _) = profiles();
     let classes = BTreeMap::from([
-        (0, IoNumeric::Float),
-        (1, IoNumeric::Float),
-        (2, IoNumeric::Uint),
-        (5, IoNumeric::Float),
+        (0, AttributeClass::Float),
+        (1, AttributeClass::Float),
+        (2, AttributeClass::Int),
+        (5, AttributeClass::Float),
     ]);
     let notes = [
         PrecisionNote::DeviceNanEncoding,
@@ -728,7 +728,7 @@ fn ob3_projection() -> VertexFetchProjection {
         layout.step_function = step;
         d.layouts.insert(buffer, layout);
     }
-    let classes = BTreeMap::from([(0, IoNumeric::Uint), (1, IoNumeric::Uint)]);
+    let classes = BTreeMap::from([(0, AttributeClass::Int), (1, AttributeClass::Int)]);
     patch_fetch_projection(Some(&d), &classes).expect("projection")
 }
 
@@ -817,9 +817,9 @@ fn an_unused_field_of_a_control_point_used_whole_is_unfetched() {
     let mut d = descriptor();
     d.attributes.remove(&2);
     let classes = BTreeMap::from([
-        (0, IoNumeric::Float),
-        (1, IoNumeric::Float),
-        (5, IoNumeric::Float),
+        (0, AttributeClass::Float),
+        (1, AttributeClass::Float),
+        (5, AttributeClass::Float),
     ]);
     let proj = patch_fetch_projection(Some(&d), &classes).expect("projection");
     let (with, _) = profiles();
@@ -856,10 +856,10 @@ fn a_gated_off_control_point_field_reads_zero_unfetched() {
         let bc = llvm_assemble_text(&edited);
         let mut d = descriptor();
         let mut classes = BTreeMap::from([
-            (0, IoNumeric::Float),
-            (1, IoNumeric::Float),
-            (2, IoNumeric::Uint),
-            (5, IoNumeric::Float),
+            (0, AttributeClass::Float),
+            (1, AttributeClass::Float),
+            (2, AttributeClass::Int),
+            (5, AttributeClass::Float),
         ]);
         if gate == 0 {
             d.attributes.remove(&1);
@@ -1012,14 +1012,14 @@ fn the_patch_projection_pulls_every_attribute() {
             Some(&VertexFetch::pulled(attr, layout))
         );
     }
-    let float_as_uint = BTreeMap::from([(0, IoNumeric::Uint)]);
+    let float_as_uint = BTreeMap::from([(0, AttributeClass::Int)]);
     assert_eq!(
         patch_fetch_projection(Some(&d), &float_as_uint),
         Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
             attribute: 0
         }))
     );
-    let missing = BTreeMap::from([(9, IoNumeric::Float)]);
+    let missing = BTreeMap::from([(9, AttributeClass::Float)]);
     assert_eq!(
         patch_fetch_projection(Some(&d), &missing),
         Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {

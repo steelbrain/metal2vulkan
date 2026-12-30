@@ -111,10 +111,14 @@ fn module_from(
         } else {
             fb.composite_extract(v, &[i]).expect("lane")
         };
-        let x = if form.is_float() {
-            fb.convert(ConvOp::Bitcast, x, u32_).expect("bits")
-        } else {
-            x
+        let x = match form.held {
+            Held::Float(_) => fb.convert(ConvOp::Bitcast, x, u32_).expect("bits"),
+            Held::Int { .. } => x,
+            Held::Bool => {
+                let one = fb.u32_value(1).expect("1");
+                let zero = fb.u32_value(0).expect("0");
+                fb.select(x, one, zero).expect("bits")
+            }
         };
         let w = fb.u32_value(i).expect("k");
         let ptr = views::word_ptr(fb, out, w).expect("ptr");
@@ -198,6 +202,13 @@ fn int(bits: u8, lanes: u8) -> Form {
     }
 }
 
+fn bools(lanes: u8) -> Form {
+    Form {
+        held: Held::Bool,
+        lanes,
+    }
+}
+
 /// The bits a lane of `form` holds for reference component `x`: an `f32` (a `half` rounded as
 /// `OpQuantizeToF16` does on the interpreter), or an integer masked to its width.
 fn expected_bits(form: Form, x: f64) -> u32 {
@@ -208,6 +219,7 @@ fn expected_bits(form: Form, x: f64) -> u32 {
             (f16_to_f64(h) as f32).to_bits()
         }
         Held::Float(_) => (x as f32).to_bits(),
+        Held::Bool => (x as i64 & 1) as u32,
         _ => (x as u32) & (ops::ones(form.bits()) as u32),
     }
 }
@@ -241,7 +253,8 @@ fn pattern(n: usize, seed: u32) -> Vec<u8> {
 
 /// Every Metal vertex format decodes exactly as the reference, at an unaligned byte offset
 /// (index 3, stride 18, bind offset 5, attribute offset 2: byte 61), into four lanes of its class
-/// (the missing components are `(0, 0, 0, 1)`) and into fewer, narrower lanes.
+/// (the missing components are `(0, 0, 0, 1)`) and into fewer, narrower lanes; an integer one into
+/// `bool`s too, each its integer's lowest bit.
 #[test]
 fn every_format_decodes_exactly_at_an_unaligned_offset() {
     let at = 5 + 3 * 18 + 2;
@@ -254,9 +267,9 @@ fn every_format_decodes_exactly_at_an_unaligned_offset() {
         let data = pattern(96, n as u32 + 1);
         let want = reference(e, &data[at..]);
         let forms = if e.is_float() {
-            [float(4), float(2)]
+            [float(4), float(2)].to_vec()
         } else {
-            [int(32, 4), int(8, 3)]
+            [int(32, 4), int(8, 3), bools(4)].to_vec()
         };
         for form in forms {
             let m = module(e, form, Elem::Direct, 2);
@@ -333,9 +346,13 @@ fn integer_formats_read_into_float_parameters_take_their_values() {
         else {
             continue;
         };
-        assert_eq!(class_match(e, false, 3), Ok(ClassMatch::Same), "{format:?}");
         assert_eq!(
-            class_match(e, true, 3),
+            class_match(e, AttributeClass::Int, 3),
+            Ok(ClassMatch::Same),
+            "{format:?}"
+        );
+        assert_eq!(
+            class_match(e, AttributeClass::Float, 3),
             Ok(ClassMatch::IntToFloat),
             "{format:?}"
         );
@@ -861,8 +878,16 @@ fn a_float_class_format_into_an_integer_attribute_is_an_invalid_descriptor() {
         if !e.is_float() {
             continue;
         }
-        assert_eq!(class_match(e, true, 3), Ok(ClassMatch::Same), "{format:?}");
-        assert_eq!(class_match(e, false, 3), Err(refused.clone()), "{format:?}");
+        assert_eq!(
+            class_match(e, AttributeClass::Float, 3),
+            Ok(ClassMatch::Same),
+            "{format:?}"
+        );
+        assert_eq!(
+            class_match(e, AttributeClass::Int, 3),
+            Err(refused.clone()),
+            "{format:?}"
+        );
         checked += 1;
     }
     assert!(checked > 20, "{checked}");

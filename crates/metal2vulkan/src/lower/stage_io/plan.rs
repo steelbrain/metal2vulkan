@@ -207,10 +207,10 @@ pub(super) fn io_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
     }
 }
 
-/// The form of a varying (a vertex output or a fragment input) of AIR type `ty`: an
-/// [`io_form`], or a `bool` scalar or vector, which the interface carries as a flat `uint` 0 or
-/// 1 and each end converts.
-fn varying_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
+/// The form of a varying (a vertex output or a fragment input) or an attribute of AIR type `ty`: an
+/// [`io_form`], or a `bool` scalar or vector. The interface carries a varying's as a flat `uint` 0
+/// or 1 and each end converts; an attribute's is whether the integer it fetches is other than 0.
+pub(super) fn bool_or_io_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
     refuse_int64_interface(cx.entry, ty)?;
     let f = form_on(cx.entry, cx.profile, ty)?;
     match f.held {
@@ -484,7 +484,7 @@ fn interpolant(cx: &mut SelectCx<'_>, b: &ParamBinding, v: &Varying) -> Result<(
             );
         }
     }
-    let f = varying_form(cx, ty)?;
+    let f = bool_or_io_form(cx, ty)?;
     if !f.is_float() {
         return Err(cx.invariant("an interpolant of no float type"));
     }
@@ -651,7 +651,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
                 .and_then(|p| p.attributes.get(&index))
                 .copied();
             let pulled = entry.filter(|f| matches!(f, VertexFetch::Pulled { .. }));
-            let f = io_form(cx, ty)?;
+            let f = bool_or_io_form(cx, ty)?;
             if let Some(fetch) = pulled {
                 // Fetched in the shader from its source buffer, no interface variable.
                 let read = fetch::select(cx, index, fetch, f)?;
@@ -699,7 +699,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
                 read_from(cx, b, Source::Absent(f));
                 return Ok(());
             }
-            let f = varying_form(cx, ty)?;
+            let f = bool_or_io_form(cx, ty)?;
             // A varying its mesh function writes per primitive holds the primitive's value: read
             // flat, whatever interpolation the function states.
             let interpolation = if read_per_primitive(cx, &key) {
@@ -2219,7 +2219,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
             link
         }
         OutputRole::VertexOutput(k) if vertex => {
-            let f = varying_form(cx, ty)?;
+            let f = bool_or_io_form(cx, ty)?;
             let key = VaryingKey::user(&k.0);
             // Widened to the count the pipeline's fragment function reads
             // (`LoweringInputs::widened_varyings`): `store` writes 0 past the value's lanes.

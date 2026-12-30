@@ -1,0 +1,4128 @@
+{
+  "format": 1,
+  "case": "shader-patch-casts-to-bools",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/bool_patch_attributes.ll",
+      "entry": "ac_point_bool",
+      "source_sha256": "f9f6445fe4e6d7a3d7b687dd8fc7d2c47668e8d4c19f337f2a55e39ce430c9a4"
+    },
+    {
+      "fixture": "forms/bool_patch_attributes.air.ll",
+      "entry": "ac_point_bool",
+      "source_sha256": "e5c6f58d73fa7493fefaefe9701723304cce9a90e9d41aaff694cf11bf5b852a"
+    },
+    {
+      "fixture": "forms/bool_patch_attributes.ll",
+      "entry": "ac_point_bool4",
+      "source_sha256": "f9f6445fe4e6d7a3d7b687dd8fc7d2c47668e8d4c19f337f2a55e39ce430c9a4"
+    },
+    {
+      "fixture": "forms/bool_patch_attributes.air.ll",
+      "entry": "ac_point_bool4",
+      "source_sha256": "e5c6f58d73fa7493fefaefe9701723304cce9a90e9d41aaff694cf11bf5b852a"
+    },
+    {
+      "fixture": "forms/bool_patch_attributes.ll",
+      "entry": "ac_patch_bool",
+      "source_sha256": "f9f6445fe4e6d7a3d7b687dd8fc7d2c47668e8d4c19f337f2a55e39ce430c9a4"
+    },
+    {
+      "fixture": "forms/bool_patch_attributes.air.ll",
+      "entry": "ac_patch_bool",
+      "source_sha256": "e5c6f58d73fa7493fefaefe9701723304cce9a90e9d41aaff694cf11bf5b852a"
+    },
+    {
+      "fixture": "forms/bool_patch_attributes.ll",
+      "entry": "ac_patch_bool4",
+      "source_sha256": "f9f6445fe4e6d7a3d7b687dd8fc7d2c47668e8d4c19f337f2a55e39ce430c9a4"
+    },
+    {
+      "fixture": "forms/bool_patch_attributes.air.ll",
+      "entry": "ac_patch_bool4",
+      "source_sha256": "e5c6f58d73fa7493fefaefe9701723304cce9a90e9d41aaff694cf11bf5b852a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:forms/bool_patch_attributes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f9f6445fe4e6d7a3d7b687dd8fc7d2c47668e8d4c19f337f2a55e39ce430c9a4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/bool_patch_attributes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e5c6f58d73fa7493fefaefe9701723304cce9a90e9d41aaff694cf11bf5b852a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf79c40cfb12f623db95d00af2087349704d0ece314658ae32289461bc04bd36"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c00292febaa459f29867e78f14011b7fdf715c2b5457caa8acceb0955b019ce6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd982411345ac1885b882a3a47b27037bc0cacabd85152b5343dc15c30d55a32"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b100c8d502ec110976cfd1e8e9f746a759f19705d888e8c4ef3da3f8d23e64a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "235ef24509b48d141f490c7a5040474c4ac094e4dc15a6eaed1a8601fb07368f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "418fa05c308dc36b91c34fa185f113bc81a1427c437b65055b0f96899db6627c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab1fd40314df381e166cecf2afe8988bcf4bfb0f2494b0df26175e5d291635a4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90ba54e60890417993ff1de4261dad53973167432a3bdcbb3febe7024a495a2b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatChar4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48da5805ff172949cc834b4a7d1df68b46ca3ef25d2000e4309b84c0698bd9b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b19326477b4d13cd909055c6eb978c26d95eab6c10a0ce49f17dccd6a918412e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "47083fcd8a9ea8bfa0cca0b30ceedf02d350a1ee587d51b1a0fbdc0af9fb8622"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01235af33aa2fd4233ea7fb6c8e5da81b5ae98d696aea6801a7159f7bcf12a11"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0f4723fe7aeb1752e6ed8f29227922a6b91f10feb44dbbdadf149ae575a5a62"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e0863cec21703212494b13066c7aac629220dae3531e4b48116e51a178a2646d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62bd0059fb93af662838c5313260f77693f54a305e2c323a3bc60bb16b840699"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "530cb1d1907a074aad0235c56dbd082bbf1266cc795b072624b37cec631d1e0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatShort4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b32b4be1a099c100068613a0f0c4f0abe0ff11000c294c2413eb7615065f4f9b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9babe3e2de0d33d4bf255b4e06becb01517041a2eb741594345e6a2a6d6a3edc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "37854762b2ebc40a6cbc8c33f4ffcb247ac28ea5fd9b2a81b053b40f7fe9bbcb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "39df57d8e0189fbc78c145df97821cf3b6801700cb7fb04873e4314e15c335ac"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0bc6bb5a5f315cb39af917f7e2d33e056a47f3b40c7dfd205ea6347d73e6860b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1812849e5f28da80c980f917264c4425630d0dab130acc58022bf1d292c35233"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fdc50599aaecfc142fa7e145c7f5d18b6075e5dcf58dc91c3e774645bd469e59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3a0b1d00a97d928f7cf9023a75f5c168a223ff6e50bb6d218c6a533b82e6c667"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool/MTLVertexFormatInt4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a1d9c7987a2b3649e2327b2b5c90f779ba9b744a30cb7d55d73d42aa80a68d7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c00292febaa459f29867e78f14011b7fdf715c2b5457caa8acceb0955b019ce6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f880f0253874f3b0c2e0f4c604b92f2b32f657c5d4400936fbf2ea32e8f87763"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b100c8d502ec110976cfd1e8e9f746a759f19705d888e8c4ef3da3f8d23e64a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f16f21bac79b05fd52efbbe9802f3fadc1b8fa0ec95bdee4315668bffa92a7ec"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "418fa05c308dc36b91c34fa185f113bc81a1427c437b65055b0f96899db6627c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8917d024747e731587e1ade17dcb81c1ae4adef77b42ecf619fadfe20ec38194"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90ba54e60890417993ff1de4261dad53973167432a3bdcbb3febe7024a495a2b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatChar4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "47f5175910742a8654359d5d86a1b393b4173f6f7b36bb599f23ae2ee75138fe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b19326477b4d13cd909055c6eb978c26d95eab6c10a0ce49f17dccd6a918412e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cdc98a3029239cb0421b6039d29048dfb7dafb5a2d41dff13fb436e6e29d81c3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01235af33aa2fd4233ea7fb6c8e5da81b5ae98d696aea6801a7159f7bcf12a11"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7143ba174740beabc4976315f7501539b1ec2ff58cacc10eb2d2a3e2150e5388"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e0863cec21703212494b13066c7aac629220dae3531e4b48116e51a178a2646d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "731089ea9d276ed279cabb075896c54c5ad19b6df15e3eb3f074fa39c67c942e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "530cb1d1907a074aad0235c56dbd082bbf1266cc795b072624b37cec631d1e0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatShort4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9a38a067cc5371802e8a00becde74205087cd42d863547dde2c1eb65bbb193e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9babe3e2de0d33d4bf255b4e06becb01517041a2eb741594345e6a2a6d6a3edc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "957e79e32edd8ef89533185b72db7eff5e0f5b3cf8e23958ba53726a2c2a7f6a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "39df57d8e0189fbc78c145df97821cf3b6801700cb7fb04873e4314e15c335ac"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b936f764e642a39a1ad06622b8d28f52160761eb082b0dba641a7740520a9c3b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1812849e5f28da80c980f917264c4425630d0dab130acc58022bf1d292c35233"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7dc17f756b2692551b3417bf98d8880bca4976b608511c306b7c2dfd98dcf78d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3a0b1d00a97d928f7cf9023a75f5c168a223ff6e50bb6d218c6a533b82e6c667"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_point_bool4/MTLVertexFormatInt4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "863095c3e47980134d66bf7cb91e721e9a2bdf2ffc4cbf9b8ac6c10bda0674a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c00292febaa459f29867e78f14011b7fdf715c2b5457caa8acceb0955b019ce6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23288dabba0c891f0519aca4a3c02ecc5951656708ebed830eda994c2e8d76e7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b100c8d502ec110976cfd1e8e9f746a759f19705d888e8c4ef3da3f8d23e64a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b00e40f762f602d49c99d935332a959d52e574b606cc7418eacb06ad14da1f8d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "418fa05c308dc36b91c34fa185f113bc81a1427c437b65055b0f96899db6627c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f2e8245157a456028f1075ab6e0f4389df203f92e89654033303b2cf8ddc5d5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90ba54e60890417993ff1de4261dad53973167432a3bdcbb3febe7024a495a2b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatChar4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "09b95c98d44a315841724f455fa8a0c7024954a1dbe5f55019a22f70ca05cb7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b19326477b4d13cd909055c6eb978c26d95eab6c10a0ce49f17dccd6a918412e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a7b49dfd29b0ba274ef09e14d7c1e3f6b9fa7092dcd6f4a54ea86004fae256a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01235af33aa2fd4233ea7fb6c8e5da81b5ae98d696aea6801a7159f7bcf12a11"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f90017ad6081c67f0c1a350c25602810099fd9b83b12a5d462e5d859f23a1dcf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e0863cec21703212494b13066c7aac629220dae3531e4b48116e51a178a2646d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0ace65ad25650734935ac6ba50dce65e37f64d317139422b5e4880055636548d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "530cb1d1907a074aad0235c56dbd082bbf1266cc795b072624b37cec631d1e0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatShort4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f43e6767f372ffdc5ef70d6bb5a619130b47613383e21583e5887cfccfc58812"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9babe3e2de0d33d4bf255b4e06becb01517041a2eb741594345e6a2a6d6a3edc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "89d048a35dbef87b6ede1a316d26f19bb0c3a832577f8124d7c55f34e8233056"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "39df57d8e0189fbc78c145df97821cf3b6801700cb7fb04873e4314e15c335ac"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "42a876a7df4808dfed84f8f398468434e3b682f2341ae8f6012a642aec6e4a0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1812849e5f28da80c980f917264c4425630d0dab130acc58022bf1d292c35233"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6450b27dab59c0317c89fa670f345d4a95b631e726b6c09740aa2a23a696df91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3a0b1d00a97d928f7cf9023a75f5c168a223ff6e50bb6d218c6a533b82e6c667"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e855f2c2ab04f75ac8a2dfee0358c9a194c9d5765c70e89d7b64904549e11af6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool/MTLVertexFormatInt4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "be92b2fd1565345637271ebec9efb5dca5fcbce8faf492bdbde3b4ce626f9e17"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c00292febaa459f29867e78f14011b7fdf715c2b5457caa8acceb0955b019ce6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "485688d439b0444014f379ee77b73a635134cb961c1c9d2ddfe64ae57a956029"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b100c8d502ec110976cfd1e8e9f746a759f19705d888e8c4ef3da3f8d23e64a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9968d119adcb191a4dcbf56322865ec3fefe3ee60bc589b535a37edfdd3ea6b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "418fa05c308dc36b91c34fa185f113bc81a1427c437b65055b0f96899db6627c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bff5ad8132e2dfc44384e4b86f4714ae6c7392a3381634c1b8deb368c6a2a384"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90ba54e60890417993ff1de4261dad53973167432a3bdcbb3febe7024a495a2b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatChar4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "850b964cbd85f2f945a059eeb9b3dfb29d5389c555bc61ac17f339bb2bb397cf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b19326477b4d13cd909055c6eb978c26d95eab6c10a0ce49f17dccd6a918412e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6a062d699dbc5e24f1f90db89b8f220871f2a9f4fc7331ac47f44e08a2fec121"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01235af33aa2fd4233ea7fb6c8e5da81b5ae98d696aea6801a7159f7bcf12a11"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c35c69c5967e2076f236e28f9e2b82ae2e8a92b531eac240c5baa4f6fe554406"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e0863cec21703212494b13066c7aac629220dae3531e4b48116e51a178a2646d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a8a19af03b8efca3f42670388ccc19176ece1113662e28cc1bdd825930d6e522"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "530cb1d1907a074aad0235c56dbd082bbf1266cc795b072624b37cec631d1e0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatShort4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c4fcc49186a4d76676d15eaf793f2c5a5d01f0d1685bcd5483e3b284dfb33c5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9babe3e2de0d33d4bf255b4e06becb01517041a2eb741594345e6a2a6d6a3edc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt2/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b84940d844e35d9b09a4ca7007e3dc39b9a3f7f1276eebdbb59b0006ef379c95"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt2/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "39df57d8e0189fbc78c145df97821cf3b6801700cb7fb04873e4314e15c335ac"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt2/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt2/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt2/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt3/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1a69d5e5c2bb1b6dcbd53f7d62e5d2456af1829a95b67a65a8e125f4366bdd24"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt3/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1812849e5f28da80c980f917264c4425630d0dab130acc58022bf1d292c35233"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt3/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt3/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt3/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt4/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ddff95e07dd94aa304d5eaace19641c02b99c03d2b460a62bae3bd7fa11b90a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt4/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3a0b1d00a97d928f7cf9023a75f5c168a223ff6e50bb6d218c6a533b82e6c667"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt4/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c25d5bd396d0e6ad1776ee6e11bd5aa6e9c5bcce49bdec79ccbfacc7076cb43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt4/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ac_patch_bool4/MTLVertexFormatInt4/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db0e6e1a1c938089b3157a4b7c41d266b7ee229cc90d96a34b815170de420fe3"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatChar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatChar2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatChar3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatChar4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatShort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatShort2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatShort3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatShort4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatInt",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatInt2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatInt3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool/MTLVertexFormatInt4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatChar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatChar2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatChar3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAQAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAEAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatChar4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatShort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatShort2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatShort3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatShort4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatInt",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatInt2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatInt3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_point_bool4/MTLVertexFormatInt4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatChar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatChar2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatChar3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatChar4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatShort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatShort2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatShort3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatShort4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 8,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatInt",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatInt2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatInt3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool/MTLVertexFormatInt4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatChar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatChar2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatChar3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAQAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAEAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatChar4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatShort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatShort2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatShort3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatShort4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 8,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatInt",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatInt2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatInt3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ac_patch_bool4/MTLVertexFormatInt4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

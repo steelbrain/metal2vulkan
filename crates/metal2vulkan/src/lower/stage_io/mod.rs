@@ -32,7 +32,7 @@
 //!   `LoweringInputs::primitive_id_varying`, writes at each return: the patch's position in its
 //!   draw ([`store_primitive_id`]).
 //! - A `bool` varying (a vertex output or a fragment input) is a flat `uint` variable: written as
-//!   1 or 0, read as `!= 0`.
+//!   1 or 0, read as `!= 0`. A `bool` attribute is the lowest bit of the integer its format holds.
 //! - Vertex amplification: `[[amplification_id]]` is `ViewIndex` (the consumer's view mask makes
 //!   view `a` amplification `a`; without multiview both are 0), `[[amplification_count]]` the
 //!   `SpecKey::AmplificationCount` constant (default 1), and a `[[shared]]` output (`air.shared`)
@@ -935,9 +935,9 @@ fn pointer(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, link: &Link) -> BR
     }
 }
 
-/// Whether `link` is a user variable holding a `bool` value: the interface carries it as a
-/// `uint` 0 or 1 (a `bool` has no interface type).
-fn bool_as_uint(cx: &EmitCx<'_>, link: &Link) -> bool {
+/// Whether `link` is a user variable holding a `bool` value: the interface carries it as an
+/// integer, a varying's as a `uint` 0 or 1 (a `bool` has no interface type).
+fn bool_as_integer(cx: &EmitCx<'_>, link: &Link) -> bool {
     link.form.held == Held::Bool
         && matches!(
             cx.plan.families.stage_io.objects.get(link.object),
@@ -967,9 +967,10 @@ fn uint_lanes(form: Form) -> Form {
 }
 
 /// `x`, a value loaded through `link`, as the lowered representation of its form: a narrow
-/// integer masked to its width, a narrow float rounded to its format, a `bool` carried as `uint`
-/// compared with 0, a `bool` builtin read into an integer as 1 or 0, the weights of a
-/// [`Place::Weights`] read, a variable declared `int` read as its bits by `OpBitcast`.
+/// integer masked to its width, a narrow float rounded to its format, a `bool` carried as an
+/// integer compared with 0 (an attribute's by its lowest bit), a `bool` builtin read into an integer
+/// as 1 or 0, the weights of a [`Place::Weights`] read, a variable declared `int` read
+/// as its bits by `OpBitcast`.
 fn to_lowered(
     cx: &EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -978,10 +979,6 @@ fn to_lowered(
 ) -> BResult<SValue> {
     let form = link.form;
     let x = placed(fb, link, x)?;
-    if bool_as_uint(cx, link) {
-        let zero = ops::splat(fb, uint_lanes(form), 0)?;
-        return fb.binary(BinOp::INotEqual, x, zero);
-    }
     if bool_builtin_as_int(cx, link) {
         let one = ops::splat(fb, form, 1)?;
         let zero = ops::splat(fb, form, 0)?;
@@ -1005,10 +1002,20 @@ fn to_lowered(
                 len: components,
             })?
         };
-        fb.convert(ConvOp::Bitcast, x, ty)?
+        let x = fb.convert(ConvOp::Bitcast, x, ty)?;
+        if form.is_bool() {
+            let one = ops::splat(fb, uint_lanes(form), 1)?;
+            fb.binary(BinOp::BitwiseAnd, x, one)?
+        } else {
+            x
+        }
     } else {
         x
     };
+    if bool_as_integer(cx, link) {
+        let zero = ops::splat(fb, uint_lanes(form), 0)?;
+        return fb.binary(BinOp::INotEqual, x, zero);
+    }
     let x = ops::mask(fb, form, x)?;
     narrow::round(fb, form, x)
 }
@@ -2683,7 +2690,7 @@ fn io_elem(mb: &mut ModuleBuilder, numeric: IoNumeric) -> BResult<TypeId> {
 /// `bool`, carried as `uint` 1 or 0, and an integer declared `int`, whose bits are stored by
 /// `OpBitcast`, a narrow one's sign-extended) through `link`.
 fn store(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, link: &Link, x: SValue) -> BResult<()> {
-    let x = if bool_as_uint(cx, link) {
+    let x = if bool_as_integer(cx, link) {
         let one = ops::splat(fb, uint_lanes(link.form), 1)?;
         let zero = ops::splat(fb, uint_lanes(link.form), 0)?;
         fb.select(x, one, zero)?

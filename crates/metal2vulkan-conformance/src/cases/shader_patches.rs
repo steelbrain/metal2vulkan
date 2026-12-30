@@ -9,12 +9,13 @@
 //! | [`BASES`] | `[[patch_id]]`, `[[instance_id]]` and `[[base_instance]]` of draws from patch and instance bases, plain, through a patch index buffer and from an argument buffer |
 //! | [`LITERAL`] | the first of sixteen control points a quad, whose position lies in a `float3`, and an attribute of the patch |
 //! | [`INDEXED`] | three control points' values of patches drawn in order, and through control-point indices of 16 and 32 bits, each with and without a patch index buffer |
+//! | [`BOOLS`] | a `bool` and a `bool4` of a control point and of a patch, from the signed integer formats of each width and lane count, or that no state is made |
 //! | [`FACTORED`] | the same values through indices of 32 bits, of the patches whose factors, stepped by instance or by patch and instance, are not zero, and of patches whose factors are scaled |
 //!
 //! # Why this family is safe
 //!
-//! Every factor is 0, 1 or 2 and every draw at most three patches of two instances. Each index names a
-//! control point the buffer holds. The one loop runs over a patch's control points.
+//! Every factor is 0, 1 or 2 and every draw at most eight patches, or three of two instances. Each
+//! index names a control point the buffer holds. The one loop runs over a patch's control points.
 
 use crate::case::{Abort, Case, Handle, STAGE_VERTEX};
 use crate::degradation::Degradation;
@@ -37,6 +38,7 @@ pub const BASES: &str = "shader-patch-draw-bases";
 pub const LITERAL: &str = "shader-patch-sixteen-control-points";
 pub const INDEXED: &str = "shader-patch-control-point-indices";
 pub const FACTORED: &str = "shader-patch-indices-beside-stepped-factors";
+pub const BOOLS: &str = "shader-patch-casts-to-bools";
 
 /// The notices a pipeline that tessellates announces.
 const TESSELLATED: [Degradation; 3] = [
@@ -73,6 +75,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(LITERAL, sixteen_control_points).announcing(&TESSELLATED)),
         Box::new(Scene::new(INDEXED, indexed).announcing(&TESSELLATED)),
         Box::new(Scene::new(FACTORED, factored).announcing(&FACTORS)),
+        Box::new(Scene::new(BOOLS, casts_to_bools).announcing(&TESSELLATED)),
     ]
 }
 
@@ -467,6 +470,101 @@ fn draw_bases(b: &mut Bench<'_>) {
             b.shows("ids", slots, Element::U32, 16);
             Ok(())
         });
+    }
+}
+
+/// The formats [`BOOLS`] reads, the bytes of a component and the integers the components take in
+/// turn: beside 0 and 1, ones whose low bit, low byte or low half is 0, and -1.
+const INTEGERS: [(usize, [VertexFormat; 4], [i32; 8]); 3] = [
+    (
+        1,
+        [
+            VertexFormat::Char,
+            VertexFormat::Char2,
+            VertexFormat::Char3,
+            VertexFormat::Char4,
+        ],
+        [0, 1, 2, -1, -128, 3, 64, 0],
+    ),
+    (
+        2,
+        [
+            VertexFormat::Short,
+            VertexFormat::Short2,
+            VertexFormat::Short3,
+            VertexFormat::Short4,
+        ],
+        [0, 1, 2, -1, 256, -32768, 128, -256],
+    ),
+    (
+        4,
+        [
+            VertexFormat::Int,
+            VertexFormat::Int2,
+            VertexFormat::Int3,
+            VertexFormat::Int4,
+        ],
+        [0, 1, 2, -1, 256, 65536, i32::MIN, 128],
+    ),
+];
+
+/// Eight patches of one control point: patch `p`'s record holds the integer `p + 3 c` of its format
+/// at component `c`.
+fn casts_to_bools(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "forms/bool_patch_attributes";
+    const PATCHES: usize = 8;
+    const STRIDE: usize = 16;
+    let entries = [
+        ("ac_point_bool", 1, VertexStepFunction::PerPatchControlPoint),
+        (
+            "ac_point_bool4",
+            4,
+            VertexStepFunction::PerPatchControlPoint,
+        ),
+        ("ac_patch_bool", 1, VertexStepFunction::PerPatch),
+        ("ac_patch_bool4", 4, VertexStepFunction::PerPatch),
+    ];
+    for (entry, lanes, step) in entries {
+        for (width, formats, integers) in INTEGERS {
+            for (format, components) in formats.into_iter().zip(1..) {
+                b.lone_row(&format!("{entry}/{}", format.name()), |b| {
+                    let attributes = [VertexAttribute::new(0, format, 0, 1)];
+                    let layouts = [VertexBufferLayout {
+                        step,
+                        ..control_points(1, STRIDE as u32)
+                    }];
+                    let spec = RenderPipelineSpec::tessellating(
+                        StageFunction::named(entry),
+                        VertexLayout::new(&attributes, &layouts),
+                        TessellationState::new(),
+                    );
+                    let Some(pipeline) = b.whether_made("made", FIXTURE, &spec)? else {
+                        return Ok(());
+                    };
+                    let mut records = Vec::with_capacity(PATCHES * STRIDE);
+                    for patch in 0..PATCHES {
+                        for component in 0..components {
+                            let integer = integers[(patch + 3 * component) % 8];
+                            records.extend(&integer.to_le_bytes()[..width]);
+                        }
+                        records.resize((patch + 1) * STRIDE, 0);
+                    }
+                    let records = b.buffer(&records)?;
+                    let out = b.words(&vec![0xdead_beef; PATCHES * lanes])?;
+                    let factors = factors(b, ONE)?;
+                    b.render(&[into_a_buffer(vec![
+                        RenderStep::Pipeline(pipeline),
+                        RenderStep::vertex_buffer(out, 0),
+                        RenderStep::vertex_buffer(records, 1),
+                        factors,
+                        patches(1, [0, PATCHES as u32], None, [1, 0]),
+                    ])])?;
+                    let read = b.read(out, PATCHES * lanes * 4)?;
+                    b.shows("read", read, Element::U32, lanes as u32);
+                    Ok(())
+                });
+            }
+        }
     }
 }
 
