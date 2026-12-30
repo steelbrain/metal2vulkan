@@ -94,10 +94,10 @@ use crate::queue_orders::{
 use crate::queue_slots::QueueSlots;
 use crate::ray_tracing::{AccelerationSpec, IntersectionEntry, IntersectionTable, TRIANGLE};
 use crate::render::{
-    let_go, Blend, BlitStep, BufferRows, ColorState, CommitsAt, Dispatch, MeshPipelineSpec,
-    NewFunctions, NewPipelines, OnQueue, Plane, Released, RenderPass, RenderPipelineSpec,
-    RenderStep, RenderWork, StageFunction, StageLinked, StepResource, TargetSpec, TexelPlace,
-    VertexStride,
+    copied_bytes, let_go, Blend, BlitStep, BufferRows, ColorState, CommitsAt, Dispatch,
+    MeshPipelineSpec, NewFunctions, NewPipelines, OnQueue, Plane, Released, RenderPass,
+    RenderPipelineSpec, RenderStep, RenderWork, StageFunction, StageLinked, StepResource,
+    TargetSpec, TexelPlace, VertexStride,
 };
 use crate::render_descriptors::{
     AttributeFacts as DescriptorAttributeFacts, ColorAway, ColorFacts, DescriptorSpec, LayoutFacts,
@@ -1787,6 +1787,19 @@ fn range_inside(
             format!("{length} bytes at {offset} of {held}"),
         )),
     }
+}
+
+/// The bytes a copy of `size` texels takes between `texture` and `buffer` from `offset` on, where the
+/// buffer holds its rows ([`copied_bytes`]).
+fn rows_inside(
+    texture: &ProtocolObject<dyn MTLTexture>,
+    size: [u32; 2],
+    row_pitch: u32,
+    buffer: &ProtocolObject<dyn MTLBuffer>,
+    offset: u64,
+) -> Answer<u64> {
+    let format = texture.pixelFormat().0 as u32;
+    copied_bytes(format, size, row_pitch, offset, buffer.length() as u64)
 }
 
 /// Three axes as Metal's size.
@@ -8798,8 +8811,7 @@ impl Side for MetalSide {
                 } => {
                     let (texture, buffer) = (self.held_texture(texture)?, self.held(buffer)?);
                     region_inside(texture, origin, size)?;
-                    let image = u64::from(row) * u64::from(size[1]);
-                    range_inside(buffer, 0, image)?;
+                    let image = rows_inside(texture, size, row, buffer, 0)?;
                     // SAFETY: the texture holds the region and the buffer its rows.
                     unsafe {
                         blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage(
@@ -8816,8 +8828,7 @@ impl Side for MetalSide {
                 } => {
                     let (texture, buffer) = (self.held_texture(texture)?, self.held(buffer)?);
                     region_inside(texture, origin, size)?;
-                    let image = u64::from(row) * u64::from(size[1]);
-                    range_inside(buffer, 0, image)?;
+                    let image = rows_inside(texture, size, row, buffer, 0)?;
                     // SAFETY: the buffer holds the region's rows and the texture the region.
                     unsafe {
                         blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
@@ -11183,19 +11194,12 @@ impl MetalSide {
                         Retained::from(self.held(*from)?);
                     let texture: Retained<ProtocolObject<dyn MTLTexture>> =
                         Retained::from(self.held_texture(*texture)?);
-                    let bytes = u64::from(*row_pitch) * u64::from(size[1]);
-                    let held = u64::try_from(source.length()).unwrap_or(0);
-                    if offset.checked_add(bytes).is_none_or(|end| end > held) {
-                        return Err(Failure::named(
-                            "PastTheBuffer",
-                            format!("{bytes} bytes at {offset} of a buffer of {held}"),
-                        ));
-                    }
+                    rows_inside(&texture, *size, *row_pitch, &source, *offset)?;
                     let blit = blit_encoder(command_buffer)?;
                     if let Some(fence) = self.waits()? {
                         blit.waitForFence(fence);
                     }
-                    // SAFETY: the buffer holds `size[1]` rows of `row_pitch` bytes from `offset`,
+                    // SAFETY: the buffer holds the copy's rows of `row_pitch` bytes from `offset`,
                     // checked just above, and the region is inside the texture, as the case
                     // states.
                     unsafe {
@@ -11232,10 +11236,10 @@ impl MetalSide {
                         Retained::from(self.held(*from)?);
                     let texture: Retained<ProtocolObject<dyn MTLTexture>> =
                         Retained::from(self.held_texture(*texture)?);
-                    range_inside(&source, *offset, u64::from(*row_pitch) * u64::from(size[1]))?;
+                    rows_inside(&texture, *size, *row_pitch, &source, *offset)?;
                     region_inside(&texture, *origin, *size)?;
                     let blit = blit_encoder(command_buffer)?;
-                    // SAFETY: the buffer holds `size[1]` rows of `row_pitch` bytes from `offset` and
+                    // SAFETY: the buffer holds the copy's rows of `row_pitch` bytes from `offset` and
                     // the region lies inside the texture, both checked just above.
                     unsafe {
                         blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
@@ -11265,9 +11269,9 @@ impl MetalSide {
                         Retained::from(self.held(*from)?);
                     let texture: Retained<ProtocolObject<dyn MTLTexture>> =
                         Retained::from(self.held_texture(*texture)?);
-                    range_inside(&source, *offset, u64::from(*row_pitch) * u64::from(size[1]))?;
+                    rows_inside(&texture, *size, *row_pitch, &source, *offset)?;
                     let blit = blit_encoder(command_buffer)?;
-                    // SAFETY: the buffer holds `size[1]` rows of `row_pitch` bytes from `offset`,
+                    // SAFETY: the buffer holds the copy's rows of `row_pitch` bytes from `offset`,
                     // checked just above, and the region is the extent of the level and slice the
                     // case named, of a texture the case made with that place in it.
                     unsafe {
@@ -14367,12 +14371,12 @@ impl MetalSide {
         };
         let extent = |size: &[u32; 2]| long_size([size[0].into(), size[1].into(), 1]);
         // The rows of a copy, inside the buffer that holds them.
-        let rows = |rows: &BufferRows, size: &[u32; 2]| {
-            let buffer = self.held(rows.buffer)?;
-            let length = u64::from(rows.row_pitch) * u64::from(size[1]);
-            range_inside(buffer, rows.offset, length)?;
-            Ok::<_, Failure>((buffer, length as usize))
-        };
+        let rows =
+            |rows: &BufferRows, size: &[u32; 2], texture: &ProtocolObject<dyn MTLTexture>| {
+                let buffer = self.held(rows.buffer)?;
+                let length = rows_inside(texture, *size, rows.row_pitch, buffer, rows.offset)?;
+                Ok::<_, Failure>((buffer, length as usize))
+            };
         match step {
             BlitStep::Across {
                 from,
@@ -14405,8 +14409,8 @@ impl MetalSide {
                 into_place,
                 plane,
             } => {
-                let (buffer, length) = rows(from, size)?;
                 let into = self.held_texture(*into)?;
+                let (buffer, length) = rows(from, size, into)?;
                 // SAFETY: the buffer holds the rows, checked just above, and the region lies in the
                 // level, slice and plane the case made the texture with.
                 unsafe {
@@ -14431,8 +14435,8 @@ impl MetalSide {
                 into,
                 plane,
             } => {
-                let (buffer, length) = rows(into, size)?;
                 let from = self.held_texture(*from)?;
+                let (buffer, length) = rows(into, size, from)?;
                 // SAFETY: as for the copy the other way.
                 unsafe {
                     blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage_options(
@@ -15089,16 +15093,7 @@ impl MetalSide {
         let texture: Retained<ProtocolObject<dyn MTLTexture>> =
             Retained::from(self.held_texture(texture)?);
         let buffer: Retained<ProtocolObject<dyn MTLBuffer>> = Retained::from(self.held(into)?);
-        let bytes = row_pitch as u64 * u64::from(extent[1]);
-        if u64::try_from(buffer.length()).unwrap_or(0) < offset + bytes {
-            return Err(Failure::named(
-                "PastTheBuffer",
-                format!(
-                    "{bytes} bytes at {offset} of a buffer of {}",
-                    buffer.length()
-                ),
-            ));
-        }
+        let bytes = rows_inside(&texture, extent, row_pitch, &buffer, offset)?;
         let encoder = blit_encoder(command_buffer)?;
         if let Some(fence) = self.waits()? {
             encoder.waitForFence(fence);

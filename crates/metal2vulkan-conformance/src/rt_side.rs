@@ -40,7 +40,7 @@ use crate::empty_command_buffers::{
 };
 use crate::event_orders::Status;
 use crate::layer_says::{Heard, Texels};
-use crate::render::StepResource;
+use crate::render::{copied_bytes, StepResource};
 use crate::residency::Residency;
 use crate::transcript::{Negative, Value};
 use ash::vk;
@@ -1102,6 +1102,24 @@ impl<'a> RtSide<'a> {
         self.dispatched.insert(at);
         Ok(keep(&mut self.command_buffers, command_buffer))
     }
+}
+
+/// The layout of a copy of `size` texels between `texture` and `buffer`, from `offset` on.
+///
+/// Err: where the buffer does not hold its rows ([`copied_bytes`]).
+fn rows_layout(
+    texture: &rt::Texture,
+    size: [u32; 2],
+    row_pitch: u32,
+    buffer: &rt::Buffer,
+    offset: u64,
+) -> Answer<rt::BufferLayout> {
+    let format = texture.descriptor().pixel_format.as_raw();
+    Ok(rt::BufferLayout {
+        offset,
+        bytes_per_row: row_pitch.into(),
+        bytes_per_image: copied_bytes(format, size, row_pitch, offset, buffer.length())?,
+    })
 }
 
 /// The static note of an upload into `texture` of `option`, where it reaches a 32-bit float depth:
@@ -3088,11 +3106,6 @@ impl Side for RtSide<'_> {
             origin: [x, y, 0],
         };
         let whole = |[width, height]: [u32; 2]| [width, height, 1];
-        let rows = |row: u32, size: [u32; 2]| rt::BufferLayout {
-            offset: 0,
-            bytes_per_row: row.into(),
-            bytes_per_image: u64::from(row) * u64::from(size[1]),
-        };
         let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
         let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
         for copy in copies {
@@ -3103,26 +3116,28 @@ impl Side for RtSide<'_> {
                     size,
                     buffer,
                     row,
-                } => blit.copy_from_texture_to_buffer(
-                    self.held_texture(texture)?,
-                    place(origin),
-                    whole(size),
-                    self.held(buffer)?,
-                    rows(row, size),
-                ),
+                } => {
+                    let (texture, buffer) = (self.held_texture(texture)?, self.held(buffer)?);
+                    let rows = rows_layout(texture, size, row, buffer, 0)?;
+                    blit.copy_from_texture_to_buffer(
+                        texture,
+                        place(origin),
+                        whole(size),
+                        buffer,
+                        rows,
+                    )
+                }
                 TextureBlit::FromBuffer {
                     buffer,
                     row,
                     size,
                     texture,
                     origin,
-                } => blit.copy_from_buffer(
-                    self.held(buffer)?,
-                    rows(row, size),
-                    whole(size),
-                    self.held_texture(texture)?,
-                    place(origin),
-                ),
+                } => {
+                    let (texture, buffer) = (self.held_texture(texture)?, self.held(buffer)?);
+                    let rows = rows_layout(texture, size, row, buffer, 0)?;
+                    blit.copy_from_buffer(buffer, rows, whole(size), texture, place(origin))
+                }
                 TextureBlit::ToTexture {
                     from,
                     from_origin,

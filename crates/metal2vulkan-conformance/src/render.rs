@@ -65,6 +65,7 @@ use crate::values::{
     LoadAction, MultisampleDepthResolveFilter, MultisampleStencilResolveFilter, SamplePosition,
     StoreAction, StoreActionOptions, VisibilityResultMode, VisibilityResultType,
 };
+use metal2vulkan::metal::format::block_extent;
 use metal2vulkan::metal::{
     BarrierScope, BlendFactor, BlendOperation, ColorWriteMask, CullMode, DepthClipMode, IndexType,
     PixelFormat, PrimitiveTopologyClass, PrimitiveType, RenderStages, ResourceUsage,
@@ -3207,6 +3208,31 @@ impl TexelPlace {
     }
 }
 
+/// The bytes a copy of `size` texels of the format `format` takes from `offset` on in a buffer that
+/// holds `held` bytes, each of its rows `row_pitch` bytes behind the last. A row of a compressed
+/// format is one of blocks. Both sides ask before they copy, so that a case whose buffer is short ends
+/// on each of them.
+///
+/// Err: `PastTheBuffer` where the buffer does not hold every row whole.
+pub fn copied_bytes(
+    format: u32,
+    size: [u32; 2],
+    row_pitch: u32,
+    offset: u64,
+    held: u64,
+) -> Answer<u64> {
+    let block = PixelFormat::try_from(format).ok().and_then(block_extent);
+    let [_, down] = block.unwrap_or([1, 1]);
+    let bytes = u64::from(row_pitch) * u64::from(size[1].div_ceil(down));
+    match offset.checked_add(bytes) {
+        Some(end) if end <= held => Ok(bytes),
+        _ => Err(Failure::named(
+            "PastTheBuffer",
+            format!("{bytes} bytes at {offset} of a buffer of {held}"),
+        )),
+    }
+}
+
 /// The texels of a copy that lie in a buffer: where they start, and the bytes from one row to the
 /// next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3793,6 +3819,33 @@ pub enum RenderWork {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rows of a copy are rows of blocks for a compressed format and of texels for any other, and a
+    /// buffer a byte short of them is refused.
+    #[test]
+    fn a_copy_takes_a_row_of_blocks_a_time() {
+        for (format, rows) in [
+            (PixelFormat::RGBA8Unorm, 17),
+            (PixelFormat::Depth32Float, 17),
+            (PixelFormat::BC1RGBA, 5),
+            (PixelFormat::BC7RGBAUnormSRGB, 5),
+            (PixelFormat::EACR11Unorm, 5),
+            (PixelFormat::ETC2RGB8, 5),
+            (PixelFormat::ASTC4x4LDR, 5),
+            (PixelFormat::ASTC4x2LDR, 9),
+            (PixelFormat::ASTC6x5LDR, 4),
+            (PixelFormat::ASTC12x12SRGB, 2),
+        ] {
+            let bytes = 144 * rows;
+            let copied = |held| copied_bytes(format.as_raw(), [29, 17], 144, 16, held);
+            assert_eq!(copied(16 + bytes).ok(), Some(bytes), "{format:?}");
+            assert_eq!(
+                refused_as(&copied(15 + bytes).expect_err("a byte short")),
+                "PastTheBuffer",
+                "{format:?}"
+            );
+        }
+    }
 
     /// A pass that resolves its depth and its stencil stores both or neither, by the actions it
     /// states and by the ones its encoder sets late.

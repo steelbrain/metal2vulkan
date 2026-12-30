@@ -7,7 +7,7 @@
 //! one by one, which is what Metal's range call is.
 
 use super::compute::usage;
-use super::{keep, on_a_thread, waited_for, RtSide, QUEUE_COMMAND_BUFFERS, WAIT};
+use super::{keep, on_a_thread, rows_layout, waited_for, RtSide, QUEUE_COMMAND_BUFFERS, WAIT};
 use crate::case::{Answer, Failure, Handle, PassOutcome, Side};
 use crate::compute_pass::{ComputePass, ComputeStep, PassResource, USAGE_READ, USAGE_WRITE};
 use crate::function_facts::{ConstantAt, ConstantValue};
@@ -48,15 +48,6 @@ const fn texel_place(place: &TexelPlace) -> rt::TexturePlace {
         slice: place.at.slice,
         level: place.at.level,
         origin: [place.origin[0], place.origin[1], place.at.depth_plane],
-    }
-}
-
-/// The runtime's layout of rows of `size` texels in a buffer.
-fn rows_layout(rows: &BufferRows, size: [u32; 2]) -> rt::BufferLayout {
-    rt::BufferLayout {
-        offset: rows.offset,
-        bytes_per_row: rows.row_pitch.into(),
-        bytes_per_image: u64::from(rows.row_pitch) * u64::from(size[1]),
     }
 }
 
@@ -502,6 +493,12 @@ impl RtSide<'_> {
     /// One command of a blit encoder.
     fn encode_blit_step(&self, blit: &mut rt::BlitCommandEncoder, step: &BlitStep) -> Answer<()> {
         let whole = |size: &[u32; 2]| [size[0], size[1], 1];
+        // The buffer that holds the rows of a copy, and their layout.
+        let rows = |rows: &BufferRows, size: &[u32; 2], texture: &rt::Texture| {
+            let buffer = self.held(rows.buffer)?;
+            let layout = rows_layout(texture, *size, rows.row_pitch, buffer, rows.offset)?;
+            Ok::<_, Failure>((buffer, layout))
+        };
         let done = match step {
             BlitStep::Across {
                 from,
@@ -522,28 +519,36 @@ impl RtSide<'_> {
                 into,
                 into_place,
                 plane,
-            } => blit.copy_from_buffer_with_options(
-                self.held(from.buffer)?,
-                rows_layout(from, *size),
-                whole(size),
-                self.held_texture(*into)?,
-                texel_place(into_place),
-                option_of(*plane)?,
-            ),
+            } => {
+                let into = self.held_texture(*into)?;
+                let (buffer, layout) = rows(from, size, into)?;
+                blit.copy_from_buffer_with_options(
+                    buffer,
+                    layout,
+                    whole(size),
+                    into,
+                    texel_place(into_place),
+                    option_of(*plane)?,
+                )
+            }
             BlitStep::Out {
                 from,
                 from_place,
                 size,
                 into,
                 plane,
-            } => blit.copy_from_texture_to_buffer_with_options(
-                self.held_texture(*from)?,
-                texel_place(from_place),
-                whole(size),
-                self.held(into.buffer)?,
-                rows_layout(into, *size),
-                option_of(*plane)?,
-            ),
+            } => {
+                let from = self.held_texture(*from)?;
+                let (buffer, layout) = rows(into, size, from)?;
+                blit.copy_from_texture_to_buffer_with_options(
+                    from,
+                    texel_place(from_place),
+                    whole(size),
+                    buffer,
+                    layout,
+                    option_of(*plane)?,
+                )
+            }
             BlitStep::Bytes {
                 from,
                 from_offset,
@@ -869,11 +874,7 @@ impl RtSide<'_> {
                         level: at.level,
                         origin: [0, 0, at.depth_plane],
                     };
-                    let layout = rt::BufferLayout {
-                        offset: *offset,
-                        bytes_per_row: u64::from(*row_pitch),
-                        bytes_per_image: u64::from(*row_pitch) * u64::from(size[1]),
-                    };
+                    let layout = rows_layout(texture, *size, *row_pitch, into, *offset)?;
                     let copied = blit.copy_from_texture_to_buffer_with_options(
                         texture,
                         place,
@@ -992,9 +993,8 @@ impl RtSide<'_> {
                     let (from, texture) = (self.held(*from)?, self.held_texture(*texture)?);
                     let note = super::upload_note(texture, rt::BlitOption::None);
                     let layout = rt::BufferLayout {
-                        offset: *offset,
-                        bytes_per_row: u64::from(*row_pitch),
                         bytes_per_image: 0,
+                        ..rows_layout(texture, *size, *row_pitch, from, *offset)?
                     };
                     let place = rt::TexturePlace {
                         slice: 0,
@@ -1021,9 +1021,8 @@ impl RtSide<'_> {
                     let (from, texture) = (self.held(*from)?, self.held_texture(*texture)?);
                     let note = super::upload_note(texture, rt::BlitOption::None);
                     let layout = rt::BufferLayout {
-                        offset: *offset,
-                        bytes_per_row: u64::from(*row_pitch),
                         bytes_per_image: 0,
+                        ..rows_layout(texture, *size, *row_pitch, from, *offset)?
                     };
                     let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
                     let place = flat_place(*origin);
@@ -1045,9 +1044,8 @@ impl RtSide<'_> {
                     let option = option_of(*plane)?;
                     let (from, texture) = (self.held(*from)?, self.held_texture(*texture)?);
                     let layout = rt::BufferLayout {
-                        offset: *offset,
-                        bytes_per_row: u64::from(*row_pitch),
                         bytes_per_image: 0,
+                        ..rows_layout(texture, *size, *row_pitch, from, *offset)?
                     };
                     let place = rt::TexturePlace {
                         slice: at.slice,
