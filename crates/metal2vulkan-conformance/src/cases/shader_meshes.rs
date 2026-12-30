@@ -12,6 +12,7 @@
 //! | [`BOOLS`] | vertex and primitive data of `bool`s of one to three lanes |
 //! | [`BYTES`] | flat data of one to four lanes of `char`s, `uchar`s and `bool`s, and `half`s at the centroid and at each sample, of a vertex function, of a mesh's vertices and of its primitive |
 //! | [`SIMD`] | each thread's sum, prefix sum, ballot and shuffles over its simdgroup and its quads |
+//! | [`STATED`] | the threads, simdgroups and quadgroups a draw states for a threadgroup, whole and partial, and the amplification count, as arguments and at program scope |
 //! | [`SIZES`] | the width an object function and the height and level count a mesh function ask of a texture, another's and the pass's own attachment |
 //! | [`PROVOKING`] | the flat inputs and the heaviest barycentric weight of a mesh's shuffled triangles and lines, by `setProvokingVertexMode:` |
 //!
@@ -20,7 +21,7 @@
 //!
 //! # Why this family is safe
 //!
-//! Every draw is of at most two object threadgroups and two mesh threadgroups each, a mesh of at
+//! Every draw is of at most nine object threadgroups and two mesh threadgroups each, a mesh of at
 //! most twelve vertices and six primitives, every one written. Each slice and viewport index is one
 //! the pass has. No fixture loops.
 
@@ -43,6 +44,7 @@ pub const TYPED: &str = "shader-mesh-output-types";
 pub const BOOLS: &str = "shader-mesh-bools";
 pub const BYTES: &str = "shader-varyings-of-bytes";
 pub const SIMD: &str = "shader-mesh-simd-groups";
+pub const STATED: &str = "shader-mesh-dispatch-sizes";
 pub const SIZES: &str = "shader-mesh-texture-sizes";
 pub const PROVOKING: &str = "shader-mesh-provoking-vertex";
 
@@ -59,6 +61,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(BOOLS, bools)),
         Box::new(Scene::new(BYTES, bytes).announcing(&INTERPOLATED)),
         Box::new(Scene::new(SIMD, simd)),
+        Box::new(Scene::new(STATED, stated)),
         Box::new(Scene::new(SIZES, sizes)),
         Box::new(Scene::new(PROVOKING, provoking).announcing(&INTERPOLATED)),
     ]
@@ -368,6 +371,76 @@ fn simd(b: &mut Bench<'_>) {
             b.shows_value("no-thread-past-the-fourth", Value::Bool(past));
             Ok(())
         });
+    }
+}
+
+fn stated(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "examples/mesh_dispatch_sizes";
+    /// The words of a threadgroup's record, and the records of each stage.
+    const RECORD: u32 = 8;
+    const RECORDS: u32 = 16;
+    const COLOR: ColorState = ColorState::new(PixelFormat::RGBA8Unorm);
+    // Two whole object threadgroups of 45 threads, past a simdgroup; nine over 11 by 5 threads, of
+    // which the last of a row and of a column are partial; and a mesh function alone.
+    let whole = RenderStep::DrawObjectThreadgroups {
+        groups: [2, 1, 1],
+        object: [9, 5, 1],
+        mesh: [3, 4, 3],
+    };
+    let partial = RenderStep::DrawObjectThreads {
+        threads: [11, 5, 1],
+        object: [4, 2, 1],
+        mesh: [7, 1, 1],
+    };
+    let alone = RenderStep::DrawMeshThreadgroups {
+        groups: [2, 1, 1],
+        mesh: [3, 4, 3],
+    };
+    for (inputs, object, mesh) in [
+        ("uint", "sizes_object", "sizes_mesh"),
+        ("ushort", "sizes_object_ushort", "sizes_mesh_ushort"),
+        ("program-scope", "sizes_object_global", "sizes_mesh_global"),
+    ] {
+        for (name, draw) in [("whole", &whole), ("partial", &partial), ("alone", &alone)] {
+            b.row(&format!("{inputs}-{name}"), |b| {
+                let mut spec = MeshPipelineSpec::new(
+                    StageFunction::named(mesh),
+                    StageFunction::named("sizes_fragment"),
+                    &[COLOR],
+                );
+                if name != "alone" {
+                    spec = spec.launched_by(StageFunction::named(object));
+                }
+                let pipeline = b.mesh_pipeline_of(FIXTURE, &spec)?;
+                let length = (2 * RECORDS * RECORD * 4) as usize;
+                let buffer = b.zeroed(length)?;
+                let target = b.target(&TargetSpec::plain(PixelFormat::RGBA8Unorm, SIZE))?;
+                let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]);
+                let (offset, index) = (0, 0);
+                let mut steps = vec![
+                    RenderStep::Pipeline(pipeline),
+                    RenderStep::MeshBuffer {
+                        buffer,
+                        offset,
+                        index,
+                    },
+                ];
+                if name != "alone" {
+                    steps.push(RenderStep::ObjectBuffer {
+                        buffer,
+                        offset,
+                        index,
+                    });
+                }
+                steps.push(draw.clone());
+                b.render(&[RenderWork::Pass(pass.drawing(steps))])?;
+                let mut records = b.read(buffer, length)?;
+                let meshes = records.split_off(length / 2);
+                b.shows("object-threadgroups", records, Element::U32, RECORD);
+                b.shows("mesh-threadgroups", meshes, Element::U32, RECORD);
+                Ok(())
+            });
+        }
     }
 }
 

@@ -1249,6 +1249,50 @@ fn a_mesh_function_s_bools_are_the_fragment_function_s_inputs() {
     assert!(checked > 0, "no committed profile compiled them");
 }
 
+/// Object and mesh functions reading the threadgroup their draw states and their amplification
+/// count (`examples/mesh_dispatch_sizes`), as arguments of 32 and of 16 bits and as program-scope
+/// variables, compile on every committed profile of a device with mesh shaders: each reads its
+/// draw's region, and one with the count as an argument its specialization constant.
+#[test]
+fn object_and_mesh_functions_read_the_threadgroup_their_draw_states() {
+    use crate::pipeline::link::{link, LinkInputs};
+    use crate::pipeline::sym::{PushField, SpecKey};
+    use crate::pipeline::testing::link_and_validate;
+    let path = metal2vulkan_devtools::fixtures_dir().join("examples/mesh_dispatch_sizes.ll");
+    let bc = llvm_assemble(&path);
+    let mut checked = 0;
+    for (stem, p) in threadgroup_profiles().expect("committed profiles") {
+        if !lists_mesh_shader(&stem) {
+            continue;
+        }
+        for (entry, counted) in [
+            ("sizes_object", true),
+            ("sizes_object_ushort", true),
+            ("sizes_object_global", false),
+            ("sizes_mesh", true),
+            ("sizes_mesh_ushort", true),
+            ("sizes_mesh_global", false),
+        ] {
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
+            let mut fields = a.interface.push.fields.iter();
+            assert!(
+                fields.any(|f| f.field == PushField::DispatchRegion),
+                "{stem} {entry}"
+            );
+            let linked = link(&[&a], &LinkInputs::standalone(), &p).expect("link");
+            let mut constants = linked.specialization.iter().flat_map(|(_, s)| &s.constants);
+            assert_eq!(
+                constants.any(|c| (c.key, c.default) == (SpecKey::AmplificationCount, 1)),
+                counted,
+                "{stem} {entry}"
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked > 0, "no committed profile compiled them");
+}
+
 /// The AIR of a mesh function `past` of three vertices and one primitive that ends in the calls
 /// `more`: a mesh of `topology`, whose vertices have a varying `v` and, as a point mesh, a size,
 /// else two clip distances, and whose primitive has a varying `p`, an id, a culling flag, a layer

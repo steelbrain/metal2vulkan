@@ -703,14 +703,15 @@ pub fn param_family(stage: Stage, role: &ParamRole) -> Result<LowerFamily, Error
         {
             LowerFamily::StageIo
         }
-        // A mesh function's amplification is a render stage's: its id from the push word the
-        // consumer writes for each amplification it draws, its count the specialization constant.
+        // An object or mesh function's amplification is a render stage's: a mesh function's id from
+        // the push word the consumer writes for each amplification it draws, the count the
+        // specialization constant. The AIR ABI refuses the id in an object function.
         ParamRole::Builtin(Builtin::AmplificationId | Builtin::AmplificationCount)
-            if stage == Stage::Mesh =>
+            if matches!(stage, Stage::Object | Stage::Mesh) =>
         {
             LowerFamily::StageIo
         }
-        // An object or mesh function's builtins are a kernel's.
+        // An object or mesh function's other builtins are a kernel's.
         ParamRole::Builtin(_) if matches!(stage, Stage::Kernel | Stage::Object | Stage::Mesh) => {
             LowerFamily::Dispatch
         }

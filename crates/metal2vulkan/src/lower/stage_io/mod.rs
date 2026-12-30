@@ -584,10 +584,10 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
         (ParamRole::StageIn { .. }, _) => {
             Err(cx.invariant("a stage-in parameter outside a kernel"))
         }
-        // A mesh function's amplification is a render stage's.
+        // An object or mesh function's amplification is a render stage's.
         (
             ParamRole::Builtin(Builtin::AmplificationId | Builtin::AmplificationCount),
-            Stage::Mesh,
+            Stage::Object | Stage::Mesh,
         ) => plan::param(cx, b),
         // Their other builtins are `lower::dispatch`'s, and the AIR ABI refuses a vertex, fragment
         // or patch input in them (`AbiError::UnknownKey`).
