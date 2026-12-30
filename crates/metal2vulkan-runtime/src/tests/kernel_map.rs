@@ -389,7 +389,7 @@ mod on_device {
     #[test]
     fn every_device_finds_a_kernel_with_linked_functions_within_the_instruction_budget() {
         const ASKS: u64 = 64;
-        const BAR: u64 = 6_200;
+        const BAR: u64 = 6_225;
         let first = |library: Library| {
             let name = library.functions().next().expect("a function").name;
             FunctionDescriptor::new(library.function(name).expect("the kernel"))

@@ -238,6 +238,7 @@ pub struct Meter {
     weight: u32,
     bytes: u64,
     peak_bytes: u64,
+    /// The most work, in sixteenths of a work unit.
     work_cap: u64,
     byte_cap: u64,
     /// The polls until the next read of the clock (0: the next poll reads it).
@@ -262,7 +263,7 @@ impl Meter {
             weight: WHOLE_UNIT,
             bytes: 0,
             peak_bytes: 0,
-            work_cap,
+            work_cap: work_cap.saturating_mul(u64::from(WHOLE_UNIT)),
             byte_cap,
             clock_in: 0,
             since_clock: 0,
@@ -276,32 +277,45 @@ impl Meter {
     ///
     /// The work cap is checked first so a deterministic refusal never depends on timing. Callers
     /// tick at poll points (per block, per batch of instructions), not per trivial operation.
+    #[inline]
     pub fn tick(&mut self, units: u32) -> Result<(), Error> {
-        let sixteenths = u64::from(units).saturating_mul(u64::from(self.weight));
-        self.counted(sixteenths, u64::from(units))
+        let (sixteenths, ticked) = (u64::from(units) * u64::from(self.weight), u64::from(units));
+        // Most ticks neither refuse nor read the clock.
+        let work = self.work.saturating_add(sixteenths);
+        let since_clock = self.since_clock.saturating_add(ticked);
+        let cancelled = self.cancel.as_ref().is_some_and(CancelToken::is_cancelled);
+        if work <= self.work_cap && !cancelled && self.clock_in > 0 && since_clock < CLOCK_UNITS {
+            self.work = work;
+            self.since_clock = since_clock;
+            self.clock_in -= 1;
+            return Ok(());
+        }
+        self.counted(sixteenths, ticked)
     }
 
     /// Count `sixteenths` of a work unit against the cap, then poll as [`Meter::tick`] does for
     /// `ticked` units.
+    #[inline(never)]
     fn counted(&mut self, sixteenths: u64, ticked: u64) -> Result<(), Error> {
         self.work = self.work.saturating_add(sixteenths);
-        if self.work > self.work_cap.saturating_mul(u64::from(WHOLE_UNIT)) {
+        if self.work > self.work_cap {
             return Err(Error::LimitExceeded(Limit::WorkUnits));
         }
         if self.cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
             return Err(Error::Cancelled);
         }
-        if let Some(deadline) = self.deadline {
-            self.since_clock = self.since_clock.saturating_add(ticked);
-            if self.clock_in == 0 || self.since_clock >= CLOCK_UNITS {
-                self.clock_in = CLOCK_POLLS;
-                self.since_clock = 0;
-                if Instant::now() >= deadline {
-                    return Err(Error::Budget(BudgetExceeded::Time));
-                }
+        self.since_clock = self.since_clock.saturating_add(ticked);
+        if self.clock_in == 0 || self.since_clock >= CLOCK_UNITS {
+            self.clock_in = CLOCK_POLLS;
+            self.since_clock = 0;
+            if self
+                .deadline
+                .is_some_and(|deadline| Instant::now() >= deadline)
+            {
+                return Err(Error::Budget(BudgetExceeded::Time));
             }
-            self.clock_in -= 1;
         }
+        self.clock_in -= 1;
         Ok(())
     }
 
@@ -406,7 +420,7 @@ impl Meter {
     /// Check a structural count against the fixed cap of `limit`.
     pub fn cap(&self, limit: Limit, value: u64) -> Result<(), Error> {
         let max = match limit {
-            Limit::WorkUnits => self.work_cap,
+            Limit::WorkUnits => self.work_cap / u64::from(WHOLE_UNIT),
             Limit::LedgerBytes => self.byte_cap,
             _ => limit.fixed_cap(),
         };
