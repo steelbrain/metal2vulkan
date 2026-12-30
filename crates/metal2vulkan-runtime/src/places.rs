@@ -16,9 +16,8 @@
 //! resource is freed, after every command buffer and upload that used it retired. A block that
 //! empties goes back to the pool, whose free ranges its bytes join: the pool's idle rule keeps it
 //! for the next take while the device is in use (`crate::memory::idle_due`). A place's bytes are
-//! what its last resource left; a new texture's move home zeroes its image
-//! ([`crate::texture::Zero`]), unless the place answers that its bytes read zero: a place in a
-//! block the pool handed out zeroed, past every place the block held before.
+//! what its last resource left, and a new block's are undefined, so a new texture's move home zeroes
+//! its image ([`crate::texture::Zero`]).
 //!
 //! An image in a texture block is optimal. The `VkBuffer` of the block's allocation, which spans
 //! it, aliases the images (Vulkan's memory aliasing), and nothing records through it in a texture
