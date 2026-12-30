@@ -871,6 +871,18 @@ struct RateLayer {
 }
 
 impl Bytes {
+    /// The buffer on `side` with those of `members` that are its own written into it.
+    fn holding(&self, side: &mut dyn Side, members: &[(Place, ArgumentSlot)]) -> Answer<Handle> {
+        let own: Vec<_> = (members.iter())
+            .filter(|(place, _)| place.buffer_binding == self.place.binding)
+            .collect();
+        if own.is_empty() {
+            return self.made(side);
+        }
+        let bytes = self.start.bytes().map_err(stated)?;
+        side.argument_buffer(&argument_words(bytes, &own)?)
+    }
+
     /// The buffer on `side`: the bytes stated, or its rate map's parameter data.
     fn made(&self, side: &mut dyn Side) -> Answer<Handle> {
         let Some(map) = &self.rasterization_rate_map else {
@@ -1387,6 +1399,13 @@ impl Resources<'_> {
     }
 }
 
+/// Metal's argument tables: the buffers and the textures a function can take. A row states a
+/// resource an argument buffer alone leads to past them, at an index no function can declare: it is
+/// made, made resident and read as the others are, and not bound, as Metal's validation layer
+/// refuses a binding the function does not use.
+const BUFFER_TABLE: u32 = 31;
+const TEXTURE_TABLE: u32 = 128;
+
 /// One call of an encoder that binds a resource, or makes one an argument buffer names resident.
 pub(super) enum Bound {
     Buffer {
@@ -1547,10 +1566,12 @@ impl Bench {
         let mut member_textures: Vec<Held> = Vec::new();
         for texture in resources.textures {
             let (held, under) = texture.made(side, self)?;
-            bound.push(Bound::Texture {
-                texture: held,
-                index: texture.place.binding,
-            });
+            if texture.place.binding < TEXTURE_TABLE {
+                bound.push(Bound::Texture {
+                    texture: held,
+                    index: texture.place.binding,
+                });
+            }
             textures.push((texture, held, under));
         }
         for texture in resources.argument_buffer_textures {
@@ -1597,6 +1618,12 @@ impl Bench {
                 buffer_binding: member.buffer_binding,
                 field_offset: member.field_offset,
             };
+            if (buffers.iter()).any(|(index, _)| *index == member.buffer_binding) {
+                return Err(stated(format!(
+                    "a member of the buffer at {}, which a member before it names",
+                    member.buffer_binding
+                )));
+            }
             let (slot, resource) = match member.names {
                 BoundAs::Texture(at) => {
                     let texture = (textures.iter())
@@ -1618,7 +1645,7 @@ impl Bench {
                             let of = (resources.buffers.iter())
                                 .find(|buffer| buffer.place.binding == at)
                                 .ok_or_else(|| stated(format!("no buffer at {at}")))?;
-                            let held = of.made(side)?;
+                            let held = of.holding(side, &members)?;
                             buffers.push((at, held));
                             held
                         }
@@ -1636,22 +1663,18 @@ impl Bench {
         }
         for buffer in resources.buffers {
             let index = buffer.place.binding;
-            let of = |(place, _): &&(Place, ArgumentSlot)| place.buffer_binding == index;
             let made = (buffers.iter()).find(|(at, _)| *at == index);
-            let held = match (made.copied(), members.iter().any(|member| of(&member))) {
-                (Some((_, held)), _) => held,
-                (None, false) => buffer.made(side)?,
-                (None, true) => {
-                    let bytes = buffer.start.bytes().map_err(stated)?;
-                    let held: Vec<_> = members.iter().filter(of).collect();
-                    side.argument_buffer(&argument_words(bytes, &held)?)?
-                }
+            let held = match made {
+                Some((_, held)) => *held,
+                None => buffer.holding(side, &members)?,
             };
-            bound.push(Bound::Buffer {
-                buffer: held,
-                offset: buffer.offset,
-                index,
-            });
+            if index < BUFFER_TABLE {
+                bound.push(Bound::Buffer {
+                    buffer: held,
+                    offset: buffer.offset,
+                    index,
+                });
+            }
             if made.is_none() {
                 buffers.push((index, held));
             }

@@ -1,0 +1,320 @@
+{
+  "format": 1,
+  "case": "fixture-forms-handles-by-reference",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/handles_by_reference.ll",
+      "entry": "reads_handles",
+      "source_sha256": "68f799b1bd699a711c1a9182d741190da59511fd6fd1f24ab1775245fdc4e685"
+    },
+    {
+      "fixture": "forms/handles_by_reference.air.ll",
+      "entry": "reads_handles",
+      "source_sha256": "7008ae21f349e7b9933559e316753d66c9b4cc5ba39a17088fcd7d9612e37a33"
+    },
+    {
+      "fixture": "forms/handles_by_reference.ll",
+      "entry": "writes_handles",
+      "source_sha256": "68f799b1bd699a711c1a9182d741190da59511fd6fd1f24ab1775245fdc4e685"
+    },
+    {
+      "fixture": "forms/handles_by_reference.air.ll",
+      "entry": "writes_handles",
+      "source_sha256": "7008ae21f349e7b9933559e316753d66c9b4cc5ba39a17088fcd7d9612e37a33"
+    },
+    {
+      "fixture": "forms/handles_by_reference.ll",
+      "entry": "reads_arrays_of_handles",
+      "source_sha256": "68f799b1bd699a711c1a9182d741190da59511fd6fd1f24ab1775245fdc4e685"
+    },
+    {
+      "fixture": "forms/handles_by_reference.air.ll",
+      "entry": "reads_arrays_of_handles",
+      "source_sha256": "7008ae21f349e7b9933559e316753d66c9b4cc5ba39a17088fcd7d9612e37a33"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68f799b1bd699a711c1a9182d741190da59511fd6fd1f24ab1775245fdc4e685"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7008ae21f349e7b9933559e316753d66c9b4cc5ba39a17088fcd7d9612e37a33"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures and samplers behind buffers of handles",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a5c8838dc95701da374811d38a0ec68d24b4460f5e278d7b4387aa4ae03aa741"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures written behind a buffer of handles",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "140b3693520db4ce2b0f8a1de14c40a7aacf7873bd66ca5a645470565fe9af97"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arrays of handles and structs that hold them",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cfa8d9f0a9a1502be21c450fdff498a94d07a42b55eb5e3e708e7a38b2735088"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "textures and samplers behind buffers of handles",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "0Q8AADQlAAD8BwAABAAAAPIDAACmIwAArw8AAAQAAADtAwAASCMAAPQHAAAEAAAA0gcAADolAACzDwAABAAAAOELAAB4IwAA/AcAAAQAAAC6CwAAhiMAAMsPAAAEAAAA7QcAAIQlAAD0BwAABAAAAKoPAABaJQAA1w8AAAQAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures written behind a buffer of handles",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGYAAADKAAAAMAEAAAcAAAAAAAAAAAAAAAAAAAAAAAAAZAAAAMsAAAAsAQAABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAGUAAADIAAAALAEAAAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGcAAADJAAAALwEAAAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "arrays of handles and structs that hold them",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "6AsAAK4PAADdBwAAzA8AANQHAAC6CwAApQ8AAOgHAAAQBAAAqg8AAN0HAADoBwAAvA8AAL4LAAClDwAAzA8AAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
