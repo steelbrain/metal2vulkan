@@ -26,9 +26,13 @@
 //! - `draws, ONE and ZERO`: the triangle blends by those factors, which stores the same.
 //!
 //! It prints how many of 200 steps left a wrong texel in either target, and exits 1 where any did.
-//! Read at Mesa 26.3.2 (RADV): on a Radeon 780M `clears` loses texels in every step at 8, 16 and
-//! 42x30 a side, in the second target, and `draws` in every step, in the first; the others none. On
-//! a Radeon RX 550, and on lavapipe, none does.
+//! Read at Mesa 26.3.2 (RADV) on a Radeon 780M, 100 steps each: `clears` loses texels of the second
+//! target in every step at 8 and 16 texels a side and in 99 at 42x30, `draws` of the first target
+//! in every step at each size; the others none. On lavapipe none does.
+//!
+//! The diagonal the rectangle's two triangles share matters. The texels lost lie by it, and it runs
+//! from the target's top left to its bottom right, as the viewport puts clip space's up at the top;
+//! from the bottom left to the top right nothing is lost.
 
 #[cfg(target_os = "linux")]
 mod shaders;
@@ -270,9 +274,11 @@ mod repro {
             let input = vk::PipelineVertexInputStateCreateInfo::default();
             let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
                 .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
+            // Clip space's up at the top, for the rectangle's diagonal (the head says why).
             let viewports = [vk::Viewport {
+                y: height as f32,
                 width: width as f32,
-                height: height as f32,
+                height: -(height as f32),
                 max_depth: 1.0,
                 ..Default::default()
             }];

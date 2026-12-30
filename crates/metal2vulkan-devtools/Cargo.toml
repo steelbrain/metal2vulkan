@@ -195,7 +195,7 @@ name = "dual_source_repro"
 # A program, for the driver-bug table's row of an unblended draw between two blended ones
 # (`metal2vulkan-runtime/src/driver_bugs.rs`, its `repro`): a minimal repro of a driver whose
 # rendering loses its clear at a few texels under a blended draw, where a blended draw of the
-# rendering before it still runs, with no part of this repository in it. Linux and Windows; elsewhere
-# it says so and exits.
+# rendering before it still runs, with no part of this repository in it. Linux; elsewhere it says so and
+# exits.
 [[example]]
 name = "lost_clear_repro"
