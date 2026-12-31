@@ -589,10 +589,10 @@ fn a_control_point_attribute_steps_by_patch_and_by_instance() {
 /// A post-tessellation function's pulled decode records the notes a vertex function's and a
 /// kernel's stage-in decode record, under the same rule (`fetch::decode_notes`): the per-patch
 /// `float4 tint` given a `Half4` format records `PrecisionNote::DeviceNanEncoding` (Metal widens
-/// a NaN to `0x7fc00000`, the device's widening need not), given `UChar4Normalized`
-/// `PrecisionNote::DeviceVertexConversion` (the device's reciprocal product), and given the
-/// fixture's own `Float4` neither; the control points' `half2 uv`, read as `half`, records
-/// neither.
+/// a NaN to `0x7fc00000`, the device's widening need not), given `UShort4Normalized`
+/// `PrecisionNote::DeviceVertexConversion` (the device's reciprocal product), and given
+/// `UChar4Normalized`, whose decode is Metal's quotient, or the fixture's own `Float4` neither; the
+/// control points' `half2 uv`, read as `half`, records neither.
 #[test]
 fn a_patch_attribute_s_decode_records_the_vertex_fetch_s_notes() {
     let bc = fixture();
@@ -615,8 +615,9 @@ fn a_patch_attribute_s_decode_records_the_vertex_fetch_s_notes() {
         for (tint, want) in [
             (VertexFormat::Float4, vec![]),
             (VertexFormat::Half4, vec![PrecisionNote::DeviceNanEncoding]),
+            (VertexFormat::UChar4Normalized, vec![]),
             (
-                VertexFormat::UChar4Normalized,
+                VertexFormat::UShort4Normalized,
                 vec![PrecisionNote::DeviceVertexConversion],
             ),
         ] {

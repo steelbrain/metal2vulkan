@@ -5373,6 +5373,81 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         });
     }
 
+    /// `engine/kernel_stage_in`'s `stage_in_fetch` with its `float4` a `UChar4Normalized`,
+    /// `Char4Normalized` or `Short4Normalized` attribute the module fetches itself: the threads read
+    /// every code of the format between them, four each, as Metal's value, the code over its
+    /// field's largest, correctly rounded and at least -1, bit for bit.
+    #[test]
+    fn every_device_fetches_every_normalized_code_as_its_rounded_quotient() {
+        let plain = descriptor_of("kernel_stage_in", "stage_in_fetch");
+        let step = StepFunction::ThreadPositionInGridX;
+        // Each format, its field's bits, whether they are signed, and how many of its codes the
+        // product by the `f32` nearest the largest's reciprocal misses.
+        let formats = [
+            (AttributeFormat::UChar4Normalized, 8u32, false, 126),
+            (AttributeFormat::Char4Normalized, 8, true, 16),
+            (AttributeFormat::Short4Normalized, 16, true, 1536),
+        ];
+        each_device(|name, _, device| {
+            for (format, bits, signed, missed) in formats {
+                let label = format!("{name}: {format:?}");
+                let (field, most) = match signed {
+                    true => ((1u32 << bits) - 1, (1u32 << (bits - 1)) - 1),
+                    false => ((1 << bits) - 1, (1 << bits) - 1),
+                };
+                let code = |raw: u32| match signed {
+                    true => ((raw << (32 - bits)) as i32) >> (32 - bits),
+                    false => raw as i32,
+                };
+                // A double quotient rounded to `f32`: no code's lies within `2^-41` of a midpoint.
+                let value = |raw: u32| {
+                    let quotient = f64::from(code(raw)) / f64::from(most);
+                    (quotient.max(-1.0) as f32).to_bits()
+                };
+                let product = |raw: u32| (code(raw) as f32 * (1.0 / most as f32)).max(-1.0);
+                let misses = (0..=field).filter(|&raw| product(raw).to_bits() != value(raw));
+                assert_eq!(misses.count(), missed, "{label}");
+                let threads = (field + 1) / 4;
+                let mut buffers = Buffers::new(&device, 1 << 21);
+                let source = buffers.buffer(40 * u64::from(threads));
+                let bytes: Vec<u8> = (0..threads)
+                    .flat_map(|x| {
+                        let mut element = stage_in_element(x & 0xff);
+                        element[..4].fill(0);
+                        for lane in 0..4 {
+                            let at = lane * bits;
+                            element[(at / 32) as usize] |= (4 * x + lane) << (at % 32);
+                        }
+                        element
+                    })
+                    .flat_map(u32::to_le_bytes)
+                    .collect();
+                write(&source, 0, &bytes);
+                let mut descriptor = stage_in_fetch(&plain, Some(40), step, 1);
+                let input = descriptor.stage_input.as_mut().expect("a stage input");
+                let normalized = StageInputAttributeDescriptor::new(format, 0, 1);
+                input.attributes.insert(0, normalized);
+                let state = state(&label, &device, &descriptor);
+                let out = buffers.buffer(48 * u64::from(threads));
+                dispatched(&label, &device, &state, |encoder| {
+                    encoder.set_buffer(Some(&out), 0, 0)?;
+                    encoder.set_buffer(Some(&source), 0, 1)?;
+                    encoder.set_stage_in_region(Region {
+                        origin: [0; 3],
+                        size: [threads, 1, 1],
+                    });
+                    encoder.dispatch_threads([threads, 1, 1], [64, 1, 1])
+                });
+                let got = words(&out, 0, 12 * threads as usize);
+                for (x, got) in (0..threads).zip(got.chunks(12)) {
+                    let want = [0, 1, 2, 3].map(|lane| value(4 * x + lane));
+                    assert_eq!(got[..4], want, "{label}: thread {x}'s fields");
+                }
+                println!("{label}: each thread fetched its codes' rounded quotients");
+            }
+        });
+    }
+
     /// `engine/kernel_stage_in`'s `stage_in_fetch` under [`stage_in_fetch`]'s descriptor of a
     /// layout of `MTLBufferLayoutStrideDynamic` stepping by thread position at rate 1, under a
     /// stage-in region at origin 0 and 8 elements long, its buffer at index 1 bound by each setter
