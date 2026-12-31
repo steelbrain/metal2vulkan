@@ -45,6 +45,7 @@ compressed-textures-over-a-shared-buffer
 compute-empty-grids
 compute-long-inline-bytes
 copies-at-odd-offsets
+copies-past-an-edge
 creations-past-their-memory
 creations-that-answer-nil
 draw-facts-indirect-commands

@@ -40,7 +40,7 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 2 |
 | of those exercised, no case reaching it loosens anything | 326 |
 | of those exercised, a case reaching it loosens some site | 446 |
-| case modules | 504 |
+| case modules | 505 |
 | committed recordings | 3930 |
 | of those, our side answers nothing of the case on any venue | 143 |
 | distinct SDK items the Metal leg reaches, of any status | 1057 |
@@ -453,7 +453,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 504 |
+| case modules | 505 |
 | committed recordings | 3930 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
@@ -559,6 +559,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `consumers_calls` | 36 | 36 | 36 | nothing | 262 |
 | `copies_between_draws` | 1 | 1 | 0 | every field | 211 |
 | `copies_by_lot` | 2 | 2 | 0 | every field | 148 |
+| `copies_past_an_edge` | 0 | 0 | 0 | every field | 0 |
 | `copy_offsets` | 1 | 1 | 0 | every field | 109 |
 | `copy_out_strides` | 1 | 1 | 0 | every field | 109 |
 | `counted_limits` | 13 | 13 | 1 | every field | 266 |

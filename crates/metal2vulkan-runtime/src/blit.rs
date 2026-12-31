@@ -363,7 +363,12 @@ impl BlitCommandEncoder {
     /// sides' at the same one. Where they stop at different ones no one command copies the blocks,
     /// and they go through memory of the runtime's own, by one `vkCmdCopyImageToBuffer` and one
     /// `vkCmdCopyBufferToImage`, counted in
-    /// [`Metrics::aside_copies`](crate::Metrics::aside_copies). A format
+    /// [`Metrics::aside_copies`](crate::Metrics::aside_copies). A region that starts inside the
+    /// destination and ends past its edge lands the texels inside it, along each axis, as plain
+    /// Metal does where its validation layer stops the call ("(destinationOrigin.y +
+    /// destinationSize.height)(2176) must be <= height(2160)."): macOS's viewer of High
+    /// Performance Screen Sharing makes such a copy, and a guest's Metal runs without the layer. A
+    /// format
     /// of depth and stencil both copies its pixels whole, as Metal's copy takes no plane option: each region of the
     /// command names both aspects. A 3D texture's region one image
     /// deep copies into or out of
@@ -409,7 +414,8 @@ impl BlitCommandEncoder {
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's texture;
     /// [`Refusal::TextureRegion`] for a level, slice or region outside either texture or off its
-    /// format's block grid;
+    /// format's block grid, but a region past the destination's edge as above; past the source's,
+    /// plain Metal repeats the texels of its edge;
     /// [`Refusal::TextureCopyMismatch`]; [`Gap::TextureCopy`]; [`Gap::TextureBytes`] of
     /// [`TextureBytesCause::YCbCrPlanes`] for a region of a texture over two YCbCr planes that
     /// covers a part of a chroma pair's texels; [`Refusal::AliasingCopy`]
@@ -453,8 +459,8 @@ impl BlitCommandEncoder {
             return Ok(());
         };
         let chroma = (
-            source.chroma_place(from.origin, size)?,
-            destination.chroma_place(to.origin, size)?,
+            source.chroma_place(from.origin, copy.from.size)?,
+            destination.chroma_place(to.origin, copy.to.size)?,
         );
         if copy.slabs.is_none() && sides.0.rows.is_none() {
             let [from, to] = [(source, from), (destination, to)];
@@ -3496,8 +3502,8 @@ fn samples_copied(core: &Core, source: &Texture, destination: &Texture) -> Resul
 }
 
 /// Checks a copy of `size` texels from `from` in `source` to `to` in `destination`, `same` where
-/// they are one texture. `None` where it copies nothing; slabs of `None` where the two regions'
-/// bytes meet in no order a copy command keeps.
+/// they are one texture. Both regions stop at the destination's edge. `None` where it copies
+/// nothing; slabs of `None` where the two regions' bytes meet in no order a copy command keeps.
 ///
 /// Err: [`Refusal::TextureCopyMismatch`]; [`Gap::TextureCopy`] for one pixel format held in two
 /// Vulkan formats; [`Refusal::TextureRegion`]; [`Refusal::AliasingCopy`].
@@ -3557,6 +3563,18 @@ pub(crate) fn texture_copy(
     }
     if size[2] == 0 && !(three_d(s) && three_d(d)) {
         size[2] = 1;
+    }
+    // Plain Metal takes a region that ends past the destination's edge, which its validation layer
+    // stops, and lands the texels inside it (probe `copies_past_an_edge.m` in the conformance
+    // crate). The edge is the one the level's last block rounds up to.
+    if to.level < d.mipmap_level_count {
+        let into = level_size(d, to.level);
+        for (axis, grid) in [block[0], block[1], 1].into_iter().enumerate() {
+            let inside = (into[axis].next_multiple_of(grid)).saturating_sub(to.origin[axis]);
+            if inside > 0 {
+                size[axis] = size[axis].min(inside);
+            }
+        }
     }
     let region = |place: TexturePlace| Region {
         origin: place.origin,

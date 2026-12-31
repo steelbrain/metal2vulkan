@@ -110,6 +110,7 @@ pub mod compute_threadgroups;
 pub mod consumers_calls;
 pub mod copies_between_draws;
 pub mod copies_by_lot;
+pub mod copies_past_an_edge;
 pub mod copy_offsets;
 pub mod copy_out_strides;
 pub mod counted_limits;
@@ -627,6 +628,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([depth_stencil_copies::DepthStencilCopies]),
         boxed([copy_out_strides::CopyOutStrides]),
         boxed([copy_offsets::CopiesAtOddOffsets]),
+        boxed([copies_past_an_edge::CopiesPastAnEdge]),
         boxed(nearest_positions::all()),
         boxed(wide_points::all()),
         boxed(primitive_places::all()),

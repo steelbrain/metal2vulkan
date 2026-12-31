@@ -16,7 +16,7 @@
 //!   Metal's validation takes, while any other copy between two textures whose memory meets where one is
 //!   placed in a heap is `Refusal::AliasingCopy`, as Metal's validation stops it, though not one
 //!   between two slices of one; a level, slice or region outside a texture or off its block grid
-//!   is `Refusal::TextureRegion`;
+//!   is `Refusal::TextureRegion`, but a region that ends past the destination's edge stops at it;
 //!   a size of 0 on an axis a texture lacks copies one texel there, and on another copies
 //!   nothing; a 3D texture's image copies to and from a 2D slice.
 //! - Under a device cfg, on every device of the cfg's kind: the bytes of a level of a 2D texture
@@ -31,7 +31,9 @@
 //!   in the conformance crate (an Apple M3 Max, macOS 27.0.1, plain and under the validation
 //!   layer). Overlapping regions of one level and slice leave the source's bytes from before the
 //!   copy, toward higher and lower coordinates on each axis, through a view, and in BC1 blocks
-//!   where the device makes them, at one barrier more a slab after the first. So do regions of two
+//!   where the device makes them, at one barrier more a slab after the first. A region that ends
+//!   past the destination's edge lands its texels inside it, as plain Metal does (probe
+//!   `copies_past_an_edge.m`). So do regions of two
 //!   textures in place over one buffer whose bytes meet, a row on and within the rows, each way,
 //!   every other byte of the buffer kept, and rows of two pitches that cross, through a block of
 //!   the runtime's own, counted.
@@ -219,12 +221,14 @@ fn a_copy_places_both_regions() {
         ),
         Ok(None)
     ));
-    // A level, a slice or a region past either texture.
+    // A level or a slice past either texture, a region past the source, and one that starts past
+    // the destination.
     for (from, to, size) in [
         (at(0, 3, [0; 3]), at(0, 0, [0; 3]), [1, 1, 1]),
         (at(0, 0, [0; 3]), at(3, 0, [0; 3]), [1, 1, 1]),
+        (at(0, 0, [0; 3]), at(0, 1, [0; 3]), [1, 1, 1]),
         (at(0, 1, [3, 0, 0]), at(0, 0, [0; 3]), [4, 1, 1]),
-        (at(0, 0, [0; 3]), at(0, 0, [6, 0, 0]), [4, 1, 1]),
+        (at(0, 0, [0; 3]), at(0, 0, [8, 0, 0]), [4, 1, 1]),
     ] {
         assert!(
             matches!(
@@ -234,6 +238,56 @@ fn a_copy_places_both_regions() {
             "{from:?} {to:?} {size:?}"
         );
     }
+}
+
+/// A region that ends past the destination's edge stops there on both sides, along each axis it
+/// leaves, whatever of it the source has not; so does one within one texture, before its slabs are
+/// cut
+#[test]
+fn a_region_past_the_destination_s_edge_stops_at_it() {
+    let d = |extent| descriptor(TextureType::Type3D, PixelFormat::R8Unorm, extent);
+    let (large, mut small) = (d([16, 16, 8]), d([12, 10, 6]));
+    small.mipmap_level_count = 2;
+    let (s, t) = (
+        side(&large, vk::Format::R8_UNORM, color(1)),
+        side(&small, vk::Format::R8_UNORM, color(1)),
+    );
+    for (from, to, size, inside) in [
+        ([0, 0, 0], at(0, 0, [8, 0, 0]), [16, 4, 1], [4, 4, 1]),
+        ([0, 0, 0], at(0, 0, [0, 7, 0]), [8, 4, 1], [8, 3, 1]),
+        ([0, 0, 0], at(0, 0, [0, 0, 5]), [8, 4, 8], [8, 4, 1]),
+        ([1, 2, 3], at(0, 1, [5, 4, 2]), [9, 9, 5], [1, 1, 1]),
+        ([14, 0, 0], at(0, 0, [10, 0, 0]), [9, 4, 1], [2, 4, 1]),
+    ] {
+        let copy = copied(texture_copy(&s, at(0, 0, from), size, &t, to, false));
+        assert_eq!(copy.from, placed(0, 0, from, inside), "{to:?} {size:?}");
+        assert_eq!(copy.to, placed(to.level, 0, to.origin, inside), "{size:?}");
+    }
+    // The source has none of the third column that the destination has room for.
+    assert!(matches!(
+        refused(texture_copy(
+            &s,
+            at(0, 0, [14, 0, 0]),
+            [9, 4, 1],
+            &t,
+            at(0, 0, [9, 0, 0]),
+            false
+        )),
+        Refusal::TextureRegion { .. }
+    ));
+    // A texture's rows moved down in it by three: as many as it has room for.
+    let moved = copied(texture_copy(
+        &t,
+        at(0, 0, [0; 3]),
+        [12, 10, 1],
+        &t,
+        at(0, 0, [0, 3, 0]),
+        true,
+    ));
+    let rows = moved
+        .regions()
+        .map(|r| (r.src_offset.y, r.dst_offset.y, r.extent.height));
+    assert_eq!(rows.collect::<Vec<_>>(), [(6, 9, 1), (3, 6, 3), (0, 3, 3)]);
 }
 
 #[test]
@@ -270,18 +324,16 @@ fn a_3d_image_copies_to_and_from_a_2d_slice_and_a_cube_face_is_its_slice() {
     .expect("a face");
     assert_eq!(copy.from, placed(0, 4, [0; 3], [4, 4, 1]));
     assert_eq!(copy.to, placed(0, 0, [0, 0, 1], [4, 4, 1]));
-    // Two images of a 3D texture do not fit one 2D slice.
-    assert!(matches!(
-        refused(texture_copy(
-            &v,
-            at(0, 0, [0; 3]),
-            [4, 4, 2],
-            &p,
-            at(0, 0, [0; 3]),
-            false
-        )),
-        Refusal::TextureRegion { .. }
+    // Of two images of a 3D texture a 2D slice has room for the first.
+    let copy = copied(texture_copy(
+        &v,
+        at(0, 0, [0; 3]),
+        [4, 4, 2],
+        &p,
+        at(0, 0, [0; 3]),
+        false,
     ));
+    assert_eq!(copy.from, placed(0, 0, [0; 3], [4, 4, 1]));
     // One texture's two slices copy; within one slice, regions apart copy in the general layout,
     // the same region copies nothing, and overlapping regions copy in slabs.
     let mut array = descriptor(TextureType::Type2DArray, PixelFormat::R8Unorm, [4, 4, 1]);
@@ -1970,6 +2022,73 @@ pub(crate) mod on_device {
                 command_buffer.blit_command_encoder(),
                 Err(Error::Refused(Refusal::Committed))
             ));
+        });
+    }
+
+    /// A region that ends past the destination's edge, down it as the last strip of a display does,
+    /// across it, and through a 3D texture's images: its texels inside the destination land, and
+    /// every other byte there is kept
+    #[test]
+    fn every_device_lands_the_texels_inside_the_destination_alone() {
+        each_device(|name, _, device| {
+            device
+                .grant_indices(IndexClass::Texture, 4096, 6)
+                .expect("a grant");
+            let queue = device.new_command_queue(1).expect("a queue");
+            let (flat, volume) = (TextureType::Type2D, TextureType::Type3D);
+            let mut index = 4096;
+            for (kind, from, into, at, size) in [
+                (flat, [24, 34, 1], [24, 135, 1], [0, 102, 0], [24, 34, 1]),
+                (flat, [24, 34, 1], [30, 40, 1], [17, 20, 0], [24, 34, 1]),
+                (volume, [16, 16, 4], [16, 16, 4], [3, 5, 2], [12, 16, 3]),
+            ] {
+                let mut make = |extent| {
+                    index += 1;
+                    let read = TextureUsage::SHADER_READ;
+                    texture(&device, kind, PixelFormat::R8Unorm, extent, read, index - 1)
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                };
+                let (from, into) = (make(from), make(into));
+                let level = |texture| Level {
+                    texture,
+                    slice: 0,
+                    level: 0,
+                    unit: 1,
+                    block: 1,
+                };
+                let (source, destination) = (level(&from), level(&into));
+                let (texels, mut want) = (source.write(1), destination.write(2));
+                let (held, room) = (source.grid(), destination.grid());
+                let mut landed = 0_usize;
+                for (place, byte) in want.iter_mut().enumerate() {
+                    let to = [
+                        place % room[0],
+                        place / room[0] % room[1],
+                        place / room[0] / room[1],
+                    ];
+                    let of = [0, 1, 2].map(|axis| to[axis].checked_sub(at[axis]));
+                    if let [Some(x), Some(y), Some(z)] = of {
+                        if x < size[0] && y < size[1] && z < size[2] {
+                            *byte = texels[(z * held[1] + y) * held[0] + x];
+                            landed += 1;
+                        }
+                    }
+                }
+                assert!((1..size.iter().product()).contains(&landed), "{landed}");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                (encoder.copy_from_texture(
+                    &from,
+                    TexturePlace::default(),
+                    size.map(|texels| texels as u32),
+                    &into,
+                    destination.place(at),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {at:?}: {error}"));
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                assert_eq!(destination.read(), want, "{name}: {at:?}");
+            }
         });
     }
 
