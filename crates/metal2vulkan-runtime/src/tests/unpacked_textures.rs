@@ -1788,16 +1788,24 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         let cap = &device.core().stands.allocation_cap;
         cap.store(live, std::sync::atomic::Ordering::Relaxed);
         let mut taken = Vec::new();
-        for &len in lens {
-            loop {
-                match device.take_block(MemoryClass::Private, len) {
-                    Ok(block) => taken.push(block),
-                    Err(error) => {
-                        at_the_limit::<Block>(name, "a filler", Err(error));
-                        break;
+        // The image can only use ordinary Private blocks. The unpack arena takes
+        // memory for buffers alone, which can have its own stock on a discrete GPU.
+        let mut fill = |take: fn(&Device, MemoryClass, u64) -> Result<Block, Error>| {
+            for &len in lens {
+                loop {
+                    match take(device, MemoryClass::Private, len) {
+                        Ok(block) => taken.push(block),
+                        Err(error) => {
+                            at_the_limit::<Block>(name, "a filler", Err(error));
+                            break;
+                        }
                     }
                 }
             }
+        };
+        fill(Device::take_block);
+        if device.keeps_buffer_blocks_apart() {
+            fill(Device::take_buffer_block);
         }
         taken
     }
