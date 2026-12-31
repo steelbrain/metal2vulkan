@@ -3983,6 +3983,61 @@ fn debug_info_and_recorded_sources_have_closed_shapes() {
     );
 }
 
+/// The list the OpenGL code generator adds to its modules, empty or with the data it returns to the
+/// renderer: the module decodes to the ABI it has without it.
+#[test]
+fn opengl_plugin_info_leaves_the_abi_unchanged() {
+    let textures = |b: &mut ModuleBuilder| {
+        let f = node(b, &[I(7), S("air.max_textures"), I(128)]);
+        b.named_md("llvm.module.flags", &[f]);
+    };
+    let plain = module_with(textures).unwrap();
+    let empty = module_with(|b| {
+        textures(b);
+        b.named_md("gld.plugin_info", &[]);
+    });
+    assert_eq!(empty.unwrap(), plain);
+    let data = module_with(|b| {
+        textures(b);
+        let first = node(b, &[S("gld.plugin_return_data"), S("\u{1}\0\u{2}")]);
+        let second = node(b, &[S("gld.plugin_return_data"), S("")]);
+        b.named_md("gld.plugin_info", &[first, second]);
+    });
+    assert_eq!(data.unwrap(), plain);
+}
+
+/// The OpenGL list is read by its shape: another tag, an entry without its data or with more than
+/// it, data that is no string, and an entry that is no node are refused.
+#[test]
+fn opengl_plugin_info_has_a_closed_shape() {
+    let of = |item: fn(&mut ModuleBuilder) -> MdId| {
+        module_with(|b| {
+            let n = item(b);
+            b.named_md("gld.plugin_info", &[n]);
+        })
+    };
+    expect_abi(
+        of(|b| node(b, &[S("gld.other"), S("")])),
+        AbiError::UnknownKey,
+    );
+    expect_abi(
+        of(|b| node(b, &[S("gld.plugin_return_data")])),
+        AbiError::MissingKey,
+    );
+    expect_abi(
+        of(|b| node(b, &[S("gld.plugin_return_data"), S(""), S("")])),
+        AbiError::UnknownKey,
+    );
+    expect_abi(
+        of(|b| node(b, &[S("gld.plugin_return_data"), I(1)])),
+        AbiError::BadValue,
+    );
+    expect_abi(
+        of(|b| b.md_string("gld.plugin_return_data")),
+        AbiError::BadValue,
+    );
+}
+
 fn fc_global(b: &mut ModuleBuilder, name: &str, section: Option<Section>) -> GlobalId {
     let i16t = b.int(16);
     let undef = b.constant(i16t, Const::Undef);

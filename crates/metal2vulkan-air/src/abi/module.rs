@@ -46,6 +46,7 @@ enum Named {
     WorkingDirectory,
     RecordedSources,
     DebugCompileUnits,
+    GlPluginInfo,
 }
 
 const NAMED: &[(&str, Named)] = &[
@@ -80,6 +81,7 @@ const NAMED: &[(&str, Named)] = &[
     ("llvm_utils.workingdir", Named::WorkingDirectory),
     ("llvm_utils.sources", Named::RecordedSources),
     ("llvm.dbg.cu", Named::DebugCompileUnits),
+    ("gld.plugin_info", Named::GlPluginInfo),
 ];
 
 /// Decode every named list of `m`. Entries are decoded kernel, vertex, fragment, object, mesh,
@@ -170,6 +172,21 @@ pub(super) fn decode(
                     if abi.producer.is_none() {
                         abi.producer = Some(kept_diag(producer, cx.meter)?);
                     }
+                }
+            }
+            // What the OpenGL code generator hands back to the OpenGL renderer that called it: a tag
+            // and opaque bytes. It states nothing of the function. An empty list is valid.
+            Named::GlPluginInfo => {
+                let key = Some("gld.plugin_info");
+                for &id in ops {
+                    cx.meter.tick(1)?;
+                    let mut n = Ops::node(m, id, site.clone())?;
+                    let tag = n.string(key)?;
+                    if tag != b"gld.plugin_return_data" {
+                        return Err(site.unknown(key, saw_str(tag)));
+                    }
+                    n.string(key)?;
+                    n.finish()?;
                 }
             }
             Named::SourceFileName => strings(m, ops, &site, "air.source_file_name", cx.meter)?,
